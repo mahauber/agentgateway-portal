@@ -39,8 +39,13 @@ run = "prek install"
 quiet = true
 
 [tasks.test]
-description = "Run every check that CI runs"
+description = "Run every check on every file, as the weekly CI run does"
 run = "prek run --all-files"
+
+[tasks."test:changed"]
+description = "Run the checks of test on the files changed between the merge base of <base> and HEAD, as CI does for a pull request: mise run test:changed [<base>], default origin/main"
+usage = 'arg "[base]" default="origin/main" help="ref to compare with; the hooks see the files changed since its merge base with HEAD"'
+run = 'prek run --from-ref "${usage_base}" --to-ref HEAD'
 
 [tasks."frontend:install"]
 description = "Install the frontend's npm dependencies from package-lock.json unless they are current"
