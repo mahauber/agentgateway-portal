@@ -324,6 +324,11 @@ url = "https://dl.google.com/go/go1.27.5.windows-amd64.zip"
 checksum = "sha256:d32fac0b088b92c35df5c230fd5e8a71f3b68c5196c5c53dd349cbcb989e1847"
 url = "https://dl.google.com/go/go1.27.5.windows-amd64.zip"
 
+[[tools."go:github.com/google/go-licenses/v2"]]
+version = "2.0.1"
+backend = "go:github.com/google/go-licenses/v2"
+specifiers = ["2.0.1"]
+
 [[tools."go:golang.org/x/vuln/cmd/govulncheck"]]
 version = "1.11.0"
 backend = "go:golang.org/x/vuln/cmd/govulncheck"
@@ -639,6 +644,24 @@ url = "https://nodejs.org/dist/v26.15.0/node-v26.15.0-win-x64.zip"
 [tools.node."platforms.windows-x64-baseline"]
 checksum = "sha256:879421a4c4fc4c77a55c8e12ac1e1dadb3c4d4a52292d89d86a853468ba97f53"
 url = "https://nodejs.org/dist/v26.15.0/node-v26.15.0-win-x64.zip"
+
+[[tools."npm:license-checker-rseidelsohn"]]
+version = "5.0.1"
+aube = { path = ".mise/locks/npm-license-checker-rseidelsohn/5.0.1", digest = "sha256:7d1ecdc586e26e02816249f70eff5961e7666aeae9840d451024690fdd3e5063" }
+backend = "npm:license-checker-rseidelsohn"
+specifiers = ["5.0.1"]
+
+[[tools."npm:markdownlint-cli2"]]
+version = "0.24.2"
+aube = { path = ".mise/locks/npm-markdownlint-cli2/0.24.2", digest = "sha256:811e6474b6f9928aeaedbd6defddeb899e490008d0711d88368cdf310ec51192" }
+backend = "npm:markdownlint-cli2"
+specifiers = ["0.24.2"]
+
+[[tools."pipx:codespell"]]
+version = "2.4.3"
+backend = "pipx:codespell"
+specifiers = ["2.4.3"]
+uv = { path = ".mise/locks/pipx-codespell/2.4.3", digest = "sha256:495c918b298b736eb171e7cb387f09cc26ec4a896cb837f48c46dabd9ac2485b" }
 
 [[tools.prek]]
 version = "0.6.1"

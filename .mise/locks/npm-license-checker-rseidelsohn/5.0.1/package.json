@@ -1,0 +1,7 @@
+{
+  "name": "mise-npm-install",
+  "private": true,
+  "dependencies": {
+    "license-checker-rseidelsohn": "5.0.1"
+  }
+}
