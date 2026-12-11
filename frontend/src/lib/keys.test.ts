@@ -9,6 +9,7 @@ import {
   maskSecret,
   nameError,
   oldGeneration,
+  repeats,
   spendKnown,
   statusLabel,
   statusTone,
@@ -250,6 +251,17 @@ describe("revision descriptions", () => {
       rev({ revision: 4, action: "rotated", result: "failed", time: "2026-12-01T10:31:00Z" }),
     ];
     expect(issuedAt(revisions)).toBe("2026-11-12T10:31:00Z");
+  });
+});
+
+describe("repeats", () => {
+  it("counts a revision without a count once", () => {
+    expect(repeats(rev({}))).toBe(1);
+    expect(repeats(rev({ count: null }))).toBe(1);
+  });
+
+  it("reads the count of a repeated refusal", () => {
+    expect(repeats(rev({ result: "refused", count: 4, last_time: "2026-12-11T10:00:00Z" }))).toBe(4);
   });
 });
 

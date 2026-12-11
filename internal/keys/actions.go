@@ -11,6 +11,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/mahauber/agentgateway-portal/internal/identity"
 	"github.com/mahauber/agentgateway-portal/internal/money"
 )
 
@@ -22,7 +23,7 @@ type CreateInput struct {
 }
 
 // Create issues a key and returns it with its value, which exists nowhere else.
-func (s *Service) Create(ctx context.Context, actor string, in CreateInput) (Key, Value, error) {
+func (s *Service) Create(ctx context.Context, actor identity.Actor, in CreateInput) (Key, Value, error) {
 	if !ValidName(in.Name) {
 		return Key{}, Value{}, invalid([]string{"name must be 1 to 42 lower-case letters, digits or dashes, starting and ending with a letter or digit"})
 	}
@@ -76,7 +77,7 @@ func (s *Service) Create(ctx context.Context, actor string, in CreateInput) (Key
 
 	obj, err := s.newSecret(in.Name, 1, hash, meta, map[string]string{
 		AnnotationPurpose:   in.Purpose,
-		AnnotationCreatedBy: actor,
+		AnnotationCreatedBy: actor.Name,
 		AnnotationCreatedAt: now.Format(time.RFC3339),
 	})
 	if err != nil {
@@ -150,7 +151,7 @@ func (in EditInput) apply(v Settings) Settings {
 
 // Edit changes a key whose newest generation has resourceVersion. Older generations get the same
 // settings but keep an expiry that is earlier than the new one.
-func (s *Service) Edit(ctx context.Context, actor, name, resourceVersion string, in EditInput) (Key, error) {
+func (s *Service) Edit(ctx context.Context, actor identity.Actor, name, resourceVersion string, in EditInput) (Key, error) {
 	gens, err := s.lookup(ctx, name)
 	if err != nil {
 		return Key{}, err
@@ -225,7 +226,7 @@ type RotateInput struct {
 }
 
 // Rotate issues a new generation of a key with the same metadata and returns its value.
-func (s *Service) Rotate(ctx context.Context, actor, name string, in RotateInput) (Key, Value, error) {
+func (s *Service) Rotate(ctx context.Context, actor identity.Actor, name string, in RotateInput) (Key, Value, error) {
 	gens, err := s.lookup(ctx, name)
 	if err != nil {
 		return Key{}, Value{}, err
@@ -286,7 +287,7 @@ func (s *Service) Rotate(ctx context.Context, actor, name string, in RotateInput
 	return k, value, err
 }
 
-func (s *Service) rotate(ctx context.Context, actor string, newest generation, value Value, now, oldExpires time.Time, reason string) error {
+func (s *Service) rotate(ctx context.Context, actor identity.Actor, newest generation, value Value, now, oldExpires time.Time, reason string) error {
 	name := newest.meta.Name
 	meta := newest.meta
 	meta.Issued = now
@@ -294,7 +295,7 @@ func (s *Service) rotate(ctx context.Context, actor string, newest generation, v
 
 	obj, err := s.newSecret(name, newest.number+1, hash, meta, map[string]string{
 		AnnotationPurpose:   newest.obj.Annotations[AnnotationPurpose],
-		AnnotationCreatedBy: actor,
+		AnnotationCreatedBy: actor.Name,
 		AnnotationCreatedAt: now.Format(time.RFC3339),
 		AnnotationReason:    reason,
 	})
@@ -419,7 +420,7 @@ type RevokeInput struct {
 }
 
 // Revoke deletes every generation of a key.
-func (s *Service) Revoke(ctx context.Context, actor, name string, in RevokeInput) error {
+func (s *Service) Revoke(ctx context.Context, actor identity.Actor, name string, in RevokeInput) error {
 	gens, err := s.lookup(ctx, name)
 	if err != nil {
 		return err

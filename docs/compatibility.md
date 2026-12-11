@@ -57,16 +57,21 @@ metadata; the older portal must read them too, so it may not refuse unknown meta
 
 The revisions `vk-<name>.v<N>`, labelled `agentgateway-portal.dev/revision: "true"` and
 `agentgateway-portal.dev/name`, with the data key `revision.json` holding `revision`, `time`,
-`actor`, `action`, `result`, `change` (`before` and `after`), `reason` and `message`, are the audit
-trail. A release reads every revision an earlier release wrote. New fields and new values of
-`action` or `result` are minor changes; a release must show a revision with an unknown value as it
-is, not fail on it, so that a downgrade keeps the audit log readable.
+`actor`, `actor_subject`, `actor_issuer`, `action`, `result`, `change` (`before` and `after`),
+`reason`, `message`, `count` and `last_time`, are the audit trail. A revision without
+`actor_subject`, `actor_issuer`, `count` or `last_time`, as releases before them wrote it, stays
+valid: it names its actor by `actor` alone and stands for one action. A release reads every
+revision an earlier release wrote. New fields and new values of `action` or `result` are minor
+changes; a release must show a revision with an unknown value as it is, not fail on it, so that a
+downgrade keeps the audit log readable. A release before `count` shows a refused revision that
+stands for several refusals as one.
 
 ### HTTP API
 
 `/api/v1` changes only by addition within v1: new routes, new optional request fields, new
 response fields, new values of documented enumerations (a key's `status`, a revision's `action`).
-A client must ignore response fields it does not know. Removing or renaming a route or a field,
+A client must ignore response fields it does not know. `/api/v1/audit.csv` adds columns only at the
+end, so a reader that picks columns by header or by position keeps working. Removing or renaming a route or a field,
 changing a type, making an optional request field required, or changing the meaning of a status
 code needs `/api/v2`; `/api/v1` then stays for at least one minor release beside it, marked
 deprecated in `CHANGELOG.md`. Error bodies keep the shape `{"error":{"code","message"}}`; the

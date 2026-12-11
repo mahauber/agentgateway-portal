@@ -24,6 +24,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/mahauber/agentgateway-portal/internal/gateway"
+	"github.com/mahauber/agentgateway-portal/internal/identity"
 	"github.com/mahauber/agentgateway-portal/internal/keys"
 	"github.com/mahauber/agentgateway-portal/internal/kubetest"
 	"github.com/mahauber/agentgateway-portal/internal/money"
@@ -315,38 +316,43 @@ func runKeys(t *testing.T, admin, portal client.Client, ns string) {
 		Purpose: "batch summaries", CostCenter: "CC-1001", Models: []string{"low"},
 		MonthlyBudget: 15 * money.PerEuro, Expires: testNow.AddDate(0, 3, 0),
 	}
+	actor := identity.Actor{Name: "admin1", Subject: "sub-admin1", Issuer: "https://id.example"}
 
-	k, _, err := s.Create(ctx, "admin1", keys.CreateInput{Name: "team-a", Settings: settings})
+	k, _, err := s.Create(ctx, actor, keys.CreateInput{Name: "team-a", Settings: settings})
 	if err != nil {
 		t.Fatalf("create: %v", err)
+	}
+
+	refuse := func() error {
+		_, _, err := s.Create(ctx, actor, keys.CreateInput{Name: "team-a", Settings: settings})
+		if !errors.Is(err, keys.ErrNameTaken) || strings.Contains(err.Error(), "record refusal") {
+			return fmt.Errorf("a taken name: %w", err)
+		}
+
+		return nil
 	}
 
 	steps := []struct {
 		name string
 		run  func() error
 	}{
-		{"refused create", func() error {
-			if _, _, err := s.Create(ctx, "admin1", keys.CreateInput{Name: "team-a", Settings: settings}); err == nil {
-				return errors.New("a taken name was accepted")
-			}
-
-			return nil
-		}},
+		{"refused create", refuse},
+		{"repeated refused create", refuse},
 		{"edit", func() error {
-			_, err := s.Edit(ctx, "admin1", "team-a", k.ResourceVersion, keys.EditInput{Models: []string{"low", "medium"}, Reason: "more models"})
+			_, err := s.Edit(ctx, actor, "team-a", k.ResourceVersion, keys.EditInput{Models: []string{"low", "medium"}, Reason: "more models"})
 
 			return err
 		}},
 		{"rotate", func() error {
-			_, _, err := s.Rotate(ctx, "admin1", "team-a", keys.RotateInput{Overlap: 0, Reason: "leak"})
+			_, _, err := s.Rotate(ctx, actor, "team-a", keys.RotateInput{Overlap: 0, Reason: "leak"})
 
 			return err
 		}},
 		{"revoke", func() error {
-			return s.Revoke(ctx, "admin1", "team-a", keys.RevokeInput{Reason: "done", ConfirmName: "team-a"})
+			return s.Revoke(ctx, actor, "team-a", keys.RevokeInput{Reason: "done", ConfirmName: "team-a"})
 		}},
 		{"create", func() error {
-			_, _, err := s.Create(ctx, "admin1", keys.CreateInput{Name: "team-b", Settings: settings})
+			_, _, err := s.Create(ctx, actor, keys.CreateInput{Name: "team-b", Settings: settings})
 
 			return err
 		}},

@@ -11,6 +11,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 
+	"github.com/mahauber/agentgateway-portal/internal/identity"
 	"github.com/mahauber/agentgateway-portal/internal/money"
 )
 
@@ -47,8 +48,8 @@ func TestService_Create(t *testing.T) {
 	}
 
 	r := revs[0]
-	expect(t, "revision", []any{r.obj.Name, r.Number, r.Action, r.Result, r.Actor, len(r.obj.Labels)},
-		[]any{"vk-team-a.v1", 1, ActionCreated, ResultDone, "admin1", 2})
+	expect(t, "revision", []any{r.obj.Name, r.Number, r.Action, r.Result, r.Actor, r.ActorSubject, r.ActorIssuer, len(r.obj.Labels)},
+		[]any{"vk-team-a.v1", 1, ActionCreated, ResultDone, "admin1", "sub-admin1", testIssuer, 2})
 	expect(t, "hash in revision", strings.Contains(r.obj.Data[revisionData], "sha256:"), false)
 }
 
@@ -58,7 +59,7 @@ func TestService_Create_taken(t *testing.T) {
 	s, _, _ := envService(t)
 	createKey(t, s, "team-a")
 
-	_, _, err := s.Create(t.Context(), "admin2", CreateInput{Name: "team-a", Settings: validSettings()})
+	_, _, err := s.Create(t.Context(), admin2, CreateInput{Name: "team-a", Settings: validSettings()})
 	expectError(t, "second Create", err, ErrConflict)
 	expectError(t, "second Create", err, ErrNameTaken)
 
@@ -79,7 +80,7 @@ func TestService_Create_refused(t *testing.T) {
 	over := validSettings()
 	over.MonthlyBudget = 501 * money.PerEuro
 
-	_, _, err := s.Create(ctx, "admin1", CreateInput{Name: "team-b", Settings: over})
+	_, _, err := s.Create(ctx, admin1, CreateInput{Name: "team-b", Settings: over})
 
 	var verr *ValidationError
 	if !errors.As(err, &verr) {
@@ -97,7 +98,7 @@ func TestService_Create_refused(t *testing.T) {
 
 	createKey(t, s, "team-b")
 
-	if _, _, err := s.Create(ctx, "admin1", CreateInput{Name: "Team B", Settings: validSettings()}); !errors.As(err, &verr) {
+	if _, _, err := s.Create(ctx, admin1, CreateInput{Name: "Team B", Settings: validSettings()}); !errors.As(err, &verr) {
 		t.Errorf("Create with an invalid name = %v", err)
 	}
 }
@@ -115,7 +116,7 @@ func TestService_Create_concurrent(t *testing.T) {
 
 	for i := range n {
 		wg.Go(func() {
-			_, _, errs[i] = s.Create(t.Context(), fmt.Sprintf("admin%d", i), CreateInput{Name: "race", Settings: validSettings()})
+			_, _, errs[i] = s.Create(t.Context(), identity.Actor{Name: fmt.Sprintf("admin%d", i), Subject: fmt.Sprintf("sub-admin%d", i), Issuer: testIssuer}, CreateInput{Name: "race", Settings: validSettings()})
 		})
 	}
 
@@ -147,16 +148,16 @@ func TestService_Edit(t *testing.T) {
 	models := []string{"high"}
 	budget := 20 * money.PerEuro
 
-	_, err := s.Edit(ctx, "admin1", "team-c", "", EditInput{Models: models, Reason: "more"})
+	_, err := s.Edit(ctx, admin1, "team-c", "", EditInput{Models: models, Reason: "more"})
 	expectError(t, "Edit without a version", err, ErrPreconditionRequired)
 
-	_, err = s.Edit(ctx, "admin1", "team-c", "1", EditInput{Models: models, Reason: "more"})
+	_, err = s.Edit(ctx, admin1, "team-c", "1", EditInput{Models: models, Reason: "more"})
 	expectError(t, "Edit with a stale version", err, ErrConflict)
 
-	_, err = s.Edit(ctx, "admin1", "team-c", k.ResourceVersion, EditInput{Reason: "nothing"})
+	_, err = s.Edit(ctx, admin1, "team-c", k.ResourceVersion, EditInput{Reason: "nothing"})
 	expectInvalid(t, "Edit without a change", err)
 
-	got, err := s.Edit(ctx, "admin1", "team-c", k.ResourceVersion, EditInput{
+	got, err := s.Edit(ctx, admin1, "team-c", k.ResourceVersion, EditInput{
 		Models: models, MonthlyBudget: &budget, Limits: &Limits{RequestsPerMinute: 30}, Reason: "more",
 	})
 	if err != nil {
@@ -189,7 +190,7 @@ func TestService_Edit_olderGenerations(t *testing.T) {
 	ctx := t.Context()
 	createKey(t, s, "team-c")
 
-	cur, _, err := s.Rotate(ctx, "admin1", "team-c", RotateInput{Overlap: 7 * day, Reason: "leak drill"})
+	cur, _, err := s.Rotate(ctx, admin1, "team-c", RotateInput{Overlap: 7 * day, Reason: "leak drill"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +200,7 @@ func TestService_Edit_olderGenerations(t *testing.T) {
 	expires := testNow.Add(3 * day)
 	models := []string{"low"}
 
-	got, err := s.Edit(ctx, "admin1", "team-c", cur.ResourceVersion, EditInput{Expires: &expires, Models: models, Reason: "shorter"})
+	got, err := s.Edit(ctx, admin1, "team-c", cur.ResourceVersion, EditInput{Expires: &expires, Models: models, Reason: "shorter"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,7 +218,7 @@ func TestService_Edit_olderGenerations(t *testing.T) {
 
 	later := testNow.Add(20 * day)
 
-	got, err = s.Edit(ctx, "admin1", "team-c", got.ResourceVersion, EditInput{Expires: &later, Reason: "longer"})
+	got, err = s.Edit(ctx, admin1, "team-c", got.ResourceVersion, EditInput{Expires: &later, Reason: "longer"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,7 +239,7 @@ func TestService_Edit_concurrent(t *testing.T) {
 	for i := range errs {
 		wg.Go(func() {
 			cc := fmt.Sprintf("CC-%d", i)
-			_, errs[i] = s.Edit(t.Context(), "admin1", "team-d", k.ResourceVersion, EditInput{CostCenter: &cc, Reason: "move"})
+			_, errs[i] = s.Edit(t.Context(), admin1, "team-d", k.ResourceVersion, EditInput{CostCenter: &cc, Reason: "move"})
 		})
 	}
 
@@ -264,10 +265,10 @@ func TestService_Rotate(t *testing.T) {
 
 	clk.Add(time.Hour)
 
-	_, _, err := s.Rotate(ctx, "admin1", "team-e", RotateInput{Overlap: 3 * day, Reason: "x"})
+	_, _, err := s.Rotate(ctx, admin1, "team-e", RotateInput{Overlap: 3 * day, Reason: "x"})
 	expectInvalid(t, "Rotate with an overlap outside the allowed set", err)
 
-	k, v, err := s.Rotate(ctx, "admin1", "team-e", RotateInput{Overlap: day, Reason: "routine"})
+	k, v, err := s.Rotate(ctx, admin1, "team-e", RotateInput{Overlap: day, Reason: "routine"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -297,7 +298,7 @@ func TestService_Rotate(t *testing.T) {
 
 	clk.Add(200 * day)
 
-	_, _, err = s.Rotate(ctx, "admin1", "team-e", RotateInput{Overlap: 0, Reason: "late"})
+	_, _, err = s.Rotate(ctx, admin1, "team-e", RotateInput{Overlap: 0, Reason: "late"})
 	expectInvalid(t, "Rotate of an expired key", err)
 }
 
@@ -308,16 +309,16 @@ func TestService_Revoke(t *testing.T) {
 	ctx := t.Context()
 	createKey(t, s, "team-f")
 
-	if _, _, err := s.Rotate(ctx, "admin1", "team-f", RotateInput{Overlap: 7 * day, Reason: "routine"}); err != nil {
+	if _, _, err := s.Rotate(ctx, admin1, "team-f", RotateInput{Overlap: 7 * day, Reason: "routine"}); err != nil {
 		t.Fatal(err)
 	}
 
 	var verr *ValidationError
-	if err := s.Revoke(ctx, "admin1", "team-f", RevokeInput{Reason: "leak", ConfirmName: "team-g"}); !errors.As(err, &verr) {
+	if err := s.Revoke(ctx, admin1, "team-f", RevokeInput{Reason: "leak", ConfirmName: "team-g"}); !errors.As(err, &verr) {
 		t.Fatalf("Revoke with a wrong confirmation = %v", err)
 	}
 
-	if err := s.Revoke(ctx, "admin1", "team-f", RevokeInput{Reason: "leak", ConfirmName: "team-f"}); err != nil {
+	if err := s.Revoke(ctx, admin1, "team-f", RevokeInput{Reason: "leak", ConfirmName: "team-f"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -329,11 +330,11 @@ func TestService_Revoke(t *testing.T) {
 		t.Errorf("Get after revoke = %v", err)
 	}
 
-	if err := s.Revoke(ctx, "admin1", "team-f", RevokeInput{Reason: "again", ConfirmName: "team-f"}); !errors.Is(err, ErrNotFound) {
+	if err := s.Revoke(ctx, admin1, "team-f", RevokeInput{Reason: "again", ConfirmName: "team-f"}); !errors.Is(err, ErrNotFound) {
 		t.Errorf("second Revoke = %v", err)
 	}
 
-	if _, _, err := s.Create(ctx, "admin1", CreateInput{Name: "team-f", Settings: validSettings()}); !errors.Is(err, ErrConflict) {
+	if _, _, err := s.Create(ctx, admin1, CreateInput{Name: "team-f", Settings: validSettings()}); !errors.Is(err, ErrConflict) {
 		t.Errorf("Create of a revoked name = %v, want ErrConflict", err)
 	}
 
@@ -362,10 +363,10 @@ func TestService_RotateDuringRevoke(t *testing.T) {
 		var wg sync.WaitGroup
 
 		wg.Go(func() {
-			_, _, rotateErr = s.Rotate(t.Context(), "admin1", name, RotateInput{Overlap: day, Reason: "rotate"})
+			_, _, rotateErr = s.Rotate(t.Context(), admin1, name, RotateInput{Overlap: day, Reason: "rotate"})
 		})
 		wg.Go(func() {
-			revokeErr = s.Revoke(t.Context(), "admin2", name, RevokeInput{Reason: "revoke", ConfirmName: name})
+			revokeErr = s.Revoke(t.Context(), admin2, name, RevokeInput{Reason: "revoke", ConfirmName: name})
 		})
 		wg.Wait()
 
@@ -417,16 +418,16 @@ func TestService_foreign(t *testing.T) {
 
 	expect(t, "List()", names, []string{"legacy:false", "team-h:true"})
 
-	_, err = s.Edit(ctx, "admin1", "legacy", obj.ResourceVersion, EditInput{Reason: "x", Purpose: new("y")})
+	_, err = s.Edit(ctx, admin1, "legacy", obj.ResourceVersion, EditInput{Reason: "x", Purpose: new("y")})
 	expectError(t, "Edit of a foreign key", err, ErrForeign)
 
-	_, _, err = s.Rotate(ctx, "admin1", "legacy", RotateInput{Reason: "x"})
+	_, _, err = s.Rotate(ctx, admin1, "legacy", RotateInput{Reason: "x"})
 	expectError(t, "Rotate of a foreign key", err, ErrForeign)
 
-	err = s.Revoke(ctx, "admin1", "legacy", RevokeInput{Reason: "x", ConfirmName: "legacy"})
+	err = s.Revoke(ctx, admin1, "legacy", RevokeInput{Reason: "x", ConfirmName: "legacy"})
 	expectError(t, "Revoke of a foreign key", err, ErrForeign)
 
-	_, _, err = s.Create(ctx, "admin1", CreateInput{Name: "legacy", Settings: validSettings()})
+	_, _, err = s.Create(ctx, admin1, CreateInput{Name: "legacy", Settings: validSettings()})
 	expectError(t, "Create over a foreign name", err, ErrConflict)
 
 	k, _, err := s.Get(ctx, "legacy")
@@ -447,7 +448,7 @@ func TestService_Audit(t *testing.T) {
 	clk.Add(40 * day)
 	createKey(t, s, "team-j")
 
-	if _, _, err := s.Create(ctx, "admin2", CreateInput{Name: "team-j", Settings: validSettings()}); err == nil {
+	if _, _, err := s.Create(ctx, admin2, CreateInput{Name: "team-j", Settings: validSettings()}); err == nil {
 		t.Fatal("duplicate create succeeded")
 	}
 

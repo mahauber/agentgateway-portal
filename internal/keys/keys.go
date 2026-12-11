@@ -38,6 +38,7 @@ var (
 	ErrForeign              = errors.New("keys: key is not managed by the portal")
 	ErrPreconditionRequired = errors.New("keys: resource version required")
 	ErrNameTaken            = errors.New("keys: name is taken")
+	ErrRefusalNotRecorded   = errors.New("keys: refusal not recorded: the actor has too many refused revisions")
 )
 
 // ConflictError is a refusal because of another write or a taken name; it matches ErrConflict,

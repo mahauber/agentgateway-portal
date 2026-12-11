@@ -287,7 +287,7 @@ func (h *handler) createKey(w http.ResponseWriter, r *http.Request, a identity.A
 		return
 	}
 
-	k, value, err := h.Keys.Create(r.Context(), a.Name, keys.CreateInput{
+	k, value, err := h.Keys.Create(r.Context(), a, keys.CreateInput{
 		Name:              req.Name,
 		Purpose:           req.Purpose,
 		CostCenter:        req.CostCenter,
@@ -379,7 +379,7 @@ func (h *handler) editKey(w http.ResponseWriter, r *http.Request, a identity.Act
 		return
 	}
 
-	k, err := h.Keys.Edit(r.Context(), a.Name, r.PathValue("name"), ifMatch(r), in)
+	k, err := h.Keys.Edit(r.Context(), a, r.PathValue("name"), ifMatch(r), in)
 	if err != nil {
 		h.fail(w, r, err)
 
@@ -420,7 +420,7 @@ func (h *handler) rotateKey(w http.ResponseWriter, r *http.Request, a identity.A
 		}
 	}
 
-	k, value, err := h.Keys.Rotate(r.Context(), a.Name, r.PathValue("name"), keys.RotateInput{Overlap: overlap, Reason: req.Reason})
+	k, value, err := h.Keys.Rotate(r.Context(), a, r.PathValue("name"), keys.RotateInput{Overlap: overlap, Reason: req.Reason})
 	if err != nil {
 		h.fail(w, r, err)
 
@@ -444,7 +444,7 @@ func (h *handler) revokeKey(w http.ResponseWriter, r *http.Request, a identity.A
 	}
 
 	name := r.PathValue("name")
-	if err := h.Keys.Revoke(r.Context(), a.Name, name, keys.RevokeInput{Reason: req.Reason, ConfirmName: req.ConfirmName}); err != nil {
+	if err := h.Keys.Revoke(r.Context(), a, name, keys.RevokeInput{Reason: req.Reason, ConfirmName: req.ConfirmName}); err != nil {
 		h.fail(w, r, err)
 
 		return

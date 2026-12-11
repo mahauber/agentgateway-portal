@@ -242,6 +242,13 @@ package cannot be made private again.
   create alone, so a refused create does not reserve the name. The cleanup loop therefore keeps
   the newest revision and the newest `done` revision of each name when it trims; dropping the
   second would free a revoked name.
+- A refusal does not always write a revision: one that repeats the action, key, actor and
+  `message` of a refused revision from the last 24 hours raises that revision's `count`, and an
+  actor's 51st new refused revision within 24 hours is not written at all
+  (`keys.ErrRefusalNotRecorded`, joined to the refusal). A test that expects one refused revision
+  per call must vary the message or the actor, or move the clock by `refusalWindow`. The actor is
+  matched by `actor_subject` and `actor_issuer`, by `actor` only in revisions without them; the
+  audit filter `actor` still matches the display name.
 - A rotation creates the new generation first and then looks for a pending or done `revoked`
   revision; a revoke writes that revision before it deletes. Both read through the uncached
   reader given to `keys.New`; with a cached reader a rotation during a revoke can leave a live

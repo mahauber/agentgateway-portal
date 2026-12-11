@@ -24,6 +24,10 @@ Not yet released. Everything below is the first version of the portal.
   `keys.rotationOverlapDays` (default 0, 1, 7 or 14 days), revoke, and a leader-elected loop that
   marks expiry, removes long-expired generations and trims revisions. Every write action, refused
   and failed ones included, leaves a revision. Only a successful create reserves a key name.
+  Revisions record the actor's subject and issuer beside the display name. Repeated refusals of
+  the same action, key, actor and message within 24 hours are counted in one revision (`count`,
+  `last_time`), and an actor gets at most 50 new refused revisions within 24 hours; refusals
+  beyond that are logged, not recorded.
 - Key budgets in euro: no upper limit unless `keys.maxMonthlyBudget` is set; the new-key dialog
   suggests `keys.defaultMonthlyBudget` (default 500 EUR).
 - The gateway check: the status of the AgentgatewayPolicy on the configured listener, what it
@@ -33,7 +37,8 @@ Not yet released. Everything below is the first version of the portal.
   that replace the key check or the rate limits, or add an `Allow` rule, for their route; the key
   list shows them below the gateway line. The chart's ClusterRole lists HTTPRoutes and
   AgentgatewayPolicies for it.
-- The admin API under `/api/v1`: keys, audit log as JSON and CSV, models, gateway status, the
+- The admin API under `/api/v1`: keys, audit log as JSON and CSV (with the actor's
+  subject and issuer and the count of repeated refusals), models, gateway status, the
   FOCUS export and the cost summary, admins only.
 - OpenID Connect sign-in (authorization code flow with PKCE) with the admin role from a
   configurable claim of the ID token, sessions in Postgres that end with the provider's session,
@@ -61,7 +66,8 @@ Not yet released. Everything below is the first version of the portal.
   validated with the FinOps Foundation's `focus-validator` 2.3.0 against the rules of 1.4
   (`mise run test:focus`).
 - The frontend (Svelte 5): key list, key detail, new key, one-time key display, rotate and revoke
-  dialogs, audit log and cost data screens, with a dark mode; tested with Playwright against API
+  dialogs, audit log and cost data screens, with a dark mode; a repeated refusal shows how often
+  and when last; tested with Playwright against API
   fixtures (`mise run test:e2e`) and against the real binary (`mise run test:e2e-real`).
 - The Helm chart `agentgateway-portal`: a Deployment with two replicas and leader election, three
   Services, RBAC limited to the keys namespace, a NetworkPolicy per port whose egress to the API

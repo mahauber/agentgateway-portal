@@ -24,6 +24,7 @@
     describe,
     distinct,
     issuedAt,
+    repeats,
     resultLabel,
     resultTone,
     statusLabel,
@@ -249,6 +250,7 @@
       <ol class="tl">
         {#each revisions as rev (rev.revision)}
           {@const d = describe(rev)}
+          {@const n = repeats(rev)}
           <li class="ev">
             <span class="rev">v{rev.revision}</span>
             <div>
@@ -258,6 +260,7 @@
               {#if rev.result !== "done"}
                 · <Tone tone={resultTone(rev.result)} label={resultLabel(rev.result)} />
                 {#if rev.message}<span class="small">{rev.message}</span>{/if}
+                {#if n > 1}<span class="small">· {n} times, last {formatDateTime(rev.last_time ?? rev.time)}</span>{/if}
               {/if}
               {#if rev.reason}<div class="small">“{rev.reason}”</div>{/if}
             </div>

@@ -46,7 +46,7 @@ func TestMain(m *testing.M) {
 
 var (
 	testNow  = time.Date(2026, 12, 11, 10, 0, 0, 0, time.UTC)
-	admin    = &identity.Actor{Name: "admin1", Admin: true}
+	admin    = &identity.Actor{Name: "admin1", Subject: "sub-admin1", Issuer: "https://id.example", Admin: true}
 	employee = &identity.Actor{Name: "employee1"}
 )
 
