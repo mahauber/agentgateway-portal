@@ -294,3 +294,12 @@ func New(addr string, h http.Handler, log *slog.Logger) *http.Server {
 		MaxHeaderBytes:    64 << 10,
 	}
 }
+
+// OTLP returns the handler of the OTLP listener: POST /v1/logs to ingest, with panics answered
+// as 500 and logged.
+func OTLP(ingest http.Handler, log *slog.Logger) http.Handler {
+	mux := http.NewServeMux()
+	mux.Handle("POST /v1/logs", ingest)
+
+	return recoverer(log, mux)
+}

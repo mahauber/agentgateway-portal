@@ -420,3 +420,28 @@ func TestServe(t *testing.T) {
 		t.Error("Serve() on a bad address returned nil")
 	}
 }
+
+func TestOTLP(t *testing.T) {
+	t.Parallel()
+
+	ingest := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusAccepted) })
+	h := OTLP(ingest, slog.New(slog.DiscardHandler))
+
+	tests := []struct {
+		method, path   string
+		expectedStatus int
+	}{
+		{http.MethodPost, "/v1/logs", http.StatusAccepted},
+		{http.MethodGet, "/v1/logs", http.StatusMethodNotAllowed},
+		{http.MethodPost, "/v1/traces", http.StatusNotFound},
+	}
+
+	for _, tt := range tests {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), tt.method, tt.path, nil))
+
+		if w.Code != tt.expectedStatus {
+			t.Errorf("%s %s = %d, want %d", tt.method, tt.path, w.Code, tt.expectedStatus)
+		}
+	}
+}

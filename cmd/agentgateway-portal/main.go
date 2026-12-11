@@ -6,6 +6,7 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -14,37 +15,55 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/go-logr/logr"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"k8s.io/klog/v2"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/cache"
+	"sigs.k8s.io/controller-runtime/pkg/manager"
+	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
+
+	"github.com/mahauber/agentgateway-portal/internal/auth"
 	"github.com/mahauber/agentgateway-portal/internal/config"
+	"github.com/mahauber/agentgateway-portal/internal/costsapi"
+	"github.com/mahauber/agentgateway-portal/internal/focus"
+	"github.com/mahauber/agentgateway-portal/internal/gateway"
+	"github.com/mahauber/agentgateway-portal/internal/journal"
+	"github.com/mahauber/agentgateway-portal/internal/keys"
+	"github.com/mahauber/agentgateway-portal/internal/keysapi"
+	"github.com/mahauber/agentgateway-portal/internal/redact"
+	"github.com/mahauber/agentgateway-portal/internal/server"
 )
 
 //go:embed all:dist
 var dist embed.FS
 
+const (
+	startTimeout    = time.Minute
+	outgoingTimeout = 15 * time.Second
+)
+
 func main() {
-	os.Exit(run())
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	code := run(ctx, os.Getenv, os.ReadFile, os.Stderr)
+
+	stop()
+	os.Exit(code)
 }
 
-func run() int {
-	cfg, err := config.Load(os.Getenv, os.ReadFile)
+func run(ctx context.Context, getenv func(string) string, readFile func(string) ([]byte, error), stderr io.Writer) int {
+	cfg, err := config.Load(getenv, readFile)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		_, _ = fmt.Fprintln(stderr, redact.Text(err.Error()))
 
 		return 2
 	}
 
-	log := newLogger(cfg.LogFormat)
+	log := newLogger(cfg.LogFormat, stderr)
+	ctrl.SetLogger(logr.FromSlogHandler(log.Handler()))
+	klog.SetSlogLogger(log)
 
-	files, err := fs.Sub(dist, "dist")
-	if err != nil {
-		log.Error("frontend", "error", err)
-
-		return 1
-	}
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
-	if err := serve(ctx, cfg.HTTPAddr, routes(files), log); err != nil {
+	if err := serve(ctx, cfg, log); err != nil {
 		log.Error("stopped", "error", err)
 
 		return 1
@@ -53,59 +72,176 @@ func run() int {
 	return 0
 }
 
-func newLogger(format string) *slog.Logger {
+func newLogger(format string, w io.Writer) *slog.Logger {
+	opts := &slog.HandlerOptions{ReplaceAttr: redact.ReplaceAttr}
 	if format == "text" {
-		return slog.New(slog.NewTextHandler(os.Stderr, nil))
+		return slog.New(slog.NewTextHandler(w, opts))
 	}
 
-	return slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	return slog.New(slog.NewJSONHandler(w, opts))
 }
 
-func routes(files fs.FS) http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusNoContent)
-	})
-	mux.Handle("GET /", http.FileServerFS(files))
-
-	return mux
-}
-
-func serve(ctx context.Context, addr string, handler http.Handler, log *slog.Logger) error {
-	srv := &http.Server{
-		Addr:              addr,
-		Handler:           handler,
-		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelError),
-		ReadHeaderTimeout: 10 * time.Second,
-		ReadTimeout:       30 * time.Second,
-		WriteTimeout:      60 * time.Second,
-		IdleTimeout:       2 * time.Minute,
-	}
-
-	errCh := make(chan error, 1)
-
-	go func() {
-		log.Info("listening", "addr", addr)
-
-		errCh <- srv.ListenAndServe()
-	}()
-
-	select {
-	case err := <-errCh:
-		return fmt.Errorf("serve: %w", err)
-	case <-ctx.Done():
-	}
-
-	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
+func openDatabase(ctx context.Context, cfg config.Config, log *slog.Logger) (*pgxpool.Pool, error) {
+	ctx, cancel := context.WithTimeout(ctx, startTimeout)
 	defer cancel()
 
-	if err := srv.Shutdown(shutdownCtx); err != nil {
-		return fmt.Errorf("shutdown: %w", err)
+	pool, err := journal.Open(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return nil, err
 	}
 
-	if err := <-errCh; !errors.Is(err, http.ErrServerClosed) {
-		return fmt.Errorf("serve: %w", err)
+	if err := journal.Migrate(ctx, pool, focus.Migrations()); err != nil {
+		pool.Close()
+
+		return nil, err
 	}
 
-	return nil
+	if err := auth.Migrate(ctx, pool); err != nil {
+		pool.Close()
+
+		return nil, err
+	}
+
+	done, err := journal.New(pool, cfg.JournalRetention).Maintain(ctx, time.Now())
+	if err != nil {
+		pool.Close()
+
+		return nil, err
+	}
+
+	log.InfoContext(ctx, "database ready", "partitions_created", done.Created, "partitions_dropped", done.Dropped)
+
+	return pool, nil
+}
+
+func newManager(cfg config.Config) (manager.Manager, error) {
+	rest, err := ctrl.GetConfig()
+	if err != nil {
+		return nil, fmt.Errorf("kubernetes config: %w", err)
+	}
+
+	mgr, err := ctrl.NewManager(rest, ctrl.Options{
+		Cache:                         cache.Options{DefaultNamespaces: map[string]cache.Config{cfg.Keys.Namespace: {}}},
+		Metrics:                       metricsserver.Options{BindAddress: "0"},
+		LeaderElection:                true,
+		LeaderElectionID:              cfg.LeaderElectionID,
+		LeaderElectionNamespace:       cfg.Keys.Namespace,
+		LeaderElectionReleaseOnCancel: true,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("manager: %w", err)
+	}
+
+	return mgr, nil
+}
+
+func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
+	files, err := fs.Sub(dist, "dist")
+	if err != nil {
+		return fmt.Errorf("frontend: %w", err)
+	}
+
+	pool, err := openDatabase(ctx, cfg, log)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+
+	store := journal.New(pool, cfg.JournalRetention)
+	client := &http.Client{Timeout: outgoingTimeout}
+
+	discoverCtx, cancel := context.WithTimeout(ctx, startTimeout)
+	defer cancel()
+
+	signIn, err := auth.New(discoverCtx, auth.Options{
+		Issuer: cfg.OIDC.Issuer, ClientID: cfg.OIDC.ClientID, ClientSecret: cfg.OIDC.ClientSecret,
+		RedirectURL: cfg.OIDC.RedirectURL, Scopes: cfg.OIDC.Scopes, AdminClaim: cfg.OIDC.AdminClaim,
+		AdminValue: cfg.OIDC.AdminValue, NameClaim: cfg.OIDC.NameClaim, BearerAudience: cfg.OIDC.BearerAudience,
+		PublicURL: cfg.PublicURL, SessionMaxAge: cfg.SessionMaxAge, CookieSecure: cfg.CookieSecure, HTTP: client,
+	}, auth.NewSessions(pool, nil), log)
+	if err != nil {
+		return err
+	}
+
+	mgr, err := newManager(cfg)
+	if err != nil {
+		return err
+	}
+
+	keySvc, err := keys.New(mgr.GetClient(), mgr.GetAPIReader(), cfg.Keys)
+	if err != nil {
+		return err
+	}
+
+	checker, err := gateway.New(mgr.GetAPIReader(), cfg.Gateway)
+	if err != nil {
+		return err
+	}
+
+	exporter, err := focus.New(pool, cfg.FOCUS)
+	if err != nil {
+		return err
+	}
+
+	maintain := manager.RunnableFunc(func(ctx context.Context) error {
+		store.KeepMaintained(ctx, log)
+
+		return nil
+	})
+	if err := errors.Join(mgr.Add(keys.NewCleaner(keySvc, log)), mgr.Add(maintain)); err != nil {
+		return fmt.Errorf("manager: %w", err)
+	}
+
+	journalMetrics := journal.NewMetrics()
+	metrics := server.NewMetrics()
+	register := func(mux *http.ServeMux) {
+		keysapi.Register(mux, keysapi.Deps{
+			Keys: keySvc, Gateway: checker, Usage: store, Log: log, DefaultMonthlyBudget: cfg.DefaultMonthlyBudget,
+		})
+		costsapi.New(store, exporter, journalMetrics, log).Register(mux)
+	}
+
+	ui := server.Handler(server.Options{
+		PublicURL: cfg.PublicURL, FormOrigin: signIn.LogoutOrigin(), HSTSMaxAge: cfg.HSTSMaxAge, Log: log, Metrics: metrics,
+	}, signIn, register, server.SPA(files))
+	otlp := server.OTLP(journal.NewIngest(store, journal.DefaultMapping(), journalMetrics, log), log)
+	probes := server.Probes(metrics, journalMetrics, store.Ping, func(ctx context.Context) error {
+		if !mgr.GetCache().WaitForCacheSync(ctx) {
+			return errors.New("kubernetes cache not synced")
+		}
+
+		return nil
+	})
+
+	return runUntilStopped(ctx, mgr, log,
+		server.New(cfg.HTTPAddr, ui, log), server.New(cfg.OTLPAddr, otlp, log), server.New(cfg.MetricsAddr, probes, log))
+}
+
+func runUntilStopped(ctx context.Context, mgr manager.Manager, log *slog.Logger, servers ...*http.Server) error {
+	serveCtx, stopServing := context.WithCancel(ctx)
+	defer stopServing()
+
+	mgrCtx, stopManager := context.WithCancel(context.WithoutCancel(ctx))
+	defer stopManager()
+
+	mgrDone := make(chan error, 1)
+
+	go func() {
+		err := mgr.Start(mgrCtx)
+		if err != nil {
+			stopServing()
+		}
+
+		mgrDone <- err
+	}()
+
+	serveErr := server.Serve(serveCtx, log, servers...)
+
+	stopManager()
+
+	if err := <-mgrDone; err != nil {
+		return errors.Join(serveErr, fmt.Errorf("manager: %w", err))
+	}
+
+	return serveErr
 }
