@@ -47,7 +47,7 @@
     "logFormat": { "type": "string", "enum": ["json", "text"], "description": "Log format (LOG_FORMAT)." },
     "hstsMaxAge": {
       "anyOf": [{ "const": "" }, { "$ref": "#/definitions/duration" }],
-      "description": "Strict-Transport-Security max-age as a duration, such as 8760h; empty sends none (HSTS_MAX_AGE)."
+      "description": "Strict-Transport-Security max-age as a duration, such as 8760h; 0s sends none; empty sends one year when publicURL is https and none otherwise (HSTS_MAX_AGE)."
     },
     "sessionMaxAge": {
       "$ref": "#/definitions/duration",
@@ -112,7 +112,7 @@
         },
         "bearerAudience": {
           "type": "string",
-          "description": "Audience a bearer token of a tool must carry for the read-only API, such as the FOCUS export; empty refuses bearer tokens (OIDC_BEARER_AUDIENCE)."
+          "description": "Audience a bearer token of a tool must carry for the read-only API, such as the FOCUS export; empty refuses bearer tokens (OIDC_BEARER_AUDIENCE). Must differ from clientId: the portal refuses to start when both are equal, and refuses every bearer whose audience holds clientId."
         }
       }
     },
@@ -344,6 +344,17 @@
       "items": { "type": "object" },
       "description": "Topology spread constraints; the chart adds the pods' labelSelector to each."
     },
+    "admissionPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A ValidatingAdmissionPolicy with its binding that lets the portal's ServiceAccount create, update and delete only Opaque Secrets named vk-<name>-<generation> with the label app.kubernetes.io/managed-by=agentgateway-portal, and ConfigMaps named vk-<name>.v<revision>. Needs Kubernetes 1.30 or later and the right to create cluster-scoped admission objects.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Render the ValidatingAdmissionPolicy and its binding."
+        }
+      }
+    },
     "podDisruptionBudget": {
       "type": "object",
       "additionalProperties": false,
@@ -408,7 +419,7 @@
                 "cidrs": {
                   "type": "array",
                   "items": { "type": "string" },
-                  "description": "Addresses of the API server endpoints; empty allows the ports to any address."
+                  "description": "Addresses of the API server endpoints, at least one while the NetworkPolicy is enabled."
                 },
                 "ports": { "$ref": "#/definitions/ports", "description": "Ports of the API server endpoints." }
               }
@@ -420,7 +431,7 @@
               "properties": {
                 "to": {
                   "$ref": "#/definitions/peers",
-                  "description": "Peers of Postgres; empty allows the port to any address."
+                  "description": "Peers of Postgres, at least one while the NetworkPolicy is enabled; 0.0.0.0/0 only if given here."
                 },
                 "port": { "type": "integer", "minimum": 1, "maximum": 65535, "description": "Postgres port." }
               }
@@ -432,10 +443,24 @@
               "properties": {
                 "to": {
                   "$ref": "#/definitions/peers",
-                  "description": "Peers of the identity provider; empty allows the ports to any address."
+                  "description": "Peers of the identity provider, at least one while the NetworkPolicy is enabled; 0.0.0.0/0 only if given here."
                 },
                 "ports": { "$ref": "#/definitions/ports", "description": "Ports of the identity provider." }
               }
+            }
+          }
+        }
+      },
+      "if": { "properties": { "enabled": { "const": true } } },
+      "then": {
+        "required": ["egress"],
+        "properties": {
+          "egress": {
+            "required": ["apiServer", "postgres", "oidc"],
+            "properties": {
+              "apiServer": { "required": ["cidrs"], "properties": { "cidrs": { "minItems": 1 } } },
+              "postgres": { "required": ["to"], "properties": { "to": { "minItems": 1 } } },
+              "oidc": { "required": ["to"], "properties": { "to": { "minItems": 1 } } }
             }
           }
         }

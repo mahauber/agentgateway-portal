@@ -185,6 +185,7 @@ export interface Gateway {
   checked_at: string;
   base_url?: string | null;
   ancestors: Ancestor[];
+  warnings?: string[];
 }
 
 export type CallerKind = "person" | "agent" | "virtual_key" | "machine";

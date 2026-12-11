@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -285,28 +287,67 @@ func TestService_writesOutliveTheRequest(t *testing.T) {
 	}
 }
 
-func TestService_Rotate_undoAfterCancel(t *testing.T) {
+func TestService_Rotate_undo(t *testing.T) {
 	t.Parallel()
 
-	s, st, clk := stepService(t)
-	_, oldValue := createKey(t, s, "undo")
+	for _, failing := range []int{1, 2, 3} {
+		t.Run(fmt.Sprintf("generation %d fails", failing), func(t *testing.T) {
+			t.Parallel()
 
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
+			s, st, clk := stepService(t)
+			name := fmt.Sprintf("undo-%d", failing)
+			_, v1 := createKey(t, s, name)
+			values := []Value{v1}
 
-	st.arm(-1, cancel)
-	st.failUpdate = "vk-undo-1"
+			for _, overlap := range []time.Duration{7 * day, 14 * day} {
+				_, v, err := s.Rotate(t.Context(), "admin1", name, RotateInput{Overlap: overlap, Reason: "planned"})
+				if err != nil {
+					t.Fatal(err)
+				}
 
-	_, v, err := s.Rotate(ctx, "admin1", "undo", RotateInput{Overlap: 0, Reason: "leak"})
+				values = append(values, v)
+			}
 
-	st.disarm()
+			before, err := s.reload(t.Context(), name)
+			if err != nil {
+				t.Fatal(err)
+			}
 
-	if err == nil || errors.Is(err, context.Canceled) {
-		t.Fatalf("Rotate = %v, want the injected failure", err)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			st.arm(-1, cancel)
+			st.failUpdate = fmt.Sprintf("vk-%s-%d", name, failing)
+
+			_, v, err := s.Rotate(ctx, "admin1", name, RotateInput{Overlap: 0, Reason: "leak"})
+
+			st.disarm()
+
+			if err == nil || errors.Is(err, context.Canceled) {
+				t.Fatalf("Rotate = %v, want the injected failure", err)
+			}
+
+			after, err := s.reload(t.Context(), name)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			expect(t, "value", v.Reveal(), "")
+			expect(t, "generations", generationsOf(after), generationsOf(before))
+
+			for i, old := range values {
+				expect(t, fmt.Sprintf("generation %d works", i+1), works(t, s, clk, name, old), true)
+			}
+
+			revs := revisionsOf(t, s, name)
+			for _, r := range revs {
+				if r.Result == ResultPending {
+					t.Errorf("revision %d stayed pending", r.Number)
+				}
+			}
+
+			last := revs[len(revs)-1]
+			expect(t, "last revision", []any{last.Action, last.Result, strings.Contains(last.Message, "injected update failure")}, []any{ActionRotated, ResultFailed, true})
+		})
 	}
-
-	revs := revisionsOf(t, s, "undo")
-	last := revs[len(revs)-1]
-	expect(t, "last revision", []any{last.Action, last.Result}, []any{ActionRotated, ResultFailed})
-	expect(t, "value, secrets, old key", []any{v.Reveal(), len(secretsOf(t, s, "undo")), works(t, s, clk, "undo", oldValue)}, []any{"", 1, true})
 }
