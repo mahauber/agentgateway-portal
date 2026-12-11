@@ -34,11 +34,11 @@ FOCUS 1.5 or 1.4. One Go binary with an embedded Svelte 5 frontend.
 | `internal/journal/` | the journal, ported from the platform this portal was extracted from: OTLP/HTTP intake `Ingest` for `/v1/logs` with its `Limits`, the mapping of access log attributes (`DefaultMapping`), `Store` with the write statement, partitions, retention, migrations in `migrations/` and `usage.Source` (`Totals`, `Detail`), and the counters `Metrics` |
 | `internal/focus/` | FOCUS 1.4 and 1.5: the views `focus_v1_4` and `focus_v1_5` on `focus_token_charge` over `journal_daily` (migrations 004, 006 and 007 in `migrations/`), and the `Exporter` that streams a range of either as CSV or Parquet, `Options.MaxConcurrent` exports at once, and returns its first rows for the preview (`Preview`, `Record`); `testdata/` holds the golden view rows and CSV of each version |
 | `internal/costsapi/` | the admin-only routes `GET /api/v1/focus` (`version` 1.4 or 1.5, default 1.5), `GET /api/v1/focus/preview` (the same filters, the first `limit` rows as JSON) and `GET /api/v1/costs/summary`; `New(journal, exporter, metrics, log).Register(mux)` |
-| `hack/` | scripts behind mise tasks, hooks and workflows: `test-db.sh` runs a command against a throwaway Postgres container, `test-focus.sh` writes sample FOCUS exports of both versions and `focus-validate.ts` validates them, `test-offline.sh` runs the Go tests in a container without network, `fuzz.sh` runs every fuzz target, `licenses.sh` holds the licence allowlist and its exceptions, `ci-changes.sh` tells CI whether Go or frontend files changed, `security-diff.ts` compares the weekly scan with the previous one, `release-notes.sh` checks a version and prints its section of `CHANGELOG.md`, `test-e2e-real.sh` runs `test/e2e-real`, `test-kind.ts` runs the end-to-end test on kind, `validate-chart.sh` lints and validates the chart with the schemas `crd-schemas.ts` builds from `internal/gateway/testdata/crds` |
+| `hack/` | scripts behind mise tasks, hooks and workflows: `test-db.sh` runs a command against a throwaway Postgres container, `test-focus.sh` writes sample FOCUS exports of both versions and `focus-validate.ts` validates them, `test-offline.sh` runs the Go tests in a container without network, `fuzz.sh` runs every fuzz target, `licenses.sh` holds the licence allowlist and its exceptions, `ci-changes.sh` tells CI which classes of files changed (Go, frontend, chart) and whether the hooks may run on the changed files alone, `security-diff.ts` compares the weekly scan with the previous one, `release-notes.sh` checks a version and prints its section of `CHANGELOG.md`, `test-e2e-real.sh` runs `test/e2e-real`, `test-kind.ts` runs the end-to-end test on kind, `validate-chart.sh` lints and validates the chart with the schemas `crd-schemas.ts` builds from `internal/gateway/testdata/crds` |
 | `frontend/` | Svelte 5 + Vite + TypeScript; `npm run build` writes into `cmd/agentgateway-portal/dist`. `src/lib/api.ts` is the client of every `/api/v1` route with the types of `src/lib/types.ts`, `src/lib/router.svelte.ts` routes `/`, `/keys/:name`, `/audit` and `/costs` with the History API, `src/pages/` holds one component per screen, `src/components/` the dialogs and parts; `e2e/` the Playwright tests, with the API answered by `e2e/fixtures/api.ts` from the data in `e2e/fixtures/data.ts`; `e2e-real/` the Playwright tests against the real binary (`playwright.real.config.ts`); `scripts/shoot.ts` takes the screenshots named like the mock's, `scripts/screenshots.ts` those of `docs/images/` with the invented data of `e2e/fixtures/showcase.ts`, both through `scripts/preview.ts` |
 | `docs/` | `design.md`, `gateway.md` (the access log attributes the gateway exports for the journal, with their CEL expressions), the ADRs in `decisions/`, `compatibility.md` (what stays stable, semver rules) and `supported-versions.md` (agentgateway, Kubernetes, Gateway API, PostgreSQL and what tests them) |
 | `docs/images/` | the screenshots of the README, written by `mise run screenshots`; never edited by hand |
-| `.github/` | Dependabot, the workflows `ci.yml`, `test-kind.yml`, `fuzz.yml`, `security-scan-weekly.yml`, `scorecard.yml`, `release.yml` and `mise-upgrade.yml`, the pull request template and the issue forms; no CODEOWNERS |
+| `.github/` | Dependabot, the composite action `actions/go-cache`, the workflows `ci.yml`, `fuzz.yml`, `security-scan-weekly.yml`, `scorecard.yml`, `release.yml` and `mise-upgrade.yml`, the pull request template and the issue forms; no CODEOWNERS |
 
 ## Rules
 
@@ -81,7 +81,7 @@ FOCUS 1.5 or 1.4. One Go binary with an embedded Svelte 5 frontend.
 
 ## Checks
 
-Run before every commit; CI runs the same:
+Run before every commit; CI's weekly run does the same:
 
 ```bash
 mise run test
@@ -93,11 +93,17 @@ changes it), codespell (`.codespellrc`), markdownlint-cli2
 binary's Go dependencies on linux/amd64, `license-checker-rseidelsohn` for every package in
 `frontend/node_modules`), hadolint, actionlint (with shellcheck), biome for the frontend's
 TypeScript and JSON, `golangci-lint fmt` and `golangci-lint run`, `go mod tidy -diff`,
-`go test -race ./...`, `govulncheck ./...`, `svelte-check` and `vitest` for `frontend/`, and
+`go test -race ./...` (the Go hooks run on any change under `cmd/`, `internal/`, `test/` or to
+`go.mod`/`go.sum`, embedded files and `testdata/` included), `go test -race ./test/chart/...` when
+`charts/` or the CRDs change, `govulncheck ./...`, `svelte-check` and `vitest` for `frontend/`, and
 `hack/validate-chart.sh` for the chart (`helm lint --strict` and `kubeconform -strict` per
 `ci/*-values.yaml`; kubeconform fetches the Kubernetes schemas, so it needs network access). The
 frontend hooks and the npm licence check run `npm ci` when `node_modules` is older than
 `package-lock.json`.
+
+`mise run test:changed [<base>]` (default `origin/main`) runs the same hooks on the files changed
+since the merge base of `<base>` and `HEAD` only, as CI does for a pull request; files that are
+not committed and deleted files are not seen.
 
 The licence allowlist is Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, MIT, MPL-2.0, 0BSD,
 Unlicense and CC0-1.0. Anything else fails, unless the package is an approved exception in
@@ -187,16 +193,35 @@ access to PyPI and GitHub.
 
 | Workflow | When | Does | Permissions |
 |---|---|---|---|
-| `ci.yml` | pull requests, pushes to `main` | `test` (`mise run test`, plus betterleaks over the pull request's commits) always; `test-db`, `test-offline` when Go files changed, `test-e2e` when `frontend/` changed, as `hack/ci-changes.sh` decides; superseded runs on a branch are cancelled, runs on `main` never | `contents: read` |
-| `test-kind.yml` | pull requests that touch `charts/`, `internal/`, `cmd/`, `test/kind/`, the script or the workflow; Mondays | `mise run test:kind` for agentgateway 1.8.0 and 1.8.1 as a matrix; on failure uploads the logs as `kind-logs-<version>` | `contents: read` |
+| `ci.yml` | pull requests, pushes to `main`, Mondays, by hand | see below | `contents: read`; none in `ci-ok` |
 | `fuzz.yml` | nightly, by hand | `mise run test:fuzz 5m` with the corpus cached; on failure uploads `testdata/fuzz` and opens or comments on the one issue "Nightly fuzzing failed" | `contents: read`; `issues: write` only in the job `report` |
 | `security-scan-weekly.yml` | Mondays, by hand | builds the image, runs Trivy (image, and vulnerabilities and misconfigurations in the tree, with `.trivyignore.yaml`) and govulncheck, writes the findings that are new since the previous run's artifact to the step summary and fails when there is one; uploads SARIF to code scanning when the repository has it | `contents: read`, `actions: read`, `security-events: write` |
 | `scorecard.yml` | Mondays, pushes to `main`, by hand | OpenSSF Scorecard, results not published, SARIF to code scanning when available | read only, `security-events: write` |
 | `release.yml` | by hand on `main`, input `version` | see below | per job; `id-token: write` only in the jobs that sign |
 | `mise-upgrade.yml` | Mondays, by hand | `upgrade` runs `mise upgrade --bump` and `mise lock` without any token and hands `mise.toml` and `mise.lock` on as an artifact; `pull-request`, on a fresh runner, commits them and pushes and opens the pull request with a GitHub App token narrowed to `contents: write` and `pull-requests: write` | `contents: read` |
 
-`test` is the job name branch protection requires; keep it. Never run a workflow on GitHub, push
-or merge without the owner's word.
+`ci.yml` sorts the changed files with `hack/ci-changes.sh` (its usage text has the rules) into
+the classes `go`, `frontend` and `chart`:
+
+| Job | Pull request | Push to `main` | Mondays, by hand |
+|---|---|---|---|
+| `test` | `mise run test:changed` on the pull request's files, `mise run test` when `mise.toml`, `mise.lock`, the hook or spelling or Markdown configs, `ci.yml`, `.github/actions/` or `hack/ci-changes.sh` change or a file other than documentation is deleted; plus betterleaks over the pull request's commits | skipped | `mise run test` |
+| `test-db`, `test-offline` | when `go` | skipped | yes |
+| `test-e2e` | when `frontend` | skipped | yes |
+| `kind (agentgateway 1.8.0)`, `kind (agentgateway 1.8.1)` | when `go` or `chart`: `mise run test:kind`; on failure the logs as `kind-logs-<version>` | skipped | yes |
+| `cache` | skipped | fills the Go module and build cache, Playwright's browsers and mise's tools | skipped |
+| `ci-ok` | always: fails when a job it needs failed or was cancelled, passes when they passed or were skipped | always | always |
+
+Documentation alone (`*.md`, `docs/`) sets no class, so such a pull request runs only the hooks
+for those files and betterleaks. `chart` is set by `charts/` (the README template
+`README.md.gotmpl` too) and the scripts of the chart check and the kind test; `go` by everything
+else that is not documentation or `frontend/`. Superseded runs on a branch are cancelled, runs on
+`main` never. A push to `main` checks nothing; the pull request's run covers the merged tree
+because the ruleset `main` requires branches to be up to date. The caches are keyed on the Go version and `go.sum`, and on `frontend/package-lock.json`;
+pull requests restore those of `main` and save their own only when the key is missing.
+
+`ci-ok` is the one check the ruleset `main` requires; add a new job to its `needs`. Never run a
+workflow on GitHub, push or merge without the owner's word.
 
 To release a version:
 
@@ -481,6 +506,10 @@ package cannot be made private again.
   clusters use up the VM's `fs.inotify.max_user_instances` (128 by default; seen 2026-12-11 next
   to a two-node cluster). `colima ssh -- sudo sysctl -w fs.inotify.max_user_instances=512` raises
   it until the VM restarts.
+- On a miss of its own cache, `jdx/mise-action` builds the `go:` tools into the default module
+  cache `~/go/pkg/mod`, read-only; restoring a cache over it fails (`tar`: `Cannot open: File
+  exists`, a warning and a miss; seen 2026-12-11 in pull request #51). `.github/actions/go-cache`
+  therefore sets `GOMODCACHE` to `~/.cache/go-mod` for the rest of the job.
 - `mise run test:kind` passes its arguments only after `--`; without it mise says the task takes
   none.
 - The gateway checks a budget before the call with a cost of 0 and debits the call's cost after the
