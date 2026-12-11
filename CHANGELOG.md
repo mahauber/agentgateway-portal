@@ -14,6 +14,8 @@ without it.
 ### Added
 
 - The chart's `values.yaml` describes every key; its README lists them in a table from helm-docs.
+- `mise run test:kind -- --release <version>` runs the kind test against the published chart and
+  image of a release, verified with cosign first.
 
 ## [0.1.0] - 2026-12-11
 

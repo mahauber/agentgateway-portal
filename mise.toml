@@ -106,5 +106,6 @@ usage = 'arg "[fuzztime]" default="1m" help="time per target, a Go duration"'
 run = 'hack/fuzz.sh "${usage_fuzztime}"'
 
 [tasks."test:kind"]
-description = "Create the kind cluster agp-e2e with a kubeconfig of its own, install agentgateway (CRDs and controller), Postgres, Valkey with the rate limit service, the stub model upstream and test OpenID provider of test/kind and the portal from the chart with its gateway policy, check keys, budget, prices, revocation, journal and FOCUS export through the gateway, and delete the cluster: mise run test:kind -- [--agentgateway-version <1.8.0|1.8.1>] [--keep] [--logs <dir>]; needs Docker; not part of test"
+description = "Create the kind cluster agp-e2e with a kubeconfig of its own, install agentgateway (CRDs and controller), Postgres, Valkey with the rate limit service, the stub model upstream and test OpenID provider of test/kind and the portal from the chart with its gateway policy (the working tree, or with --release the published chart and image of that version, verified with cosign), check keys, budget, prices, revocation, journal and FOCUS export through the gateway, and delete the cluster: mise run test:kind -- [--agentgateway-version <1.8.0|1.8.1>] [--release <version>] [--keep] [--logs <dir>]; needs Docker; not part of test"
 run = "bun run hack/test-kind.ts"
+

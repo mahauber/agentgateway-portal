@@ -8,6 +8,7 @@ on:
       - cmd/**
       - test/kind/**
       - hack/test-kind.ts
+      - hack/kind.ts
       - .github/workflows/test-kind.yml
   schedule:
     - cron: "23 5 * * 1"

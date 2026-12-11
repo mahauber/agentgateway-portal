@@ -34,7 +34,7 @@ FOCUS 1.5 or 1.4. One Go binary with an embedded Svelte 5 frontend.
 | `internal/journal/` | the journal, ported from the platform this portal was extracted from: OTLP/HTTP intake `Ingest` for `/v1/logs` with its `Limits`, the mapping of access log attributes (`DefaultMapping`), `Store` with the write statement, partitions, retention, migrations in `migrations/` and `usage.Source` (`Totals`, `Detail`), and the counters `Metrics` |
 | `internal/focus/` | FOCUS 1.4 and 1.5: the views `focus_v1_4` and `focus_v1_5` on `focus_token_charge` over `journal_daily` (migrations 004, 006 and 007 in `migrations/`), and the `Exporter` that streams a range of either as CSV or Parquet, `Options.MaxConcurrent` exports at once, and returns its first rows for the preview (`Preview`, `Record`); `testdata/` holds the golden view rows and CSV of each version |
 | `internal/costsapi/` | the admin-only routes `GET /api/v1/focus` (`version` 1.4 or 1.5, default 1.5), `GET /api/v1/focus/preview` (the same filters, the first `limit` rows as JSON) and `GET /api/v1/costs/summary`; `New(journal, exporter, metrics, log).Register(mux)` |
-| `hack/` | scripts behind mise tasks, hooks and workflows: `test-db.sh` runs a command against a throwaway Postgres container, `test-focus.sh` writes sample FOCUS exports of both versions and `focus-validate.ts` validates them, `test-offline.sh` runs the Go tests in a container without network, `fuzz.sh` runs every fuzz target, `licenses.sh` holds the licence allowlist and its exceptions, `ci-changes.sh` tells CI whether Go or frontend files changed, `security-diff.ts` compares the weekly scan with the previous one, `release-notes.sh` checks a version and prints its section of `CHANGELOG.md`, `test-e2e-real.sh` runs `test/e2e-real`, `test-kind.ts` runs the end-to-end test on kind, `validate-chart.sh` lints and validates the chart with the schemas `crd-schemas.ts` builds from `internal/gateway/testdata/crds` |
+| `hack/` | scripts behind mise tasks, hooks and workflows: `test-db.sh` runs a command against a throwaway Postgres container, `test-focus.sh` writes sample FOCUS exports of both versions and `focus-validate.ts` validates them, `test-offline.sh` runs the Go tests in a container without network, `fuzz.sh` runs every fuzz target, `licenses.sh` holds the licence allowlist and its exceptions, `ci-changes.sh` tells CI whether Go or frontend files changed, `security-diff.ts` compares the weekly scan with the previous one, `release-notes.sh` checks a version and prints its section of `CHANGELOG.md`, `test-e2e-real.sh` runs `test/e2e-real`, `test-kind.ts` runs the end-to-end test on kind on `kind.ts` (the cluster, the stack, the portal from the working tree or a verified release, the API client), `validate-chart.sh` lints and validates the chart with the schemas `crd-schemas.ts` builds from `internal/gateway/testdata/crds` |
 | `frontend/` | Svelte 5 + Vite + TypeScript; `npm run build` writes into `cmd/agentgateway-portal/dist`. `src/lib/api.ts` is the client of every `/api/v1` route with the types of `src/lib/types.ts`, `src/lib/router.svelte.ts` routes `/`, `/keys/:name`, `/audit` and `/costs` with the History API, `src/pages/` holds one component per screen, `src/components/` the dialogs and parts; `e2e/` the Playwright tests, with the API answered by `e2e/fixtures/api.ts` from the data in `e2e/fixtures/data.ts`; `e2e-real/` the Playwright tests against the real binary (`playwright.real.config.ts`); `scripts/shoot.ts` takes the screenshots named like the mock's |
 | `docs/` | `design.md`, `gateway.md` (the access log attributes the gateway exports for the journal, with their CEL expressions), the ADRs in `decisions/`, `compatibility.md` (what stays stable, semver rules) and `supported-versions.md` (agentgateway, Kubernetes, Gateway API, PostgreSQL and what tests them) |
 | `.github/` | Dependabot, the workflows `ci.yml`, `test-kind.yml`, `fuzz.yml`, `security-scan-weekly.yml`, `scorecard.yml`, `release.yml` and `mise-upgrade.yml`, the pull request template and the issue forms; no CODEOWNERS |
@@ -139,16 +139,22 @@ reaches the network fails there. It needs Docker.
 `mise run test:fuzz [<time per target>]` (default `1m`) runs every `Fuzz*` target of the module one
 after the other; a failing input lands in `testdata/fuzz/<target>/` of its package.
 
-`mise run test:kind -- [--agentgateway-version 1.8.0|1.8.1] [--keep] [--logs <dir>]` is not part of
-it: `hack/test-kind.ts` creates the kind cluster `agp-e2e` (one node, Kubernetes 1.37.0, the node
-container capped at 6 GiB) with a kubeconfig file of its own under the system's temporary folder
-and passes it to every `kind`, `kubectl` and `helm` call; it never reads or changes another
-kubeconfig or cluster, and reuses `agp-e2e` when it exists. It installs the Gateway API v1.7.0 CRDs
-(checked against a SHA-256), agentgateway's CRD and controller charts from
-`oci://cr.agentgateway.dev/charts` with the controller and proxy images pinned by digest per
-version, and `test/kind/stack.yaml`; builds the portal image and the fixtures image of `test/kind`
+`mise run test:kind -- [--agentgateway-version 1.8.0|1.8.1] [--release <version>] [--keep]
+[--logs <dir>]` is not part of it: `hack/test-kind.ts` creates the kind cluster `agp-e2e` (one
+node, Kubernetes 1.37.0, the node container capped at 6 GiB) with a kubeconfig file of its own
+under the system's temporary folder and passes it to every `kind`, `kubectl` and `helm` call; it
+never reads or changes another kubeconfig or cluster, and reuses `agp-e2e` when it exists. It
+installs the Gateway API v1.7.0 CRDs (checked against a SHA-256), agentgateway's CRD and controller
+charts from `oci://cr.agentgateway.dev/charts` with the controller and proxy images pinned by digest
+per version, and `test/kind/stack.yaml`; builds the portal image and the fixtures image of `test/kind`
 from the working tree, loads them into kind, and installs the chart with its gateway policy and
-NetworkPolicy. Through port-forwards it signs in as admin1 with the code flow of the test provider,
+NetworkPolicy. With `--release <version>` it builds only the fixtures image and installs the
+published release instead, as `SECURITY.md` says to verify it: it downloads `SHA256SUMS`, its
+Sigstore bundle and the two digest files from the GitHub release, verifies `SHA256SUMS` with
+`cosign verify-blob` and the digest files against it, verifies image and chart by digest with
+`cosign verify` against the identity of `release.yml` on `main`, and installs the chart by digest
+from `oci://ghcr.io/mahauber/charts` with the image pinned by tag and digest, which the node pulls
+from GHCR. Through port-forwards it signs in as admin1 with the code flow of the test provider,
 issues keys through `/api/v1/keys` and checks through the gateway: a call with a new key (200), a
 model the key does not name (403), the old generation after a rotation with overlap 0 (403), the
 budget `limitOverride` (429 after the third call of €0.0098 on a budget of €0.02), the same
@@ -175,7 +181,7 @@ access to PyPI and GitHub.
 | Workflow | When | Does | Permissions |
 |---|---|---|---|
 | `ci.yml` | pull requests, pushes to `main` | `test` (`mise run test`, plus betterleaks over the pull request's commits) always; `test-db`, `test-offline` when Go files changed, `test-e2e` when `frontend/` changed, as `hack/ci-changes.sh` decides; superseded runs on a branch are cancelled, runs on `main` never | `contents: read` |
-| `test-kind.yml` | pull requests that touch `charts/`, `internal/`, `cmd/`, `test/kind/`, the script or the workflow; Mondays | `mise run test:kind` for agentgateway 1.8.0 and 1.8.1 as a matrix; on failure uploads the logs as `kind-logs-<version>` | `contents: read` |
+| `test-kind.yml` | pull requests that touch `charts/`, `internal/`, `cmd/`, `test/kind/`, `hack/test-kind.ts`, `hack/kind.ts` or the workflow; Mondays | `mise run test:kind` for agentgateway 1.8.0 and 1.8.1 as a matrix; on failure uploads the logs as `kind-logs-<version>` | `contents: read` |
 | `fuzz.yml` | nightly, by hand | `mise run test:fuzz 5m` with the corpus cached; on failure uploads `testdata/fuzz` and opens or comments on the one issue "Nightly fuzzing failed" | `contents: read`; `issues: write` only in the job `report` |
 | `security-scan-weekly.yml` | Mondays, by hand | builds the image, runs Trivy (image, and vulnerabilities and misconfigurations in the tree, with `.trivyignore.yaml`) and govulncheck, writes the findings that are new since the previous run's artifact to the step summary and fails when there is one; uploads SARIF to code scanning when the repository has it | `contents: read`, `actions: read`, `security-events: write` |
 | `scorecard.yml` | Mondays, pushes to `main`, by hand | OpenSSF Scorecard, results not published, SARIF to code scanning when available | read only, `security-events: write` |
