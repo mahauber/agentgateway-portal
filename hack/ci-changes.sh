@@ -5,10 +5,21 @@ usage() {
   cat >&2 <<USAGE
 usage: $(basename "$0") <base> [<head>]
 
-Prints go=true|false and frontend=true|false for the files changed between the merge base of
-<base> and <head> (default HEAD), in the format of \$GITHUB_OUTPUT. Documentation alone (*.md,
-docs/, LICENSE, issue templates, spelling and markdown configs) sets neither. A base that is
-empty, all zeros or not in the clone counts as everything changed.
+Prints go, frontend and chart (true|false) and hooks (all|changed) for the files changed between
+the merge base of <base> and <head> (default HEAD), in the format of \$GITHUB_OUTPUT.
+
+- Documentation alone (*.md, also under charts/, docs/, LICENSE, issue templates) sets nothing.
+- frontend/ sets frontend.
+- charts/, hack/validate-chart.sh, hack/crd-schemas.ts and hack/test-kind.ts set chart.
+- mise.toml, mise.lock, .github/workflows/ci.yml, .github/actions/ and this script set go,
+  frontend and chart, and hooks=all.
+- .pre-commit-config.yaml, .codespellrc and .markdownlint-cli2.yaml set hooks=all.
+- Any other file sets go.
+- A deleted file that is not documentation sets hooks=all, since the hooks see only files that
+  exist.
+
+hooks=changed means the hooks can run on the changed files alone. A base that is empty, all zeros
+or not in the clone counts as everything changed.
 USAGE
   exit "${1:-2}"
 }
@@ -19,27 +30,34 @@ main() {
     -*) usage ;;
   esac
 
-  local base="${1:-}" head="${2:-HEAD}" go=false frontend=false files file
+  local base="${1:-}" head="${2:-HEAD}" go=false frontend=false chart=false hooks=changed
+  local changes status file
   if [[ -z $base || $base =~ ^0+$ ]] || ! git rev-parse --quiet --verify "$base^{commit}" >/dev/null; then
-    printf 'go=true\nfrontend=true\n'
+    printf 'go=true\nfrontend=true\nchart=true\nhooks=all\n'
     return
   fi
 
-  files="$(git diff --name-only "$base...$head")"
-  while IFS= read -r file; do
+  changes="$(git diff --name-status --no-renames "$base...$head")"
+  while IFS=$'\t' read -r status file; do
     case "$file" in
-      "") ;;
-      *.md | docs/* | LICENSE | .github/ISSUE_TEMPLATE/* | .codespellrc | .markdownlint-cli2.yaml) ;;
+      "" | *.md | docs/* | LICENSE | .github/ISSUE_TEMPLATE/*) continue ;;
       frontend/*) frontend=true ;;
-      mise.toml | mise.lock | .github/workflows/ci.yml | hack/ci-changes.sh)
+      charts/* | hack/validate-chart.sh | hack/crd-schemas.ts | hack/test-kind.ts) chart=true ;;
+      mise.toml | mise.lock | .github/workflows/ci.yml | .github/actions/* | hack/ci-changes.sh)
         go=true
         frontend=true
+        chart=true
+        hooks=all
         ;;
+      .pre-commit-config.yaml | .codespellrc | .markdownlint-cli2.yaml) hooks=all ;;
       *) go=true ;;
     esac
-  done <<<"$files"
+    if [[ $status == D ]]; then
+      hooks=all
+    fi
+  done <<<"$changes"
 
-  printf 'go=%s\nfrontend=%s\n' "$go" "$frontend"
+  printf 'go=%s\nfrontend=%s\nchart=%s\nhooks=%s\n' "$go" "$frontend" "$chart" "$hooks"
 }
 
 main "$@"
