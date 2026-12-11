@@ -35,10 +35,16 @@ annotations:
     - kind: added
       description: The journal, which records every priced model call from agentgateway's OTLP access log with its cost per token direction
     - kind: added
-      description: FOCUS 1.5 and 1.4 export as CSV or Parquet
+      description: FOCUS 1.5 and 1.4 export as CSV or Parquet, with a preview of its first rows
     - kind: added
-      description: OpenID Connect sign-in for admins and bearer tokens for tools
+      description: OpenID Connect sign-in for admins that returns to the page it started from, and bearer tokens for tools
     - kind: added
       description: Optional AgentgatewayPolicies for one Gateway listener with key authentication, budgets and the access log to the portal
     - kind: added
       description: Example values for the chart's policies on a dedicated listener and for the portal alone
+    - kind: security
+      description: RBAC limited to the keys namespace and a ValidatingAdmissionPolicy that lets the portal write only its own key Secrets and revisions
+    - kind: security
+      description: The chart's key policy refuses calls to models without a price and cannot be widened by policies on the listener's HTTPRoutes
+    - kind: security
+      description: Limits on the size and concurrency of the OTLP intake and on concurrent FOCUS exports

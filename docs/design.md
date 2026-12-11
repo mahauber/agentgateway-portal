@@ -273,6 +273,16 @@ Sign-in routes beside the API: `GET /auth/login`, `GET /auth/callback`, `POST /a
 session ends with the provider's session or at `sessionMaxAge` (default 10h), whichever comes
 first, and is never extended.
 
+`GET /auth/login?return=<target>` names the page to come back to; when an API call answers 401,
+the UI sends the browser there with the page it was on (path and query, URL-encoded, left out on
+`/`). The login keeps the target with state, nonce and PKCE verifier in the flow cookie (ten
+minutes), and a successful `/auth/callback` answers 302 to it. A target passes only with at most
+1024 characters, the path `/`, `/audit`, `/costs` or `/keys/<name>` (`a-z`, `0-9` and `-`, 1 to
+63 characters), and an optional query of URL characters that parses as one: no fragment, scheme
+or host. Anything else, a missing `return` included, returns to `/`. A failed callback answers
+with an error and sends the browser nowhere. A new route of the UI returns to `/` until that
+pattern admits it.
+
 Response headers of the UI and API listener: `Content-Security-Policy: default-src 'self';
 form-action 'self' <provider>; frame-ancestors 'none'; base-uri 'none'`,
 `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin` (with `no-referrer`, browsers

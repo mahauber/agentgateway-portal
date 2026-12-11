@@ -38,16 +38,18 @@ the NetworkPolicy and the API server address `192.0.2.10/32` with those of the c
   descriptor, and the access log to `<fullname>-otlp` with every attribute of
   [docs/gateway.md](https://github.com/mahauber/agentgateway-portal/blob/main/docs/gateway.md).
 
-From the first release on, install from the registry with one of them as the start of your values:
+Install from the registry with one of them as the start of your values:
 
 ```bash
 helm install agentgateway-portal oci://ghcr.io/mahauber/charts/agentgateway-portal \
-  --version <version> -n agentgateway-portal -f values.yaml
+  --version 0.1.0 -n agentgateway-portal -f values.yaml
 ```
 
-Each release signs the chart keyless with cosign;
-[SECURITY.md](https://github.com/mahauber/agentgateway-portal/blob/main/SECURITY.md#helm-chart)
-says how to verify it.
+The chart runs the image `ghcr.io/mahauber/agentgateway-portal` of its own version (an empty
+`image.tag` takes the chart's `appVersion`). Each release signs the chart and the image keyless
+with cosign;
+[SECURITY.md](https://github.com/mahauber/agentgateway-portal/blob/main/SECURITY.md#verifying-a-release)
+says how to verify them.
 
 ## Services
 

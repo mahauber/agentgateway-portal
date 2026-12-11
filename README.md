@@ -39,12 +39,11 @@ To work on the code: [mise](https://mise.jdx.dev), which installs every tool in 
 
 ## Install
 
-There is no release yet. Until there is, build the image yourself (`docker build -t
-<registry>/agentgateway-portal:<tag> .`), push it, and install the chart from this repository
-with `image.repository` and `image.tag` set. From the first release on, the image is
-`ghcr.io/mahauber/agentgateway-portal:<version>` and the chart is
-`oci://ghcr.io/mahauber/charts/agentgateway-portal`, both signed; [SECURITY.md](SECURITY.md) says
-how to verify them.
+Each release publishes the image `ghcr.io/mahauber/agentgateway-portal:<version>` (linux/amd64
+and linux/arm64) and the chart `oci://ghcr.io/mahauber/charts/agentgateway-portal`, both signed
+with cosign; [SECURITY.md](SECURITY.md) says how to verify them. The chart runs the image of its
+own version unless `image.tag` or `image.digest` says otherwise. [CHANGELOG.md](CHANGELOG.md)
+lists what each release changes.
 
 ### Namespaces
 
@@ -140,10 +139,13 @@ another namespace and reference it through a ReferenceGrant (see the chart's
 4. Install the chart:
 
    ```bash
-   helm install agentgateway-portal charts/agentgateway-portal \
-     -n agentgateway-portal -f values.yaml \
-     --set image.repository=<registry>/agentgateway-portal --set image.tag=<tag>
+   helm install agentgateway-portal oci://ghcr.io/mahauber/charts/agentgateway-portal \
+     --version 0.1.0 -n agentgateway-portal -f values.yaml
    ```
+
+   To run an image you built yourself (`docker build -t <registry>/agentgateway-portal:<tag> .`),
+   install the chart from this repository (`charts/agentgateway-portal`) instead and set
+   `image.repository` and `image.tag`.
 
    The chart has no Ingress or HTTPRoute; publish the Service `agentgateway-portal` (the
    release name, port 8080) under `publicURL` with your own route. The portal refuses writes

@@ -13,8 +13,7 @@ not to be named.
 
 ## Supported versions
 
-Until the first release, only the newest commit on `main` receives fixes. After it, the newest
-release does.
+Only the newest release receives fixes.
 
 ## Verifying a release
 
@@ -24,7 +23,7 @@ GitHub Actions as the issuer, so a signature that verifies against both came fro
 this repository. Images and charts carry the version without the `v`.
 
 ```bash
-VERSION=1.0.0
+VERSION=0.1.0
 IDENTITY=https://github.com/mahauber/agentgateway-portal/.github/workflows/release.yml@refs/heads/main
 ISSUER=https://token.actions.githubusercontent.com
 ```

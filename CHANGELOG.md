@@ -11,7 +11,14 @@ without it.
 
 ## [Unreleased]
 
-Not yet released. Everything below is the first version of the portal.
+### Added
+
+- The chart's `values.yaml` describes every key; its README lists them in a table from helm-docs.
+
+## [0.1.0] - 2026-12-11
+
+The first release of the portal. The image is `ghcr.io/mahauber/agentgateway-portal:0.1.0`, the
+chart `oci://ghcr.io/mahauber/charts/agentgateway-portal` version 0.1.0.
 
 ### Added
 
@@ -27,7 +34,8 @@ Not yet released. Everything below is the first version of the portal.
   Revisions record the actor's subject and issuer beside the display name. Repeated refusals of
   the same action, key, actor and message within 24 hours are counted in one revision (`count`,
   `last_time`), and an actor gets at most 50 new refused revisions within 24 hours; refusals
-  beyond that are logged, not recorded.
+  beyond that are logged, not recorded. A write that has started finishes even when the client
+  goes away, and a rotation that fails restores the expiry of the older generations it shortened.
 - Key budgets in euro: no upper limit unless `keys.maxMonthlyBudget` is set; the new-key dialog
   suggests `keys.defaultMonthlyBudget` (default 500 EUR).
 - The gateway check: the status of the AgentgatewayPolicy on the configured listener, what it
@@ -68,7 +76,7 @@ Not yet released. Everything below is the first version of the portal.
 - `GET /api/v1/focus/preview`: the first rows of an export as JSON (`limit`, 10 by default, at
   most 100), keyed by FOCUS column, with the export's filters and `version`. It does not count
   against `FOCUS_MAX_CONCURRENT_EXPORTS` and never answers `busy`; the cost data screen's preview
-  reads it, so changing the filters there no longer competes with downloads.
+  reads it, so changing the filters there does not compete with downloads.
 - The frontend (Svelte 5): key list, key detail, new key, one-time key display, rotate and revoke
   dialogs, audit log and cost data screens, with a dark mode; a repeated refusal shows how often
   and when last; tested with Playwright against API
@@ -78,41 +86,46 @@ Not yet released. Everything below is the first version of the portal.
   server, Postgres and the identity provider goes only to the peers the values name (there is no
   default), a PodDisruptionBudget, an optional ServiceMonitor, a values schema, and optional
   AgentgatewayPolicies for key authentication, budgets and per-minute limits and the access log
-  export.
+  export; example values in `examples/` for the policies on a listener of their own and for the
+  portal alone, and Artifact Hub metadata.
 - Checks: spelling (codespell), Markdown (markdownlint-cli2) and a licence allowlist for Go and
   npm dependencies in `mise run test`; Go tests without network in a container
-  (`mise run test:offline`); nightly fuzzing; a weekly scan of the image, the tree and the Go code;
+  (`mise run test:offline`); an end-to-end test on kind with agentgateway 1.8.0 and 1.8.1 that
+  checks keys, budgets, prices, revocation, the journal and the FOCUS export through the gateway
+  (`mise run test:kind`); nightly fuzzing; a weekly scan of the image, the tree and the Go code;
   OpenSSF Scorecard.
 - The release workflow: a multi-arch image and the Helm chart on GHCR, signed with cosign
   (keyless), with SPDX SBOMs, build provenance and signed checksums; see `SECURITY.md`.
 - Documentation: the README with installation and configuration, the design, the gateway
   configuration, compatibility rules, supported versions, and an RFC process for contract changes
   and new subsystems.
-- The chart's `values.yaml` describes every key; its README lists them in a table from helm-docs.
 
 ### Security
 
 - The chart's Role in the keys namespace grants only list, create, update and delete on Secrets
   and ConfigMaps and get, create and update on Leases; its ClusterRole only lists
-  AgentgatewayModels, AgentgatewayPolicies and HTTPRoutes and gets AgentgatewayPolicies. `get`,
-  `watch` and `patch` on Secrets and ConfigMaps are gone.
+  AgentgatewayModels, AgentgatewayPolicies and HTTPRoutes and gets AgentgatewayPolicies; it has no
+  `get`, `watch` or `patch` on Secrets and ConfigMaps.
 - A ValidatingAdmissionPolicy in the chart (`admissionPolicy.enabled`, on by default) lets the
   portal's service account create, update and delete only `Opaque` Secrets named
   `vk-<name>-<generation>` with the label `app.kubernetes.io/managed-by: agentgateway-portal` and
   ConfigMaps named `vk-<name>.v<revision>`. It needs Kubernetes 1.30 or later.
+- A bearer token whose audience holds the portal's own client id is refused, and the configuration
+  refuses `OIDC_BEARER_AUDIENCE` equal to `OIDC_CLIENT_ID`, so the portal's ID token never works
+  as a bearer.
 - The OTLP intake refuses bodies above 4 MiB, compressed or decoded (`OTLP_MAX_BODY_MIB`), more than
   2048 log records per request (`OTLP_MAX_RECORDS`) and more than 128 protobuf messages per allowed
   record, counted before the body is unmarshalled, with 413; beyond 4 requests at once per pod
   (`OTLP_MAX_CONCURRENT_REQUESTS`) it answers 503. A gzip bomb of 64 KiB that decodes to 63 MiB of
-  empty records no longer allocates gigabytes. The chart sets them under `journal.intake`.
+  empty records does not allocate gigabytes. The chart sets them under `journal.intake`.
 - The FOCUS export runs at most 2 exports at once per pod (`FOCUS_MAX_CONCURRENT_EXPORTS`, chart
   value `focus.maxConcurrentExports`) and answers 429 with the code `busy` beyond that, so slow
   downloads cannot take every database connection.
 - The chart's optional gateway policy refuses a virtual-key call to a model that has no price in
-  the gateway's price catalog with 403 and the error `model_not_priced`, so such calls no longer
+  the gateway's price catalog with 403 and the error `model_not_priced`, so such calls do not
   spend without a budget debit and without a journal row. A model meant to be free needs a
   catalog entry with the price 0. Streamed calls are not refused (see the chart's README).
 - The chart's key policy is authoritative for its listener (`strategy.inheritance: Override`) and its
-  models and expiry rule is a `Require` rule, so a policy on an HTTPRoute of that listener can no
-  longer widen the models, expiry or budget of a key. A route policy that set the key check,
-  authorization, transformation or rate limit there no longer takes effect.
+  models and expiry rule is a `Require` rule, so a policy on an HTTPRoute of that listener cannot
+  widen the models, expiry or budget of a key. A route policy that set the key check,
+  authorization, transformation or rate limit there does not take effect.
