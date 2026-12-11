@@ -489,6 +489,10 @@ package cannot be made private again.
   clusters use up the VM's `fs.inotify.max_user_instances` (128 by default; seen 2026-12-11 next
   to a two-node cluster). `colima ssh -- sudo sysctl -w fs.inotify.max_user_instances=512` raises
   it until the VM restarts.
+- On a miss of its own cache, `jdx/mise-action` builds the `go:` tools into the default module
+  cache `~/go/pkg/mod`, read-only; restoring a cache over it fails (`tar`: `Cannot open: File
+  exists`, a warning and a miss; seen 2026-12-11 in pull request #51). `.github/actions/go-cache`
+  therefore sets `GOMODCACHE` to `~/.cache/go-mod` for the rest of the job.
 - `mise run test:kind` passes its arguments only after `--`; without it mise says the task takes
   none.
 - The gateway checks a budget before the call with a cost of 0 and debits the call's cost after the

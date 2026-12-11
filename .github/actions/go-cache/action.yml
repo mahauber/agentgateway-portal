@@ -1,5 +1,5 @@
 name: go-cache
-description: Restores the Go module and build cache of the Go version that mise installs, keyed on go.sum, and with save saves it at the end of a successful job when the key was missing; needs mise and the checkout
+description: Points GOMODCACHE at a folder of its own for the rest of the job, restores it and the Go build cache of the Go version that mise installs, keyed on go.sum, and with save saves both at the end of a successful job when the key was missing; needs mise and the checkout
 inputs:
   save:
     description: true to save the cache at the end of the job when the key was missing, false to restore only
@@ -14,9 +14,11 @@ runs:
     - id: go
       shell: bash
       run: |
+        modcache="${HOME}/.cache/go-mod"
+        echo "GOMODCACHE=${modcache}" >>"$GITHUB_ENV"
         {
           echo "version=$(mise exec -- go env GOVERSION)"
-          echo "modcache=$(mise exec -- go env GOMODCACHE)"
+          echo "modcache=${modcache}"
           echo "cache=$(mise exec -- go env GOCACHE)"
         } >>"$GITHUB_OUTPUT"
     - id: save
