@@ -17,6 +17,13 @@ without it.
 - The README shows screenshots of every screen with invented data, the chart's README one of them;
   `mise run screenshots` renders them again.
 
+### Changed
+
+- The released chart runs the image of its own release by digest: the release workflow sets
+  `image.digest` to the digest of the image it built and signed in the same run (the release
+  asset `image-digest.txt`) and names `<image>:<version>@<digest>` in `artifacthub.io/images`. To
+  run another tag, set `image.digest` to that image's digest or to `""`.
+
 ## [0.1.0] - 2026-12-11
 
 The first release of the portal. The image is `ghcr.io/mahauber/agentgateway-portal:0.1.0`, the

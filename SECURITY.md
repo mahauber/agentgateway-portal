@@ -60,6 +60,17 @@ cosign verify --certificate-identity "$IDENTITY" --certificate-oidc-issuer "$ISS
 helm pull oci://ghcr.io/mahauber/charts/agentgateway-portal --version "$VERSION"
 ```
 
+From the release after 0.1.0 on, the chart's default image is the image of the same release: the
+release workflow sets `image.digest` in the packaged chart's values to the digest in
+`image-digest.txt` and names `ghcr.io/mahauber/agentgateway-portal:<version>@<digest>` in its
+annotation `artifacthub.io/images`. The image checks above therefore cover what the chart runs
+unless `image.digest` is overridden. Compare the two on the chart you verified:
+
+```bash
+test "$(helm show values "oci://$CHART" | sed -n 's/^  digest: //p')" = "${IMAGE#*@}" &&
+  echo "the chart's default image is $IMAGE"
+```
+
 ### Release assets
 
 `SHA256SUMS` lists every other asset of the release; `SHA256SUMS.sigstore.json` is its Sigstore

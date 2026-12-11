@@ -45,9 +45,17 @@ helm install agentgateway-portal oci://ghcr.io/mahauber/charts/agentgateway-port
   --version 0.1.0 -n agentgateway-portal -f values.yaml
 ```
 
-The chart runs the image `ghcr.io/mahauber/agentgateway-portal` of its own version (an empty
-`image.tag` takes the chart's `appVersion`). Each release signs the chart and the image keyless
-with cosign;
+The chart runs the image `ghcr.io/mahauber/agentgateway-portal` of its own version, pinned by
+digest. The release workflow builds the image and packages the chart in one run: it sets
+`image.digest` of the published chart to the index digest of the image it built, scanned and
+signed in that run, the digest in the release asset `image-digest.txt`, and names that image as
+`ghcr.io/mahauber/agentgateway-portal:<version>@<digest>` in the annotation
+`artifacthub.io/images`. The `values.yaml` in the repository leaves `image.digest` empty. The
+Deployment names the image as `<repository>:<tag>@<digest>`, and containerd pulls such a
+reference by its digest alone (`ParseDockerRef` in `internal/cri/server/images/image_pull.go` of
+containerd v2.4.3, read, not tried), whatever the tag says. To run another tag, set
+`image.digest` to that image's digest, or to `""` to pull by tag alone (an empty `image.tag` takes
+the chart's `appVersion`). Each release signs the chart and the image keyless with cosign;
 [SECURITY.md](https://github.com/mahauber/agentgateway-portal/blob/main/SECURITY.md#verifying-a-release)
 says how to verify them.
 
@@ -257,7 +265,7 @@ while it is disabled.
 | image | object | see below | The portal's image, pinned by tag and digest. |
 | image.repository | string | `"ghcr.io/mahauber/agentgateway-portal"` | Image repository. |
 | image.tag | string | the chart's `appVersion` | Image tag; empty takes the chart's `appVersion`. |
-| image.digest | string | `""` | Image digest (`sha256:` and 64 hex digits), appended to the tag to run exactly that image; empty pulls by tag alone. |
+| image.digest | string | the digest of the release's image; empty in the repository | Image digest (`sha256:` and 64 hex digits), appended to the tag to run exactly that image; empty pulls by tag alone. A released chart sets it to the digest of the image signed in the same release; to run another tag, set it to that image's digest or to empty. |
 | image.pullPolicy | string | `"IfNotPresent"` | Image pull policy: `Always`, `IfNotPresent` or `Never`. |
 | imagePullSecrets | list | `[]` | Pull secrets of the pod, as `name` references to Secrets in the release namespace. |
 | publicURL | string | `""` | Origin under which browsers reach the portal (`PORTAL_URL`), scheme and host without a path. Required. Writes must come from it; cookies are Secure when it is https. |
