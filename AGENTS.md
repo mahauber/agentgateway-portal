@@ -23,7 +23,7 @@ FOCUS 1.5 or 1.4. One Go binary with an embedded Svelte 5 frontend.
 | `internal/redact/` | the `slog` `ReplaceAttr` that masks key values (`vk-` + 43 base64url characters) anywhere and the values of `Authorization`, `Cookie` and `Set-Cookie` |
 | `internal/server/` | the handler of `:8080` (middleware, `/api/v1/me`, the SPA), of `:4318` (`/v1/logs`) and of `:9090` (`/metrics`, `/healthz`, `/readyz`), the HTTP metrics and `Serve` with graceful shutdown |
 | `test/e2e-real/` | the driver of `mise run test:e2e-real`: envtest, the test provider, the binary, the seeded journal and Playwright; not in the image |
-| `test/kind/` | the fixtures of `mise run test:kind`: `main.go`, the stub model upstream (fixed usage, never a real model) and the provider of `internal/oidctest` under the in-cluster issuer URL, built with its own `Dockerfile`; `cluster.yaml` (one node), `stack.yaml` (namespaces, Postgres, Valkey, the rate limit service, the price catalog, the Gateway and its models) and `portal-values.yaml`, with `${…}` filled in by the script; not in the image |
+| `test/kind/` | the fixtures of `mise run test:kind`: `main.go`, the stub model upstream (fixed usage, never a real model) and the provider of `internal/oidctest` under the in-cluster issuer URL, built with its own `Dockerfile`; `cluster.yaml` (one node), `stack.yaml` (namespaces, Postgres, Valkey, the rate limit service, the price catalog, the Gateway and its models, and the HTTPRoute `widening` with a route policy that tries to widen the key policy) and `portal-values.yaml`, with `${…}` filled in by the script; not in the image |
 | `charts/agentgateway-portal/` | the Helm chart; `ci/*-values.yaml` are the values the chart check renders; `README.md` describes the optional AgentgatewayPolicies and what they own |
 | `internal/` | the packages of the binary, one per component of the design; `identity` (the signed-in actor), `money` (euro as units of €0.00001) and `usage` (what the journal reports per caller) are shared by the others |
 | `internal/keys/` | virtual keys as labelled Secrets `vk-<name>-<generation>` and their revision ConfigMaps `vk-<name>.v<N>` (ADR-001): validation, create, edit, rotate, revoke, status, and the leader-elected `Cleaner` that marks expiry, removes long-expired generations and trims revisions |
@@ -147,7 +147,8 @@ from the working tree, loads them into kind, and installs the chart with its gat
 NetworkPolicy. Through port-forwards it signs in as admin1 with the code flow of the test provider,
 issues keys through `/api/v1/keys` and checks through the gateway: a call with a new key (200), a
 model the key does not name (403), the old generation after a rotation with overlap 0 (403), the
-budget `limitOverride` (429 after the third call of €0.0098 on a budget of €0.02), a model
+budget `limitOverride` (429 after the third call of €0.0098 on a budget of €0.02), the same
+expired, disallowed and over-budget keys through the HTTPRoute `widening` (403, 403, 429), a model
 without a price (403 `model_not_priced`, no journal row) and one with the price 0 (200, a journal
 row of 0 €), the journal row of a call with its cost per direction (read with `psql` in the
 Postgres pod), the FOCUS 1.5 export rows of that key, and a revoked key (401 within 10
@@ -416,3 +417,9 @@ package cannot be made private again.
   working (read at v1.8.1, not tried). The decision is computed once into the response metadata
   `agentgatewayPortalUnpriced`: the `set` entries run in order, and after `:status` is 403 a second
   `response.code < 300` would be false.
+- The chart's key policy needs both `strategy.inheritance: Override` and the action `Require`. A
+  traffic policy on an HTTPRoute of the listener with an Allow rule `true` and a global rate limit
+  of its own let expired, disallowed and over-budget keys through without them; `Require` alone
+  stopped the first two, not the budget (tried on kind with 1.8.1, the HTTPRoute `widening` of
+  `test/kind/stack.yaml`). Inheritance is valid on traffic-only policies; the access log policy is
+  a frontend policy and cannot carry it.

@@ -20,6 +20,8 @@ metadata:
 spec:
   targetRefs:
     - {{ toYaml $target | nindent 6 | trim }}
+  strategy:
+    inheritance: Override
   traffic:
     apiKeyAuthentication:
       mode: {{ $p.apiKeyMode }}
@@ -27,7 +29,7 @@ spec:
         matchLabels:
           {{ $sel.key }}: {{ $sel.value | quote }}
     authorization:
-      action: Allow
+      action: Require
       policy:
         matchExpressions:
           - '("*" in apiKey.models || llm.requestModel in apiKey.models) && request.startTime < timestamp(apiKey.expires)'

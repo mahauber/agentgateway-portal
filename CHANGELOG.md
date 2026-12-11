@@ -75,3 +75,7 @@ Not yet released. Everything below is the first version of the portal.
   the gateway's price catalog with 403 and the error `model_not_priced`, so such calls no longer
   spend without a budget debit and without a journal row. A model meant to be free needs a
   catalog entry with the price 0. Streamed calls are not refused (see the chart's README).
+- The chart's key policy is authoritative for its listener (`strategy.inheritance: Override`) and its
+  models and expiry rule is a `Require` rule, so a policy on an HTTPRoute of that listener can no
+  longer widen the models, expiry or budget of a key. A route policy that set the key check,
+  authorization, transformation or rate limit there no longer takes effect.

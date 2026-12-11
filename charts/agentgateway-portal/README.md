@@ -44,7 +44,7 @@ Off by default. When on, the chart renders two AgentgatewayPolicies in the keys 
 target `gateway.name`, listener `gateway.listener`:
 
 - `<gateway.policyName>`: `apiKeyAuthentication` with the key selector (mode
-  `gatewayPolicy.apiKeyMode`, default `Strict`), the authorization rule
+  `gatewayPolicy.apiKeyMode`, default `Strict`), the authorization rule with the action `Require`
   `("*" in apiKey.models || llm.requestModel in apiKey.models) && request.startTime < timestamp(apiKey.expires)`,
   and a global rate limit with the descriptor `virtual_key = apiKey.name`, unit `Tokens`, cost
   `int(math.round(llm.cost.total * <keys.unitsPerEuro>.0))` and the `limitOverride`
@@ -71,6 +71,14 @@ Rules that come with them:
   listener that sets one of them replaces or is replaced by this one. Put every rate limit,
   transformation and access log attribute of that listener here, or leave the template off and
   add the snippets to your own policies.
+- The key policy sets `strategy.inheritance: Override`, so a traffic policy on an HTTPRoute of the
+  listener cannot replace the fields it sets (key check, authorization, transformation, rate
+  limit), and its rule is a `Require` rule, which must hold whatever `Allow` rules other policies
+  add. Tried on kind with 1.8.1: a route policy with the Allow rule `true` and a global rate limit
+  of its own let an expired generation, a model the key does not name and a key over its budget
+  through without both settings (200 each); `Require` alone refused the first two (403) but not
+  the third; with both, the budget held as well (429). The access log policy is a frontend policy,
+  which targets only a Gateway and takes no inheritance strategy; routes cannot change it.
 - `accessLog.otlp.attributes` stays unset: once set, it replaces the attributes for the export.
 - The refusal of models without a price runs on the response: agentgateway 1.8 looks the model
   up in the price catalog only after the upstream answered (`LLMContext::from_llm_info` in

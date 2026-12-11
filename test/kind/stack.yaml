@@ -416,6 +416,8 @@ spec:
         kinds:
           - group: agentgateway.dev
             kind: AgentgatewayModel
+          - group: gateway.networking.k8s.io
+            kind: HTTPRoute
 ---
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayModel
@@ -484,3 +486,73 @@ spec:
     formats:
       - type: Completions
   baseURL: http://fixtures.agp-fixtures.svc.cluster.local:8081/v1
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayBackend
+metadata:
+  name: stub
+  namespace: ai-gateway
+spec:
+  ai:
+    provider:
+      host: fixtures.agp-fixtures.svc.cluster.local
+      port: 8081
+      custom:
+        formats:
+          - type: Completions
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: widening
+  namespace: ai-gateway
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: agentgateway
+      sectionName: direct
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /widening/v1
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /v1
+      backendRefs:
+        - group: agentgateway.dev
+          kind: AgentgatewayBackend
+          name: stub
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: widening
+  namespace: ai-gateway
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: widening
+  traffic:
+    authorization:
+      action: Allow
+      policy:
+        matchExpressions:
+          - "true"
+    rateLimit:
+      global:
+        backendRef:
+          kind: Service
+          name: ratelimit
+          port: 8081
+        domain: agentgateway-portal
+        descriptors:
+          - entries:
+              - name: route
+                expression: '"widening"'
+            unit: Requests

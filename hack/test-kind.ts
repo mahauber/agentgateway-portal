@@ -377,8 +377,13 @@ class Portal {
   }
 }
 
-async function chat(gateway: string, key: string, model: string): Promise<{ status: number; text: string }> {
-  const response = await fetch(`${gateway}/v1/chat/completions`, {
+async function chat(
+  gateway: string,
+  key: string,
+  model: string,
+  prefix = "",
+): Promise<{ status: number; text: string }> {
+  const response = await fetch(`${gateway}${prefix}/v1/chat/completions`, {
     method: "POST",
     headers: { authorization: `Bearer ${key}`, "content-type": "application/json", "user-agent": "kind-e2e/1" },
     body: JSON.stringify({ model, messages: [{ role: "user", content: "hello" }] }),
@@ -504,6 +509,8 @@ async function checks(portal: Portal, gateway: string) {
   const budget = `e2e-${run}-budget`;
   const price = `e2e-${run}-price`;
   let mainCalls = 0;
+  let expiredKey = "";
+  let budgetKey = "";
 
   await portal.signIn("admin1");
   const mainKey = await portal.createKey(main, ["stub-priced"], "1");
@@ -525,6 +532,7 @@ async function checks(portal: Portal, gateway: string) {
 
   await check("expired key generation is refused", async () => {
     const oldKey = await portal.createKey(expiry, ["stub-priced"], "1");
+    expiredKey = oldKey;
     const first = await until(
       () => chat(gateway, oldKey, "stub-priced"),
       (s) => s === 200,
@@ -552,6 +560,7 @@ async function checks(portal: Portal, gateway: string) {
 
   await check("budget limitOverride answers 429 after the limit", async () => {
     const key = await portal.createKey(budget, ["stub-priced"], BUDGET);
+    budgetKey = key;
     const allowed = Number((units(BUDGET) + units(PRICED.total) - 1n) / units(PRICED.total));
     const first = await until(
       () => chat(gateway, key, "stub-priced"),
@@ -569,6 +578,22 @@ async function checks(portal: Portal, gateway: string) {
     return [
       ok,
       `budget €${BUDGET} at €${PRICED.total} per call: ${passed} calls with 200, then HTTP ${statuses.at(-1)} (statuses ${statuses.join(",")})`,
+    ];
+  });
+
+  await check("route policy that allows everything cannot widen the key policy", async () => {
+    const control = await until(
+      () => chat(gateway, mainKey, "stub-priced", "/widening"),
+      (s) => s === 200,
+      60,
+    );
+    if (control.status === 200) mainCalls++;
+    const expired = await chat(gateway, expiredKey, "stub-priced", "/widening");
+    const other = await chat(gateway, mainKey, "stub-other", "/widening");
+    const over = await chat(gateway, budgetKey, "stub-priced", "/widening");
+    return [
+      control.status === 200 && expired.status === 403 && other.status === 403 && over.status === 429,
+      `through the HTTPRoute with an Allow-all rule and a rate limit of its own: allowed model HTTP ${control.status}, expired generation HTTP ${expired.status}, model the key does not name HTTP ${other.status}, key over budget HTTP ${over.status}`,
     ];
   });
 
@@ -628,7 +653,9 @@ async function checks(portal: Portal, gateway: string) {
     const day = (offset: number) => new Date(Date.now() + offset * 86400_000).toISOString().slice(0, 10);
     const res = await portal.call("GET", `/focus?from=${day(-1)}&to=${day(1)}&format=csv&version=1.5`);
     if (res.status !== 200) return [false, `GET /focus: HTTP ${res.status} ${res.text.slice(0, 200)}`];
-    const rows = parseCSV(res.text).filter((r) => r.PrincipalId === `virtual_key:${main}`);
+    const rows = parseCSV(res.text).filter(
+      (r) => r.PrincipalId === `virtual_key:${main}` && r.SkuId.startsWith("stub-priced/"),
+    );
     const want: Record<string, [string, number, string, string | undefined]> = {
       "stub-priced/input": [PRICED.input, TOKENS.input - TOKENS.cacheRead - TOKENS.cacheWrite, "Input", "Uncached"],
       "stub-priced/output": [PRICED.output, TOKENS.output, "Output", undefined],
