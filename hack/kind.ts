@@ -44,11 +44,11 @@ export function render(text: string, vars: Record<string, string>): string {
   });
 }
 
-export function freePort(): Promise<number> {
+export function freePort(port = 0): Promise<number> {
   return new Promise((done, fail) => {
     const server = createServer();
     server.once("error", fail);
-    server.listen(0, "127.0.0.1", () => {
+    server.listen(port, "127.0.0.1", () => {
       const address = server.address();
       server.close(() => done(typeof address === "object" && address ? address.port : 0));
     });
@@ -139,7 +139,12 @@ export class Portal {
     }
   }
 
-  async call(method: string, path: string, body?: unknown): Promise<{ status: number; text: string }> {
+  async call(
+    method: string,
+    path: string,
+    body?: unknown,
+    headers: Record<string, string> = {},
+  ): Promise<{ status: number; text: string }> {
     const response = await fetch(`${this.base}/api/v1${path}`, {
       method,
       headers: {
@@ -147,6 +152,7 @@ export class Portal {
         origin: this.base,
         "x-portal-request": "1",
         "content-type": "application/json",
+        ...headers,
       },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
@@ -368,7 +374,12 @@ export class Kind {
     await this.kubectl("apply", "--server-side", "--force-conflicts", "-f", file);
   }
 
-  async installStack(version: string, fixturesImage: string, issuerURL: string) {
+  async installStack(
+    version: string,
+    fixturesImage: string,
+    issuerURL: string,
+    extra?: { path: string; vars: Record<string, string> },
+  ) {
     const digests = VERSIONS[version];
     this.say("installing the Gateway API CRDs and agentgateway's CRDs");
     await this.gatewayAPI();
@@ -392,6 +403,10 @@ export class Kind {
       PROXY_TAG: `v${version}`,
       PROXY_DIGEST: digests.proxy,
     });
+    if (extra) {
+      this.say(`applying ${extra.path}`);
+      await this.applyTemplate(extra.path, extra.vars);
+    }
 
     this.say(`installing the agentgateway controller ${version}`);
     await this.helm(
@@ -442,7 +457,7 @@ export class Kind {
     );
   }
 
-  async installPortal(source: PortalSource, publicURL: string, issuerURL: string) {
+  async installPortal(source: PortalSource, publicURL: string, issuerURL: string, sets: string[] = []) {
     this.say(`installing the portal from ${source.describe}`);
     await writeFile(join(this.work, "database-url"), DATABASE_URL);
     await writeFile(join(this.work, "client-secret"), await clientSecret());
@@ -496,7 +511,7 @@ export class Kind {
       "agentgateway-portal",
       "--values",
       values,
-      ...source.sets.flatMap((set) => ["--set-string", set]),
+      ...[...source.sets, ...sets].flatMap((set) => ["--set-string", set]),
       "--wait",
       "--timeout",
       "5m",
