@@ -1,0 +1,74 @@
+name: RFC
+description: Propose a larger change and get it decided before code is written.
+labels: [rfc, pending-decision]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        An RFC is needed for a change to a contract of [docs/compatibility.md](https://github.com/mahauber/agentgateway-portal/blob/main/docs/compatibility.md) (key Secrets, revision ConfigMaps, `/api/v1`, FOCUS views, journal migrations, Helm values, configuration) and for a new subsystem, such as self-service for keys, an OpenCost plugin or ListenerSet support. Smaller changes use the bug report, bad error message or feature request forms.
+
+        The RFC starts with the labels `rfc` and `pending-decision`. Discuss it in the comments and edit it as it changes. The owner then replaces `pending-decision` with `accepted`, or with `rejected` and the reason. Implementation starts only after `accepted`; the implementing pull request says `Closes #<RFC number>` and adds an ADR in `docs/decisions/` that records the decision and links this RFC.
+
+        Never paste a key value, a token, a session cookie or a client secret. Report vulnerabilities privately as described in SECURITY.md.
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: The change in a few sentences, and the contracts of docs/compatibility.md it touches.
+    validations:
+      required: true
+  - type: textarea
+    id: motivation
+    attributes:
+      label: Motivation
+      description: The problem, shown with a concrete example that fails or cannot be done today (the API call, the Helm values, the AgentgatewayPolicy or the screen), what happens and what should happen. Say who runs into it.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: What the change looks like to the people who use it, as concrete as you can make it, such as an API call with request and response, Helm values, a key Secret or a screen. Show how it solves the example in Motivation.
+    validations:
+      required: true
+  - type: textarea
+    id: technical-details
+    attributes:
+      label: Technical Details
+      description: The packages under internal/, the frontend parts, the chart, the journal migrations or FOCUS views it changes, and how. What it needs from agentgateway, Kubernetes or PostgreSQL, with the version that offers it.
+  - type: textarea
+    id: press-release
+    attributes:
+      label: Press Release
+      description: A short announcement of the release that ships it, written for an operator of the portal. What can they do that they could not before?
+  - type: textarea
+    id: drawbacks
+    attributes:
+      label: Drawbacks
+      description: What it costs, such as complexity, a new dependency, new permissions in the cluster, more to operate or more to keep stable.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives
+      description: Other ways to reach the goal, including doing nothing and doing it in agentgateway itself, and why the proposal is better.
+  - type: textarea
+    id: migration-strategy
+    attributes:
+      label: Migration Strategy
+      description: How an existing installation moves to the change, per contract of docs/compatibility.md. Is it backwards compatible, is a downgrade still safe, is the release major, minor or patch, and what is deprecated until when? Write "none" when no contract changes.
+  - type: textarea
+    id: unresolved-questions
+    attributes:
+      label: Unresolved Questions
+      description: What is still open, what you are unsure about, and where you want feedback most.
+  - type: textarea
+    id: references
+    attributes:
+      label: References
+      description: Related issues, RFCs, ADRs, agentgateway issues and docs, and specifications such as FOCUS.
+  - type: input
+    id: poc-pull-request
+    attributes:
+      label: Proof of Concept Pull Request
+      description: A draft pull request that shows the proposal, if there is one.
+      placeholder: "#123"
