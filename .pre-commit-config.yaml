@@ -48,31 +48,37 @@ repos:
         name: golangci-lint fmt
         language: system
         entry: golangci-lint fmt ./...
-        files: (\.go|^\.golangci\.yml)$
+        files: ^(cmd/|internal/|test/|go\.(mod|sum)$|\.golangci\.yml$)
         pass_filenames: false
       - id: golangci-lint
         name: golangci-lint run
         language: system
         entry: golangci-lint run ./...
-        files: (\.go|^go\.(mod|sum)|^\.golangci\.yml)$
+        files: ^(cmd/|internal/|test/|go\.(mod|sum)$|\.golangci\.yml$)
         pass_filenames: false
       - id: go-mod-tidy
         name: go mod tidy
         language: system
         entry: go mod tidy -diff
-        files: (\.go|^go\.(mod|sum))$
+        files: ^(cmd/|internal/|test/|go\.(mod|sum)$)
         pass_filenames: false
       - id: go-test
         name: go test
         language: system
         entry: bash -c 'assets="$(setup-envtest use -p path 1.37.0)" && KUBEBUILDER_ASSETS="$assets" exec go test -race ./...'
-        files: (\.go|^go\.(mod|sum)|^cmd/agentgateway-portal/dist/|/testdata/)
+        files: ^(cmd/|internal/|test/|go\.(mod|sum)$)
+        pass_filenames: false
+      - id: chart-test
+        name: go test chart
+        language: system
+        entry: bash -c 'assets="$(setup-envtest use -p path 1.37.0)" && KUBEBUILDER_ASSETS="$assets" exec go test -race ./test/chart/...'
+        files: ^(charts/|internal/gateway/testdata/crds/)
         pass_filenames: false
       - id: govulncheck
         name: govulncheck
         language: system
         entry: govulncheck ./...
-        files: (\.go|^go\.(mod|sum))$
+        files: ^(cmd/|internal/|test/|go\.(mod|sum)$)
         pass_filenames: false
       - id: svelte-check
         name: svelte-check frontend
