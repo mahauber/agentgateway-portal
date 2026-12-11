@@ -167,8 +167,9 @@ func TestGetKey(t *testing.T) {
 			TokensIn   int    `json:"tokens_in"`
 			LastClient string `json:"last_client"`
 			ByModel    []struct {
-				Model string `json:"model"`
-				Cost  string `json:"cost"`
+				Model         string `json:"model"`
+				Cost          string `json:"cost"`
+				UnpricedCalls int    `json:"unpriced_calls"`
 			} `json:"by_model"`
 		} `json:"usage"`
 		Revisions []struct {
@@ -186,6 +187,7 @@ func TestGetKey(t *testing.T) {
 	d := decodeBody[detail](t, w)
 	expect(t, "etag", w.Header().Get("ETag"), `"`+created.Key.ResourceVersion+`"`)
 	expect(t, "usage", []any{d.Usage.Spend, d.Usage.Calls, d.Usage.TokensIn, d.Usage.LastClient, d.Usage.ByModel[0].Cost}, []any{"0.0012", 2, 10, "opencode", "0.0012"})
+	expect(t, "unpriced by model", []any{d.Usage.ByModel[0].UnpricedCalls, d.Usage.ByModel[1].Model, d.Usage.ByModel[1].Cost, d.Usage.ByModel[1].UnpricedCalls}, []any{0, "free", "0.00", 1})
 	expect(t, "revisions", []any{len(d.Revisions), d.Revisions[0].Name, d.Revisions[0].Action, d.Revisions[0].Change.After.MonthlyBudget}, []any{1, "team-a", "created", "15.00"})
 
 	expect(t, "unknown key", s.admin(t, http.MethodGet, "/api/v1/keys/team-x", "", nil).Code, http.StatusNotFound)

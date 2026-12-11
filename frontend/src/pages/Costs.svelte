@@ -62,7 +62,7 @@
 <div class="titlerow">
   <div>
     <h1>Cost data</h1>
-    <div class="sub">Every priced model call at the gateway, from the journal · FOCUS 1.5 with the FOCUS for AI conventions</div>
+    <div class="sub">Every model call at the gateway, from the journal · FOCUS 1.5 with the FOCUS for AI conventions</div>
   </div>
 </div>
 
@@ -135,11 +135,11 @@
           : "No calls"}
       </div>
     </section>
-    <section class="card" aria-label="Not in the data">
-      <span class="label">Not in the data</span>
+    <section class="card" aria-label="Without a price">
+      <span class="label">Without a price</span>
       <div class="small">
-        {formatCount(s.unpriced)}
-        {s.unpriced === 1 ? "call" : "calls"} without a price (<code>unpriced</code>)
+        {formatCount(s.unpriced_calls)}
+        {s.unpriced_calls === 1 ? "call" : "calls"} at €0, tagged <code>agentgateway/unpriced</code>
         {#if s.journal_start}· journal complete since {formatDate(s.journal_start)}{/if}
       </div>
     </section>
@@ -173,7 +173,10 @@
               <tr>
                 <td>{row.chargePeriodStart}</td>
                 <td>{row.serviceName}</td>
-                <td>{row.resourceName}</td>
+                <td>
+                  {row.resourceName}
+                  {#if row.unpriced}<span class="chip tone-warn">no price</span>{/if}
+                </td>
                 <td class="num">{quantity(row.consumedQuantity)}</td>
                 <td>{row.consumedUnit}</td>
                 <td class="num">{row.billedCost}</td>

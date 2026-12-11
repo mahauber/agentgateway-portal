@@ -160,11 +160,7 @@ target `gateway.name`, listener `gateway.listener`:
   `int(math.round(llm.cost.total * <keys.unitsPerEuro>.0))` and the `limitOverride`
   `{"unit": "month", "requestsPerUnit": int(apiKey.monthly_budget_units)}`. Optional
   descriptors count requests and tokens per minute with the key's `requests_per_minute` and
-  `tokens_per_minute`; a key without them gets `unlimited`. A response transformation refuses a
-  virtual-key call to a model the gateway cannot price: when the response of a call that is not
-  streamed has no `llm.costRates` (the model has no entry with rates in the price catalog), it
-  answers 403 with the JSON error `model_not_priced` in place of the model's answer. A model meant
-  to be free needs an entry with the price 0; its calls pass and are recorded with 0 €.
+  `tokens_per_minute`; a key without them gets `unlimited`.
 - `<gateway.policyName>-access-log`: the access log of the listener as OTLP/HTTP to
   `<fullname>-otlp` on `/v1/logs`, with the attributes of `gatewayPolicy.accessLog.attributes`,
   by default the caller attributes and the cost per direction of `docs/gateway.md`.
@@ -174,31 +170,28 @@ Rules that come with them:
 - A policy targets a Gateway of its own namespace, and `secretSelector` reads Secrets of the
   policy's namespace only. `gateway.namespace` must therefore be the keys namespace; the chart
   refuses to render otherwise.
-- AgentgatewayPolicies merge field by field, and `traffic.rateLimit.global`, `traffic.transformation`,
-  `frontend.accessLog` and `frontend.http` are one field each. These policies own
-  `traffic.apiKeyAuthentication`, `traffic.authorization`, `traffic.transformation`,
-  `traffic.rateLimit` and `frontend.accessLog` of the listener: another policy on the same
-  listener that sets one of them replaces or is replaced by this one. Put every rate limit,
-  transformation and access log attribute of that listener here, or leave the template off and
-  add the snippets to your own policies.
+- AgentgatewayPolicies merge field by field, and `traffic.rateLimit.global`, `frontend.accessLog`
+  and `frontend.http` are one field each. These policies own `traffic.apiKeyAuthentication`,
+  `traffic.authorization`, `traffic.rateLimit` and `frontend.accessLog` of the listener: another
+  policy on the same listener that sets one of them replaces or is replaced by this one. Put every
+  rate limit and access log attribute of that listener here, or leave the template off and add the
+  snippets to your own policies.
   `traffic.authorization` is collected from every policy instead; the key policy's rule is a
   `Require` rule, so another `Allow` rule on the listener or the Gateway cannot admit past it.
 - The key policy sets `strategy.inheritance: Override`, so a traffic policy on an HTTPRoute of the
-  listener cannot replace the fields it sets (key check, authorization, transformation, rate
-  limit), and its rule is a `Require` rule, which must hold whatever `Allow` rules other policies
-  add. Tried on kind with 1.8.1: a route policy with the Allow rule `true` and a global rate limit
-  of its own let an expired generation, a model the key does not name and a key over its budget
-  through without both settings (200 each); `Require` alone refused the first two (403) but not
-  the third; with both, the budget held as well (429). The access log policy is a frontend policy,
-  which targets only a Gateway and takes no inheritance strategy; routes cannot change it.
+  listener cannot replace the fields it sets (key check, authorization, rate limit), and its rule
+  is a `Require` rule, which must hold whatever `Allow` rules other policies add. Tried on kind
+  with 1.8.1: a route policy with the Allow rule `true` and a global rate limit of its own let an
+  expired generation, a model the key does not name and a key over its budget through without both
+  settings (200 each); `Require` alone refused the first two (403) but not the third; with both,
+  the budget held as well (429). The access log policy is a frontend policy, which targets only a
+  Gateway and takes no inheritance strategy; routes cannot change it.
 - `accessLog.otlp.attributes` stays unset: once set, it replaces the attributes for the export.
-- The refusal of models without a price runs on the response: agentgateway 1.8 looks the model
-  up in the price catalog only after the upstream answered (`LLMContext::from_llm_info` in
-  `crates/agentgateway/src/cel/types.rs`), and no request-phase CEL variable holds the catalog.
-  The upstream has served, and may have billed, the refused call. A streamed call is not refused:
-  its response starts before the usage is known, and its CEL context has no catalog (read in
-  `process_streaming`, `crates/agentgateway/src/llm/mod.rs`, at v1.8.1, not tried). A key with
-  `*` or with a model missing from the catalog can still stream from it unpriced.
+- A model without an entry in agentgateway's model catalog costs nothing: budgets do not count its
+  calls, and the journal records them at 0 marked as unpriced (the tag `agentgateway/unpriced` in
+  the FOCUS export). Set a price for every model a key may call; give a deliberately free model an
+  explicit price of 0. A key calls only the models it names, but a key with `*` also calls every
+  model added to the listener later, priced or not.
 - The rate limit service must know the domain and the descriptors; the per-key limits come from
   `limitOverride`.
 
@@ -367,7 +360,7 @@ while it is disabled.
 | networkPolicy.egress.oidc | object | see below | The identity provider: discovery, keys and the token endpoint. |
 | networkPolicy.egress.oidc.to | list | `[]` | Peers of the identity provider as NetworkPolicyPeer objects, at least one while the NetworkPolicy is enabled; `0.0.0.0/0` only if given here. |
 | networkPolicy.egress.oidc.ports | list | `[443]` | Ports of the identity provider. |
-| gatewayPolicy | object | see below | Optional AgentgatewayPolicies for the listener: one with `apiKeyAuthentication`, authorization, the refusal of unpriced models and the global rate limit, one with the OTLP access log to the portal. They own `traffic.apiKeyAuthentication`, `traffic.transformation`, `traffic.rateLimit` and `frontend.accessLog` of that listener; see the chart README. |
+| gatewayPolicy | object | see below | Optional AgentgatewayPolicies for the listener: one with `apiKeyAuthentication`, authorization and the global rate limit, one with the OTLP access log to the portal. They own `traffic.apiKeyAuthentication`, `traffic.rateLimit` and `frontend.accessLog` of that listener; see the chart README. |
 | gatewayPolicy.enabled | bool | `false` | Render the policies; needs `gateway.namespace` to be the keys namespace. |
 | gatewayPolicy.apiKeyMode | string | `"Strict"` | Mode of `apiKeyAuthentication`: `Strict`, `Optional` or `Permissive`. |
 | gatewayPolicy.rateLimit | object | see below | The global rate limit service that counts budgets and per-minute limits. |

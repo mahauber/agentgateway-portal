@@ -42,6 +42,8 @@ type ModelSpend struct {
 	Calls     int64
 	Tokens    int64
 	Spend     money.Units
+	// Unpriced counts the calls among Calls that had no price and are recorded at 0.
+	Unpriced int64
 }
 
 // Detail is the month of one caller.

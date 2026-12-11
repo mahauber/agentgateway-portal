@@ -206,9 +206,9 @@ func TestIngestServeHTTP_writeFails(t *testing.T) {
 		t.Errorf("status = %d %q, want UNAVAILABLE without the database error", code, msg)
 	}
 
-	if h.Metrics.failed.Load() != 1 || h.Metrics.ignoredOf(ReasonUnpriced).Load() != 0 {
-		t.Errorf("failed = %d and unpriced = %d, want 1 and 0 until the retry succeeds",
-			h.Metrics.failed.Load(), h.Metrics.ignoredOf(ReasonUnpriced).Load())
+	if h.Metrics.failed.Load() != 1 || h.Metrics.ignoredOf(ReasonNoCost).Load() != 0 {
+		t.Errorf("failed = %d and no_cost = %d, want 1 and 0 until the retry succeeds",
+			h.Metrics.failed.Load(), h.Metrics.ignoredOf(ReasonNoCost).Load())
 	}
 }
 

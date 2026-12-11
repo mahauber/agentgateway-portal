@@ -160,6 +160,12 @@
         <dt>Models</dt>
         <dd>
           <span class="chips">{#each key.models as m (m)}<span class="chip model">{m}</span>{/each}</span>
+          {#if key.models.includes("*")}
+            <span class="hint warn-text"
+              ><code>*</code> admits every model, also those added later; a model without a price in the gateway's
+              catalog is free for this key.</span
+            >
+          {/if}
         </dd>
         <dt>Monthly budget</dt>
         <dd>{formatEuro(key.monthly_budget)}</dd>
@@ -216,7 +222,17 @@
             <tbody>
               {#each usage.by_model as m (m.model + (m.real_model ?? ""))}
                 <tr>
-                  <td class="mono">{m.model}</td>
+                  <td class="mono">
+                    {m.model}
+                    {#if m.unpriced_calls > 0}
+                      <span
+                        class="chip tone-warn"
+                        title="{formatCount(m.unpriced_calls)} {m.unpriced_calls === 1
+                          ? 'call'
+                          : 'calls'} without a price, recorded at €0">no price</span
+                      >
+                    {/if}
+                  </td>
                   <td class="mono">{m.real_model || "–"}</td>
                   <td class="num">{formatCount(m.calls)}</td>
                   <td class="num">{formatTokens(m.tokens)}</td>

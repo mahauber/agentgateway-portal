@@ -295,8 +295,8 @@ describe("tokens of the month", () => {
       cache_read: 20_000,
       cache_write: 5_000,
       by_model: [
-        { model: "medium", calls: 3, tokens: 40_000, cost: "0.08" },
-        { model: "low", calls: 1, tokens: 15_000, cost: "0.02" },
+        { model: "medium", calls: 3, tokens: 40_000, cost: "0.08", unpriced_calls: 0 },
+        { model: "low", calls: 1, tokens: 15_000, cost: "0.02", unpriced_calls: 0 },
       ],
     });
     expect(tokenTotal(u)).toBe(55_000);

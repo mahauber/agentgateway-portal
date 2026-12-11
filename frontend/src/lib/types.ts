@@ -51,6 +51,7 @@ export interface ModelUsage {
   calls: number;
   tokens: number;
   cost: string;
+  unpriced_calls: number;
 }
 
 export interface Usage {
@@ -210,6 +211,7 @@ export interface CostSummary {
   rows: number;
   by_caller_kind: CallerKindCost[];
   unpriced: number;
+  unpriced_calls: number;
   journal_start?: string | null;
 }
 

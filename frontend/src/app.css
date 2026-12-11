@@ -260,6 +260,11 @@ tbody tr:last-child td {
   color: var(--red);
 }
 
+.warn-text {
+  display: block;
+  color: var(--amber);
+}
+
 .input {
   height: 44px;
   padding: 0 12px;

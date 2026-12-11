@@ -35,9 +35,9 @@ type Exporter interface {
 	Preview(ctx context.Context, f focus.Filter, v focus.Version, limit int) ([]focus.Row, error)
 }
 
-// Counter reports the records the journal ignored; *journal.Metrics is one.
+// Counter reports the calls without a price the journal received; *journal.Metrics is one.
 type Counter interface {
-	Ignored(reason journal.Reason) uint64
+	Unpriced() uint64
 }
 
 // API holds the handlers of the cost routes.
@@ -88,16 +88,17 @@ type kindJSON struct {
 }
 
 type summaryJSON struct {
-	From         string      `json:"from"`
-	To           string      `json:"to"`
-	Currency     string      `json:"currency"`
-	Cost         money.Units `json:"cost"`
-	Calls        int64       `json:"calls"`
-	Tokens       int64       `json:"tokens"`
-	Rows         int64       `json:"rows"`
-	ByCallerKind []kindJSON  `json:"by_caller_kind"`
-	Unpriced     uint64      `json:"unpriced"`
-	JournalStart *time.Time  `json:"journal_start"`
+	From          string      `json:"from"`
+	To            string      `json:"to"`
+	Currency      string      `json:"currency"`
+	Cost          money.Units `json:"cost"`
+	Calls         int64       `json:"calls"`
+	Tokens        int64       `json:"tokens"`
+	Rows          int64       `json:"rows"`
+	ByCallerKind  []kindJSON  `json:"by_caller_kind"`
+	Unpriced      uint64      `json:"unpriced"`
+	UnpricedCalls int64       `json:"unpriced_calls"`
+	JournalStart  *time.Time  `json:"journal_start"`
 }
 
 func (a *API) summary(w http.ResponseWriter, r *http.Request) {
@@ -126,8 +127,8 @@ func (a *API) summary(w http.ResponseWriter, r *http.Request) {
 
 	out := summaryJSON{
 		From: q.Get("from"), To: q.Get("to"), Currency: a.exporter.Currency(), Cost: s.Cost, Calls: s.Calls,
-		Tokens: s.Tokens, Rows: rows, ByCallerKind: []kindJSON{}, Unpriced: a.counter.Ignored(journal.ReasonUnpriced),
-		JournalStart: s.JournalStart,
+		Tokens: s.Tokens, Rows: rows, ByCallerKind: []kindJSON{}, Unpriced: a.counter.Unpriced(),
+		UnpricedCalls: s.Unpriced, JournalStart: s.JournalStart,
 	}
 
 	for _, k := range s.ByCallerKind {
