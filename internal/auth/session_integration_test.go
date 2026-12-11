@@ -73,6 +73,7 @@ func TestMigrate(t *testing.T) {
 	t.Parallel()
 
 	pool := freshPool(t)
+	before := count(t, pool, "SELECT count(*) FROM schema_migration WHERE app = 'journal'")
 
 	var wg sync.WaitGroup
 
@@ -90,8 +91,8 @@ func TestMigrate(t *testing.T) {
 	auth := count(t, pool, "SELECT count(*) FROM schema_migration WHERE app = 'auth'")
 	jrnl := count(t, pool, "SELECT count(*) FROM schema_migration WHERE app = 'journal'")
 
-	if auth != 1 || jrnl != 4 {
-		t.Errorf("schema_migration holds %d auth and %d journal rows, want 1 and 4", auth, jrnl)
+	if auth != 1 || jrnl != before {
+		t.Errorf("schema_migration holds %d auth and %d journal rows, want 1 and %d", auth, jrnl, before)
 	}
 
 	if err := journal.Migrate(t.Context(), pool, focus.Migrations()); err != nil {
