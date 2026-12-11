@@ -29,6 +29,7 @@ shellcheck = "0.12.0"
 syft = "1.57.2"
 trivy = "0.77.0"
 uv = "0.13.14"
+zizmor = "1.33.1"
 
 [bootstrap.mise_shell_activate]
 bashrc = "activate"
