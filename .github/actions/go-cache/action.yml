@@ -1,0 +1,39 @@
+name: go-cache
+description: Restores the Go module and build cache of the Go version that mise installs, keyed on go.sum, and with save saves it at the end of a successful job when the key was missing; needs mise and the checkout
+inputs:
+  save:
+    description: true to save the cache at the end of the job when the key was missing, false to restore only
+    default: "true"
+outputs:
+  cache-hit:
+    description: true when the cache was restored under the exact key
+    value: ${{ steps.save.outputs.cache-hit || steps.restore.outputs.cache-hit }}
+runs:
+  using: composite
+  steps:
+    - id: go
+      shell: bash
+      run: |
+        {
+          echo "version=$(mise exec -- go env GOVERSION)"
+          echo "modcache=$(mise exec -- go env GOMODCACHE)"
+          echo "cache=$(mise exec -- go env GOCACHE)"
+        } >>"$GITHUB_OUTPUT"
+    - id: save
+      if: inputs.save == 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ${{ steps.go.outputs.modcache }}
+          ${{ steps.go.outputs.cache }}
+        key: go-${{ runner.os }}-${{ steps.go.outputs.version }}-${{ hashFiles('go.sum') }}
+        restore-keys: go-${{ runner.os }}-${{ steps.go.outputs.version }}-
+    - id: restore
+      if: inputs.save != 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ${{ steps.go.outputs.modcache }}
+          ${{ steps.go.outputs.cache }}
+        key: go-${{ runner.os }}-${{ steps.go.outputs.version }}-${{ hashFiles('go.sum') }}
+        restore-keys: go-${{ runner.os }}-${{ steps.go.outputs.version }}-

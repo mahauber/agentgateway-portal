@@ -2,6 +2,8 @@ name: ci
 
 on:
   pull_request:
+  push:
+    branches: [main]
   schedule:
     - cron: "23 5 * * 1"
   workflow_dispatch:
@@ -16,7 +18,35 @@ env:
   BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}
 
 jobs:
+  cache:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - id: go
+        uses: ./.github/actions/go-cache
+      - if: steps.go.outputs.cache-hit != 'true'
+        run: |
+          mise exec -- go mod download
+          mise exec -- go test -race -exec /bin/true ./...
+          mise exec -- go test -race -tags integration -exec /bin/true ./...
+      - id: playwright
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('frontend/package-lock.json') }}
+      - if: steps.playwright.outputs.cache-hit != 'true'
+        run: |
+          mise run frontend:install
+          cd frontend && mise exec -- npx playwright install --only-shell chromium
+
   changes:
+    if: github.event_name != 'push'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -34,6 +64,7 @@ jobs:
         run: hack/ci-changes.sh "${BASE}" >>"$GITHUB_OUTPUT"
 
   test:
+    if: github.event_name != 'push'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -45,6 +76,8 @@ jobs:
       - id: changes
         run: hack/ci-changes.sh "${BASE}" >>"$GITHUB_OUTPUT"
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - if: steps.changes.outputs.go == 'true' || steps.changes.outputs.chart == 'true' || steps.changes.outputs.hooks == 'all'
+        uses: ./.github/actions/go-cache
       - if: steps.changes.outputs.hooks == 'all'
         run: mise run test
       - if: steps.changes.outputs.hooks == 'changed'
@@ -63,6 +96,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - uses: ./.github/actions/go-cache
       - run: mise run test:db
 
   test-offline:
@@ -76,6 +110,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - uses: ./.github/actions/go-cache
+        with:
+          save: "false"
       - run: mise run test:offline
 
   test-e2e:
@@ -89,6 +126,10 @@ jobs:
         with:
           persist-credentials: false
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('frontend/package-lock.json') }}
       - run: mise run test:e2e
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -128,7 +169,7 @@ jobs:
 
   ci-ok:
     if: always()
-    needs: [changes, test, test-db, test-offline, test-e2e, kind]
+    needs: [cache, changes, test, test-db, test-offline, test-e2e, kind]
     runs-on: ubuntu-24.04
     permissions: {}
     steps:
