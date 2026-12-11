@@ -120,12 +120,14 @@ Rules that come with them:
 - A policy targets a Gateway of its own namespace, and `secretSelector` reads Secrets of the
   policy's namespace only. `gateway.namespace` must therefore be the keys namespace; the chart
   refuses to render otherwise.
-- AgentgatewayPolicies merge field by field, and `traffic.rateLimit`, `frontend.accessLog` and
-  `frontend.http` are one field each. These policies own `traffic.apiKeyAuthentication`,
-  `traffic.authorization`, `traffic.rateLimit` and `frontend.accessLog` of the listener: another
-  policy on the same listener that sets one of them replaces or is replaced by this one. Put
-  every rate limit and every access log attribute of that listener here, or leave the template
-  off and add the snippets to your own policies.
+- AgentgatewayPolicies merge field by field, and `traffic.rateLimit.global`,
+  `frontend.accessLog` and `frontend.http` are one field each. These policies own
+  `traffic.apiKeyAuthentication`, `traffic.rateLimit` and `frontend.accessLog` of the listener:
+  another policy on the same listener that sets one of them replaces or is replaced by this one.
+  Put every rate limit and every access log attribute of that listener here, or leave the
+  template off and add the snippets to your own policies. `traffic.authorization` is collected
+  from every policy instead: another `Allow` rule on the listener or the Gateway admits what it
+  matches, past the models and expiry rule (see below).
 - `accessLog.otlp.attributes` stays unset: once set, it replaces the attributes for the export.
 - The rate limit service must know the domain and the descriptors; the per-key limits come from
   `limitOverride`.
