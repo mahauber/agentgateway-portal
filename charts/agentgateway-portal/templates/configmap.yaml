@@ -54,6 +54,9 @@ data:
   {{- end }}
   JOURNAL_EVENT_RETENTION_MONTHS: {{ .Values.journal.eventRetentionMonths | quote }}
   JOURNAL_DAILY_RETENTION_MONTHS: {{ .Values.journal.dailyRetentionMonths | quote }}
+  OTLP_MAX_BODY_MIB: {{ .Values.journal.intake.maxBodyMiB | quote }}
+  OTLP_MAX_RECORDS: {{ int .Values.journal.intake.maxRecords | quote }}
+  OTLP_MAX_CONCURRENT_REQUESTS: {{ .Values.journal.intake.maxConcurrentRequests | quote }}
   FOCUS_BILLING_CURRENCY: {{ .Values.focus.billingCurrency | quote }}
   FOCUS_BILLING_ACCOUNT_ID: {{ .Values.focus.billingAccountId | quote }}
   FOCUS_BILLING_ACCOUNT_NAME: {{ .Values.focus.billingAccountName | quote }}

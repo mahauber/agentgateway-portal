@@ -45,6 +45,7 @@ type Config struct {
 	Gateway gateway.Options
 
 	JournalRetention journal.Retention
+	JournalIntake    journal.Limits
 	FOCUS            focus.Options
 
 	LeaderElectionID string
@@ -83,6 +84,11 @@ func Load(getenv func(string) string, readFile func(string) ([]byte, error)) (Co
 		JournalRetention: journal.Retention{
 			EventMonths: r.integer("JOURNAL_EVENT_RETENTION_MONTHS", 13, 1, 1200),
 			DailyMonths: r.integer("JOURNAL_DAILY_RETENTION_MONTHS", 13, 1, 1200),
+		},
+		JournalIntake: journal.Limits{
+			MaxBodyBytes:  r.integer("OTLP_MAX_BODY_MIB", 4, 1, 64) << 20,
+			MaxRecords:    r.integer("OTLP_MAX_RECORDS", 2048, 1, 100_000),
+			MaxConcurrent: r.integer("OTLP_MAX_CONCURRENT_REQUESTS", 4, 1, 64),
 		},
 		FOCUS: focus.Options{
 			Currency:           r.text("FOCUS_BILLING_CURRENCY", "EUR"),

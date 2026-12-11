@@ -59,6 +59,10 @@ gateway:
 journal:
   eventRetentionMonths: 13
   dailyRetentionMonths: 13
+  intake:
+    maxBodyMiB: 4
+    maxRecords: 2048
+    maxConcurrentRequests: 4
 
 focus:
   billingCurrency: EUR

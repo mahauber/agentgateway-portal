@@ -29,7 +29,7 @@ FOCUS 1.5 or 1.4. One Go binary with an embedded Svelte 5 frontend.
 | `internal/gateway/` | reads the AgentgatewayPolicy status and the AgentgatewayModels on the configured listener (unstructured, no generated types); `testdata/crds/` holds the agentgateway 1.8.0 CRDs for envtest |
 | `internal/keysapi/` | `net/http` handlers of `/api/v1/keys…`, `/audit`, `/audit.csv`, `/models` and `/gateway`; `Register(mux, Deps)` |
 | `internal/kubetest/` | starts envtest for the tests of the packages above |
-| `internal/journal/` | the journal, ported from the platform this portal was extracted from: OTLP/HTTP intake `Ingest` for `/v1/logs`, the mapping of access log attributes (`DefaultMapping`), `Store` with the write statement, partitions, retention, migrations in `migrations/` and `usage.Source` (`Totals`, `Detail`), and the counters `Metrics` |
+| `internal/journal/` | the journal, ported from the platform this portal was extracted from: OTLP/HTTP intake `Ingest` for `/v1/logs` with its `Limits`, the mapping of access log attributes (`DefaultMapping`), `Store` with the write statement, partitions, retention, migrations in `migrations/` and `usage.Source` (`Totals`, `Detail`), and the counters `Metrics` |
 | `internal/focus/` | FOCUS 1.4 and 1.5: the views `focus_v1_4` and `focus_v1_5` on `focus_token_charge` over `journal_daily` (migrations 004, 006 and 007 in `migrations/`), and the `Exporter` that streams a range of either as CSV or Parquet; `testdata/` holds the golden view rows and CSV of each version |
 | `internal/costsapi/` | the admin-only routes `GET /api/v1/focus` (`version` 1.4 or 1.5, default 1.5) and `GET /api/v1/costs/summary`; `New(journal, exporter, metrics, log).Register(mux)` |
 | `hack/` | scripts behind mise tasks, hooks and workflows: `test-db.sh` runs a command against a throwaway Postgres container, `test-focus.sh` writes sample FOCUS exports of both versions and `focus-validate.ts` validates them, `test-offline.sh` runs the Go tests in a container without network, `fuzz.sh` runs every fuzz target, `licenses.sh` holds the licence allowlist and its exceptions, `ci-changes.sh` tells CI whether Go or frontend files changed, `security-diff.ts` compares the weekly scan with the previous one, `release-notes.sh` checks a version and prints its section of `CHANGELOG.md`, `test-e2e-real.sh` runs `test/e2e-real`, `validate-chart.sh` lints and validates the chart with the schemas `crd-schemas.ts` builds from `internal/gateway/testdata/crds` |
@@ -273,6 +273,23 @@ package cannot be made private again.
 - `unpriced` in `/api/v1/costs/summary` is the counter of this process since it started
   (`journal.Metrics`), not a stored number: it starts at 0 after every restart, and each replica
   counts only the records it received.
+- The OTLP intake answers 413 to a request whose body is larger than `OTLP_MAX_BODY_MIB`
+  compressed or decoded, or that holds more than `OTLP_MAX_RECORDS` log records or more than 128
+  protobuf messages (records, attributes, values) per allowed record, and 400 to values nested more
+  than 32 messages deep. It counts with `protowire` before it unmarshals, so a gzip bomb costs no
+  more than reading the body. Senders do not retry 400 or 413: the batch is lost. agentgateway
+  1.8.0 sends at most 512 records per request (`max_export_batch_size` of the batch log processor
+  of `opentelemetry_sdk` 0.33.1, `OTEL_BLRP_MAX_EXPORT_BATCH_SIZE`); a collector in between needs
+  its batch size capped at `OTLP_MAX_RECORDS`.
+- Beyond `OTLP_MAX_CONCURRENT_REQUESTS` requests in flight per pod the intake answers 503 at once.
+  The HTTP exporter of `opentelemetry-otlp` 0.33.1, which agentgateway 1.8.0 uses, retries 429,
+  502, 503 and 504 with backoff within its export timeout (`retry_classification.rs`, read, not
+  tried). The largest request the defaults accept allocated about 40 MiB in
+  `TestIngestServeHTTP_largestAccepted`; four at once fit the chart's memory limit of 512Mi.
+- `TestIngestServeHTTP_gzipBomb` and `TestIngestServeHTTP_largestAccepted` read
+  `runtime.MemStats.TotalAlloc`, which counts every goroutine, so they do not run in parallel.
+  Under `-race` reading the body allocates about twice as much (20 MiB instead of 10 MiB for a
+  body at the 4 MiB limit, measured); the bounds leave room for that.
 - An export that fails after its first byte ends the response with `panic(http.ErrAbortHandler)`,
   so the client sees a broken download instead of a file that looks complete. An error before
   that answers 503 as JSON.

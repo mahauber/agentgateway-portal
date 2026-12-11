@@ -204,7 +204,7 @@
     "journal": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Retention of the journal.",
+      "description": "Retention of the journal and limits of its OTLP intake.",
       "properties": {
         "eventRetentionMonths": {
           "type": "integer",
@@ -217,6 +217,31 @@
           "minimum": 1,
           "maximum": 1200,
           "description": "Months the daily sums are kept (JOURNAL_DAILY_RETENTION_MONTHS)."
+        },
+        "intake": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Limits of the OTLP intake /v1/logs.",
+          "properties": {
+            "maxBodyMiB": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 64,
+              "description": "Largest body of one export request in MiB, compressed and decoded; larger ones get 413 (OTLP_MAX_BODY_MIB)."
+            },
+            "maxRecords": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000,
+              "description": "Most log records in one export request, with at most 128 protobuf messages per record allowed; more get 413. Keep the sender's batch size below it (OTLP_MAX_RECORDS)."
+            },
+            "maxConcurrentRequests": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 64,
+              "description": "Most export requests read and written at once per pod; more get 503, which the sender retries (OTLP_MAX_CONCURRENT_REQUESTS)."
+            }
+          }
         }
       }
     },
