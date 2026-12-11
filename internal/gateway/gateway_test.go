@@ -1,0 +1,229 @@
+package gateway
+
+import (
+	"fmt"
+	"maps"
+	"os"
+	"testing"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/mahauber/agentgateway-portal/internal/kubetest"
+)
+
+var env *kubetest.Env
+
+func TestMain(m *testing.M) {
+	e, err := kubetest.Start("testdata/crds")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+
+	env = e
+	code := m.Run()
+
+	if err := env.Stop(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+	}
+
+	os.Exit(code)
+}
+
+var testNow = time.Date(2026, 12, 11, 10, 0, 0, 0, time.UTC)
+
+func expect(t *testing.T, what string, got, want any) {
+	t.Helper()
+
+	if g, w := fmt.Sprint(got), fmt.Sprint(want); g != w {
+		t.Errorf("%s = %s, want %s", what, g, w)
+	}
+}
+
+func checker(t *testing.T, c client.Client, ns string) *Checker {
+	t.Helper()
+
+	ch, err := New(c, Options{
+		PolicyNamespace:  ns,
+		PolicyName:       "virtual-keys",
+		GatewayNamespace: "gw",
+		GatewayName:      "ai",
+		ListenerName:     "direct",
+		ModelNamespace:   ns,
+		SelectorKey:      "agentgateway-portal.dev/key",
+		SelectorValue:    "true",
+		Now:              func() time.Time { return testNow },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return ch
+}
+
+func create(t *testing.T, c client.Client, obj client.Object) {
+	t.Helper()
+
+	if err := c.Create(t.Context(), obj); err != nil {
+		t.Fatalf("create %s: %v", obj.GetName(), err)
+	}
+}
+
+func object(t *testing.T, kind, ns, name string, spec map[string]any) *unstructured.Unstructured {
+	t.Helper()
+
+	u := &unstructured.Unstructured{Object: map[string]any{"spec": spec}}
+	u.SetAPIVersion(group + "/" + version)
+	u.SetKind(kind)
+	u.SetNamespace(ns)
+	u.SetName(name)
+
+	return u
+}
+
+func condition(typ, status string) map[string]any {
+	return map[string]any{
+		"type": typ, "status": status, "reason": "Test", "message": "",
+		"lastTransitionTime": testNow.Format(time.RFC3339),
+	}
+}
+
+func TestNew(t *testing.T) {
+	t.Parallel()
+
+	if _, err := New(nil, Options{PolicyNamespace: "keys", PolicyName: "p", GatewayNamespace: "gw"}); err == nil {
+		t.Error("New accepted options without a gateway name and selector")
+	}
+}
+
+func TestChecker_Status_withoutPolicy(t *testing.T) {
+	t.Parallel()
+
+	c, ns := env.Client(t)
+	ch := checker(t, c, ns)
+	sel := map[string]string{"agentgateway-portal.dev/key": "true"}
+
+	create(t, c, &corev1.Secret{Name: "a", Namespace: ns, Labels: sel, Data: map[string][]byte{"x": nil, "y": nil}})
+	create(t, c, &corev1.Secret{Name: "b", Namespace: ns, Labels: sel, Data: map[string][]byte{"z": nil}})
+	create(t, c, &corev1.Secret{Name: "c", Namespace: ns, Data: map[string][]byte{"other": nil}})
+
+	st, err := ch.Status(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	expect(t, "status", []any{st.Found, st.Accepted, st.KeyEntries, st.Policy, st.CheckedAt}, []any{false, false, 3, ns + "/virtual-keys", testNow})
+}
+
+func TestChecker_Status(t *testing.T) {
+	t.Parallel()
+
+	c, ns := env.Client(t)
+	ch := checker(t, c, ns)
+
+	p := object(t, "AgentgatewayPolicy", ns, "virtual-keys", map[string]any{
+		"targetRefs": []any{map[string]any{"group": gatewayGroup, "kind": "Gateway", "name": "ai", "sectionName": "direct"}},
+		"traffic": map[string]any{"apiKeyAuthentication": map[string]any{
+			"mode":           "Strict",
+			"secretSelector": map[string]any{"matchLabels": map[string]any{"agentgateway-portal.dev/key": "true"}},
+		}},
+	})
+	create(t, c, p)
+
+	ancestor := func(section string, conds ...any) map[string]any {
+		return map[string]any{
+			"ancestorRef":    map[string]any{"name": "ai", "namespace": "gw", "sectionName": section},
+			"controllerName": "agentgateway.dev/agentgateway",
+			"conditions":     conds,
+		}
+	}
+
+	p.Object["status"] = map[string]any{"ancestors": []any{
+		ancestor("direct", condition("Accepted", "True"), condition("Attached", "True")),
+	}}
+	if err := c.Status().Update(t.Context(), p); err != nil {
+		t.Fatal(err)
+	}
+
+	st, err := ch.Status(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	expect(t, "status", []any{st.Found, st.Accepted, st.Attached, st.SelectorMatches, len(st.Ancestors)}, []any{true, true, true, true, 1})
+	expect(t, "ancestor", []any{st.Ancestors[0].Kind, st.Ancestors[0].SectionName, st.Ancestors[0].Conditions[0].Type}, []any{"Gateway", "direct", "Accepted"})
+
+	p.Object["status"] = map[string]any{"ancestors": []any{
+		ancestor("direct", condition("Accepted", "True"), condition("Attached", "True")),
+		ancestor("http", condition("Accepted", "False"), condition("Attached", "True")),
+	}}
+	if err := c.Status().Update(t.Context(), p); err != nil {
+		t.Fatal(err)
+	}
+
+	st, err = ch.Status(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	expect(t, "status with a refusing ancestor", []any{st.Accepted, st.Attached}, []any{false, true})
+}
+
+func TestChecker_Models(t *testing.T) {
+	t.Parallel()
+
+	c, ns := env.Client(t)
+	ch := checker(t, c, ns)
+
+	ref := func(name, section string) []any {
+		r := map[string]any{"name": name, "namespace": "gw"}
+		if section != "" {
+			r["sectionName"] = section
+		}
+
+		return []any{r}
+	}
+	concrete := func(refs []any, extra map[string]any) map[string]any {
+		spec := map[string]any{"parentRefs": refs, "provider": "OpenAI"}
+		maps.Copy(spec, extra)
+
+		return spec
+	}
+
+	create(t, c, object(t, "AgentgatewayModel", ns, "low", concrete(ref("ai", "direct"), nil)))
+	create(t, c, object(t, "AgentgatewayModel", ns, "medium-model", concrete(ref("ai", ""), map[string]any{"match": map[string]any{"model": "medium"}})))
+	create(t, c, object(t, "AgentgatewayModel", ns, "other-listener", concrete(ref("ai", "http"), nil)))
+	create(t, c, object(t, "AgentgatewayModel", ns, "other-gateway", concrete(ref("web", "direct"), nil)))
+	create(t, c, object(t, "AgentgatewayModel", ns, "internal", concrete(ref("ai", "direct"), map[string]any{"visibility": "Internal"})))
+	create(t, c, object(t, "AgentgatewayModel", ns, "gpt", concrete(ref("ai", "direct"), map[string]any{"match": map[string]any{"model": "gpt-*"}})))
+
+	tier := object(t, "AgentgatewayModel", ns, "high", map[string]any{
+		"parentRefs":   ref("ai", "direct"),
+		"virtualModel": map[string]any{"weighted": map[string]any{"targets": []any{map[string]any{"modelRef": map[string]any{"name": "low"}}}}},
+	})
+	create(t, c, tier)
+
+	tier.Object["status"] = map[string]any{"parents": []any{map[string]any{
+		"parentRef":      ref("ai", "direct")[0],
+		"controllerName": "agentgateway.dev/agentgateway",
+		"conditions":     []any{condition("Accepted", "True")},
+	}}}
+	if err := c.Status().Update(t.Context(), tier); err != nil {
+		t.Fatal(err)
+	}
+
+	models, err := ch.Models(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := []string{}
+	for _, m := range models {
+		got = append(got, fmt.Sprintf("%s virtual=%v accepted=%v", m.Name, m.Virtual, m.Accepted))
+	}
+
+	expect(t, "models", got, []string{"high virtual=true accepted=true", "low virtual=false accepted=false", "medium virtual=false accepted=false"})
+}
