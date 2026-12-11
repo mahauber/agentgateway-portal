@@ -1,5 +1,6 @@
 // Package costsapi serves the cost data of the journal to admins: the FOCUS export under
-// GET /api/v1/focus and the sums under GET /api/v1/costs/summary.
+// GET /api/v1/focus, its first rows as JSON under GET /api/v1/focus/preview and the sums under
+// GET /api/v1/costs/summary.
 package costsapi
 
 import (
@@ -10,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/mahauber/agentgateway-portal/internal/focus"
@@ -30,6 +32,7 @@ type Exporter interface {
 	Currency() string
 	Count(ctx context.Context, f focus.Filter) (int64, error)
 	Export(ctx context.Context, f focus.Filter, v focus.Version, format focus.Format, begin func() io.Writer) error
+	Preview(ctx context.Context, f focus.Filter, v focus.Version, limit int) ([]focus.Row, error)
 }
 
 // Counter reports the records the journal ignored; *journal.Metrics is one.
@@ -50,13 +53,16 @@ func New(j Journal, e Exporter, c Counter, log *slog.Logger) *API {
 	return &API{journal: j, exporter: e, counter: c, log: log}
 }
 
-// Register adds GET /api/v1/focus and GET /api/v1/costs/summary to mux; the export takes the
-// FOCUS version 1.4 or 1.5, 1.5 when none is given, and answers 429 with the code busy while the
-// exporter runs as many exports as it allows. Both answer 401 without an actor in the request
-// context and 403 for an actor who is not an admin; they expect the session or bearer middleware to
-// have put the actor there.
+// Register adds GET /api/v1/focus, GET /api/v1/focus/preview and GET /api/v1/costs/summary to
+// mux. The export takes the FOCUS version 1.4 or 1.5, 1.5 when none is given, and answers 429 with
+// the code busy while the exporter runs as many exports as it allows. The preview takes the same
+// filters and version and returns the first limit rows of that export as JSON, 10 when no limit is
+// given and at most focus.MaxPreviewRows; it never answers busy. All answer 401 without an actor in
+// the request context and 403 for an actor who is not an admin; they expect the session or bearer
+// middleware to have put the actor there.
 func (a *API) Register(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/focus", adminOnly(http.HandlerFunc(a.focus)))
+	mux.Handle("GET /api/v1/focus/preview", adminOnly(http.HandlerFunc(a.preview)))
 	mux.Handle("GET /api/v1/costs/summary", adminOnly(http.HandlerFunc(a.summary)))
 }
 
@@ -131,13 +137,8 @@ func (a *API) summary(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-func (a *API) focus(w http.ResponseWriter, r *http.Request) {
+func (a *API) selection(w http.ResponseWriter, r *http.Request) (focus.Filter, focus.Version, bool) {
 	q := r.URL.Query()
-
-	format := focus.Format(q.Get("format"))
-	if format == "" {
-		format = focus.CSV
-	}
 
 	f, err := filter(q.Get("from"), q.Get("to"), q.Get("caller_kind"), q.Get("cost_center"))
 	if err == nil {
@@ -153,12 +154,30 @@ func (a *API) focus(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, focus.ErrRangeTooLong):
 		writeError(w, http.StatusBadRequest, "range_too_long", err.Error())
 
-		return
+		return f, version, false
 	case err != nil:
 		writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
 
+		return f, version, false
+	}
+
+	return f, version, true
+}
+
+func (a *API) focus(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+
+	format := focus.Format(q.Get("format"))
+	if format == "" {
+		format = focus.CSV
+	}
+
+	f, version, ok := a.selection(w, r)
+	if !ok {
 		return
-	case format != focus.CSV && format != focus.Parquet:
+	}
+
+	if format != focus.CSV && format != focus.Parquet {
 		writeError(w, http.StatusBadRequest, "invalid_request", focus.ErrFormat.Error())
 
 		return
@@ -184,7 +203,7 @@ func (a *API) focus(w http.ResponseWriter, r *http.Request) {
 		return w
 	}
 
-	err = a.exporter.Export(r.Context(), f, version, format, begin)
+	err := a.exporter.Export(r.Context(), f, version, format, begin)
 
 	switch {
 	case err == nil:
@@ -197,6 +216,47 @@ func (a *API) focus(w http.ResponseWriter, r *http.Request) {
 		a.log.ErrorContext(r.Context(), "focus export cut short", "error", err)
 		panic(http.ErrAbortHandler)
 	}
+}
+
+const defaultPreviewRows = 10
+
+type previewJSON struct {
+	Version focus.Version    `json:"version"`
+	Rows    []map[string]any `json:"rows"`
+}
+
+func (a *API) preview(w http.ResponseWriter, r *http.Request) {
+	f, version, ok := a.selection(w, r)
+	if !ok {
+		return
+	}
+
+	limit := defaultPreviewRows
+
+	if s := r.URL.Query().Get("limit"); s != "" {
+		n, err := strconv.Atoi(s)
+		if err != nil || n < 1 || n > focus.MaxPreviewRows {
+			writeError(w, http.StatusBadRequest, "invalid_request", focus.ErrPreviewLimit.Error())
+
+			return
+		}
+
+		limit = n
+	}
+
+	rows, err := a.exporter.Preview(r.Context(), f, version, limit)
+	if err != nil {
+		a.unavailable(w, r, "preview", err)
+
+		return
+	}
+
+	out := previewJSON{Version: version, Rows: make([]map[string]any, len(rows))}
+	for i, row := range rows {
+		out.Rows[i] = focus.Record(row, version)
+	}
+
+	writeJSON(w, http.StatusOK, out)
 }
 
 func filter(from, to, kind, costCenter string) (focus.Filter, error) {
@@ -250,5 +310,5 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
-	_ = json.MarshalWrite(w, v)
+	_ = json.MarshalWrite(w, v, json.Deterministic(true))
 }

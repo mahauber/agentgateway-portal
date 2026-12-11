@@ -10,6 +10,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -336,6 +337,92 @@ func TestExport_busy(t *testing.T) {
 	}
 
 	export(t, e, november(), DefaultVersion, CSV)
+}
+
+func TestExporterPreview(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		filter   Filter
+		limit    int
+		expected int
+	}{
+		{name: "first four", filter: november(), limit: 4, expected: 4},
+		{name: "more than there are", filter: november(), limit: MaxPreviewRows, expected: 11},
+		{name: "virtual keys", filter: Filter{From: date("2026-11-01"), To: date("2026-11-30"), CallerKind: usage.VirtualKey}, limit: 3, expected: 3},
+		{name: "cost centre", filter: Filter{From: date("2026-11-01"), To: date("2026-11-30"), CostCenter: "4711"}, limit: 10, expected: 2},
+		{name: "nothing", filter: Filter{From: date("2026-10-01"), To: date("2026-10-31")}, limit: 4, expected: 0},
+	}
+
+	e, err := New(openFocus(t), Options{Currency: "USD", MaxConcurrent: 2 * len(tests)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, v := range []Version{Version14, Version15} {
+		for _, tt := range tests {
+			t.Run(string(v)+" "+tt.name, func(t *testing.T) {
+				t.Parallel()
+
+				rows, err := e.Preview(t.Context(), tt.filter, v, tt.limit)
+				if err != nil || len(rows) != tt.expected {
+					t.Fatalf("Preview() = %d rows, %v; want %d", len(rows), err, tt.expected)
+				}
+
+				records, err := csv.NewReader(bytes.NewReader(export(t, e, tt.filter, v, CSV))).ReadAll()
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				for i, r := range rows {
+					if got := record(r, columnsOf(v)); !slices.Equal(got, records[i+1]) {
+						t.Errorf("row %d of the preview differs from the export:\n%v\n%v", i, got, records[i+1])
+					}
+
+					if r.BillingCurrency != "USD" {
+						t.Errorf("row %d: BillingCurrency %s, want USD", i, r.BillingCurrency)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestExporterPreview_whileBusy(t *testing.T) {
+	t.Parallel()
+
+	const limit = 2
+
+	e, err := New(openFocus(t), Options{MaxConcurrent: limit})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	bw := &blockingWriter{started: make(chan struct{}), release: make(chan struct{})}
+	errs := make(chan error, limit)
+
+	for range limit {
+		go func() {
+			errs <- e.Export(t.Context(), november(), DefaultVersion, CSV, func() io.Writer { return bw })
+		}()
+	}
+
+	for range limit {
+		<-bw.started
+	}
+
+	if rows, err := e.Preview(t.Context(), november(), DefaultVersion, 4); err != nil || len(rows) != 4 {
+		t.Errorf("Preview() while %d exports run = %d rows, %v; want 4", limit, len(rows), err)
+	}
+
+	close(bw.release)
+
+	for range limit {
+		if err := <-errs; err != nil {
+			t.Errorf("export: %v", err)
+		}
+	}
 }
 
 func TestExport_sample(t *testing.T) {

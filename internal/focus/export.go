@@ -63,6 +63,12 @@ var (
 // ErrBusy is returned by Export while Options.MaxConcurrent other exports run.
 var ErrBusy = errors.New("focus: too many exports are running")
 
+// MaxPreviewRows is the most rows one preview returns.
+const MaxPreviewRows = 100
+
+// ErrPreviewLimit is returned by Preview for a limit outside 1 to MaxPreviewRows.
+var ErrPreviewLimit = fmt.Errorf("focus: limit must be between 1 and %d", MaxPreviewRows)
+
 const (
 	defaultMaxRangeDays = 92
 	defaultConcurrent   = 2
@@ -333,4 +339,59 @@ func (e *Exporter) Count(ctx context.Context, f Filter) (int64, error) {
 	}
 
 	return n, nil
+}
+
+// Preview returns the first limit rows that an export of f as FOCUS version v would hold, in the
+// same order, read in one short transaction. It takes no export slot, so it runs while
+// Options.MaxConcurrent exports do.
+func (e *Exporter) Preview(ctx context.Context, f Filter, v Version, limit int) ([]Row, error) {
+	if err := e.Check(f); err != nil {
+		return nil, err
+	}
+
+	if _, ok := views[v]; !ok {
+		return nil, ErrVersion
+	}
+
+	if limit < 1 || limit > MaxPreviewRows {
+		return nil, ErrPreviewLimit
+	}
+
+	tx, err := e.pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return nil, fmt.Errorf("focus: begin: %w", err)
+	}
+
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+
+	if _, err := tx.Exec(ctx, settingsSQL,
+		e.opts.Currency, e.opts.BillingAccountID, e.opts.BillingAccountName, e.opts.ProviderName,
+	); err != nil {
+		return nil, fmt.Errorf("focus: preview: %w", err)
+	}
+
+	rows, err := tx.Query(ctx, previewSQL[v], day(f.From), day(f.To).AddDate(0, 0, 1), string(f.CallerKind), f.CostCenter, limit)
+	if err != nil {
+		return nil, fmt.Errorf("focus: preview: %w", err)
+	}
+
+	defer rows.Close()
+
+	scan := scanner(v)
+	out := make([]Row, 0, limit)
+
+	for rows.Next() {
+		r, err := scan(rows)
+		if err != nil {
+			return nil, fmt.Errorf("focus: preview: %w", err)
+		}
+
+		out = append(out, r)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("focus: preview: %w", err)
+	}
+
+	return out, nil
 }

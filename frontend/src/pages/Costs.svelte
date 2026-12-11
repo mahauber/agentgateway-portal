@@ -55,7 +55,7 @@
   $effect(() => {
     if (!valid) return;
     const q: FocusQuery = { from, to, format: "csv", caller_kind: callerKind, cost_center: costCenter };
-    preview.load(async () => previewRows(await api.focusPreview(q, PREVIEW_ROWS)));
+    preview.load(async () => previewRows((await api.focusPreview(q, PREVIEW_ROWS)).rows));
   });
 </script>
 

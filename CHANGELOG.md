@@ -65,6 +65,10 @@ Not yet released. Everything below is the first version of the portal.
   (`<caller_kind>:<caller>`), `RequesterDetails` and `CredentialId`, which stays empty. Both are
   validated with the FinOps Foundation's `focus-validator` 2.3.0 against the rules of 1.4
   (`mise run test:focus`).
+- `GET /api/v1/focus/preview`: the first rows of an export as JSON (`limit`, 10 by default, at
+  most 100), keyed by FOCUS column, with the export's filters and `version`. It does not count
+  against `FOCUS_MAX_CONCURRENT_EXPORTS` and never answers `busy`; the cost data screen's preview
+  reads it, so changing the filters there no longer competes with downloads.
 - The frontend (Svelte 5): key list, key detail, new key, one-time key display, rotate and revoke
   dialogs, audit log and cost data screens, with a dark mode; a repeated refusal shows how often
   and when last; tested with Playwright against API

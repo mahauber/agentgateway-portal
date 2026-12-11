@@ -263,6 +263,7 @@ on GET and HEAD only; a bearer that fails its checks answers 401.
 | `GET /gateway` | | policy status: `policy`, `found`, `accepted`, `attached`, `message`, `gateway`, `listener`, `selector`, `selector_matches`, `key_entries`, `budget_descriptor`, `checked_at`, `base_url`, `ancestors[]` |
 | `GET /costs/summary?from=&to=` | | `{from, to, currency, cost, calls, tokens, rows, by_caller_kind[], unpriced, journal_start}`; `unpriced` counts this process's records since it started |
 | `GET /focus` | see above | CSV or Parquet stream |
+| `GET /focus/preview` | the filters and `version` of `/focus`, `limit` (1 to 100, default 10) | `{version, rows[]}`, the first `limit` rows of that export in its order, each an object keyed by FOCUS column: decimals and text as strings, times in RFC 3339, `SkuPriceDetails`, `Tags` and `RequesterDetails` as JSON objects, empty columns null; not counted against the export limit |
 
 Money: decimal strings in JSON, `numeric` in SQL. Errors: `{error: {code, message}}`. An export
 that fails before its first byte answers 503; one that fails later breaks the download.

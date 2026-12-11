@@ -1,6 +1,7 @@
 package focus
 
 import (
+	"encoding/json/jsontext"
 	"slices"
 	"strings"
 	"time"
@@ -136,6 +137,15 @@ const settingsSQL = `SELECT set_config('agentgateway_portal.billing_currency', $
     set_config('agentgateway_portal.billing_account_name', $3, true),
     set_config('agentgateway_portal.provider_name', $4, true)`
 
+var previewSQL = func() map[Version]string {
+	out := map[Version]string{}
+	for v, q := range selectSQL {
+		out[v] = q + "\nLIMIT $5"
+	}
+
+	return out
+}()
+
 var selectSQL = func() map[Version]string {
 	out := map[Version]string{}
 
@@ -197,3 +207,34 @@ func cells(r Row, cols []column) []any {
 }
 
 type decimal string
+
+// Record returns the columns of r in FOCUS version v by name: decimals and text as strings, times
+// as RFC 3339 in UTC, null as nil, and the JSON columns SkuPriceDetails, Tags and
+// RequesterDetails as jsontext.Value.
+func Record(r Row, v Version) map[string]any {
+	cols := columnsOf(v)
+	out := make(map[string]any, len(cols))
+
+	for i, value := range cells(r, cols) {
+		switch x := value.(type) {
+		case decimal:
+			value = string(x)
+		case *string:
+			if x == nil {
+				value = nil
+			} else {
+				value = *x
+			}
+		case time.Time:
+			value = x.UTC().Format(time.RFC3339)
+		}
+
+		if s, ok := value.(string); ok && cols[i].kind == object {
+			value = jsontext.Value(s)
+		}
+
+		out[cols[i].name] = value
+	}
+
+	return out
+}

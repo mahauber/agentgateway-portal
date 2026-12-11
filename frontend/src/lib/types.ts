@@ -212,3 +212,10 @@ export interface CostSummary {
   unpriced: number;
   journal_start?: string | null;
 }
+
+export type FocusRecord = Record<string, unknown>;
+
+export interface FocusPreview {
+  version: string;
+  rows: FocusRecord[];
+}

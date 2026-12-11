@@ -1,7 +1,8 @@
-import { completeLines, type FocusQuery, focusPath, parseCsv } from "./focus";
+import { type FocusQuery, focusPreviewPath } from "./focus";
 import { loginPath, type Params, withQuery } from "./links";
 import type {
   CostSummary,
+  FocusPreview,
   Gateway,
   Issued,
   KeyDetail,
@@ -96,21 +97,6 @@ export const api = {
   models: () => call<Model[]>("GET", "/models"),
   gateway: () => call<Gateway>("GET", "/gateway"),
   costSummary: (from: string, to: string) => call<CostSummary>("GET", withQuery("/costs/summary", { from, to })),
-  focusPreview: async (query: FocusQuery, rows: number): Promise<string[][]> => {
-    const res = await send("GET", focusPath({ ...query, format: "csv" }).slice(BASE.length));
-    const reader = res.body?.getReader();
-    if (!reader) return parseCsv(await res.text()).slice(0, rows + 1);
-    const decoder = new TextDecoder();
-    let text = "";
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (value) text += decoder.decode(value, { stream: !done });
-      const head = completeLines(text, rows + 1);
-      if (head !== null) {
-        await reader.cancel();
-        return parseCsv(head);
-      }
-      if (done) return parseCsv(text);
-    }
-  },
+  focusPreview: (query: FocusQuery, limit: number) =>
+    call<FocusPreview>("GET", focusPreviewPath(query, limit).slice(BASE.length)),
 };

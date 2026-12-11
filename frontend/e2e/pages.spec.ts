@@ -85,6 +85,48 @@ test("the cost data page exports FOCUS and previews the first rows", async ({ pa
   await expect(download).toHaveCount(0);
 });
 
+test("the preview shows rows while the filters change quickly and every export slot is taken", async ({
+  page,
+  api,
+}) => {
+  await page.goto("/costs");
+  const preview = page.getByRole("region", { name: "Preview" });
+  await expect(preview.getByRole("row")).toHaveCount(5);
+
+  const href = (await page.getByRole("link", { name: "Download" }).getAttribute("href")) ?? "";
+  const release = api.holdExports();
+  const exports = page.evaluate(
+    (path) =>
+      Promise.all(
+        [fetch(path), fetch(path)].map(async (pending) => {
+          const res = await pending;
+          return { status: res.status, header: (await res.text()).split("\r\n")[0] };
+        }),
+      ),
+    href,
+  );
+  await expect.poll(() => api.exportsRunning).toBe(2);
+  expect(await page.evaluate((path) => fetch(path).then((res) => res.status), href)).toBe(429);
+
+  const callers = page.getByLabel("Callers");
+  for (const label of ["People", "Agents", "Virtual keys", "Machines", "All kinds", "People"]) {
+    await callers.selectOption({ label });
+  }
+  await page.getByLabel("Cost centre").pressSequentially("CC-1002");
+  await expect(preview.getByRole("row")).toHaveCount(2);
+  await expect(preview.getByRole("row").nth(1)).toContainText("CC-1002 · person · employee2");
+  await expect(preview.getByRole("alert")).toHaveCount(0);
+  expect(api.exportsRunning).toBe(2);
+
+  release();
+  for (const done of await exports) {
+    expect(done.status).toBe(200);
+    expect(done.header).toContain("BilledCost");
+  }
+  expect(api.calls.filter((c) => c.path === "/focus")).toHaveLength(3);
+  expect(api.calls.filter((c) => c.path === "/focus/preview").length).toBeGreaterThan(6);
+});
+
 test.describe("for a person without the admin role", () => {
   test.use({ scenario: { me: EMPLOYEE } });
 

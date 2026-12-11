@@ -100,3 +100,37 @@ func TestParseVersion(t *testing.T) {
 		})
 	}
 }
+
+func TestExporterPreview_refuses(t *testing.T) {
+	t.Parallel()
+
+	e, err := New(nil, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	november := Filter{From: date("2026-11-01"), To: date("2026-11-30")}
+
+	tests := []struct {
+		name     string
+		filter   Filter
+		version  Version
+		limit    int
+		expected error
+	}{
+		{name: "limit 0", filter: november, version: DefaultVersion, limit: 0, expected: ErrPreviewLimit},
+		{name: "limit over the most", filter: november, version: DefaultVersion, limit: MaxPreviewRows + 1, expected: ErrPreviewLimit},
+		{name: "93 days", filter: Filter{From: date("2026-09-01"), To: date("2026-12-02")}, version: DefaultVersion, limit: 4, expected: ErrRangeTooLong},
+		{name: "version 1.3", filter: november, version: "1.3", limit: 4, expected: ErrVersion},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if _, err := e.Preview(t.Context(), tt.filter, tt.version, tt.limit); !errors.Is(err, tt.expected) {
+				t.Errorf("Preview() = %v, want %v", err, tt.expected)
+			}
+		})
+	}
+}

@@ -1,34 +1,39 @@
 import { describe, expect, it } from "vitest";
-import { completeLines, focusFileName, focusPath, parseCsv, previewRows } from "./focus";
+import { focusFileName, focusPath, focusPreviewPath, previewRows } from "./focus";
 
-const CSV = [
-  "ChargePeriodStart,ServiceName,ResourceName,ConsumedQuantity,ConsumedUnit,BilledCost,SkuPriceDetails,Tags",
-  '2026-11-30T00:00:00Z,agentgateway,medium,1204880,Tokens,1.2049,"{""TokenDirection"":""Input"",""ModelId"":""spark-base""}","{""agentgateway/cost_center"":""CC-1001"",""agentgateway/caller_kind"":""virtual_key"",""agentgateway/caller"":""opencode-team-alpha""}"',
-  '2026-11-30T00:00:00Z,agentgateway,medium,402112,Tokens,0.0402,"{""x_TokenDirection"":""Input"",""x_TokenCacheAction"":""Read""}","{""agentgateway/cost_center"":""CC-1001"",""agentgateway/caller_kind"":""virtual_key"",""agentgateway/caller"":""opencode-team-alpha""}"',
-  "",
-].join("\r\n");
+const ALPHA_TAGS = {
+  "agentgateway/cost_center": "CC-1001",
+  "agentgateway/caller_kind": "virtual_key",
+  "agentgateway/caller": "opencode-team-alpha",
+};
 
-describe("parseCsv", () => {
-  it("reads quoted fields with commas and doubled quotes", () => {
-    const rows = parseCsv('a,"b,c","say ""hi"""\n1,2,3\n');
-    expect(rows).toEqual([
-      ["a", "b,c", 'say "hi"'],
-      ["1", "2", "3"],
-    ]);
-  });
-});
-
-describe("completeLines", () => {
-  it("returns the text up to the wanted number of complete lines", () => {
-    expect(completeLines("h\n1\n2\n3", 2)).toBe("h\n1\n");
-    expect(completeLines('h\n"a\nb"\n', 2)).toBe('h\n"a\nb"\n');
-    expect(completeLines("h\n1", 2)).toBeNull();
-  });
-});
+const ROWS = [
+  {
+    ChargePeriodStart: "2026-11-30T00:00:00Z",
+    ServiceName: "agentgateway",
+    ResourceName: "medium",
+    ConsumedQuantity: "1204880",
+    ConsumedUnit: "Tokens",
+    BilledCost: "1.2049",
+    SkuPriceDetails: { TokenDirection: "Input", ModelId: "spark-base" },
+    Tags: ALPHA_TAGS,
+    CredentialId: null,
+  },
+  {
+    ChargePeriodStart: "2026-11-30T00:00:00Z",
+    ServiceName: "agentgateway",
+    ResourceName: "medium",
+    ConsumedQuantity: "402112",
+    ConsumedUnit: "Tokens",
+    BilledCost: "0.0402",
+    SkuPriceDetails: { x_TokenDirection: "Input", x_TokenCacheAction: "Read" },
+    Tags: ALPHA_TAGS,
+  },
+];
 
 describe("previewRows", () => {
   it("takes the token direction of FOCUS 1.5 and 1.4 and the tags out of their JSON columns", () => {
-    expect(previewRows(parseCsv(CSV))).toEqual([
+    expect(previewRows(ROWS)).toEqual([
       {
         chargePeriodStart: "2026-11-30",
         serviceName: "agentgateway",
@@ -57,6 +62,14 @@ describe("previewRows", () => {
   it("returns nothing for an empty export", () => {
     expect(previewRows([])).toEqual([]);
   });
+
+  it("shows a dash for missing JSON columns", () => {
+    expect(previewRows([{ BilledCost: "0", SkuPriceDetails: null, Tags: "not an object" }])[0]).toMatchObject({
+      billedCost: "0",
+      tokenDirection: "—",
+      tags: "— · — · —",
+    });
+  });
 });
 
 describe("focusPath", () => {
@@ -73,5 +86,9 @@ describe("focusPath", () => {
       "/api/v1/focus?from=2026-11-01&to=2026-11-30&format=csv&caller_kind=virtual_key&cost_center=CC-1001",
     );
     expect(focusFileName(q)).toBe("focus-2026-11-01-2026-11-30.parquet");
+    expect(focusPreviewPath(q, 4)).toBe("/api/v1/focus/preview?from=2026-11-01&to=2026-11-30&limit=4");
+    expect(focusPreviewPath({ ...q, caller_kind: "agent", cost_center: "CC-1" }, 4)).toBe(
+      "/api/v1/focus/preview?from=2026-11-01&to=2026-11-30&caller_kind=agent&cost_center=CC-1&limit=4",
+    );
   });
 });
