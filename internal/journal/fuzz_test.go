@@ -1,6 +1,7 @@
 package journal
 
 import (
+	"math/big"
 	"net/http"
 	"slices"
 	"strings"
@@ -85,6 +86,61 @@ func FuzzMappingDecide(f *testing.F) {
 	})
 }
 
+func FuzzMappingSplit(f *testing.F) {
+	f.Add("0.0342000", 0.012, 0.004, 0.003, "0.0015", 0.0002)
+	f.Add("0.33345678901234567891", 0.12345678901234567891, 0.0, 0.0, "0", 0.0)
+	f.Add("0.01", 0.012, 0.0, 0.0, "0", 0.0)
+	f.Add("3", 2.0, 0.0, 0.0, "1", 0.0)
+	f.Add("0", 0.0, 0.0, 0.0, "", -1.0)
+
+	f.Fuzz(func(t *testing.T, total string, output, reasoning, cacheRead float64, cacheWrite string, cacheWrite1h float64) {
+		rec := agentCall(
+			dbl("agw.ai.usage.cost.output", output), dbl("agw.ai.usage.cost.reasoning", reasoning),
+			dbl("agw.ai.usage.cost.cache_read", cacheRead), str("agw.ai.usage.cost.cache_write", cacheWrite),
+			dbl("agw.ai.usage.cost.cache_write_details.1h", cacheWrite1h),
+		)
+		rec.Attributes = append(without(rec.Attributes, "agw.ai.usage.cost.total"), str("agw.ai.usage.cost.total", total))
+
+		d := DefaultMapping().Decide(rec, &resourcepb.Resource{}, testWindow)
+		if d.Reason != "" {
+			if d.Reason != ReasonInvalid || d.Unsplit || d.Entry != (Entry{}) {
+				t.Fatalf("decision %+v", d)
+			}
+
+			return
+		}
+
+		if d.Unsplit != (d.Entry.Split == Split{}) {
+			t.Fatalf("unsplit %t with split %+v", d.Unsplit, d.Entry.Split)
+		}
+
+		checkEntry(t, d.Entry)
+	})
+}
+
+func checkSplit(t *testing.T, e Entry) {
+	t.Helper()
+
+	if e.Split == (Split{}) {
+		return
+	}
+
+	sum := new(big.Rat)
+
+	for _, part := range []string{e.Split.Input, e.Split.Output, e.Split.CacheRead, e.Split.CacheWrite} {
+		r, ok := new(big.Rat).SetString(part)
+		if !ok || !decimalCost.MatchString(part) {
+			t.Fatalf("part %q of %+v is not a decimal", part, e.Split)
+		}
+
+		sum.Add(sum, r)
+	}
+
+	if total, ok := new(big.Rat).SetString(e.CostEUR); !ok || total.Cmp(sum) != 0 {
+		t.Errorf("split %+v adds up to %s, not to the total %s", e.Split, sum.FloatString(40), e.CostEUR)
+	}
+}
+
 func checkEntry(t *testing.T, e Entry) {
 	t.Helper()
 
@@ -105,6 +161,7 @@ func checkEntry(t *testing.T, e Entry) {
 	}
 
 	checkAmounts(t, e)
+	checkSplit(t, e)
 }
 
 func checkAmounts(t *testing.T, e Entry) {

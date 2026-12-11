@@ -141,12 +141,24 @@ failure that passes. It needs Docker and access to PyPI and GitHub.
   `gen_ai.usage.cache_creation.input_tokens`, which agentgateway 1.8.0 writes into the access log
   (`crates/agentgateway/src/telemetry/log.rs`). Its `gen_ai.usage.input_tokens` already includes
   both: the log takes `input_tokens` of `LLMContext`, which `from_llm_info` in `cel/types.rs`
-  sets from `normalized_input_tokens` (read at tag v1.8.0, not tried). The access log carries only
-  the total cost (`agw.ai.usage.cost.total`); the cost per direction is in traces only.
-- Migration 004 (`focus_v1_4`) lives in `internal/focus/migrations` but continues the journal's
-  numbering under the app `journal` in `schema_migration`. Migrate with
-  `journal.Migrate(ctx, pool, focus.Migrations())`; a binary that migrates without it refuses to
-  start on a database at version 4 ("newer than the migrations of this binary").
+  sets from `normalized_input_tokens` (read at tag v1.8.0, not tried). By default the access log
+  carries only the total cost (`agw.ai.usage.cost.total`, the exact decimal as a string); the
+  cost per direction reaches the journal only through the attributes in `docs/gateway.md`.
+- agentgateway 1.8.0 gives the cost per direction to CEL only as doubles (`llm.cost.*`,
+  `Breakdown::field` in `crates/agentgateway/src/llm/catalog/mod.rs`). The journal adds up output,
+  reasoning and output audio, cache read, and cache write with its one- and twelve-hour parts in
+  exact decimals, and puts the rest of the total on input, so a call's four parts always equal its
+  total. A part with more than 15 significant digits comes back rounded from the double; the
+  difference lands on input. A record without all three groups, or whose parts exceed the total,
+  is recorded with all four parts 0 and counted as `journal_records_unsplit_total`. The
+  constraint `journal_event_cost_split` admits only parts that add up to the total or are all 0.
+- Without a `cacheRead` or `cacheWrite` rate for a model in the gateway's price catalog,
+  agentgateway prices those cache tokens as input (`usage_for` in `llm/catalog/mod.rs`): their
+  cost is in `llm.cost.input`, and the journal's cache part is 0 while the tokens are counted.
+- The journal's own migrations leave gaps (004 and the later view migrations are in `internal/focus/migrations`),
+  all numbered under the app `journal` in `schema_migration`. Always migrate with
+  `journal.Migrate(ctx, pool, focus.Migrations())`; without the focus set `Migrate` refuses to
+  run ("expected number 004"). Tests of `internal/journal` import `focus` for that reason.
 - The view reads currency, billing account and provider name from the settings
   `agentgateway_portal.billing_currency`, `.billing_account_id`, `.billing_account_name` and
   `.provider_name` (defaults EUR and `agentgateway`); the exporter sets them per transaction with

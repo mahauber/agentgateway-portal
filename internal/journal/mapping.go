@@ -1,7 +1,10 @@
 package journal
 
 // Mapping names, for each field of an Entry, the log record attributes it is read from. Each field
-// lists attribute names in order of preference; the first one present in a record wins.
+// lists attribute names in order of preference; the first one present in a record wins. CostOutput,
+// CostCacheRead and CostCacheWrite are the exception: every attribute present in their lists is
+// added up. A record has a cost per direction only when each of the three finds at least one
+// attribute and their sum does not exceed the total cost; the input direction gets the rest.
 type Mapping struct {
 	AgentNamespace []string
 	Subject        []string
@@ -15,13 +18,17 @@ type Mapping struct {
 	CacheRead      []string
 	CacheWrite     []string
 	Cost           []string
+	CostOutput     []string
+	CostCacheRead  []string
+	CostCacheWrite []string
 	HTTPStatus     []string
 	UserAgent      []string
 }
 
 // DefaultMapping returns the attribute names that agentgateway 1.8 writes into its access log,
-// with the caller attributes that the gateway policy adds. In 1.8 the input tokens include the
-// tokens read from and written to the prompt cache, which are logged once more on their own.
+// with the caller attributes and the cost per direction that the gateway policy adds
+// (docs/gateway.md). In 1.8 the input tokens include the tokens read from and written to the prompt
+// cache, which are logged once more on their own.
 func DefaultMapping() Mapping {
 	return Mapping{
 		AgentNamespace: []string{"agent_namespace"},
@@ -36,7 +43,13 @@ func DefaultMapping() Mapping {
 		CacheRead:      []string{"gen_ai.usage.cache_read.input_tokens"},
 		CacheWrite:     []string{"gen_ai.usage.cache_creation.input_tokens"},
 		Cost:           []string{"agw.ai.usage.cost.total"},
-		HTTPStatus:     []string{"http.response.status_code", "http.status"},
-		UserAgent:      []string{"user_agent"},
+		CostOutput:     []string{"agw.ai.usage.cost.output", "agw.ai.usage.cost.reasoning", "agw.ai.usage.cost.output_audio"},
+		CostCacheRead:  []string{"agw.ai.usage.cost.cache_read"},
+		CostCacheWrite: []string{
+			"agw.ai.usage.cost.cache_write", "agw.ai.usage.cost.cache_write_details.1h",
+			"agw.ai.usage.cost.cache_write_details.12h",
+		},
+		HTTPStatus: []string{"http.response.status_code", "http.status"},
+		UserAgent:  []string{"user_agent"},
 	}
 }
