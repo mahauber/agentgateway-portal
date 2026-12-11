@@ -5,7 +5,7 @@
   import Tone from "../components/Tone.svelte";
   import { api } from "../lib/api";
   import { formatRecent, monthLabel, monthOf, recentMonths } from "../lib/format";
-  import { AUDIT_ACTIONS, actionLabel, describe, distinct, resultLabel, resultTone } from "../lib/keys";
+  import { AUDIT_ACTIONS, actionLabel, describe, distinct, repeats, resultLabel, resultTone } from "../lib/keys";
   import { keyPath } from "../lib/links";
   import { Resource } from "../lib/resource.svelte";
   import { router } from "../lib/router.svelte";
@@ -97,6 +97,7 @@
           <tbody>
             {#each rows.data as rev (`${rev.name}/${rev.revision}`)}
               {@const d = describe(rev)}
+              {@const n = repeats(rev)}
               <tr>
                 <td class="nowrap">{formatRecent(rev.time, now)}</td>
                 <td><a href={keyPath(rev.name)}>{rev.name}</a></td>
@@ -108,6 +109,7 @@
                 <td>
                   <Tone tone={resultTone(rev.result)} label={resultLabel(rev.result)} />
                   {#if rev.message}<span class="small">{rev.message}</span>{/if}
+                  {#if n > 1}<span class="small">· {n} times, last {formatRecent(rev.last_time, now)}</span>{/if}
                 </td>
               </tr>
             {/each}

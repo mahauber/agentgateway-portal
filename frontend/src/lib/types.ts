@@ -103,6 +103,10 @@ export interface Revision {
   change?: Change | null;
   reason?: string | null;
   message?: string | null;
+  actor_subject?: string | null;
+  actor_issuer?: string | null;
+  count?: number | null;
+  last_time?: string | null;
 }
 
 export interface KeyDetail {

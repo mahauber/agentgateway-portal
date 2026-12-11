@@ -61,7 +61,8 @@ Not yet released. Everything below is the first version of the portal.
   validated with the FinOps Foundation's `focus-validator` 2.3.0 against the rules of 1.4
   (`mise run test:focus`).
 - The frontend (Svelte 5): key list, key detail, new key, one-time key display, rotate and revoke
-  dialogs, audit log and cost data screens, with a dark mode; tested with Playwright against API
+  dialogs, audit log and cost data screens, with a dark mode; a repeated refusal shows how often
+  and when last; tested with Playwright against API
   fixtures (`mise run test:e2e`) and against the real binary (`mise run test:e2e-real`).
 - The Helm chart `agentgateway-portal`: a Deployment with two replicas and leader election, three
   Services, RBAC limited to the keys namespace, a NetworkPolicy per port, a PodDisruptionBudget, an

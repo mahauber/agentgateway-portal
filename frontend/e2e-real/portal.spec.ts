@@ -96,18 +96,28 @@ test("an admin issues, rotates and revokes a key and finds it in the audit log",
   const csv = await page.request.get("/api/v1/audit.csv?key=e2e-alpha");
   expect(await csv.text()).toContain("End-to-end rotation");
 
-  const again = await page.request.post("/api/v1/keys", {
-    headers: { "X-Portal-Request": "1", Origin: new URL(page.url()).origin },
-    data: {
-      name: "e2e-alpha",
-      purpose: "x",
-      cost_center: "CC-1",
-      models: ["low"],
-      monthly_budget: "1",
-      expires: new Date(Date.now() + 90 * 86_400_000).toISOString().slice(0, 10),
-    },
-  });
-  expect(again.status()).toBe(409);
+  const createAgain = () =>
+    page.request.post("/api/v1/keys", {
+      headers: { "X-Portal-Request": "1", Origin: new URL(page.url()).origin },
+      data: {
+        name: "e2e-alpha",
+        purpose: "x",
+        cost_center: "CC-1",
+        models: ["low"],
+        monthly_budget: "1",
+        expires: new Date(Date.now() + 90 * 86_400_000).toISOString().slice(0, 10),
+      },
+    });
+  expect((await createAgain()).status()).toBe(409);
+  expect((await createAgain()).status()).toBe(409);
+  const refusals = await (await page.request.get("/api/v1/audit?key=e2e-alpha&action=refused")).json();
+  expect(refusals).toHaveLength(1);
+  expect(refusals[0]).toMatchObject({ actor: "admin1", actor_subject: "0b6f3c1e-admin1", count: 2 });
+  expect(refusals[0].actor_issuer).toMatch(/^http:\/\/127\.0\.0\.1:\d+/);
+  await page.goto("/audit?key=e2e-alpha&action=refused");
+  await expect(page.getByRole("region", { name: "Audit log" }).getByRole("row").nth(1)).toContainText(
+    "the name is taken · 2 times",
+  );
   const forged = await page.request.post("/api/v1/keys", {
     headers: { "X-Portal-Request": "1", Origin: "https://evil.example" },
     data: {},
