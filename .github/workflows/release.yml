@@ -133,7 +133,7 @@ jobs:
           if-no-files-found: error
 
   chart:
-    needs: draft
+    needs: [draft, image]
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -150,8 +150,32 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
       - run: |
-          mkdir -p chart
-          mise exec -- helm package "$CHART" --version "$VERSION" --app-version "$VERSION" --destination chart
+          if [[ ! $DIGEST =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "the image job's digest is '${DIGEST}', not sha256: and 64 hex digits" >&2
+            exit 1
+          fi
+          ref="${IMAGE}:${VERSION}@${DIGEST}"
+          src="${RUNNER_TEMP}/chart-src/$(basename "$CHART")"
+          mkdir -p "$(dirname "$src")" chart
+          cp -R "$CHART" "$src"
+          sed -E "s|^  digest: \"\"$|  digest: ${DIGEST}|" "$CHART/values.yaml" >"$src/values.yaml"
+          sed -E "s|^( +image: ${IMAGE}):[^@ ]+(@sha256:[0-9a-f]{64})?$|\1:${VERSION}@${DIGEST}|" \
+            "$CHART/Chart.yaml" >"$src/Chart.yaml"
+          mise exec -- helm package "$src" --version "$VERSION" --app-version "$VERSION" --destination chart
+          package="$(ls chart/*.tgz)"
+          digest="$(mise exec -- helm show values "$package" | sed -nE 's/^  digest: //p')"
+          annotation="$(mise exec -- helm show chart "$package" | sed -nE 's/^ +image: //p' | sort -u)"
+          rendered="$(mise exec -- helm template "$package" -f "$CHART/ci/minimal-values.yaml" \
+            --show-only templates/deployment.yaml | sed -nE 's/^ +image: //p')"
+          if [ "$digest" != "$DIGEST" ] || [ "$annotation" != "$ref" ] || [ "$rendered" != "$ref" ]; then
+            printf 'want image.digest %s and image %s\nimage.digest: %s\nartifacthub.io/images: %s\ndeployment: %s\n' \
+              "$DIGEST" "$ref" "$digest" "$annotation" "$rendered" >&2
+            exit 1
+          fi
+          echo "chart ${VERSION} runs ${ref}" >>"$GITHUB_STEP_SUMMARY"
+        env:
+          DIGEST: ${{ needs.image.outputs.digest }}
+      - run: |
           package="$(ls chart/*.tgz)"
           name="$(basename "$package" "-${VERSION}.tgz")"
           digest="$(mise exec -- helm push "$package" "oci://${CHARTS}" | sed -n 's/^Digest: //p')"
