@@ -6,13 +6,39 @@ body:
     attributes:
       value: |
         Never paste a key value, a token, a session cookie or a client secret. Report vulnerabilities privately as described in SECURITY.md.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind
+      options:
+        - Wrong behaviour
+        - Unclear or unhelpful error message
+    validations:
+      required: true
   - type: textarea
     id: what
     attributes:
       label: What happened
-      description: What you did, what you expected and what happened instead.
+      description: What you did, what you expected and what happened instead. For an error message, what you could not tell from it or what it got wrong.
     validations:
       required: true
+  - type: textarea
+    id: message
+    attributes:
+      label: The error message
+      description: For an unclear or unhelpful error message, the complete message as you saw it.
+      render: text
+  - type: input
+    id: where
+    attributes:
+      label: Where it appeared
+      description: For an error message, where you saw it.
+      placeholder: UI screen, API response with status code, or log line
+  - type: textarea
+    id: better
+    attributes:
+      label: What would have helped
+      description: For an error message, a message that would have helped you.
   - type: textarea
     id: reproduce
     attributes:
