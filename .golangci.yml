@@ -92,7 +92,7 @@ linters:
     - zerologlint
   exclusions:
     rules:
-      - path: _test\.go$
+      - path: (_test\.go$|^test/)
         linters:
           - goconst
           - gosec

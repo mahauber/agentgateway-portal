@@ -1,0 +1,158 @@
+import { expect, lastMonth, signIn, signOut, test } from "./helpers.ts";
+
+const KEY = /^vk-[A-Za-z0-9_-]{43}$/;
+
+test("a person without the admin role is told the portal is for admins and can sign out", async ({ page }) => {
+  await signIn(page, "employee1");
+  await expect(page.getByRole("heading", { level: 1, name: "Admins only" })).toBeVisible();
+  const me = await page.request.get("/api/v1/me");
+  expect(await me.json()).toEqual({ name: "employee1", admin: false });
+  expect((await page.request.get("/api/v1/keys")).status()).toBe(403);
+  await signOut(page);
+  expect((await page.request.get("/api/v1/me")).status()).toBe(401);
+});
+
+test("an admin issues, rotates and revokes a key and finds it in the audit log", async ({ page }) => {
+  await signIn(page, "admin1");
+  await expect(page.getByRole("heading", { name: "Issue the first key" })).toBeVisible();
+  const check = page.getByRole("region", { name: "Gateway check" });
+  await expect(check).toContainText("Policy virtual-keys found and accepted");
+  await expect(check).toHaveText(/3\s+models offered:\s*high\s*low\s*medium/);
+
+  await page.getByRole("region", { name: "Issue the first key" }).getByRole("button", { name: "+ New key" }).click();
+  const dialog = page.getByRole("dialog", { name: "New virtual key" });
+  await expect(dialog.getByLabel("Monthly budget (EUR)")).toHaveValue("500.00");
+  await expect(dialog.getByText(/At most €/)).toHaveCount(0);
+  await dialog.getByLabel("Name").fill("e2e-alpha");
+  await dialog.getByLabel("Purpose").fill("End-to-end test against the real binary.");
+  await dialog.getByLabel("Cost centre").fill("CC-1001");
+  await dialog.getByLabel("Monthly budget (EUR)").fill("20");
+  await dialog.getByRole("checkbox", { name: "low" }).check();
+  await dialog.getByRole("checkbox", { name: "high" }).check();
+  await dialog.getByRole("button", { name: "Create key" }).click();
+
+  const created = page.getByRole("dialog", { name: "Key created: e2e-alpha" });
+  const value = (await created.getByLabel("Key", { exact: true }).textContent()) ?? "";
+  expect(value).toMatch(KEY);
+  await expect(created.getByText("export OPENAI_BASE_URL=https://ai.example.org/v1")).toBeVisible();
+  await created.getByLabel("I have stored the key").check();
+  await created.getByRole("button", { name: "Done" }).click();
+  await expect(created).toHaveCount(0);
+  expect(await page.content()).not.toContain(value);
+
+  const row = page.getByRole("region", { name: "Keys" }).getByRole("row", { name: /e2e-alpha/ });
+  await expect(row).toContainText("Active");
+  await expect(row).toContainText("€20.00");
+  await expect(row).toContainText("2 %");
+  await page.getByLabel("Search").fill("admin1");
+  await expect(row).toBeVisible();
+  await page.getByLabel("Search").fill("admin2");
+  await expect(page.getByText("No key matches the filters.")).toBeVisible();
+  await page.getByLabel("Search").fill("");
+
+  await row.getByRole("link", { name: "e2e-alpha" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "e2e-alpha" })).toBeVisible();
+  await expect(page.getByText("created by admin1")).toBeVisible();
+  await expect(page.getByRole("region", { name: /^Spend in / })).toContainText("€0.40");
+  await expect(page.getByRole("region", { name: /^Calls in / })).toContainText("opencode");
+
+  await page.getByRole("button", { name: "Rotate" }).click();
+  const rotate = page.getByRole("dialog", { name: "Rotate e2e-alpha" });
+  await rotate.getByRole("button", { name: "1 day" }).click();
+  await rotate.getByLabel("Reason").fill("End-to-end rotation");
+  await rotate.getByRole("button", { name: "Rotate" }).click();
+  const rotated = page.getByRole("dialog", { name: "Key rotated: e2e-alpha" });
+  const second = (await rotated.getByLabel("Key", { exact: true }).textContent()) ?? "";
+  expect(second).toMatch(KEY);
+  expect(second).not.toBe(value);
+  await rotated.getByLabel("I have stored the key").check();
+  await rotated.getByRole("button", { name: "Done" }).click();
+  await expect(page.getByRole("region", { name: "Details" })).toContainText("vk-e2e-alpha-2");
+  await expect(page.getByRole("region", { name: "Revisions" })).toContainText("Rotated old key valid until");
+
+  await page.getByRole("button", { name: "Edit" }).click();
+  const edit = page.getByRole("dialog", { name: "Edit e2e-alpha" });
+  await edit.getByLabel("Monthly budget (EUR)").fill("25");
+  await edit.getByLabel("Reason").fill("More room");
+  await edit.getByRole("button", { name: "Save" }).click();
+  await expect(edit).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Details" })).toContainText("€25.00");
+
+  await page.getByRole("button", { name: "Revoke" }).click();
+  const revoke = page.getByRole("dialog", { name: "Revoke e2e-alpha?" });
+  await revoke.getByLabel("Reason").fill("End of the test");
+  await revoke.getByLabel("Type the name to confirm").fill("e2e-alpha");
+  await revoke.getByRole("button", { name: "Revoke key" }).click();
+  await expect(page).toHaveURL("/");
+  await expect(page.getByRole("heading", { name: "Issue the first key" })).toBeVisible();
+
+  await page.goto("/audit?key=e2e-alpha");
+  const rows = page.getByRole("region", { name: "Audit log" }).getByRole("row");
+  await expect(rows).toHaveCount(5);
+  await expect(rows.nth(1)).toContainText("Revoked");
+  await expect(rows.nth(2)).toContainText("Budget raised");
+  await expect(rows.nth(3)).toContainText("Rotated");
+  await expect(rows.nth(4)).toContainText("Created");
+  const csv = await page.request.get("/api/v1/audit.csv?key=e2e-alpha");
+  expect(await csv.text()).toContain("End-to-end rotation");
+
+  const again = await page.request.post("/api/v1/keys", {
+    headers: { "X-Portal-Request": "1", Origin: new URL(page.url()).origin },
+    data: {
+      name: "e2e-alpha",
+      purpose: "x",
+      cost_center: "CC-1",
+      models: ["low"],
+      monthly_budget: "1",
+      expires: new Date(Date.now() + 90 * 86_400_000).toISOString().slice(0, 10),
+    },
+  });
+  expect(again.status()).toBe(409);
+  const forged = await page.request.post("/api/v1/keys", {
+    headers: { "X-Portal-Request": "1", Origin: "https://evil.example" },
+    data: {},
+  });
+  expect(forged.status()).toBe(403);
+});
+
+test("the cost data page sums the seeded journal and downloads FOCUS", async ({ page }) => {
+  await signIn(page, "admin1");
+  await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Cost data" }).click();
+  const { from, to } = lastMonth();
+  await expect(page.getByLabel("From", { exact: true })).toHaveValue(from);
+  await expect(page.getByLabel("To", { exact: true })).toHaveValue(to);
+  await expect(page.getByRole("region", { name: "Total" })).toContainText("€4.50 3 calls");
+  await expect(page.getByRole("region", { name: "By caller kind" })).toContainText(
+    "Agents €2.50 · People €1.25 · Virtual keys €0.75",
+  );
+  const preview = page.getByRole("region", { name: "Preview" }).getByRole("row");
+  await expect(preview.nth(1)).toContainText("agentgateway");
+
+  const downloading = page.waitForEvent("download");
+  await page.getByRole("link", { name: "Download" }).click();
+  const download = await downloading;
+  expect(download.suggestedFilename()).toBe(`focus-${from}-${to}.csv`);
+  const stream = await download.createReadStream();
+  let text = "";
+  for await (const chunk of stream) text += chunk;
+  expect(text.split("\r\n")[0]).toContain("BilledCost");
+  expect(text).toContain("agentgateway/caller");
+});
+
+test("a tool reads the FOCUS export with a bearer token of an admin only", async ({ playwright }) => {
+  const { from, to } = lastMonth();
+  const request = await playwright.request.newContext({ baseURL: process.env.PORTAL_URL });
+  const path = `/api/v1/focus?from=${from}&to=${to}&format=parquet`;
+
+  const admin = await request.get(path, { headers: { Authorization: `Bearer ${process.env.E2E_BEARER_TOKEN}` } });
+  expect(admin.status()).toBe(200);
+  expect((await admin.body()).subarray(0, 4).toString()).toBe("PAR1");
+
+  const employee = await request.get(path, {
+    headers: { Authorization: `Bearer ${process.env.E2E_EMPLOYEE_TOKEN}` },
+  });
+  expect(employee.status()).toBe(403);
+  expect((await request.get(path, { headers: { Authorization: "Bearer forged.token.value" } })).status()).toBe(401);
+  expect((await request.get(path)).status()).toBe(401);
+  await request.dispose();
+});

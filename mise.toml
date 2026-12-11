@@ -77,6 +77,14 @@ run = [
   "npm run --silent shoot --",
 ]
 
+[tasks."test:e2e-real"]
+description = "Build the binary and run the Playwright tests of frontend/e2e-real against it, with envtest, a throwaway Postgres container and a test OpenID provider on 127.0.0.1, all removed afterwards; installs Playwright's Chromium headless shell when it is missing; needs Docker; not part of test"
+depends = ["build"]
+run = [
+  "cd frontend && npx playwright install --only-shell chromium",
+  "hack/test-e2e-real.sh",
+]
+
 [tasks."test:db"]
 description = "Run the Postgres tests (build tag integration) against a throwaway Postgres 19 container agp-db-<pid> with a memory limit on a random port of 127.0.0.1, removed with its volumes afterwards; needs Docker"
 run = "hack/test-db.sh go test -tags integration -count=1 -race ./..."
