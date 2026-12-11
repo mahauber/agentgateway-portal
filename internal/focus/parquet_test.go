@@ -73,7 +73,7 @@ func TestWriteParquet_schema(t *testing.T) {
 		"ConsumedQuantity (DECIMAL(18,0))",
 		"ChargePeriodStart (TIMESTAMP(isAdjustedToUTC=true,unit=MILLIS))",
 		"optional binary ChargeClass (STRING)",
-		"SkuPriceDetails (JSON)",
+		"binary SkuPriceDetails (STRING)",
 	} {
 		if !strings.Contains(schema, want) {
 			t.Errorf("schema lacks %q:\n%s", want, schema)

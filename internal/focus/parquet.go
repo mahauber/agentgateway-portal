@@ -55,9 +55,9 @@ type parquetRow struct {
 	ServiceSubcategory  string          `parquet:"ServiceSubcategory"`
 	SkuID               string          `parquet:"SkuId"`
 	SkuMeter            string          `parquet:"SkuMeter"`
-	SkuPriceDetails     string          `parquet:"SkuPriceDetails,json"`
+	SkuPriceDetails     string          `parquet:"SkuPriceDetails"`
 	SkuPriceID          string          `parquet:"SkuPriceId"`
-	Tags                string          `parquet:"Tags,json"`
+	Tags                string          `parquet:"Tags"`
 }
 
 func writeParquet(w io.Writer, rows iter.Seq2[Row, error]) error {
