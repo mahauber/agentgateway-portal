@@ -24,6 +24,7 @@ test("a key's page shows its spend, details, models and revisions", async ({ pag
   await expect(details).toContainText("generation 2 since 12 Nov 2026");
   await expect(details).toContainText("ai-gateway-keys/vk-opencode-team-alpha-2");
   await expect(details).toContainText("Loaded");
+  await expect(details).not.toContainText("admits every model");
 
   const byModel = page.getByRole("region", { name: "Spend by model" });
   await expect(byModel.getByRole("row").nth(1)).toHaveText(/medium\s*spark-base\s*902\s*6.4 M\s*€11.90/);
@@ -121,6 +122,23 @@ test("an edit sends only the changes with If-Match", async ({ page, api }) => {
   await expect(page.getByRole("region", { name: "Details" })).toContainText("30 requests per minute");
 });
 
+test("a key with * warns that models without a price are free for it", async ({ page, api }) => {
+  const demo = api.keys.find((k) => k.name === "demo");
+  if (!demo) throw new Error("fixture key demo is missing");
+  demo.models = ["*"];
+  await page.goto("/keys/demo");
+  const warning =
+    "* admits every model, also those added later; a model without a price in the gateway's catalog is free for this key.";
+  await expect(page.getByRole("region", { name: "Details" })).toContainText(warning);
+
+  await page.getByRole("button", { name: "Edit" }).click();
+  const dialog = page.getByRole("dialog", { name: "Edit demo" });
+  await expect(dialog).toContainText(warning);
+  await dialog.getByRole("checkbox", { name: "*" }).click();
+  await dialog.getByRole("checkbox", { name: "low" }).check();
+  await expect(dialog).not.toContainText("admits every model");
+});
+
 test.describe("when someone else changed the key", () => {
   test.use({ scenario: { changedByOthers: true } });
 
@@ -148,6 +166,9 @@ test("a key not made in the portal is read-only", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Edit" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Revoke" })).toHaveCount(0);
   await expect(page.getByText("This key was not created in the portal and has no revisions.")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Details" })).toContainText(
+    "* admits every model, also those added later; a model without a price in the gateway's catalog is free for this key.",
+  );
 });
 
 test("a revoked key points to the audit log", async ({ page }) => {

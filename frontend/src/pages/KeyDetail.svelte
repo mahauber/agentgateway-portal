@@ -172,6 +172,12 @@
         <dt>Models</dt>
         <dd>
           <span class="chips">{#each key.models as m (m)}<span class="chip model">{m}</span>{/each}</span>
+          {#if key.models.includes("*")}
+            <span class="hint warn-text"
+              ><code>*</code> admits every model, also those added later; a model without a price in the gateway's
+              catalog is free for this key.</span
+            >
+          {/if}
         </dd>
         <dt>Monthly budget</dt>
         <dd>{formatEuro(key.monthly_budget)}</dd>
