@@ -51,6 +51,12 @@ func (s *Service) Create(ctx context.Context, actor string, in CreateInput) (Key
 		return Key{}, Value{}, err
 	}
 
+	ctx, cancel, err := s.detach(ctx)
+	if err != nil {
+		return Key{}, Value{}, err
+	}
+	defer cancel()
+
 	if err := s.writeRevision(ctx, rev); err != nil {
 		return Key{}, Value{}, err
 	}
@@ -176,6 +182,12 @@ func (s *Service) Edit(ctx context.Context, actor, name, resourceVersion string,
 		return Key{}, s.refuse(ctx, rev, conflict("the key was changed by someone else"))
 	}
 
+	ctx, cancel, err := s.detach(ctx)
+	if err != nil {
+		return Key{}, err
+	}
+	defer cancel()
+
 	if err := s.writeRevision(ctx, rev); err != nil {
 		return Key{}, err
 	}
@@ -245,6 +257,12 @@ func (s *Service) Rotate(ctx context.Context, actor, name string, in RotateInput
 	newest := gens[len(gens)-1]
 	oldExpires := now.Add(in.Overlap)
 	rev.Change.After = &State{Generation: newest.number + 1, OldKeyExpires: earlier(cur.Expires, oldExpires)}
+
+	ctx, cancel, err := s.detach(ctx)
+	if err != nil {
+		return Key{}, Value{}, err
+	}
+	defer cancel()
 
 	if err := s.writeRevision(ctx, rev); err != nil {
 		return Key{}, Value{}, err
@@ -344,6 +362,12 @@ func (s *Service) Revoke(ctx context.Context, actor, name string, in RevokeInput
 		return s.refuse(ctx, rev, err)
 	}
 
+	ctx, cancel, err := s.detach(ctx)
+	if err != nil {
+		return err
+	}
+	defer cancel()
+
 	if err := s.writeRevision(ctx, rev); err != nil {
 		return err
 	}
@@ -374,6 +398,16 @@ func (s *Service) deleteAll(ctx context.Context, name string) error {
 	}
 
 	return fmt.Errorf("keys: generations of %s keep appearing", name)
+}
+
+func (s *Service) detach(ctx context.Context) (context.Context, context.CancelFunc, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, fmt.Errorf("keys: %w", err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.opts.WriteTimeout)
+
+	return ctx, cancel, nil
 }
 
 func (s *Service) reload(ctx context.Context, name string) (Key, error) {

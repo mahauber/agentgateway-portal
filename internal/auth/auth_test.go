@@ -437,6 +437,10 @@ func TestAuth_Middleware_bearer(t *testing.T) {
 		"realm_access": map[string]any{"roles": []string{oidctest.AdminRole}},
 	})
 	otherIssuer := startIssuer(t)
+	alsoPortal := iss.Sign(map[string]any{
+		"iss": iss.URL(), "aud": []string{audience, oidctest.ClientID}, "sub": "x", "exp": time.Now().Add(time.Minute).Unix(),
+		"preferred_username": "admin1", "realm_access": map[string]any{"roles": []string{oidctest.AdminRole}},
+	})
 
 	tests := []struct {
 		name           string
@@ -448,6 +452,7 @@ func TestAuth_Middleware_bearer(t *testing.T) {
 		{name: "admin", token: iss.AccessToken("admin1", audience, time.Minute), expectedStatus: http.StatusOK, expected: identity.Actor{Name: "admin1", Admin: true}},
 		{name: "not an admin", token: iss.AccessToken("employee1", audience, time.Minute), expectedStatus: http.StatusOK, expected: identity.Actor{Name: "employee1"}},
 		{name: "other audience", token: iss.AccessToken("admin1", "account", time.Minute), expectedStatus: http.StatusUnauthorized},
+		{name: "the portal's client in the audience", token: alsoPortal, expectedStatus: http.StatusUnauthorized},
 		{name: "expired", token: expired, expectedStatus: http.StatusUnauthorized},
 		{name: "other issuer", token: otherIssuer.AccessToken("admin1", audience, time.Minute), expectedStatus: http.StatusUnauthorized},
 		{name: "garbage", token: "not-a-jwt", expectedStatus: http.StatusUnauthorized},
@@ -481,6 +486,25 @@ func TestAuth_Middleware_bearer(t *testing.T) {
 				t.Errorf("actor = %+v (%v), want %+v", a, err, tt.expected)
 			}
 		})
+	}
+}
+
+func TestAuth_verifyBearer_portalClient(t *testing.T) {
+	t.Parallel()
+
+	iss := startIssuer(t)
+
+	a, err := New(t.Context(), Options{
+		Issuer: iss.URL(), ClientID: oidctest.ClientID, BearerAudience: oidctest.ClientID,
+		HTTP: &http.Client{Timeout: 5 * time.Second},
+	}, newMemSessions(), slog.New(slog.NewTextHandler(t.Output(), nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/me", nil)
+	if _, err := a.verifyBearer(r, iss.AccessToken("admin1", oidctest.ClientID, time.Minute)); err == nil {
+		t.Error("a token for the portal's own client was accepted as bearer")
 	}
 }
 

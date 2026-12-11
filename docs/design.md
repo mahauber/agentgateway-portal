@@ -123,6 +123,8 @@ Name `vk-<name>.v<N>`; no selector label, no hash.
   `message` says why an action was refused or failed.
 - Order of writes: the revision first (result `pending`), then the Secret, then the revision
   updated to `done` or `failed`. The key value is returned only when all of them succeeded.
+  From the first write on, the sequence no longer follows the request: a client that goes away
+  does not stop it, and it runs to the end within 30 seconds.
 - Every write action gets a revision; a refused one is written directly with result `refused`.
 
 ### Background loop

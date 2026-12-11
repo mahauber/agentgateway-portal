@@ -187,6 +187,7 @@ func TestLoad_rejects(t *testing.T) {
 		{"no database", map[string]string{"DATABASE_URL_FILE": ""}, "DATABASE_URL_FILE: must be set"},
 		{"database file missing", map[string]string{"DATABASE_URL_FILE": "/nope"}, "DATABASE_URL_FILE: cannot read"},
 		{"empty secret", map[string]string{"OIDC_CLIENT_SECRET_FILE": "/run/empty"}, "OIDC_CLIENT_SECRET_FILE: the file it names is empty"},
+		{"bearer audience is the client", map[string]string{"OIDC_BEARER_AUDIENCE": "portal"}, "OIDC_BEARER_AUDIENCE: must differ from OIDC_CLIENT_ID"},
 		{"address", map[string]string{"LISTEN_ADDR": "localhost"}, "LISTEN_ADDR: must be host:port"},
 		{"port", map[string]string{"OTLP_LISTEN_ADDR": ":0"}, "OTLP_LISTEN_ADDR: port"},
 		{"log format", map[string]string{"LOG_FORMAT": "xml"}, "LOG_FORMAT"},
