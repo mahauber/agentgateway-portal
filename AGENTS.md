@@ -55,6 +55,19 @@ FOCUS 1.5 or 1.4. One Go binary with an embedded Svelte 5 frontend.
   A change users can notice gets an entry under `Unreleased` in `CHANGELOG.md`.
 - `AGENTS.md` is the single file for agent instructions. Never create `CLAUDE.md`.
 
+## Issues and pull requests
+
+- Every pull request closes an issue: its description names it with `Closes #N` (the template's
+  `Fixes #` works the same).
+- A change to a contract of [docs/compatibility.md](docs/compatibility.md) and a new subsystem
+  (self-service, an OpenCost plugin, ListenerSet support) need an RFC first, the issue form
+  `04-rfc.yml`. It starts with the labels `rfc` and `pending-decision`; the owner replaces
+  `pending-decision` with `accepted`, or with `rejected` and the reason.
+- Implementation of an RFC starts only after the label `accepted`. The implementing pull request
+  closes the RFC and adds an ADR in [docs/decisions/](docs/decisions/) (`ADR-<NNN>-<slug>.md`, the
+  next free number) that records the decision and links the RFC.
+- Small changes use the light forms: bug report, bad error message, feature request.
+
 ## Checks
 
 Run before every commit; CI runs the same:
