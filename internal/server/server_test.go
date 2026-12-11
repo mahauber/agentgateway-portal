@@ -128,7 +128,7 @@ func TestHandler_securityHeaders(t *testing.T) {
 			t.Errorf("%s: CSP = %q", path, csp)
 		}
 
-		if h.Get("X-Content-Type-Options") != "nosniff" || h.Get("Referrer-Policy") != "no-referrer" || h.Get("Strict-Transport-Security") != "" {
+		if h.Get("X-Content-Type-Options") != "nosniff" || h.Get("Referrer-Policy") != "same-origin" || h.Get("Strict-Transport-Security") != "" {
 			t.Errorf("%s: headers = %v", path, h)
 		}
 	}

@@ -99,7 +99,7 @@ func securityHeaders(o Options, next http.Handler) http.Handler {
 		h := w.Header()
 		h.Set("Content-Security-Policy", csp)
 		h.Set("X-Content-Type-Options", "nosniff")
-		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Referrer-Policy", "same-origin")
 
 		if hsts != "" {
 			h.Set("Strict-Transport-Security", hsts)
