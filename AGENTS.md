@@ -145,9 +145,11 @@ port, four journal records (three in the previous month, one of the key `e2e-alp
 the bearer tokens of admin1 and employee1 to the tests, and removes everything at the end; the
 portal's log is printed when a test fails. It needs Docker.
 
-`mise run test:db` is not part of it: it runs the Go tests with the build tag `integration` against a
-throwaway Postgres 19 container `agp-db-<pid>` (`hack/test-db.sh`) with a memory limit, bound to
-`127.0.0.1` and removed with its volumes at the end; it needs Docker.
+`mise run test:db [18|19]` is not part of it: it runs the Go tests with the build tag `integration`
+against a throwaway Postgres container `agp-db-<pid>` of that major, default 19 (`hack/test-db.sh
+--postgres <major>`, both images pinned by digest), with a memory limit, bound to `127.0.0.1` and
+removed with its volumes at the end; it needs Docker. `mise run test:e2e-real`, `mise run
+test:focus` and the kind test use PostgreSQL 19 only.
 A Postgres test without `TEST_DATABASE_URL` skips.
 
 `mise run test:offline` is not part of it: it downloads the Go modules and the Linux envtest
@@ -206,7 +208,7 @@ the classes `go`, `frontend` and `chart`:
 | Job | Pull request | Push to `main` | Mondays, by hand |
 |---|---|---|---|
 | `test` | `mise run test:changed` on the pull request's files, `mise run test` when `mise.toml`, `mise.lock`, the hook or spelling or Markdown configs, `ci.yml`, `.github/actions/` or `hack/ci-changes.sh` change or a file other than documentation is deleted; plus betterleaks over the pull request's commits | skipped | `mise run test` |
-| `test-db`, `test-offline` | when `go` | skipped | yes |
+| `test-db (postgres 18)`, `test-db (postgres 19)`, `test-offline` | when `go` | skipped | yes |
 | `test-e2e` | when `frontend` | skipped | yes |
 | `kind (agentgateway 1.8.0)`, `kind (agentgateway 1.8.1)` | when `go` or `chart`: `mise run test:kind`; on failure the logs as `kind-logs-<version>` | skipped | yes |
 | `cache` | skipped | fills the Go module and build cache, Playwright's browsers and mise's tools | skipped |
