@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -39,7 +40,8 @@ type Options struct {
 	AdminValue string
 	// NameClaim names the claim shown as the actor; the subject when it is missing.
 	NameClaim string
-	// BearerAudience is the audience a bearer token must carry; empty refuses bearer tokens.
+	// BearerAudience is the audience a bearer token must carry; empty refuses bearer tokens. A
+	// bearer token whose audience holds ClientID is refused.
 	BearerAudience string
 	// PublicURL is the portal's origin, where the browser returns after signing out.
 	PublicURL *url.URL
@@ -364,6 +366,10 @@ func (a *Auth) verifyBearer(r *http.Request, raw string) (identity.Actor, error)
 	tok, err := a.bearer.Verify(r.Context(), raw)
 	if err != nil {
 		return identity.Actor{}, fmt.Errorf("verify: %w", err)
+	}
+
+	if slices.Contains(tok.Audience, a.opts.ClientID) {
+		return identity.Actor{}, errors.New("the token is issued to the portal's own client")
 	}
 
 	var claims map[string]any

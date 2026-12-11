@@ -356,8 +356,11 @@ package cannot be made private again.
   `SESSION_MAX_AGE`, whichever comes first, and is never extended. A provider that sends no
   `refresh_expires_in` ends it when the ID token expires, often after five minutes.
 - Bearer tokens are accepted on GET and HEAD only, with the audience `OIDC_BEARER_AUDIENCE`; a
-  bearer that fails its checks answers 401 and is not tried as a session. An ID token of the portal
-  passes when that audience is the portal's client id.
+  bearer that fails its checks answers 401 and is not tried as a session. A bearer whose `aud`
+  holds `OIDC_CLIENT_ID` is refused, and the config refuses `OIDC_BEARER_AUDIENCE` equal to
+  `OIDC_CLIENT_ID`: the portal's ID token travels as `id_token_hint` and sits in `auth_session`, so
+  it must never work as a bearer. A tool's token therefore needs an audience mapper for its own
+  audience that leaves the portal's client out.
 - The binary discovers the provider and migrates the database before it listens; an unreachable
   provider or database makes it exit, and the pod restarts. `/readyz` waits for Postgres and the
   Kubernetes cache.

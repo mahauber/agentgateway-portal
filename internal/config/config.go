@@ -62,7 +62,8 @@ type OIDC struct {
 	AdminClaim string
 	AdminValue string
 	NameClaim  string
-	// BearerAudience is the audience a bearer token must carry; empty refuses bearer tokens.
+	// BearerAudience is the audience a bearer token must carry; empty refuses bearer tokens. It
+	// must differ from ClientID.
 	BearerAudience string
 }
 
@@ -139,6 +140,10 @@ func (r *reader) oidc(public *url.URL) OIDC {
 
 	if o.AdminClaim != "" && slices.Contains(strings.Split(o.AdminClaim, "."), "") {
 		r.fail("OIDC_ADMIN_CLAIM", errors.New("must be a dotted path such as realm_access.roles"))
+	}
+
+	if o.BearerAudience != "" && o.BearerAudience == o.ClientID {
+		r.fail("OIDC_BEARER_AUDIENCE", errors.New("must differ from OIDC_CLIENT_ID: the portal's own ID tokens would pass as bearer tokens"))
 	}
 
 	return o
