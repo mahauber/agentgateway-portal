@@ -29,7 +29,7 @@ type Exporter interface {
 	Check(f focus.Filter) error
 	Currency() string
 	Count(ctx context.Context, f focus.Filter) (int64, error)
-	Export(ctx context.Context, f focus.Filter, format focus.Format, begin func() io.Writer) error
+	Export(ctx context.Context, f focus.Filter, v focus.Version, format focus.Format, begin func() io.Writer) error
 }
 
 // Counter reports the records the journal ignored; *journal.Metrics is one.
@@ -50,9 +50,10 @@ func New(j Journal, e Exporter, c Counter, log *slog.Logger) *API {
 	return &API{journal: j, exporter: e, counter: c, log: log}
 }
 
-// Register adds GET /api/v1/focus and GET /api/v1/costs/summary to mux. Both answer 401 without
-// an actor in the request context and 403 for an actor who is not an admin; they expect the
-// session or bearer middleware to have put the actor there.
+// Register adds GET /api/v1/focus and GET /api/v1/costs/summary to mux; the export takes the
+// FOCUS version 1.4 or 1.5, 1.5 when none is given. Both answer 401 without an actor in the request
+// context and 403 for an actor who is not an admin; they expect the session or bearer middleware to
+// have put the actor there.
 func (a *API) Register(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/focus", adminOnly(http.HandlerFunc(a.focus)))
 	mux.Handle("GET /api/v1/costs/summary", adminOnly(http.HandlerFunc(a.summary)))
@@ -142,6 +143,11 @@ func (a *API) focus(w http.ResponseWriter, r *http.Request) {
 		err = a.exporter.Check(f)
 	}
 
+	version, versionErr := focus.ParseVersion(q.Get("version"))
+	if err == nil {
+		err = versionErr
+	}
+
 	switch {
 	case errors.Is(err, focus.ErrRangeTooLong):
 		writeError(w, http.StatusBadRequest, "range_too_long", err.Error())
@@ -177,7 +183,7 @@ func (a *API) focus(w http.ResponseWriter, r *http.Request) {
 		return w
 	}
 
-	err = a.exporter.Export(r.Context(), f, format, begin)
+	err = a.exporter.Export(r.Context(), f, version, format, begin)
 
 	switch {
 	case err == nil:

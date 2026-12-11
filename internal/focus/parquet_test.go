@@ -20,7 +20,7 @@ func TestWriteParquet_readBack(t *testing.T) {
 	t.Parallel()
 
 	var b bytes.Buffer
-	if err := writeParquet(&b, seqOf(fixtureRows(), nil)); err != nil {
+	if err := writeParquet(&b, Version14, seqOf(fixtureRows(), nil)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -57,32 +57,76 @@ func TestWriteParquet_readBack(t *testing.T) {
 func TestWriteParquet_schema(t *testing.T) {
 	t.Parallel()
 
+	for _, v := range []Version{Version14, Version15} {
+		t.Run(string(v), func(t *testing.T) {
+			t.Parallel()
+
+			var b bytes.Buffer
+			if err := writeParquet(&b, v, seqOf(nil, nil)); err != nil {
+				t.Fatal(err)
+			}
+
+			f, err := parquet.OpenFile(bytes.NewReader(b.Bytes()), int64(b.Len()))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			schema := f.Schema().String()
+			for _, want := range []string{
+				"BilledCost (DECIMAL(38,18))",
+				"ConsumedQuantity (DECIMAL(18,0))",
+				"ChargePeriodStart (TIMESTAMP(isAdjustedToUTC=true,unit=MILLIS))",
+				"optional binary ChargeClass (STRING)",
+				"binary SkuPriceDetails (STRING)",
+			} {
+				if !strings.Contains(schema, want) {
+					t.Errorf("schema lacks %q:\n%s", want, schema)
+				}
+			}
+
+			cols := names(columnsOf(v))
+			fields := f.Schema().Fields()
+
+			if len(fields) != len(cols) {
+				t.Fatalf("%d columns, want %d", len(fields), len(cols))
+			}
+
+			for i, field := range fields {
+				if field.Name() != cols[i] {
+					t.Errorf("column %d is %s, want %s", i, field.Name(), cols[i])
+				}
+			}
+		})
+	}
+}
+
+func TestWriteParquet_readBack15(t *testing.T) {
+	t.Parallel()
+
 	var b bytes.Buffer
-	if err := writeParquet(&b, seqOf(nil, nil)); err != nil {
+	if err := writeParquet(&b, Version15, seqOf(fixtureRows(), nil)); err != nil {
 		t.Fatal(err)
 	}
 
-	f, err := parquet.OpenFile(bytes.NewReader(b.Bytes()), int64(b.Len()))
+	got, err := parquet.Read[parquetRow15](bytes.NewReader(b.Bytes()), int64(b.Len()))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	schema := f.Schema().String()
-	for _, want := range []string{
-		"BilledCost (DECIMAL(38,18))",
-		"ConsumedQuantity (DECIMAL(18,0))",
-		"ChargePeriodStart (TIMESTAMP(isAdjustedToUTC=true,unit=MILLIS))",
-		"optional binary ChargeClass (STRING)",
-		"binary SkuPriceDetails (STRING)",
-	} {
-		if !strings.Contains(schema, want) {
-			t.Errorf("schema lacks %q:\n%s", want, schema)
-		}
+	rows := fixtureRows()
+	if len(got) != len(rows) {
+		t.Fatalf("read %d rows, want %d", len(got), len(rows))
 	}
 
-	for i, field := range f.Schema().Fields() {
-		if field.Name() != columns[i] {
-			t.Errorf("column %d is %s, want %s", i, field.Name(), columns[i])
+	for i, r := range rows {
+		expected, err := toParquet(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if got[i].parquetRow != expected || got[i].CredentialID != nil || *got[i].PrincipalID != *r.PrincipalID ||
+			*got[i].RequesterDetails != *r.RequesterDetails {
+			t.Errorf("row %d = %+v, want %+v", i, got[i], r)
 		}
 	}
 }
@@ -127,12 +171,12 @@ func TestWriteParquet_badRow(t *testing.T) {
 	rows := fixtureRows()
 	rows[1].ConsumedQuantity = "1.5"
 
-	if err := writeParquet(&bytes.Buffer{}, seqOf(rows, nil)); err == nil {
+	if err := writeParquet(&bytes.Buffer{}, Version14, seqOf(rows, nil)); err == nil {
 		t.Error("a quantity that is not whole was written")
 	}
 
 	broken := errors.New("connection reset")
-	if err := writeParquet(&bytes.Buffer{}, seqOf(rows[:1], broken)); !errors.Is(err, broken) {
+	if err := writeParquet(&bytes.Buffer{}, Version15, seqOf(rows[:1], broken)); !errors.Is(err, broken) {
 		t.Errorf("writeParquet() = %v, want the error of the rows", err)
 	}
 }

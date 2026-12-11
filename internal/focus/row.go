@@ -1,13 +1,15 @@
 package focus
 
 import (
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 )
 
-// Row is one row of the view focus_v1_4. Decimals are kept as the exact text Postgres gives.
+// Row is one row of the view focus_v1_4 or focus_v1_5. Decimals and JSON are kept as the exact
+// text Postgres gives. CredentialID, PrincipalID and RequesterDetails exist from FOCUS 1.5 on.
 type Row struct {
 	BilledCost          string
 	BillingAccountID    string
@@ -42,75 +44,156 @@ type Row struct {
 	SkuPriceDetails     string
 	SkuPriceID          string
 	Tags                string
+	CredentialID        *string
+	PrincipalID         *string
+	RequesterDetails    *string
 }
 
-var columns = [...]string{
-	"BilledCost", "BillingAccountId", "BillingAccountName", "BillingCurrency", "BillingPeriodEnd",
-	"BillingPeriodStart", "ChargeCategory", "ChargeClass", "ChargeDescription", "ChargeFrequency",
-	"ChargePeriodEnd", "ChargePeriodStart", "ConsumedQuantity", "ConsumedUnit", "ContractedCost",
-	"EffectiveCost", "HostProviderName", "InvoiceIssuerName", "ListCost", "PricingQuantity",
-	"PricingUnit", "ResourceId", "ResourceName", "ResourceType", "ServiceCategory", "ServiceName",
-	"ServiceProviderName", "ServiceSubcategory", "SkuId", "SkuMeter", "SkuPriceDetails", "SkuPriceId",
-	"Tags",
+type kind int
+
+const (
+	plain kind = iota
+	number
+	object
+)
+
+type column struct {
+	name  string
+	kind  kind
+	field func(*Row) any
 }
 
-var textColumns = map[string]bool{
-	"BilledCost": true, "ConsumedQuantity": true, "ContractedCost": true, "EffectiveCost": true,
-	"ListCost": true, "PricingQuantity": true, "SkuPriceDetails": true, "Tags": true,
+var columns14 = []column{
+	{"BilledCost", number, func(r *Row) any { return &r.BilledCost }},
+	{"BillingAccountId", plain, func(r *Row) any { return &r.BillingAccountID }},
+	{"BillingAccountName", plain, func(r *Row) any { return &r.BillingAccountName }},
+	{"BillingCurrency", plain, func(r *Row) any { return &r.BillingCurrency }},
+	{"BillingPeriodEnd", plain, func(r *Row) any { return &r.BillingPeriodEnd }},
+	{"BillingPeriodStart", plain, func(r *Row) any { return &r.BillingPeriodStart }},
+	{"ChargeCategory", plain, func(r *Row) any { return &r.ChargeCategory }},
+	{"ChargeClass", plain, func(r *Row) any { return &r.ChargeClass }},
+	{"ChargeDescription", plain, func(r *Row) any { return &r.ChargeDescription }},
+	{"ChargeFrequency", plain, func(r *Row) any { return &r.ChargeFrequency }},
+	{"ChargePeriodEnd", plain, func(r *Row) any { return &r.ChargePeriodEnd }},
+	{"ChargePeriodStart", plain, func(r *Row) any { return &r.ChargePeriodStart }},
+	{"ConsumedQuantity", number, func(r *Row) any { return &r.ConsumedQuantity }},
+	{"ConsumedUnit", plain, func(r *Row) any { return &r.ConsumedUnit }},
+	{"ContractedCost", number, func(r *Row) any { return &r.ContractedCost }},
+	{"EffectiveCost", number, func(r *Row) any { return &r.EffectiveCost }},
+	{"HostProviderName", plain, func(r *Row) any { return &r.HostProviderName }},
+	{"InvoiceIssuerName", plain, func(r *Row) any { return &r.InvoiceIssuerName }},
+	{"ListCost", number, func(r *Row) any { return &r.ListCost }},
+	{"PricingQuantity", number, func(r *Row) any { return &r.PricingQuantity }},
+	{"PricingUnit", plain, func(r *Row) any { return &r.PricingUnit }},
+	{"ResourceId", plain, func(r *Row) any { return &r.ResourceID }},
+	{"ResourceName", plain, func(r *Row) any { return &r.ResourceName }},
+	{"ResourceType", plain, func(r *Row) any { return &r.ResourceType }},
+	{"ServiceCategory", plain, func(r *Row) any { return &r.ServiceCategory }},
+	{"ServiceName", plain, func(r *Row) any { return &r.ServiceName }},
+	{"ServiceProviderName", plain, func(r *Row) any { return &r.ServiceProviderName }},
+	{"ServiceSubcategory", plain, func(r *Row) any { return &r.ServiceSubcategory }},
+	{"SkuId", plain, func(r *Row) any { return &r.SkuID }},
+	{"SkuMeter", plain, func(r *Row) any { return &r.SkuMeter }},
+	{"SkuPriceDetails", object, func(r *Row) any { return &r.SkuPriceDetails }},
+	{"SkuPriceId", plain, func(r *Row) any { return &r.SkuPriceID }},
+	{"Tags", object, func(r *Row) any { return &r.Tags }},
+}
+
+var columns15 = append(slices.Clip(columns14),
+	column{"CredentialId", plain, func(r *Row) any { return &r.CredentialID }},
+	column{"PrincipalId", plain, func(r *Row) any { return &r.PrincipalID }},
+	column{"RequesterDetails", object, func(r *Row) any { return &r.RequesterDetails }},
+)
+
+var views = map[Version]string{Version14: "focus_v1_4", Version15: "focus_v1_5"}
+
+func columnsOf(v Version) []column {
+	if v == Version14 {
+		return columns14
+	}
+
+	return columns15
+}
+
+func names(cols []column) []string {
+	out := make([]string, len(cols))
+	for i, c := range cols {
+		out[i] = c.name
+	}
+
+	return out
 }
 
 const whereSQL = `
 WHERE "ChargePeriodStart" >= $1 AND "ChargePeriodStart" < $2
-    AND ($3 = '' OR "Tags"->>'caller_kind' = $3)
-    AND ($4 = '' OR "Tags"->>'cost_center' = $4)`
+    AND ($3 = '' OR "Tags"->>'agentgateway/caller_kind' = $3)
+    AND ($4 = '' OR "Tags"->>'agentgateway/cost_center' = $4)`
 
-const countSQL = `SELECT count(*) FROM focus_v1_4` + whereSQL
+const countSQL = `SELECT count(*) FROM focus_v1_5` + whereSQL
 
 const settingsSQL = `SELECT set_config('agentgateway_portal.billing_currency', $1, true),
     set_config('agentgateway_portal.billing_account_id', $2, true),
     set_config('agentgateway_portal.billing_account_name', $3, true),
     set_config('agentgateway_portal.provider_name', $4, true)`
 
-var selectSQL = func() string {
-	cols := make([]string, len(columns))
-	for i, c := range columns {
-		cols[i] = pgx.Identifier{c}.Sanitize()
-		if textColumns[c] {
-			cols[i] += "::text"
+var selectSQL = func() map[Version]string {
+	out := map[Version]string{}
+
+	for v, view := range views {
+		cols := columnsOf(v)
+		list := make([]string, len(cols))
+
+		for i, c := range cols {
+			list[i] = pgx.Identifier{c.name}.Sanitize()
+			if c.kind != plain {
+				list[i] += "::text"
+			}
+		}
+
+		out[v] = `SELECT ` + strings.Join(list, ", ") + ` FROM ` + view + whereSQL + `
+ORDER BY "ChargePeriodStart", "Tags"->>'agentgateway/caller_kind', "Tags"->>'agentgateway/caller',
+    "Tags"->>'agentgateway/cost_center', "ResourceId", "Tags"->>'agentgateway/client', "SkuPriceId"`
+	}
+
+	return out
+}()
+
+func scanner(v Version) func(pgx.Rows) (Row, error) {
+	cols := columnsOf(v)
+
+	return func(rows pgx.Rows) (Row, error) {
+		var r Row
+
+		dest := make([]any, len(cols))
+		for i, c := range cols {
+			dest[i] = c.field(&r)
+		}
+
+		err := rows.Scan(dest...)
+
+		return r, err
+	}
+}
+
+func cells(r Row, cols []column) []any {
+	out := make([]any, len(cols))
+
+	for i, c := range cols {
+		switch p := c.field(&r).(type) {
+		case *string:
+			if c.kind == number {
+				out[i] = decimal(*p)
+			} else {
+				out[i] = *p
+			}
+		case **string:
+			out[i] = *p
+		case *time.Time:
+			out[i] = *p
 		}
 	}
 
-	return `SELECT ` + strings.Join(cols, ", ") + ` FROM focus_v1_4` + whereSQL + `
-ORDER BY "ChargePeriodStart", "Tags"->>'caller_kind', "Tags"->>'caller', "Tags"->>'cost_center',
-    "ResourceId", "Tags"->>'client', "SkuPriceId"`
-}()
-
-func scan(rows pgx.Rows) (Row, error) {
-	var r Row
-
-	err := rows.Scan(
-		&r.BilledCost, &r.BillingAccountID, &r.BillingAccountName, &r.BillingCurrency, &r.BillingPeriodEnd,
-		&r.BillingPeriodStart, &r.ChargeCategory, &r.ChargeClass, &r.ChargeDescription, &r.ChargeFrequency,
-		&r.ChargePeriodEnd, &r.ChargePeriodStart, &r.ConsumedQuantity, &r.ConsumedUnit, &r.ContractedCost,
-		&r.EffectiveCost, &r.HostProviderName, &r.InvoiceIssuerName, &r.ListCost, &r.PricingQuantity,
-		&r.PricingUnit, &r.ResourceID, &r.ResourceName, &r.ResourceType, &r.ServiceCategory, &r.ServiceName,
-		&r.ServiceProviderName, &r.ServiceSubcategory, &r.SkuID, &r.SkuMeter, &r.SkuPriceDetails, &r.SkuPriceID,
-		&r.Tags,
-	)
-
-	return r, err
-}
-
-func (r Row) cells() [len(columns)]any {
-	return [...]any{
-		decimal(r.BilledCost), r.BillingAccountID, r.BillingAccountName, r.BillingCurrency, r.BillingPeriodEnd,
-		r.BillingPeriodStart, r.ChargeCategory, r.ChargeClass, r.ChargeDescription, r.ChargeFrequency,
-		r.ChargePeriodEnd, r.ChargePeriodStart, decimal(r.ConsumedQuantity), r.ConsumedUnit, decimal(r.ContractedCost),
-		decimal(r.EffectiveCost), r.HostProviderName, r.InvoiceIssuerName, decimal(r.ListCost), decimal(r.PricingQuantity),
-		r.PricingUnit, r.ResourceID, r.ResourceName, r.ResourceType, r.ServiceCategory, r.ServiceName,
-		r.ServiceProviderName, r.ServiceSubcategory, r.SkuID, r.SkuMeter, r.SkuPriceDetails, r.SkuPriceID,
-		r.Tags,
-	}
+	return out
 }
 
 type decimal string

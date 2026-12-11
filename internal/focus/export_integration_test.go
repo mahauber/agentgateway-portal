@@ -5,10 +5,12 @@ package focus
 import (
 	"bytes"
 	"encoding/csv"
+	"errors"
 	"io"
 	"math/big"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/parquet-go/parquet-go"
@@ -16,7 +18,7 @@ import (
 	"github.com/mahauber/agentgateway-portal/internal/usage"
 )
 
-func export(t *testing.T, e *Exporter, f Filter, format Format) []byte {
+func export(t *testing.T, e *Exporter, f Filter, v Version, format Format) []byte {
 	t.Helper()
 
 	var b bytes.Buffer
@@ -28,7 +30,7 @@ func export(t *testing.T, e *Exporter, f Filter, format Format) []byte {
 		return &b
 	}
 
-	if err := e.Export(t.Context(), f, format, begin); err != nil {
+	if err := e.Export(t.Context(), f, v, format, begin); err != nil {
 		t.Fatal(err)
 	}
 
@@ -67,42 +69,48 @@ func TestExport_csv(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	out := export(t, e, november(), CSV)
+	for _, v := range []Version{Version14, Version15} {
+		t.Run(string(v), func(t *testing.T) {
+			t.Parallel()
 
-	const golden = "testdata/export.csv.golden"
-	if *update {
-		if err := os.WriteFile(golden, out, 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
+			out := export(t, e, november(), v, CSV)
 
-	expected, err := os.ReadFile(golden)
-	if err != nil {
-		t.Fatal(err)
-	}
+			golden := "testdata/export_v" + strings.ReplaceAll(string(v), ".", "_") + ".csv.golden"
+			if *update {
+				if err := os.WriteFile(golden, out, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
 
-	if !bytes.Equal(out, expected) {
-		t.Errorf("CSV differs from %s:\n%s", golden, out)
-	}
+			expected, err := os.ReadFile(golden)
+			if err != nil {
+				t.Fatal(err)
+			}
 
-	records, err := csv.NewReader(bytes.NewReader(out)).ReadAll()
-	if err != nil {
-		t.Fatal(err)
-	}
+			if !bytes.Equal(out, expected) {
+				t.Errorf("CSV differs from %s:\n%s", golden, out)
+			}
 
-	total := new(big.Rat)
+			records, err := csv.NewReader(bytes.NewReader(out)).ReadAll()
+			if err != nil {
+				t.Fatal(err)
+			}
 
-	for _, r := range records[1:] {
-		c, ok := new(big.Rat).SetString(r[0])
-		if !ok {
-			t.Fatalf("BilledCost %q", r[0])
-		}
+			total := new(big.Rat)
 
-		total.Add(total, c)
-	}
+			for _, r := range records[1:] {
+				c, ok := new(big.Rat).SetString(r[0])
+				if !ok {
+					t.Fatalf("BilledCost %q", r[0])
+				}
 
-	if want := journalSum(t, e); total.Cmp(want) != 0 {
-		t.Errorf("BilledCost sums to %s, the journal to %s", total.FloatString(30), want.FloatString(30))
+				total.Add(total, c)
+			}
+
+			if want := journalSum(t, e); total.Cmp(want) != 0 {
+				t.Errorf("BilledCost sums to %s, the journal to %s", total.FloatString(30), want.FloatString(30))
+			}
+		})
 	}
 }
 
@@ -114,33 +122,59 @@ func TestExport_parquet(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	out := export(t, e, november(), Parquet)
+	out14 := export(t, e, november(), Version14, Parquet)
 
-	rows, err := parquet.Read[parquetRow](bytes.NewReader(out), int64(len(out)))
+	rows14, err := parquet.Read[parquetRow](bytes.NewReader(out14), int64(len(out14)))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if len(rows) != 11 {
-		t.Fatalf("read %d rows, want 11", len(rows))
-	}
+	out15 := export(t, e, november(), Version15, Parquet)
 
-	csvRows, err := csv.NewReader(bytes.NewReader(export(t, e, november(), CSV))).ReadAll()
+	rows15, err := parquet.Read[parquetRow15](bytes.NewReader(out15), int64(len(out15)))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	for i, p := range rows {
-		c := csvRows[i+1]
+	if len(rows14) != 11 || len(rows15) != 11 {
+		t.Fatalf("read %d and %d rows, want 11 each", len(rows14), len(rows15))
+	}
 
-		cost, _ := new(big.Rat).SetString(c[0])
-		if got := new(big.Rat).SetFrac(new(big.Int).SetBytes(p.BilledCost[:]), costFactor); got.Cmp(roundTo18(cost)) != 0 {
-			t.Errorf("row %d: Parquet cost %s, CSV %s", i, got.FloatString(18), c[0])
-		}
+	csv14, err := csv.NewReader(bytes.NewReader(export(t, e, november(), Version14, CSV))).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
 
-		if p.BillingCurrency != "USD" || defuse(p.SkuPriceID) != c[31] || p.Tags != c[32] || p.ChargePeriodStart.UTC().Format("2006-01-02T15:04:05Z") != c[11] {
-			t.Errorf("row %d differs from the CSV: %+v", i, p)
+	csv15, err := csv.NewReader(bytes.NewReader(export(t, e, november(), Version15, CSV))).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for i, p := range rows14 {
+		checkParquetRow(t, i, p, csv14[i+1])
+	}
+
+	for i, p := range rows15 {
+		c := csv15[i+1]
+		checkParquetRow(t, i, p.parquetRow, c)
+
+		if p.CredentialID != nil || defuse(*p.PrincipalID) != c[34] || *p.RequesterDetails != c[35] {
+			t.Errorf("row %d of 1.5 differs from the CSV: %v %v", i, *p.PrincipalID, *p.RequesterDetails)
 		}
+	}
+}
+
+func checkParquetRow(t *testing.T, i int, p parquetRow, c []string) {
+	t.Helper()
+
+	cost, _ := new(big.Rat).SetString(c[0])
+	if got := new(big.Rat).SetFrac(new(big.Int).SetBytes(p.BilledCost[:]), costFactor); got.Cmp(roundTo18(cost)) != 0 {
+		t.Errorf("row %d: Parquet cost %s, CSV %s", i, got.FloatString(18), c[0])
+	}
+
+	if p.BillingCurrency != "USD" || defuse(p.SkuPriceID) != c[31] || p.SkuPriceDetails != c[30] || p.Tags != c[32] ||
+		p.ChargePeriodStart.UTC().Format("2006-01-02T15:04:05Z") != c[11] {
+		t.Errorf("row %d differs from the CSV: %+v", i, p)
 	}
 }
 
@@ -174,19 +208,21 @@ func TestExport_filters(t *testing.T) {
 		{name: "nothing", filter: Filter{From: date("2026-10-01"), To: date("2026-10-31")}, expected: 0},
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
+	for _, v := range []Version{Version14, Version15} {
+		for _, tt := range tests {
+			t.Run(string(v)+" "+tt.name, func(t *testing.T) {
+				t.Parallel()
 
-			records, err := csv.NewReader(bytes.NewReader(export(t, e, tt.filter, CSV))).ReadAll()
-			if err != nil {
-				t.Fatal(err)
-			}
+				records, err := csv.NewReader(bytes.NewReader(export(t, e, tt.filter, v, CSV))).ReadAll()
+				if err != nil {
+					t.Fatal(err)
+				}
 
-			if len(records)-1 != tt.expected {
-				t.Errorf("%d rows, want %d", len(records)-1, tt.expected)
-			}
-		})
+				if len(records)-1 != tt.expected {
+					t.Errorf("%d rows, want %d", len(records)-1, tt.expected)
+				}
+			})
+		}
 	}
 }
 
@@ -223,17 +259,23 @@ func TestExport_failsBeforeBegin(t *testing.T) {
 		return io.Discard
 	}
 
-	if err := e.Export(t.Context(), november(), CSV, begin); err == nil {
+	if err := e.Export(t.Context(), november(), DefaultVersion, CSV, begin); err == nil {
 		t.Error("a range of 30 days passed a limit of 7")
 	}
 
-	if err := e.Export(t.Context(), Filter{From: date("2026-11-01"), To: date("2026-11-02")}, "xlsx", begin); err == nil {
+	if err := e.Export(t.Context(), Filter{From: date("2026-11-01"), To: date("2026-11-02")}, DefaultVersion, "xlsx", begin); err == nil {
 		t.Error("an unknown format passed")
+	}
+
+	for _, v := range []Version{"1.3", "v1.5", "1.50", ""} {
+		if err := e.Export(t.Context(), Filter{From: date("2026-11-01"), To: date("2026-11-02")}, v, CSV, begin); !errors.Is(err, ErrVersion) {
+			t.Errorf("version %q: %v, want ErrVersion", v, err)
+		}
 	}
 
 	pool.Close()
 
-	if err := e.Export(t.Context(), Filter{From: date("2026-11-01"), To: date("2026-11-02")}, CSV, begin); err == nil {
+	if err := e.Export(t.Context(), Filter{From: date("2026-11-01"), To: date("2026-11-02")}, DefaultVersion, CSV, begin); err == nil {
 		t.Error("an export from a closed pool succeeded")
 	}
 }
@@ -251,9 +293,12 @@ func TestExport_sample(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, format := range []Format{CSV, Parquet} {
-		if err := os.WriteFile(filepath.Join(dir, "focus."+string(format)), export(t, e, november(), format), 0o600); err != nil {
-			t.Fatal(err)
+	for _, v := range []Version{Version14, Version15} {
+		for _, format := range []Format{CSV, Parquet} {
+			name := filepath.Join(dir, "focus-"+string(v)+"."+string(format))
+			if err := os.WriteFile(name, export(t, e, november(), v, format), 0o600); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 }

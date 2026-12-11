@@ -61,12 +61,27 @@ type Entry struct {
 	CostEUR      string
 	HTTPStatus   int64
 	Client       string
+	// Split is the cost per token direction. Its parts add up to CostEUR, or are all empty when
+	// the record carries no usable cost per direction.
+	Split Split
 }
 
-// Decision is the outcome for one log record: an entry, or the reason it is ignored.
+// Split is the cost of one call per token direction, as decimal strings. Input holds what the
+// other three do not: the uncached input tokens and any cost the gateway reports outside the four
+// directions, such as input audio or pages.
+type Split struct {
+	Input      string
+	Output     string
+	CacheRead  string
+	CacheWrite string
+}
+
+// Decision is the outcome for one log record: an entry, or the reason it is ignored. Unsplit
+// reports an entry whose record carries no usable cost per direction.
 type Decision struct {
-	Entry  Entry
-	Reason Reason
+	Entry   Entry
+	Reason  Reason
+	Unsplit bool
 }
 
 // Window is the time range of records the journal accepts, from Start inclusive to End exclusive.
@@ -137,7 +152,10 @@ func (m Mapping) Decide(rec *logspb.LogRecord, res *resourcepb.Resource, window 
 		return Decision{Reason: ReasonOutOfRange}
 	}
 
-	return Decision{Entry: e}
+	split, ok := m.split(attrs, cost)
+	e.Split = split
+
+	return Decision{Entry: e, Unsplit: !ok}
 }
 
 func (m Mapping) entry(rec *logspb.LogRecord, res *resourcepb.Resource, attrs map[string]*commonpb.AnyValue) (Entry, error) {
@@ -318,6 +336,10 @@ func costOf(attrs map[string]*commonpb.AnyValue, names []string) (string, error)
 		return "", errNotPresent
 	}
 
+	return amount(v)
+}
+
+func amount(v *commonpb.AnyValue) (string, error) {
 	var s string
 
 	switch x := v.GetValue().(type) {

@@ -5,7 +5,10 @@ import "time"
 func fixtureRows() []Row {
 	day := time.Date(2026, time.November, 2, 0, 0, 0, 0, time.UTC)
 	row := func(cost, quantity, sku, details, tags, resource string) Row {
+		principal, requester := "agent:it-helpdesk", `[{"key": "Principal", "value": {"Name": "it-helpdesk", "Type": "Agent"}}]`
+
 		return Row{
+			PrincipalID: &principal, RequesterDetails: &requester,
 			BilledCost: cost, BillingAccountID: "agentgateway", BillingAccountName: "agentgateway", BillingCurrency: "EUR",
 			BillingPeriodEnd:   time.Date(2026, time.December, 1, 0, 0, 0, 0, time.UTC),
 			BillingPeriodStart: time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC), ChargeCategory: "Usage",
@@ -20,12 +23,12 @@ func fixtureRows() []Row {
 	}
 
 	return []Row{
-		row("0.0031460", "2734", "spark-base/input", `{"ModelId": "spark-base", "TokenDirection": "Input", "TokenCacheAction": "Uncached"}`,
-			`{"caller": "it-helpdesk", "client": "agent", "caller_kind": "agent"}`, "spark-base"),
-		row("0", "312", "spark-base/output", `{"ModelId": "spark-base", "TokenDirection": "Output"}`,
-			`{"caller": "it-helpdesk", "client": "agent", "caller_kind": "agent"}`, "spark-base"),
-		row("0.000000000000000000000000000001", "10", "=x/input", `{"ModelId": "=x", "TokenDirection": "Input", "TokenCacheAction": "Uncached"}`,
-			`{"caller": "=cmd", "client": "openai", "caller_kind": "virtual_key", "cost_center": "+CC"}`, "@model"),
+		row("0.0031460", "2734", "spark-base/input", `{"x_ModelId": "spark-base", "x_TokenDirection": "Input", "x_TokenCacheAction": "Uncached"}`,
+			`{"agentgateway/caller": "it-helpdesk", "agentgateway/client": "agent", "agentgateway/caller_kind": "agent"}`, "spark-base"),
+		row("0", "312", "spark-base/output", `{"x_ModelId": "spark-base", "x_TokenDirection": "Output"}`,
+			`{"agentgateway/caller": "it-helpdesk", "agentgateway/client": "agent", "agentgateway/caller_kind": "agent"}`, "spark-base"),
+		row("0.000000000000000000000000000001", "10", "=x/input", `{"x_ModelId": "=x", "x_TokenDirection": "Input", "x_TokenCacheAction": "Uncached"}`,
+			`{"agentgateway/caller": "=cmd", "agentgateway/client": "openai", "agentgateway/caller_kind": "virtual_key", "agentgateway/cost_center": "+CC"}`, "@model"),
 	}
 }
 

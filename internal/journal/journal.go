@@ -4,6 +4,7 @@
 package journal
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -18,28 +19,35 @@ const writeSQL = `
 WITH incoming AS (
     SELECT * FROM unnest(
         $1::timestamptz[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[],
-        $8::bigint[], $9::bigint[], $10::text[], $11::bigint[], $12::text[], $13::bigint[], $14::bigint[]
+        $8::bigint[], $9::bigint[], $10::text[], $11::bigint[], $12::text[], $13::bigint[], $14::bigint[],
+        $15::text[], $16::text[], $17::text[], $18::text[]
     ) AS i (occurred_at, request_id, caller_kind, caller_id, cost_center, model, real_model,
-            input_tokens, output_tokens, cost_eur, http_status, client, cache_read_tokens, cache_write_tokens)
+            input_tokens, output_tokens, cost_eur, http_status, client, cache_read_tokens, cache_write_tokens,
+            cost_input_eur, cost_output_eur, cost_cache_read_eur, cost_cache_write_eur)
 ),
 inserted AS (
     INSERT INTO journal_event (occurred_at, input_tokens, output_tokens, http_status, request_id,
-        caller_kind, caller_id, cost_center, model, real_model, cost_eur, client, cache_read_tokens, cache_write_tokens)
+        caller_kind, caller_id, cost_center, model, real_model, cost_eur, client, cache_read_tokens, cache_write_tokens,
+        cost_input_eur, cost_output_eur, cost_cache_read_eur, cost_cache_write_eur)
     SELECT occurred_at, input_tokens, output_tokens, nullif(http_status, 0)::smallint, request_id,
         caller_kind, caller_id, cost_center, model, real_model, cost_eur::numeric, client,
-        cache_read_tokens, cache_write_tokens
+        cache_read_tokens, cache_write_tokens, cost_input_eur::numeric, cost_output_eur::numeric,
+        cost_cache_read_eur::numeric, cost_cache_write_eur::numeric
     FROM incoming
     ORDER BY occurred_at, request_id
     ON CONFLICT DO NOTHING
     RETURNING occurred_at, caller_kind, caller_id, cost_center, model, real_model, client,
-        input_tokens, output_tokens, cost_eur, cache_read_tokens, cache_write_tokens
+        input_tokens, output_tokens, cost_eur, cache_read_tokens, cache_write_tokens,
+        cost_input_eur, cost_output_eur, cost_cache_read_eur, cost_cache_write_eur
 ),
 summed AS (
     INSERT INTO journal_daily AS d (caller_kind, caller_id, day, cost_center, model, real_model,
-        client, requests, input_tokens, output_tokens, cost_eur, cache_read_tokens, cache_write_tokens)
+        client, requests, input_tokens, output_tokens, cost_eur, cache_read_tokens, cache_write_tokens,
+        cost_input_eur, cost_output_eur, cost_cache_read_eur, cost_cache_write_eur)
     SELECT caller_kind, caller_id, (occurred_at AT TIME ZONE 'UTC')::date, cost_center, model,
         real_model, client, count(*), sum(input_tokens), sum(output_tokens), sum(cost_eur),
-        sum(cache_read_tokens), sum(cache_write_tokens)
+        sum(cache_read_tokens), sum(cache_write_tokens), sum(cost_input_eur), sum(cost_output_eur),
+        sum(cost_cache_read_eur), sum(cost_cache_write_eur)
     FROM inserted
     GROUP BY 1, 2, 3, 4, 5, 6, 7
     ORDER BY 1, 2, 3, 4, 5, 6, 7
@@ -49,7 +57,11 @@ summed AS (
         output_tokens = d.output_tokens + excluded.output_tokens,
         cost_eur = d.cost_eur + excluded.cost_eur,
         cache_read_tokens = d.cache_read_tokens + excluded.cache_read_tokens,
-        cache_write_tokens = d.cache_write_tokens + excluded.cache_write_tokens
+        cache_write_tokens = d.cache_write_tokens + excluded.cache_write_tokens,
+        cost_input_eur = d.cost_input_eur + excluded.cost_input_eur,
+        cost_output_eur = d.cost_output_eur + excluded.cost_output_eur,
+        cost_cache_read_eur = d.cost_cache_read_eur + excluded.cost_cache_read_eur,
+        cost_cache_write_eur = d.cost_cache_write_eur + excluded.cost_cache_write_eur
 )
 SELECT count(*) FROM inserted`
 
@@ -102,8 +114,9 @@ func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
 }
 
 // Write records entries in one statement, which is one transaction: each event once, keyed by its
-// time and request identity, and the daily sums grown by exactly the events that were new. It
-// returns how many entries were new; the rest were already recorded.
+// time and request identity, and the daily sums grown by exactly the events that were new. An entry
+// with an empty Split is recorded with a cost of zero in every direction. It returns how many
+// entries were new; the rest were already recorded.
 func (s *Store) Write(ctx context.Context, entries []Entry) (int, error) {
 	n := len(entries)
 	at := make([]time.Time, n)
@@ -111,17 +124,21 @@ func (s *Store) Write(ctx context.Context, entries []Entry) (int, error) {
 	model, realModel, cost := make([]string, n), make([]string, n), make([]string, n)
 	in, out, status := make([]int64, n), make([]int64, n), make([]int64, n)
 	client, cacheRead, cacheWrite := make([]string, n), make([]int64, n), make([]int64, n)
+	costIn, costOut, costRead, costWrite := make([]string, n), make([]string, n), make([]string, n), make([]string, n)
 
 	for i, e := range entries {
 		at[i], id[i], kind[i], caller[i] = e.OccurredAt, e.RequestID, string(e.CallerKind), e.CallerID
 		cc[i], model[i], realModel[i], cost[i] = e.CostCenter, e.Model, e.RealModel, e.CostEUR
 		in[i], out[i], status[i] = e.InputTokens, e.OutputTokens, e.HTTPStatus
 		client[i], cacheRead[i], cacheWrite[i] = e.Client, e.CacheRead, e.CacheWrite
+		costIn[i], costOut[i] = cmp.Or(e.Split.Input, "0"), cmp.Or(e.Split.Output, "0")
+		costRead[i], costWrite[i] = cmp.Or(e.Split.CacheRead, "0"), cmp.Or(e.Split.CacheWrite, "0")
 	}
 
 	var inserted int
 	if err := s.pool.QueryRow(ctx, writeSQL,
 		at, id, kind, caller, cc, model, realModel, in, out, cost, status, client, cacheRead, cacheWrite,
+		costIn, costOut, costRead, costWrite,
 	).Scan(&inserted); err != nil {
 		return 0, fmt.Errorf("journal: write %d entries: %w", n, err)
 	}

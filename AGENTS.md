@@ -2,7 +2,7 @@
 
 A portal for agentgateway (>= 1.8.0) in Kubernetes mode: admins manage virtual keys, and every
 priced model call from the gateway's OTLP access log is recorded in Postgres and exported as
-FOCUS 1.4. One Go binary with an embedded Svelte 5 frontend.
+FOCUS 1.5 or 1.4. One Go binary with an embedded Svelte 5 frontend.
 
 - Tool versions are pinned in `mise.toml` and `mise.lock`. Run tools through mise from inside the
   repository (`mise exec -- <tool> …`); outside of it another version may be picked up. Add a tool
@@ -23,11 +23,11 @@ FOCUS 1.4. One Go binary with an embedded Svelte 5 frontend.
 | `internal/keysapi/` | `net/http` handlers of `/api/v1/keys…`, `/audit`, `/audit.csv`, `/models` and `/gateway`; `Register(mux, Deps)` |
 | `internal/kubetest/` | starts envtest for the tests of the packages above |
 | `internal/journal/` | the journal, ported from the platform this portal was extracted from: OTLP/HTTP intake `Ingest` for `/v1/logs`, the mapping of access log attributes (`DefaultMapping`), `Store` with the write statement, partitions, retention, migrations in `migrations/` and `usage.Source` (`Totals`, `Detail`), and the counters `Metrics` |
-| `internal/focus/` | FOCUS 1.4: the view `focus_v1_4` over `journal_daily` (migration 004 in `migrations/`), and the `Exporter` that streams a range of it as CSV or Parquet; `testdata/` holds the golden view rows and CSV |
-| `internal/costsapi/` | the admin-only routes `GET /api/v1/focus` and `GET /api/v1/costs/summary`; `New(journal, exporter, metrics, log).Register(mux)` |
-| `hack/` | scripts behind mise tasks, hooks and workflows: `test-db.sh` runs a command against a throwaway Postgres container, `test-focus.sh` writes a sample FOCUS export and `focus-validate.ts` validates it, `test-offline.sh` runs the Go tests in a container without network, `fuzz.sh` runs every fuzz target, `licenses.sh` holds the licence allowlist and its exceptions, `ci-changes.sh` tells CI whether Go or frontend files changed, `security-diff.ts` compares the weekly scan with the previous one, `release-notes.sh` checks a version and prints its section of `CHANGELOG.md` |
+| `internal/focus/` | FOCUS 1.4 and 1.5: the views `focus_v1_4` and `focus_v1_5` on `focus_token_charge` over `journal_daily` (migrations 004, 006 and 007 in `migrations/`), and the `Exporter` that streams a range of either as CSV or Parquet; `testdata/` holds the golden view rows and CSV of each version |
+| `internal/costsapi/` | the admin-only routes `GET /api/v1/focus` (`version` 1.4 or 1.5, default 1.5) and `GET /api/v1/costs/summary`; `New(journal, exporter, metrics, log).Register(mux)` |
+| `hack/` | scripts behind mise tasks, hooks and workflows: `test-db.sh` runs a command against a throwaway Postgres container, `test-focus.sh` writes sample FOCUS exports of both versions and `focus-validate.ts` validates them, `test-offline.sh` runs the Go tests in a container without network, `fuzz.sh` runs every fuzz target, `licenses.sh` holds the licence allowlist and its exceptions, `ci-changes.sh` tells CI whether Go or frontend files changed, `security-diff.ts` compares the weekly scan with the previous one, `release-notes.sh` checks a version and prints its section of `CHANGELOG.md` |
 | `frontend/` | Svelte 5 + Vite + TypeScript; `npm run build` writes into `cmd/agentgateway-portal/dist`. `src/lib/api.ts` is the client of every `/api/v1` route with the types of `src/lib/types.ts`, `src/lib/router.svelte.ts` routes `/`, `/keys/:name`, `/audit` and `/costs` with the History API, `src/pages/` holds one component per screen, `src/components/` the dialogs and parts; `e2e/` the Playwright tests, with the API answered by `e2e/fixtures/api.ts` from the data in `e2e/fixtures/data.ts`; `scripts/shoot.ts` takes the screenshots named like the mock's |
-| `docs/` | `design.md`, the ADRs in `decisions/`, `compatibility.md` (what stays stable, semver rules) and `supported-versions.md` (agentgateway, Kubernetes, Gateway API, PostgreSQL and what tests them) |
+| `docs/` | `design.md`, `gateway.md` (the access log attributes the gateway exports for the journal, with their CEL expressions), the ADRs in `decisions/`, `compatibility.md` (what stays stable, semver rules) and `supported-versions.md` (agentgateway, Kubernetes, Gateway API, PostgreSQL and what tests them) |
 | `.github/` | Dependabot, the workflows `ci.yml`, `fuzz.yml`, `security-scan-weekly.yml`, `scorecard.yml`, `release.yml` and `mise-upgrade.yml`, the pull request template and the issue forms; no CODEOWNERS |
 
 ## Rules
@@ -103,11 +103,13 @@ reaches the network fails there. It needs Docker.
 `mise run test:fuzz [<time per target>]` (default `1m`) runs every `Fuzz*` target of the module one
 after the other; a failing input lands in `testdata/fuzz/<target>/` of its package.
 
-`mise run test:focus` is not part of it either: it writes a sample export (CSV and Parquet) from the
-fixture rows of `internal/focus` through such a container and validates both with the FinOps
-Foundation's `focus-validator` 2.3.0 against FOCUS 1.4, run through `uvx` (`hack/focus-validate.ts`).
-It fails on a failed rule that is not a known failure of that validator version, and on a known
-failure that passes. It needs Docker and access to PyPI and GitHub.
+`mise run test:focus` is not part of it either: it writes sample exports of FOCUS 1.4 and 1.5 (CSV and
+Parquet) from the fixture rows of `internal/focus` through such a container and validates them with
+the FinOps Foundation's `focus-validator` 2.3.0, run through `uvx` (`hack/focus-validate.ts`): the
+1.4 export against the rules of FOCUS 1.4, the 1.5 export against the same rules, because 2.3.0
+cannot load those of 1.5. It fails on a failed rule that is not a known failure of that validator
+version, on a known failure that passes, and once 2.3.0 loads the rules of 1.5. It needs Docker and
+access to PyPI and GitHub.
 
 ## CI and releases
 
@@ -199,20 +201,36 @@ package cannot be made private again.
   `gen_ai.usage.cache_creation.input_tokens`, which agentgateway 1.8.0 writes into the access log
   (`crates/agentgateway/src/telemetry/log.rs`). Its `gen_ai.usage.input_tokens` already includes
   both: the log takes `input_tokens` of `LLMContext`, which `from_llm_info` in `cel/types.rs`
-  sets from `normalized_input_tokens` (read at tag v1.8.0, not tried). The access log carries only
-  the total cost (`agw.ai.usage.cost.total`); the cost per direction is in traces only.
-- Migration 004 (`focus_v1_4`) lives in `internal/focus/migrations` but continues the journal's
-  numbering under the app `journal` in `schema_migration`. Migrate with
-  `journal.Migrate(ctx, pool, focus.Migrations())`; a binary that migrates without it refuses to
-  start on a database at version 4 ("newer than the migrations of this binary").
-- The view reads currency, billing account and provider name from the settings
-  `agentgateway_portal.billing_currency`, `.billing_account_id`, `.billing_account_name` and
-  `.provider_name` (defaults EUR and `agentgateway`); the exporter sets them per transaction with
-  `set_config(…, true)`. A plain `SELECT` on the view in another session shows the defaults.
-- The access log has only the total cost of a call, so the view puts a day's cost on the row of the
-  uncached input tokens and 0 on the output, cache read and cache write rows; `ChargeDescription`
-  says so. Sums of `BilledCost` equal the journal's; the cost per direction does not exist.
-  Uncached input is `input_tokens - cache_read_tokens - cache_write_tokens`, floored at 0.
+  sets from `normalized_input_tokens` (read at tag v1.8.0, not tried). By default the access log
+  carries only the total cost (`agw.ai.usage.cost.total`, the exact decimal as a string); the
+  cost per direction reaches the journal only through the attributes in `docs/gateway.md`.
+- agentgateway 1.8.0 gives the cost per direction to CEL only as doubles (`llm.cost.*`,
+  `Breakdown::field` in `crates/agentgateway/src/llm/catalog/mod.rs`). The journal adds up output,
+  reasoning and output audio, cache read, and cache write with its one- and twelve-hour parts in
+  exact decimals, and puts the rest of the total on input, so a call's four parts always equal its
+  total. A part with more than 15 significant digits comes back rounded from the double; the
+  difference lands on input. A record without all three groups, or whose parts exceed the total,
+  is recorded with all four parts 0 and counted as `journal_records_unsplit_total`. The
+  constraint `journal_event_cost_split` admits only parts that add up to the total or are all 0.
+- Without a `cacheRead` or `cacheWrite` rate for a model in the gateway's price catalog,
+  agentgateway prices those cache tokens as input (`usage_for` in `llm/catalog/mod.rs`): their
+  cost is in `llm.cost.input`, and the journal's cache part is 0 while the tokens are counted.
+- The journal's own migrations leave gaps (004 and the later view migrations are in `internal/focus/migrations`),
+  all numbered under the app `journal` in `schema_migration`. Always migrate with
+  `journal.Migrate(ctx, pool, focus.Migrations())`; without the focus set `Migrate` refuses to
+  run ("expected number 004"). Tests of `internal/journal` import `focus` for that reason.
+- The FOCUS views sit on the view `focus_token_charge` (migration 006), which reads currency,
+  billing account and provider name from the settings `agentgateway_portal.billing_currency`,
+  `.billing_account_id`, `.billing_account_name` and `.provider_name` (defaults EUR and
+  `agentgateway`); the exporter sets them per transaction with `set_config(…, true)`. A plain
+  `SELECT` on a view in another session shows the defaults.
+- Each row's cost is the journal's cost of that direction. The cost of calls without a cost per
+  direction (all calls from before migration 005, and those counted as unsplit) stays on the row
+  of the uncached input tokens: its cost is `cost_eur` minus the output, cache read and cache
+  write parts, and its `ChargeDescription`, like those of the other rows of that day, then says
+  so. Sums of `BilledCost` equal the journal's. Uncached input is
+  `input_tokens - cache_read_tokens - cache_write_tokens`, floored at 0; a row with tokens or cost
+  is written, the uncached input row always.
 - Never derive a period from a `date` with `date_trunc` without casting to `timestamp` first: on a
   `date` it returns `timestamptz` in the session's time zone. `TestView_settings` runs the view
   under a session time zone of +14:00.
@@ -236,12 +254,36 @@ package cannot be made private again.
   `CAU-ContractAppliedObject-O-067-M` check the JSON schema of conditional columns the export does
   not have; `CAU-ConsumedQuantity-C-006-C` queries `CommitmentDiscountStatus`, which the export does
   not have, and `-C-005-C`, `-C-003-C` and `-C-000-C` fail as its parents (the console shows
-  `-C-009-C` passing). Update `KNOWN_FAILURES` with a new validator version.
+  `-C-009-C` passing). Update `KNOWN_FAILURES` with a new validator version. The 1.5 export fails
+  the same rules under the rules of 1.4.
+- `focus-validator` 2.3.0, the newest release and the newest commit of its `main` on 2026-12-11,
+  lists FOCUS 1.5 among its remote versions, but stops while loading its rules
+  (`pydantic ValidationError: ModelRule ApplicabilityCriteria Field required`, tried 2026-12-11).
+  Nothing checks the export against the rules of 1.5 yet: neither the columns `CredentialId`,
+  `PrincipalId` and `RequesterDetails` nor the 1.5 requirements on `TokenCacheAction` and
+  `TokenDirection`. `TestView_sameRows` checks the shape of the requester columns.
 - The validator's JUnit report writes `<error>` without a name and some `<testcase>` elements
   self-closed; read it per `<testcase` chunk, not with one regular expression across elements.
 - `TokenDirection`, `TokenCacheAction` and `ModelId` in `SkuPriceDetails` are FOCUS-defined only
-  from FOCUS 1.5; FOCUS 1.4 asks for an `x_` prefix on keys it does not define. The design names
-  them without the prefix, and the validator does not check the keys.
+  from FOCUS 1.5; FOCUS 1.4 asks for an `x_` prefix on keys it does not define, so `focus_v1_4`
+  writes `x_ModelId`, `x_TokenDirection` and `x_TokenCacheAction` (the owner's decision of
+  2026-12-11; the design names them without the prefix). The validator does not check the keys.
+- The tags are provider-defined, and FOCUS asks for a prefix on those: `Tags` holds
+  `agentgateway/caller`, `agentgateway/caller_kind`, `agentgateway/client` and
+  `agentgateway/cost_center`. The exporter's filters and order read these keys; so must anything
+  that reads the export, the frontend's preview included.
+- `focus_v1_5` attributes every row to a principal (FOCUS 1.5 `IncludesRequesterAttribution`):
+  `PrincipalId` is `<caller_kind>:<caller>`, because a key name, an agent namespace and a subject
+  may be equal and the column must be unique; `RequesterDetails` holds one `Principal` entry with
+  `Type` `User`, `Service Account`, `API Key` (a virtual key is its own principal, as with an
+  API-key-only IAM model) or `Agent`, and `Name` for keys and agents only. `CredentialId` is
+  always null: the journal records neither the key generation nor a session.
+- The three columns of 1.5 come after the 33 of 1.4, in the CSV and in Parquet (`parquetRow15`
+  embeds `parquetRow`, and parquet-go flattens embedded structs in field order). Both views
+  return the same rows in the same order; only the keys of `SkuPriceDetails` and these columns
+  differ. `Count` reads `focus_v1_5` for either version.
+- The export's default version is 1.5, so a client that sends no `version` gets the 1.5 columns
+  and the `SkuPriceDetails` keys without the `x_` prefix.
 - Without a default route kube-apiserver finds no address to advertise and does not start, so
   envtest fails under `--network none`. `hack/test-offline.sh` therefore points
   `TEST_ASSET_KUBE_APISERVER` at a wrapper that adds `--advertise-address=192.0.2.1`;

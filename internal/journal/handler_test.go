@@ -233,6 +233,24 @@ func TestIngestServeHTTP_countsIgnored(t *testing.T) {
 	}
 }
 
+func TestIngestServeHTTP_countsUnsplit(t *testing.T) {
+	t.Parallel()
+
+	h := newIngest(&fakeWriter{seen: map[string]bool{}})
+	split := agentCall(dbl("agw.ai.usage.cost.output", 0.001), dbl("agw.ai.usage.cost.cache_read", 0),
+		dbl("agw.ai.usage.cost.cache_write", 0))
+	unsplit := agentCall()
+	unsplit.SpanId = []byte{1, 2, 3, 4, 5, 6, 7, 8}
+
+	if w := post(h, export(t, split, unsplit, &logspb.LogRecord{ObservedTimeUnixNano: 1}), nil); w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", w.Code)
+	}
+
+	if a, u := h.Metrics.accepted.Load(), h.Metrics.unsplit.Load(); a != 2 || u != 1 {
+		t.Errorf("accepted %d, unsplit %d; want 2 and 1", a, u)
+	}
+}
+
 func TestIngestServeHTTP_bodyLimit(t *testing.T) {
 	t.Parallel()
 

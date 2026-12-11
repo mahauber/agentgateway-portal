@@ -9,10 +9,11 @@ import (
 	"time"
 )
 
-func writeCSV(w io.Writer, rows iter.Seq2[Row, error]) error {
+func writeCSV(w io.Writer, v Version, rows iter.Seq2[Row, error]) error {
 	c := csv.NewWriter(w)
+	cols := columnsOf(v)
 
-	if err := c.Write(columns[:]); err != nil {
+	if err := c.Write(names(cols)); err != nil {
 		return err
 	}
 
@@ -26,7 +27,7 @@ func writeCSV(w io.Writer, rows iter.Seq2[Row, error]) error {
 			return err
 		}
 
-		if err := c.Write(record(r)); err != nil {
+		if err := c.Write(record(r, cols)); err != nil {
 			return err
 		}
 
@@ -41,11 +42,11 @@ func writeCSV(w io.Writer, rows iter.Seq2[Row, error]) error {
 	return c.Error()
 }
 
-func record(r Row) []string {
-	cells := r.cells()
-	out := make([]string, len(cells))
+func record(r Row, cols []column) []string {
+	values := cells(r, cols)
+	out := make([]string, len(values))
 
-	for i, v := range cells {
+	for i, v := range values {
 		out[i] = cell(v)
 	}
 

@@ -58,6 +58,7 @@ func (h *Ingest) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	window := WindowAt(h.Now())
 	entries := []Entry{}
 	ignored := map[Reason]uint64{}
+	unsplit := uint64(0)
 
 	for _, rl := range req.GetResourceLogs() {
 		for _, sl := range rl.GetScopeLogs() {
@@ -70,6 +71,10 @@ func (h *Ingest) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				}
 
 				entries = append(entries, d.Entry)
+
+				if d.Unsplit {
+					unsplit++
+				}
 			}
 		}
 	}
@@ -88,6 +93,7 @@ func (h *Ingest) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	h.Metrics.accepted.Add(uint64(inserted))
 	h.Metrics.duplicate.Add(uint64(len(entries) - inserted))
+	h.Metrics.unsplit.Add(unsplit)
 
 	for reason, n := range ignored {
 		h.Metrics.ignoredOf(reason).Add(n)

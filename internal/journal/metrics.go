@@ -13,6 +13,7 @@ type Metrics struct {
 	accepted  atomic.Uint64
 	duplicate atomic.Uint64
 	failed    atomic.Uint64
+	unsplit   atomic.Uint64
 	ignored   [len(reasons)]atomic.Uint64
 }
 
@@ -49,6 +50,8 @@ func (m *Metrics) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
 		fmt.Fprintf(&b, "journal_records_ignored_total{reason=%q} %d\n", r, m.Ignored(r))
 	}
 
+	counter(&b, "journal_records_unsplit_total", "Priced model calls recorded without a cost per direction; the FOCUS export puts their whole cost on the uncached input tokens.")
+	fmt.Fprintf(&b, "journal_records_unsplit_total %d\n", m.unsplit.Load())
 	counter(&b, "journal_records_failed_total", "Priced model calls in export requests that could not be written; the sender retries them.")
 	fmt.Fprintf(&b, "journal_records_failed_total %d\n", m.failed.Load())
 
