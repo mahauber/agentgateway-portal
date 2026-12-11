@@ -8,10 +8,10 @@ metadata:
 rules:
   - apiGroups: [""]
     resources: [secrets, configmaps]
-    verbs: [get, list, watch, create, update, patch, delete]
+    verbs: [list, create, update, delete]
   - apiGroups: [coordination.k8s.io]
     resources: [leases]
-    verbs: [get, list, watch, create, update, patch, delete]
+    verbs: [get, create, update]
   - apiGroups: ["", events.k8s.io]
     resources: [events]
     verbs: [create, patch]
@@ -40,8 +40,14 @@ metadata:
     {{- include "agp.labels" . | nindent 4 }}
 rules:
   - apiGroups: [agentgateway.dev]
-    resources: [agentgatewaymodels, agentgatewaypolicies]
-    verbs: [get, list, watch]
+    resources: [agentgatewaymodels]
+    verbs: [list]
+  - apiGroups: [agentgateway.dev]
+    resources: [agentgatewaypolicies]
+    verbs: [get, list]
+  - apiGroups: [gateway.networking.k8s.io]
+    resources: [httproutes]
+    verbs: [list]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

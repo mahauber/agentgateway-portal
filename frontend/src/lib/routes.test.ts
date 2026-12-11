@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { keyPath, shouldIntercept, withQuery } from "./links";
+import { keyPath, loginPath, shouldIntercept, withQuery } from "./links";
 import { matchRoute, navSection } from "./routes";
 
 describe("matchRoute", () => {
@@ -31,6 +31,16 @@ describe("withQuery", () => {
       "/audit?month=2026-12",
     );
     expect(withQuery("/audit", {})).toBe("/audit");
+  });
+});
+
+describe("loginPath", () => {
+  it("names the page to return to after the sign-in", () => {
+    expect(loginPath({ pathname: "/", search: "" })).toBe("/auth/login");
+    expect(loginPath({ pathname: "/keys/team-a", search: "" })).toBe("/auth/login?return=%2Fkeys%2Fteam-a");
+    expect(loginPath({ pathname: "/audit", search: "?month=2026-11&actor=admin1" })).toBe(
+      "/auth/login?return=%2Faudit%3Fmonth%3D2026-11%26actor%3Dadmin1",
+    );
   });
 });
 

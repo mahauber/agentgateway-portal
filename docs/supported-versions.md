@@ -10,14 +10,14 @@ As of 2026-12-11, before the first release:
 |---|---|---|
 | agentgateway, Kubernetes mode | 1.8.0, 1.8.1 | The design asks for >= 1.8.0; the journal reads the cache token attributes that 1.8.0 writes into its access log. 1.8.1 (2026-12-01, the newest release) changes only the packaging of the CRD chart and three fixes outside the CRDs and the access log, read in its release notes; its CRDs are not yet in the tests |
 | Kubernetes | 1.37 | The tests run the API server 1.37.0 through envtest; the binary is built with client-go 0.37. agentgateway 1.8.1 is built with client-go 0.37.1 (its `go.mod`, read) |
-| Gateway API | what agentgateway needs | The portal uses no Gateway API types; it reads the AgentgatewayPolicy and AgentgatewayModels of one Gateway listener. agentgateway 1.8.1 is built against Gateway API v1.7.0 (its `go.mod`, read) |
+| Gateway API | v1.7.0 | The portal reads the AgentgatewayPolicy and AgentgatewayModels of one Gateway listener and lists the HTTPRoutes of that listener (`gateway.networking.k8s.io/v1`) to find route policies that override the key policy. agentgateway 1.8.1 is built against Gateway API v1.7.0 (its `go.mod`, read) |
 | PostgreSQL | 19 | The journal's tests run against `postgres:19.0` (`mise run test:db`). Older majors are not tested |
 
 ## How support is tested
 
 | agentgateway | Kubernetes | Gateway API | PostgreSQL | Test | Since |
 |---|---|---|---|---|---|
-| 1.8.0 CRDs (`AgentgatewayPolicy`, `AgentgatewayModel`) | 1.37.0 (envtest) | none | none | `mise run test`: key writes and gateway reads against the API server with the CRDs of `internal/gateway/testdata/crds/` | 2026-12-11 |
+| 1.8.0 CRDs (`AgentgatewayPolicy`, `AgentgatewayModel`) | 1.37.0 (envtest) | v1.7.0 CRD `HTTPRoute` | none | `mise run test`: key writes and gateway reads against the API server with the CRDs of `internal/gateway/testdata/crds/`; the chart's RBAC and admission policy with the keys service and the gateway checker as the portal's service account (`test/chart`) | 2026-12-11 |
 | none | none | none | 19.0 | `mise run test:db`: journal, FOCUS view and export against a throwaway container | 2026-12-11 |
 | 1.8.0 | kind, by hand | not recorded | none | the facts in [ADR-001](decisions/ADR-001-keys-as-labelled-secrets-without-a-crd.md): key Secrets reach the gateway within a second, `limitOverride` reads key metadata, `secretSelector` reads the policy's namespace only | 2026-12-11, once |
 

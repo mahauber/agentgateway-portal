@@ -104,8 +104,8 @@ test.describe("without a session", () => {
   test.use({ scenario: { me: "signed-out" } });
 
   test("the portal sends the browser to the sign-in", async ({ page }) => {
-    await page.goto("/audit");
-    await expect(page).toHaveURL("/auth/login");
+    await page.goto("/audit?month=2026-11");
+    await expect(page).toHaveURL("/auth/login?return=%2Faudit%3Fmonth%3D2026-11");
     await expect(page.getByRole("heading", { name: "Identity provider" })).toBeVisible();
   });
 });

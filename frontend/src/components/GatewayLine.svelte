@@ -16,6 +16,12 @@
     {formatRecent(gateway.checked_at, now)}
   </span>
 </div>
+{#each gateway.warnings ?? [] as warning (warning)}
+  <div class="okline">
+    <span class="dot tone-warn" aria-hidden="true">●</span>
+    <span>Route override: {warning}</span>
+  </div>
+{/each}
 
 <style>
   .dot {

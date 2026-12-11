@@ -166,3 +166,41 @@ test("a tool reads the FOCUS export with a bearer token of an admin only", async
   expect((await request.get(path)).status()).toBe(401);
   await request.dispose();
 });
+
+test("signing in from a key's page returns there, and only to the portal's own pages", async ({ page }) => {
+  await signIn(page, "admin1");
+  const write = { "X-Portal-Request": "1", Origin: new URL(page.url()).origin };
+  const created = await page.request.post("/api/v1/keys", {
+    headers: write,
+    data: {
+      name: "e2e-return",
+      purpose: "Return after sign-in",
+      cost_center: "CC-1",
+      models: ["low"],
+      monthly_budget: "1",
+      expires: new Date(Date.now() + 90 * 86_400_000).toISOString().slice(0, 10),
+    },
+  });
+  expect(created.status()).toBe(201);
+
+  await page.context().clearCookies();
+  await page.goto("/keys/e2e-return");
+  await expect(page.getByRole("heading", { name: "Test identity provider" })).toBeVisible();
+  await page.getByRole("link", { name: "admin1", exact: true }).click();
+  await expect(page).toHaveURL("/keys/e2e-return");
+  await expect(page.getByRole("heading", { level: 1, name: "e2e-return" })).toBeVisible();
+
+  for (const target of ["//evil.example/keys/e2e-return", "https://evil.example/", "/%2F%2Fevil.example"]) {
+    await page.context().clearCookies();
+    await page.goto(`/auth/login?return=${encodeURIComponent(target)}`);
+    await page.getByRole("link", { name: "admin1", exact: true }).click();
+    await expect(page).toHaveURL("/");
+    await expect(page.getByRole("navigation", { name: "Main navigation" })).toBeVisible();
+  }
+
+  const revoked = await page.request.post("/api/v1/keys/e2e-return/revoke", {
+    headers: write,
+    data: { reason: "End of the test", confirm_name: "e2e-return" },
+  });
+  expect(revoked.status()).toBe(200);
+});

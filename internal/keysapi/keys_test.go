@@ -358,7 +358,12 @@ func TestModelsAndGateway(t *testing.T) {
 		KeyEntries int    `json:"key_entries"`
 	}
 
-	st := decodeBody[status](t, s.admin(t, http.MethodGet, "/api/v1/gateway", "", nil))
+	w = s.admin(t, http.MethodGet, "/api/v1/gateway", "", nil)
+	if !strings.Contains(w.Body.String(), `"warnings":[]`) {
+		t.Errorf("gateway without warnings = %s, want an empty warnings array", w.Body.String())
+	}
+
+	st := decodeBody[status](t, w)
 	expect(t, "gateway", st, status{Found: false, Selector: "agentgateway-portal.dev/key=true", KeyEntries: 1})
 }
 

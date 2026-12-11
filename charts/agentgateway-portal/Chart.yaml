@@ -7,3 +7,38 @@ appVersion: 0.1.0
 home: https://github.com/mahauber/agentgateway-portal
 sources:
   - https://github.com/mahauber/agentgateway-portal
+annotations:
+  artifacthub.io/category: ai-machine-learning
+  artifacthub.io/license: Apache-2.0
+  artifacthub.io/links: |
+    - name: Gateway configuration
+      url: https://github.com/mahauber/agentgateway-portal/blob/main/docs/gateway.md
+    - name: Example values
+      url: https://github.com/mahauber/agentgateway-portal/tree/main/charts/agentgateway-portal/examples
+    - name: Verify signatures
+      url: https://github.com/mahauber/agentgateway-portal/blob/main/SECURITY.md#verifying-a-release
+    - name: Changelog
+      url: https://github.com/mahauber/agentgateway-portal/blob/main/CHANGELOG.md
+    - name: support
+      url: https://github.com/mahauber/agentgateway-portal/issues
+  artifacthub.io/images: |
+    - name: agentgateway-portal
+      image: ghcr.io/mahauber/agentgateway-portal:0.1.0
+      platforms:
+        - linux/amd64
+        - linux/arm64
+  artifacthub.io/changes: |
+    - kind: added
+      description: Virtual keys as labelled Secrets that admins issue, edit, rotate, revoke and expire, with an audit log of every write
+    - kind: added
+      description: A monthly budget in euro and optional requests and tokens per minute per key, counted by the gateway's rate limit service
+    - kind: added
+      description: The journal, which records every priced model call from agentgateway's OTLP access log with its cost per token direction
+    - kind: added
+      description: FOCUS 1.5 and 1.4 export as CSV or Parquet
+    - kind: added
+      description: OpenID Connect sign-in for admins and bearer tokens for tools
+    - kind: added
+      description: Optional AgentgatewayPolicies for one Gateway listener with key authentication, budgets and the access log to the portal
+    - kind: added
+      description: Example values for the chart's policies on a dedicated listener and for the portal alone
