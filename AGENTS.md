@@ -35,8 +35,9 @@ FOCUS 1.5 or 1.4. One Go binary with an embedded Svelte 5 frontend.
 | `internal/focus/` | FOCUS 1.4 and 1.5: the views `focus_v1_4` and `focus_v1_5` on `focus_token_charge` over `journal_daily` (migrations 004, 006 and 007 in `migrations/`), and the `Exporter` that streams a range of either as CSV or Parquet, `Options.MaxConcurrent` exports at once, and returns its first rows for the preview (`Preview`, `Record`); `testdata/` holds the golden view rows and CSV of each version |
 | `internal/costsapi/` | the admin-only routes `GET /api/v1/focus` (`version` 1.4 or 1.5, default 1.5), `GET /api/v1/focus/preview` (the same filters, the first `limit` rows as JSON) and `GET /api/v1/costs/summary`; `New(journal, exporter, metrics, log).Register(mux)` |
 | `hack/` | scripts behind mise tasks, hooks and workflows: `test-db.sh` runs a command against a throwaway Postgres container, `test-focus.sh` writes sample FOCUS exports of both versions and `focus-validate.ts` validates them, `test-offline.sh` runs the Go tests in a container without network, `fuzz.sh` runs every fuzz target, `licenses.sh` holds the licence allowlist and its exceptions, `ci-changes.sh` tells CI whether Go or frontend files changed, `security-diff.ts` compares the weekly scan with the previous one, `release-notes.sh` checks a version and prints its section of `CHANGELOG.md`, `test-e2e-real.sh` runs `test/e2e-real`, `test-kind.ts` runs the end-to-end test on kind, `validate-chart.sh` lints and validates the chart with the schemas `crd-schemas.ts` builds from `internal/gateway/testdata/crds` |
-| `frontend/` | Svelte 5 + Vite + TypeScript; `npm run build` writes into `cmd/agentgateway-portal/dist`. `src/lib/api.ts` is the client of every `/api/v1` route with the types of `src/lib/types.ts`, `src/lib/router.svelte.ts` routes `/`, `/keys/:name`, `/audit` and `/costs` with the History API, `src/pages/` holds one component per screen, `src/components/` the dialogs and parts; `e2e/` the Playwright tests, with the API answered by `e2e/fixtures/api.ts` from the data in `e2e/fixtures/data.ts`; `e2e-real/` the Playwright tests against the real binary (`playwright.real.config.ts`); `scripts/shoot.ts` takes the screenshots named like the mock's |
+| `frontend/` | Svelte 5 + Vite + TypeScript; `npm run build` writes into `cmd/agentgateway-portal/dist`. `src/lib/api.ts` is the client of every `/api/v1` route with the types of `src/lib/types.ts`, `src/lib/router.svelte.ts` routes `/`, `/keys/:name`, `/audit` and `/costs` with the History API, `src/pages/` holds one component per screen, `src/components/` the dialogs and parts; `e2e/` the Playwright tests, with the API answered by `e2e/fixtures/api.ts` from the data in `e2e/fixtures/data.ts`; `e2e-real/` the Playwright tests against the real binary (`playwright.real.config.ts`); `scripts/shoot.ts` takes the screenshots named like the mock's, `scripts/screenshots.ts` those of `docs/images/` with the invented data of `e2e/fixtures/showcase.ts`, both through `scripts/preview.ts` |
 | `docs/` | `design.md`, `gateway.md` (the access log attributes the gateway exports for the journal, with their CEL expressions), the ADRs in `decisions/`, `compatibility.md` (what stays stable, semver rules) and `supported-versions.md` (agentgateway, Kubernetes, Gateway API, PostgreSQL and what tests them) |
+| `docs/images/` | the screenshots of the README, written by `mise run screenshots`; never edited by hand |
 | `.github/` | Dependabot, the workflows `ci.yml`, `test-kind.yml`, `fuzz.yml`, `security-scan-weekly.yml`, `scorecard.yml`, `release.yml` and `mise-upgrade.yml`, the pull request template and the issue forms; no CODEOWNERS |
 
 ## Rules
@@ -118,6 +119,18 @@ under `frontend/`. `mise run frontend:shots -- <folder> d-keys d-keys:dark m-key
 screenshots of the real UI under the names of the approved mock (desktop 1440x900 at 1.5, phone
 412x892 at 2) with the same fixtures.
 
+`mise run screenshots` is not part of it: it builds the frontend and renders the screenshots of
+`docs/images/` (`frontend/scripts/screenshots.ts`) at 1440x900 and 1.5, light theme, with the
+clock fixed at the data's time and every `/api/v1` call answered by the mock API of the e2e tests
+from `e2e/fixtures/showcase.ts`, under the origin `http://portal.example.org`, then compresses them
+losslessly with oxipng. A rerun on the same machine writes identical files; another OS renders the
+fonts differently. Run it after any change to a screen, dialog or the sample data that the
+screenshots show, look at every image, and commit them with the change. The sample data is
+invented: no real people, companies or anything that looks like a secret; its key values are
+joined from pieces for betterleaks. Date fields show the operating system's date format:
+Chromium's headless shell ignored `--lang`, `LANG` and the context locale for them (tried on
+macOS).
+
 `mise run test:e2e-real` is not part of it: it builds the binary and runs `frontend/e2e-real`
 against it (`hack/test-e2e-real.sh`, `test/e2e-real`): envtest with the agentgateway CRDs, a
 Postgres container through `hack/test-db.sh`, the provider of `internal/oidctest` and the binary,
@@ -194,7 +207,11 @@ To release a version:
    `artifacthub.io/changes` with this release's changes only, a short entry per user-visible
    change of its section (`kind`: `added`, `changed`, `deprecated`, `removed`, `fixed` or
    `security`). `release.yml` sets `version` and `appVersion` when it packages the chart, but
-   takes the annotations as committed. Merge that to `main`.
+   takes the annotations as committed. Point the screenshot in
+   `charts/agentgateway-portal/README.md.gotmpl` at the release tag
+   (`https://raw.githubusercontent.com/mahauber/agentgateway-portal/v<version>/docs/images/keys.png`)
+   and let helm-docs regenerate the chart README: Artifact Hub shows the README of the packaged
+   chart, and the image appears once the release has created the tag. Merge that to `main`.
 2. Run `release.yml` on `main` with `version` set to `<version>` without `v` (`1.2.0`,
    `1.2.0-rc.1`; build metadata is refused).
 3. The job `draft` checks the version (`hack/release-notes.sh`) and creates the draft release
