@@ -306,12 +306,10 @@ func (s *Service) rotate(ctx context.Context, actor string, newest generation, v
 		return err
 	}
 
+	cut := map[string]shortened{}
+	shorten := shortenTo(oldExpires, cut)
 	undo := func(cause error) error {
-		if err := s.c.Delete(ctx, obj); err != nil && !apierrors.IsNotFound(err) {
-			return fmt.Errorf("%w; remove the new generation: %w", cause, err)
-		}
-
-		return cause
+		return s.undoRotation(ctx, name, obj, cut, cause)
 	}
 
 	if revoked, err := s.revoking(ctx, name); err != nil || revoked {
@@ -322,9 +320,7 @@ func (s *Service) rotate(ctx context.Context, actor string, newest generation, v
 		return undo(err)
 	}
 
-	if _, err := s.updateGeneration(ctx, newest, func(_ *corev1.Secret, m *Metadata) {
-		m.Expires = earlier(m.Expires, oldExpires)
-	}); err != nil {
+	if _, err := s.updateGeneration(ctx, newest, shorten); err != nil {
 		if apierrors.IsConflict(err) || apierrors.IsNotFound(err) {
 			err = conflict("the key was changed during the rotation")
 		}
@@ -332,9 +328,88 @@ func (s *Service) rotate(ctx context.Context, actor string, newest generation, v
 		return undo(err)
 	}
 
-	return s.updateOlder(ctx, name, newest.number, func(_ *corev1.Secret, m *Metadata) {
-		m.Expires = earlier(m.Expires, oldExpires)
-	})
+	if err := s.updateOlder(ctx, name, newest.number, shorten); err != nil {
+		return undo(err)
+	}
+
+	return nil
+}
+
+type shortened struct {
+	from, to time.Time
+}
+
+func shortenTo(until time.Time, cut map[string]shortened) func(*corev1.Secret, *Metadata) {
+	return func(obj *corev1.Secret, m *Metadata) {
+		to := earlier(m.Expires, until)
+		if to.Equal(m.Expires) {
+			delete(cut, obj.Name)
+
+			return
+		}
+
+		cut[obj.Name] = shortened{from: m.Expires, to: to}
+		m.Expires = to
+	}
+}
+
+func (s *Service) undoRotation(ctx context.Context, name string, obj *corev1.Secret, cut map[string]shortened, cause error) error {
+	errs := []error{cause}
+	if err := s.restore(ctx, name, cut); err != nil {
+		errs = append(errs, fmt.Errorf("restore the old expiry: %w", err))
+	}
+
+	if err := s.c.Delete(ctx, obj); err != nil && !apierrors.IsNotFound(err) {
+		errs = append(errs, fmt.Errorf("remove the new generation: %w", err))
+	}
+
+	if len(errs) == 1 {
+		return cause
+	}
+
+	return errors.Join(errs...)
+}
+
+func (s *Service) restore(ctx context.Context, name string, cut map[string]shortened) error {
+	if len(cut) == 0 {
+		return nil
+	}
+
+	for range revisionAttempts {
+		gens, err := s.managedGenerations(ctx, name)
+		if err != nil {
+			return err
+		}
+
+		retry := false
+
+		for _, g := range gens {
+			c, ok := cut[g.obj.Name]
+			if !ok || !g.meta.Expires.Equal(c.to) {
+				continue
+			}
+
+			if _, err := s.updateGeneration(ctx, g, func(_ *corev1.Secret, m *Metadata) {
+				m.Expires = c.from
+			}); err != nil {
+				if apierrors.IsConflict(err) {
+					retry = true
+
+					continue
+				}
+
+				if !apierrors.IsNotFound(err) {
+					return fmt.Errorf("keys: restore %s: %w", g.obj.Name, err)
+				}
+			}
+		}
+
+		if !retry {
+			return nil
+		}
+	}
+
+	return fmt.Errorf("keys: restore older generations of %s: %w", name, ErrConflict)
 }
 
 // RevokeInput revokes a key; ConfirmName must repeat its name.
