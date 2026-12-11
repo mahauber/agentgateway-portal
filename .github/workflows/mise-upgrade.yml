@@ -1,0 +1,37 @@
+name: mise-upgrade
+
+on:
+  schedule:
+    - cron: "0 5 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  upgrade:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: token
+        with:
+          app-id: ${{ vars.UPDATE_APP_ID }}
+          private-key: ${{ secrets.UPDATE_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          token: ${{ steps.token.outputs.token }}
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - name: upgrade
+        run: |
+          mise upgrade --bump --minimum-release-age 7d
+          mise lock
+          git diff --quiet && exit 0
+          git config user.name "mise-upgrade[bot]"
+          git config user.email "mise-upgrade[bot]@users.noreply.github.com"
+          git switch -C chore/mise-upgrade
+          git commit -am "chore(deps): upgrade mise tools"
+          git push --force origin chore/mise-upgrade
+          gh pr create --fill --head chore/mise-upgrade --label dependencies || true
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
