@@ -197,7 +197,7 @@ the classes `go`, `frontend` and `chart`:
 
 | Job | Pull request | Push to `main` | Mondays, by hand |
 |---|---|---|---|
-| `test` | `mise run test:changed` on the pull request's files, `mise run test` when `mise.toml`, `mise.lock`, the hook or spelling or Markdown configs, `ci.yml`, `.github/actions/` or `hack/ci-changes.sh` change or a file other than documentation is deleted; plus betterleaks over the pull request's commits | skipped | `mise run test` |
+| `test` | `mise run test:changed` on the pull request's files, `mise run test` when `mise.toml`, `mise.lock`, the configs of the hooks, codespell, markdownlint, actionlint or zizmor, `ci.yml`, `.github/actions/` or `hack/ci-changes.sh` change or a file other than documentation is deleted; plus betterleaks over the pull request's commits | skipped | `mise run test` |
 | `test-db`, `test-offline` | when `go` | skipped | yes |
 | `test-e2e` | when `frontend` | skipped | yes |
 | `kind (agentgateway 1.8.0)`, `kind (agentgateway 1.8.1)` | when `go` or `chart`: `mise run test:kind`; on failure the logs as `kind-logs-<version>` | skipped | yes |
