@@ -106,10 +106,16 @@ type server struct {
 func newServer(t *testing.T) *server {
 	t.Helper()
 
+	return newServerWithLimit(t, 500*money.PerEuro)
+}
+
+func newServerWithLimit(t *testing.T, maxBudget money.Units) *server {
+	t.Helper()
+
 	c, ns := env.Client(t)
 	now := func() time.Time { return testNow }
 
-	svc, err := keys.New(c, c, keys.Options{Namespace: ns, MaxMonthlyBudget: 500 * money.PerEuro, Now: now})
+	svc, err := keys.New(c, c, keys.Options{Namespace: ns, MaxMonthlyBudget: maxBudget, Now: now})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +130,7 @@ func newServer(t *testing.T) *server {
 
 	s := &server{mux: http.NewServeMux(), logs: &syncBuffer{}, usage: &fakeUsage{totals: map[string]usage.Total{}}}
 	log := slog.New(slog.NewJSONHandler(s.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	Register(s.mux, Deps{Keys: svc, Gateway: gw, Usage: s.usage, Log: log, Now: now})
+	Register(s.mux, Deps{Keys: svc, Gateway: gw, Usage: s.usage, Log: log, DefaultMonthlyBudget: 250 * money.PerEuro, Now: now})
 
 	return s
 }

@@ -61,10 +61,11 @@ type keyDetail struct {
 }
 
 type limitsJSON struct {
-	MaxMonthlyBudget money.Units `json:"max_monthly_budget"`
-	MaxLifetimeDays  int         `json:"max_lifetime_days"`
-	RemoveAfterDays  int         `json:"remove_after_days"`
-	RotationOverlaps []int       `json:"rotation_overlaps"`
+	MaxMonthlyBudget     *money.Units `json:"max_monthly_budget"`
+	DefaultMonthlyBudget money.Units  `json:"default_monthly_budget"`
+	MaxLifetimeDays      int          `json:"max_lifetime_days"`
+	RemoveAfterDays      int          `json:"remove_after_days"`
+	RotationOverlaps     []int        `json:"rotation_overlaps"`
 }
 
 type modelSpendJSON struct {
@@ -158,10 +159,14 @@ func (h *handler) listKeys(w http.ResponseWriter, r *http.Request, _ identity.Ac
 
 	b := h.Keys.Bounds()
 	limits := limitsJSON{
-		MaxMonthlyBudget: b.MaxMonthlyBudget,
-		MaxLifetimeDays:  int(b.MaxLifetime / day),
-		RemoveAfterDays:  int(b.RemoveAfter / day),
-		RotationOverlaps: []int{},
+		DefaultMonthlyBudget: h.DefaultMonthlyBudget,
+		MaxLifetimeDays:      int(b.MaxLifetime / day),
+		RemoveAfterDays:      int(b.RemoveAfter / day),
+		RotationOverlaps:     []int{},
+	}
+
+	if b.MaxMonthlyBudget > 0 {
+		limits.MaxMonthlyBudget = &b.MaxMonthlyBudget
 	}
 
 	for _, o := range b.RotationOverlaps {

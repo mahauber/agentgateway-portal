@@ -14,6 +14,7 @@ import (
 	"github.com/mahauber/agentgateway-portal/internal/gateway"
 	"github.com/mahauber/agentgateway-portal/internal/identity"
 	"github.com/mahauber/agentgateway-portal/internal/keys"
+	"github.com/mahauber/agentgateway-portal/internal/money"
 	"github.com/mahauber/agentgateway-portal/internal/usage"
 )
 
@@ -22,13 +23,15 @@ const CSRFHeader = "X-Portal-Request"
 
 const maxBody = 64 << 10
 
-// Deps are what the handlers use. Now defaults to time.Now.
+// Deps are what the handlers use. DefaultMonthlyBudget is the budget the new-key dialog
+// suggests. Now defaults to time.Now.
 type Deps struct {
-	Keys    *keys.Service
-	Gateway *gateway.Checker
-	Usage   usage.Source
-	Log     *slog.Logger
-	Now     func() time.Time
+	Keys                 *keys.Service
+	Gateway              *gateway.Checker
+	Usage                usage.Source
+	Log                  *slog.Logger
+	DefaultMonthlyBudget money.Units
+	Now                  func() time.Time
 }
 
 type handler struct {
