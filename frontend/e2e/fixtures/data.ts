@@ -411,10 +411,10 @@ function focusRow(
 }
 
 const ALPHA_TAGS = {
-  cost_center: "CC-1001",
-  caller_kind: "virtual_key",
-  caller: "opencode-team-alpha",
-  client: "opencode",
+  "agentgateway/cost_center": "CC-1001",
+  "agentgateway/caller_kind": "virtual_key",
+  "agentgateway/caller": "opencode-team-alpha",
+  "agentgateway/client": "opencode",
 };
 
 export const FOCUS_CSV = `${[
@@ -427,7 +427,12 @@ export const FOCUS_CSV = `${[
     88_310,
     "0.0442",
     { TokenDirection: "Input" },
-    { cost_center: "CC-1002", caller_kind: "person", caller: "employee2", client: "curl" },
+    {
+      "agentgateway/cost_center": "CC-1002",
+      "agentgateway/caller_kind": "person",
+      "agentgateway/caller": "employee2",
+      "agentgateway/client": "curl",
+    },
   ),
   focusRow("low", 9_120, "0.0091", { TokenDirection: "Output" }, ALPHA_TAGS),
 ].join("\r\n")}\r\n`;
