@@ -47,3 +47,15 @@ updates:
       docker:
         patterns:
           - "*"
+  - package-ecosystem: "docker"
+    directory: "/test/versions"
+    schedule:
+      interval: "weekly"
+      day: "sunday"
+    cooldown:
+      default-days: 7
+    groups:
+      agentgateway:
+        patterns:
+          - "controller"
+          - "agentgateway"
