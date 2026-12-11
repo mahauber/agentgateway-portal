@@ -14,6 +14,14 @@ without it.
 ### Added
 
 - The chart's `values.yaml` describes every key; its README lists them in a table from helm-docs.
+- `mise run demo` brings up a demo with seeded keys and model calls on the kind cluster
+  `agp-demo`, from the working tree or with `--release <version>` from a published release;
+  `mise run demo:down` deletes it.
+- `mise run test:kind -- --release <version>` runs the kind test against the published chart and
+  image of a release, verified with cosign first.
+- The README shows screenshots of every screen with invented data, the chart's README one of them;
+  `mise run screenshots` renders them again.
+- PostgreSQL 18 is supported besides 19; the journal's tests run against both.
 
 ### Changed
 
@@ -21,6 +29,12 @@ without it.
   `image.digest` to the digest of the image it built and signed in the same run (the release
   asset `image-digest.txt`) and names `<image>:<version>@<digest>` in `artifacthub.io/images`. To
   run another tag, set `image.digest` to that image's digest or to `""`.
+
+### Fixed
+
+- The key page's card `Tokens in <month>` counted the cache tokens twice, once inside the input
+  tokens and once on their own; it now equals the sum of the spend-by-model rows, and its
+  breakdown names the input without the cache as uncached input.
 
 ## [0.1.0] - 2026-12-11
 

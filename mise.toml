@@ -21,6 +21,7 @@ kubectl = "1.37.4"
 node = "26.15.0"
 "npm:license-checker-rseidelsohn" = "5.0.1"
 "npm:markdownlint-cli2" = "0.24.2"
+oxipng = "10.2.1"
 "pipx:codespell" = "2.4.3"
 prek = "0.6.1"
 setup-envtest = "0.25.3"
@@ -85,6 +86,17 @@ run = [
   "npm run --silent shoot --",
 ]
 
+[tasks.screenshots]
+description = "Render the screenshots of docs/images from the built frontend with the sample data of frontend/e2e/fixtures/showcase.ts, every /api/v1 call answered by route interception, and compress them losslessly with oxipng; installs Playwright's Chromium headless shell when it is missing; not part of test"
+depends = ["frontend:install"]
+dir = "frontend"
+run = [
+  "npx playwright install --only-shell chromium",
+  "npm run build",
+  "node scripts/screenshots.ts ../docs/images",
+  "oxipng --opt max --strip safe --quiet ../docs/images/*.png",
+]
+
 [tasks."test:e2e-real"]
 description = "Build the binary and run the Playwright tests of frontend/e2e-real against it, with envtest, a throwaway Postgres container and a test OpenID provider on 127.0.0.1, all removed afterwards; installs Playwright's Chromium headless shell when it is missing; needs Docker; not part of test"
 depends = ["build"]
@@ -94,8 +106,9 @@ run = [
 ]
 
 [tasks."test:db"]
-description = "Run the Postgres tests (build tag integration) against a throwaway Postgres 19 container agp-db-<pid> with a memory limit on a random port of 127.0.0.1, removed with its volumes afterwards; needs Docker"
-run = "hack/test-db.sh go test -tags integration -count=1 -race ./..."
+description = "Run the Postgres tests (build tag integration) against a throwaway Postgres container agp-db-<pid> of the given major with a memory limit on a random port of 127.0.0.1, removed with its volumes afterwards: mise run test:db [<major>], 18 or 19, default 19; needs Docker"
+usage = 'arg "[major]" default="19" help="PostgreSQL major, 18 or 19"'
+run = 'hack/test-db.sh --postgres "${usage_major}" go test -tags integration -count=1 -race ./...'
 
 [tasks."test:focus"]
 description = "Write a sample FOCUS export (CSV and Parquet) from fixture rows through a throwaway Postgres container and validate it with the FinOps Foundation's focus-validator 2.3.0 against FOCUS 1.4 through uvx; fails on any failed rule beyond the known failures of that validator version; needs Docker and network access"
@@ -111,5 +124,13 @@ usage = 'arg "[fuzztime]" default="1m" help="time per target, a Go duration"'
 run = 'hack/fuzz.sh "${usage_fuzztime}"'
 
 [tasks."test:kind"]
-description = "Create the kind cluster agp-e2e with a kubeconfig of its own, install agentgateway (CRDs and controller), Postgres, Valkey with the rate limit service, the stub model upstream and test OpenID provider of test/kind and the portal from the chart with its gateway policy, check keys, budget, prices, revocation, journal and FOCUS export through the gateway, and delete the cluster: mise run test:kind -- [--agentgateway-version <1.8.0|1.8.1>] [--keep] [--logs <dir>]; needs Docker; not part of test"
+description = "Create the kind cluster agp-e2e with a kubeconfig of its own, install agentgateway (CRDs and controller), Postgres, Valkey with the rate limit service, the stub model upstream and test OpenID provider of test/kind and the portal from the chart with its gateway policy (the working tree, or with --release the published chart and image of that version, verified with cosign), check keys, budget, prices, revocation, journal and FOCUS export through the gateway, and delete the cluster: mise run test:kind -- [--agentgateway-version <1.8.0|1.8.1>] [--release <version>] [--keep] [--logs <dir>]; needs Docker; not part of test"
 run = "bun run hack/test-kind.ts"
+
+[tasks.demo]
+description = "Bring up the demo on the kind cluster agp-demo (kept, kubeconfig of its own, host ports 31080-31082 on 127.0.0.1): the stack of test:kind, the portal from the working tree or with --release from the published chart and image (verified with cosign), seeded keys and model calls; prints the URLs and how to sign in: mise run demo -- [--release <version>] [--agentgateway-version <1.8.0|1.8.1>]; needs Docker; touches no other cluster"
+run = "bun run hack/demo.ts"
+
+[tasks."demo:down"]
+description = "Delete the kind cluster agp-demo of mise run demo and its kubeconfig file; touches no other cluster"
+run = "bun run hack/demo.ts --down"

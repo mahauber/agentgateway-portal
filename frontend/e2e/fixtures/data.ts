@@ -10,6 +10,24 @@ import type {
   Usage,
 } from "../../src/lib/types.ts";
 
+export interface Fixtures {
+  now: string;
+  namespace: string;
+  admin: Me;
+  limits: KeyLimits;
+  models: Model[];
+  gateway: Gateway;
+  routeOverride: string;
+  keys: () => Key[];
+  revisions: () => Revision[];
+  usage: (key: Key) => Usage;
+  summary: CostSummary;
+  focusRows: FocusRecord[];
+  focusCsv: string;
+  newKey: string;
+  rotatedKey: string;
+}
+
 export const NOW = "2026-12-11T14:10:00Z";
 export const NAMESPACE = "ai-gateway-keys";
 export const NEW_KEY = ["vk-Qm9xR2tUeWhw", "M3ZOa0x1WjhjRjFh", "UzdtV2VYcUJ0YzQ"].join("");
@@ -207,7 +225,7 @@ export function keys(): Key[] {
 export const ALPHA_USAGE: Usage = {
   spend: "18.20",
   calls: 1284,
-  tokens_in: 8_100_000,
+  tokens_in: 8_700_000,
   tokens_out: 900_000,
   cache_read: 600_000,
   cache_write: 0,
@@ -457,7 +475,26 @@ export const FOCUS_ROWS: FocusRecord[] = [
   focusRow("low", 9_120, "0.0091", { TokenDirection: "Output" }, ALPHA_TAGS),
 ];
 
-export const FOCUS_CSV = `${[
-  FOCUS_COLUMNS.join(","),
-  ...FOCUS_ROWS.map((row) => FOCUS_COLUMNS.map((c) => csvField(row[c])).join(",")),
-].join("\r\n")}\r\n`;
+export function focusCsv(rows: FocusRecord[]): string {
+  return `${[FOCUS_COLUMNS.join(","), ...rows.map((row) => FOCUS_COLUMNS.map((c) => csvField(row[c])).join(","))].join(
+    "\r\n",
+  )}\r\n`;
+}
+
+export const FIXTURES: Fixtures = {
+  now: NOW,
+  namespace: NAMESPACE,
+  admin: ADMIN,
+  limits: LIMITS,
+  models: MODELS,
+  gateway: GATEWAY,
+  routeOverride: ROUTE_OVERRIDE,
+  keys,
+  revisions,
+  usage: (key) => (key.name === "opencode-team-alpha" ? ALPHA_USAGE : emptyUsage(key.spend_month ?? "0")),
+  summary: SUMMARY,
+  focusRows: FOCUS_ROWS,
+  focusCsv: focusCsv(FOCUS_ROWS),
+  newKey: NEW_KEY,
+  rotatedKey: ROTATED_KEY,
+};

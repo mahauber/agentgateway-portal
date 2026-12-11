@@ -13,8 +13,10 @@ import {
   spendKnown,
   statusLabel,
   statusTone,
+  tokenParts,
+  tokenTotal,
 } from "./keys";
-import type { Key, Revision } from "./types";
+import type { Key, Revision, Usage } from "./types";
 
 const NOW = new Date("2026-12-11T14:10:00Z");
 
@@ -269,5 +271,49 @@ describe("maskSecret", () => {
   it("keeps only the start and the end", () => {
     expect(maskSecret("vk-Qm9xR2tUeWhwM3ZOa0x1WjhjRjFhUzdtV2VYcUJ0YzQ")).toBe("vk-Qm9x…YzQ");
     expect(maskSecret("short")).toBe("…");
+  });
+});
+
+describe("tokens of the month", () => {
+  function usage(over: Partial<Usage>): Usage {
+    return {
+      spend: "0.10",
+      calls: 4,
+      tokens_in: 0,
+      tokens_out: 0,
+      cache_read: 0,
+      cache_write: 0,
+      by_model: [],
+      ...over,
+    };
+  }
+
+  it("counts cache tokens once, as part of the input, so the total equals the rows by model", () => {
+    const u = usage({
+      tokens_in: 50_000,
+      tokens_out: 5_000,
+      cache_read: 20_000,
+      cache_write: 5_000,
+      by_model: [
+        { model: "medium", calls: 3, tokens: 40_000, cost: "0.08", unpriced_calls: 0 },
+        { model: "low", calls: 1, tokens: 15_000, cost: "0.02", unpriced_calls: 0 },
+      ],
+    });
+    expect(tokenTotal(u)).toBe(55_000);
+    expect(tokenTotal(u)).toBe(u.by_model.reduce((sum, m) => sum + m.tokens, 0));
+    expect(tokenParts(u)).toBe("uncached input 25 k · output 5 k · cache read 20 k · cache write 5 k");
+  });
+
+  it("names the input plainly when nothing came from the cache", () => {
+    expect(tokenParts(usage({ tokens_in: 8_100_000, tokens_out: 900_000 }))).toBe("input 8.1 M · output 0.9 M");
+  });
+
+  it("floors the uncached input at zero", () => {
+    expect(tokenParts(usage({ tokens_in: 1_000, cache_read: 1_200 }))).toBe("cache read 1.2 k");
+  });
+
+  it("is empty without tokens", () => {
+    expect(tokenTotal(usage({}))).toBe(0);
+    expect(tokenParts(usage({}))).toBe("");
   });
 });
