@@ -14,6 +14,14 @@ without it.
 ### Added
 
 - The chart's `values.yaml` describes every key; its README lists them in a table from helm-docs.
+- PostgreSQL 18 is supported besides 19; the journal's tests run against both.
+
+### Changed
+
+- The released chart runs the image of its own release by digest: the release workflow sets
+  `image.digest` to the digest of the image it built and signed in the same run (the release
+  asset `image-digest.txt`) and names `<image>:<version>@<digest>` in `artifacthub.io/images`. To
+  run another tag, set `image.digest` to that image's digest or to `""`.
 
 ## [0.1.0] - 2026-12-11
 

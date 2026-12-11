@@ -137,9 +137,11 @@ port, four journal records (three in the previous month, one of the key `e2e-alp
 the bearer tokens of admin1 and employee1 to the tests, and removes everything at the end; the
 portal's log is printed when a test fails. It needs Docker.
 
-`mise run test:db` is not part of it: it runs the Go tests with the build tag `integration` against a
-throwaway Postgres 19 container `agp-db-<pid>` (`hack/test-db.sh`) with a memory limit, bound to
-`127.0.0.1` and removed with its volumes at the end; it needs Docker.
+`mise run test:db [18|19]` is not part of it: it runs the Go tests with the build tag `integration`
+against a throwaway Postgres container `agp-db-<pid>` of that major, default 19 (`hack/test-db.sh
+--postgres <major>`, both images pinned by digest), with a memory limit, bound to `127.0.0.1` and
+removed with its volumes at the end; it needs Docker. `mise run test:e2e-real`, `mise run
+test:focus` and the kind test use PostgreSQL 19 only.
 A Postgres test without `TEST_DATABASE_URL` skips.
 
 `mise run test:offline` is not part of it: it downloads the Go modules and the Linux envtest
@@ -198,7 +200,7 @@ the classes `go`, `frontend` and `chart`:
 | Job | Pull request | Push to `main` | Mondays, by hand |
 |---|---|---|---|
 | `test` | `mise run test:changed` on the pull request's files, `mise run test` when `mise.toml`, `mise.lock`, the configs of the hooks, codespell, markdownlint, actionlint or zizmor, `ci.yml`, `.github/actions/` or `hack/ci-changes.sh` change or a file other than documentation is deleted; plus betterleaks over the pull request's commits | skipped | `mise run test` |
-| `test-db`, `test-offline` | when `go` | skipped | yes |
+| `test-db (postgres 18)`, `test-db (postgres 19)`, `test-offline` | when `go` | skipped | yes |
 | `test-e2e` | when `frontend` | skipped | yes |
 | `kind (agentgateway 1.8.0)`, `kind (agentgateway 1.8.1)` | when `go` or `chart`: `mise run test:kind`; on failure the logs as `kind-logs-<version>` | skipped | yes |
 | `cache` | skipped | fills the Go module and build cache, Playwright's browsers and mise's tools | skipped |
@@ -223,12 +225,12 @@ To release a version:
 
 1. Rename `## [Unreleased]` in `CHANGELOG.md` to `## [<version>] - <date>` and start a new empty
    `Unreleased` above it. In `charts/agentgateway-portal/Chart.yaml` set `version` and
-   `appVersion` to `<version>`, the image in the annotation `artifacthub.io/images` to
-   `ghcr.io/mahauber/agentgateway-portal:<version>`, and replace the list in
-   `artifacthub.io/changes` with this release's changes only, a short entry per user-visible
-   change of its section (`kind`: `added`, `changed`, `deprecated`, `removed`, `fixed` or
-   `security`). `release.yml` sets `version` and `appVersion` when it packages the chart, but
-   takes the annotations as committed. Merge that to `main`.
+   `appVersion` to `<version>`, and replace the list in `artifacthub.io/changes` with this
+   release's changes only, a short entry per user-visible change of its section (`kind`:
+   `added`, `changed`, `deprecated`, `removed`, `fixed` or `security`). Leave the image in
+   `artifacthub.io/images` and `image.digest` in `values.yaml` alone: `release.yml` sets them,
+   with `version` and `appVersion`, in the copy it packages, and takes the other annotations as
+   committed. No digest is ever committed to `main`. Merge that to `main`.
 2. Run `release.yml` on `main` with `version` set to `<version>` without `v` (`1.2.0`,
    `1.2.0-rc.1`; build metadata is refused).
 3. The job `draft` checks the version (`hack/release-notes.sh`) and creates the draft release
@@ -238,8 +240,14 @@ To release a version:
    without a tag, fails on a fixed HIGH or CRITICAL Trivy finding in that digest, only then tags it
    `<version>`, signs the index and its platform images by digest with cosign (keyless), attests
    an SPDX SBOM per platform (syft) with cosign and the build provenance with
-   `actions/attest-build-provenance`. `chart` packages `charts/agentgateway-portal` with that
-   version, pushes it to `oci://ghcr.io/mahauber/charts` and signs it. `publish` attaches the
+   `actions/attest-build-provenance`. `chart` starts after `image` and copies
+   `charts/agentgateway-portal` into the runner's temporary folder; in the copy it sets
+   `image.digest` in `values.yaml` to the index digest of `image` and the image of
+   `artifacthub.io/images` to `ghcr.io/mahauber/agentgateway-portal:<version>@<digest>`. It
+   packages the copy with that version, checks that the package's values, annotation and rendered
+   Deployment (with `ci/minimal-values.yaml`) name exactly that image, then pushes it to
+   `oci://ghcr.io/mahauber/charts` and signs it. It fails on a digest that is not `sha256:` and 64
+   hex digits. `publish` attaches the
    chart, the SBOMs and the two digest files, writes `SHA256SUMS` with its Sigstore bundle, and
    publishes the release, which creates the tag.
 4. `SECURITY.md` says how to verify image, chart and checksums.
@@ -461,6 +469,10 @@ package cannot be made private again.
 - A release whose Trivy gate fails leaves its index and platform images in the package
   `agentgateway-portal` untagged and unsigned. No tag points to them; delete them on the package
   page if they are in the way.
+- The job `chart` of `release.yml` finds the line `digest: ""`, indented by two spaces, in the
+  chart's `values.yaml` and the line `image: ghcr.io/mahauber/agentgateway-portal:<tag>` in
+  `Chart.yaml` by their exact form. Reword, indent or quote either differently and the job fails
+  at its check before it pushes the chart, when the image is already tagged and signed.
 - In `mise-upgrade.yml` the job `pull-request` copies the upgraded `mise.toml` in while the App
   token is in its environment. After that copy nothing may call `mise exec`, `mise run` or a mise
   shim, which would install the new versions with that token at hand; the step calls `gh` by the
