@@ -5,12 +5,14 @@ package auth
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -25,6 +27,13 @@ const (
 	flowLifetime    = 10 * time.Minute
 	exchangeTimeout = 15 * time.Second
 	failedSignIn    = "Sign-in failed. Please try again."
+	startPath       = "/"
+	maxReturnPath   = 1024
+)
+
+var (
+	returnPathPattern  = regexp.MustCompile(`^/(?:audit|costs|keys/[a-z0-9-]{1,63})?$`)
+	returnQueryPattern = regexp.MustCompile(`^[A-Za-z0-9._~%!$&'()*+,=:@/?-]*$`)
 )
 
 // Options names the provider, the portal's client and the claims the portal reads.
@@ -116,19 +125,33 @@ func (a *Auth) LogoutOrigin() string {
 }
 
 // Login sends the browser to the provider with a fresh state, nonce and PKCE verifier, which it
-// keeps in a short-lived cookie until the callback.
+// keeps in a short-lived cookie until the callback together with the page to return to: the query
+// parameter return when it is a page of the portal, else the start page.
 func (a *Auth) Login(w http.ResponseWriter, r *http.Request) {
-	state, nonce, verifier := newToken(), newToken(), oauth2.GenerateVerifier()
-	a.cookies.set(w, a.cookies.flow(), state+"."+nonce+"."+verifier, flowLifetime)
+	f := flow{
+		state: newToken(), nonce: newToken(), verifier: oauth2.GenerateVerifier(),
+		back: returnPath(r.URL.Query().Get("return")),
+	}
+	a.cookies.set(w, a.cookies.flow(), f.value(), flowLifetime)
 	w.Header().Set("Cache-Control", "no-store")
-	http.Redirect(w, r, a.oauth.AuthCodeURL(state, oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier)), http.StatusFound)
+	http.Redirect(w, r, a.oauth.AuthCodeURL(f.state, oidc.Nonce(f.nonce), oauth2.S256ChallengeOption(f.verifier)), http.StatusFound)
 }
 
-// Callback completes the sign-in, starts a session and sends the browser to the start page.
+// Callback completes the sign-in, starts a session and sends the browser to the page the sign-in
+// started from.
 func (a *Auth) Callback(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 
-	sess, expires, err := a.complete(r)
+	var (
+		sess    Session
+		expires time.Time
+	)
+
+	f, err := a.flowOf(r)
+	if err == nil {
+		sess, expires, err = a.complete(r, f)
+	}
+
 	a.cookies.set(w, a.cookies.flow(), "", 0)
 
 	if err != nil {
@@ -154,7 +177,7 @@ func (a *Auth) Callback(w http.ResponseWriter, r *http.Request) {
 
 	a.cookies.set(w, a.cookies.session(), token, expires.Sub(a.now()))
 	a.log.InfoContext(r.Context(), "signed in", "subject", sess.Subject, "name", sess.Name, "admin", sess.Admin)
-	http.Redirect(w, r, "/", http.StatusFound)
+	http.Redirect(w, r, f.back, http.StatusFound)
 }
 
 // Logout deletes the session and its cookie and sends the browser to the provider's end-session
@@ -215,24 +238,58 @@ func (a *Auth) endSessionURL(idToken string) string {
 	return u.String()
 }
 
-func (a *Auth) complete(r *http.Request) (Session, time.Time, error) {
+type flow struct {
+	state, nonce, verifier, back string
+}
+
+func (f flow) value() string {
+	return strings.Join([]string{f.state, f.nonce, f.verifier, base64.RawURLEncoding.EncodeToString([]byte(f.back))}, ".")
+}
+
+func (a *Auth) flowOf(r *http.Request) (flow, error) {
+	c, err := r.Cookie(a.cookies.flow())
+	if err != nil {
+		return flow{back: startPath}, errors.New("no sign-in in progress")
+	}
+
+	parts := strings.SplitN(c.Value, ".", 4)
+	parts = append(parts, make([]string, 4-len(parts))...)
+
+	back, err := base64.RawURLEncoding.DecodeString(parts[3])
+	if err != nil {
+		back = []byte(startPath)
+	}
+
+	return flow{state: parts[0], nonce: parts[1], verifier: parts[2], back: returnPath(string(back))}, nil
+}
+
+func returnPath(target string) string {
+	if len(target) > maxReturnPath {
+		return startPath
+	}
+
+	path, query, _ := strings.Cut(target, "?")
+	if !returnPathPattern.MatchString(path) || !returnQueryPattern.MatchString(query) {
+		return startPath
+	}
+
+	if _, err := url.ParseQuery(query); err != nil {
+		return startPath
+	}
+
+	return target
+}
+
+func (a *Auth) complete(r *http.Request, f flow) (Session, time.Time, error) {
 	ctx, cancel := context.WithTimeout(oidc.ClientContext(r.Context(), a.opts.HTTP), exchangeTimeout)
 	defer cancel()
 
-	c, err := r.Cookie(a.cookies.flow())
-	if err != nil {
-		return Session{}, time.Time{}, errors.New("no sign-in in progress")
-	}
-
-	state, rest, _ := strings.Cut(c.Value, ".")
-	nonce, verifier, _ := strings.Cut(rest, ".")
-
-	code, err := codeOf(r.URL.Query(), state)
+	code, err := codeOf(r.URL.Query(), f.state)
 	if err != nil {
 		return Session{}, time.Time{}, err
 	}
 
-	token, err := a.oauth.Exchange(ctx, code, oauth2.VerifierOption(verifier))
+	token, err := a.oauth.Exchange(ctx, code, oauth2.VerifierOption(f.verifier))
 	if err != nil {
 		return Session{}, time.Time{}, fmt.Errorf("code exchange: %w", err)
 	}
@@ -247,7 +304,7 @@ func (a *Auth) complete(r *http.Request) (Session, time.Time, error) {
 		return Session{}, time.Time{}, fmt.Errorf("id token: %w", err)
 	}
 
-	if nonce == "" || idToken.Nonce != nonce {
+	if f.nonce == "" || idToken.Nonce != f.nonce {
 		return Session{}, time.Time{}, errors.New("nonce does not match")
 	}
 
@@ -256,19 +313,19 @@ func (a *Auth) complete(r *http.Request) (Session, time.Time, error) {
 		return Session{}, time.Time{}, fmt.Errorf("id token claims: %w", err)
 	}
 
-	actor := a.actorOf(idToken.Subject, claims)
+	actor := a.actorOf(idToken.Subject, idToken.Issuer, claims)
 
 	return Session{Subject: idToken.Subject, Name: actor.Name, Admin: actor.Admin, IDToken: raw},
 		a.sessionEnd(token, idToken.Expiry), nil
 }
 
-func (a *Auth) actorOf(subject string, claims map[string]any) identity.Actor {
+func (a *Auth) actorOf(subject, issuer string, claims map[string]any) identity.Actor {
 	name := text(claims, a.opts.NameClaim)
 	if name == "" {
 		name = subject
 	}
 
-	return identity.Actor{Name: name, Admin: holds(claims, a.opts.AdminClaim, a.opts.AdminValue)}
+	return identity.Actor{Name: name, Subject: subject, Issuer: issuer, Admin: holds(claims, a.opts.AdminClaim, a.opts.AdminValue)}
 }
 
 func codeOf(q url.Values, state string) (string, error) {
@@ -335,7 +392,7 @@ func (a *Auth) Middleware(next http.Handler) http.Handler {
 		}
 
 		if ok {
-			r = r.WithContext(identity.WithActor(r.Context(), identity.Actor{Name: sess.Name, Admin: sess.Admin}))
+			r = r.WithContext(identity.WithActor(r.Context(), identity.Actor{Name: sess.Name, Subject: sess.Subject, Issuer: a.opts.Issuer, Admin: sess.Admin}))
 		}
 
 		next.ServeHTTP(w, r)
@@ -377,7 +434,7 @@ func (a *Auth) verifyBearer(r *http.Request, raw string) (identity.Actor, error)
 		return identity.Actor{}, fmt.Errorf("claims: %w", err)
 	}
 
-	return a.actorOf(tok.Subject, claims), nil
+	return a.actorOf(tok.Subject, tok.Issuer, claims), nil
 }
 
 type errorBody struct {

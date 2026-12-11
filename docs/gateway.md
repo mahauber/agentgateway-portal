@@ -125,3 +125,38 @@ back rounded; the journal puts the difference on input, so the sum stays exact.
 The price catalog decides what the cache parts hold: a model without a `cacheRead` or `cacheWrite`
 rate has those tokens priced as input, so their cost is in `llm.cost.input`, and the cache part is
 0 while the tokens are still counted. Give every model with prompt caching both rates.
+
+## Calls without a price
+
+A model without an entry in the price catalog has no `llm.cost`: the budget descriptor debits
+nothing and the journal drops the record as `unpriced`. The chart's policy therefore refuses such
+virtual-key calls with a response transformation; a gateway without the chart's policy can use the
+same snippet:
+
+```yaml
+spec:
+  traffic:
+    transformation:
+      response:
+        metadata:
+          agentgatewayPortalUnpriced: '(default(apiKey.name, "") != "" && default(llm.requestModel, "") != "" && !llm.streaming && response.code < 300 && !has(llm.costRates))'
+        set:
+          - name: ":status"
+            value: 'default(metadata.agentgatewayPortalUnpriced, false) ? 403 : response.code'
+          - name: content-type
+            value: 'default(metadata.agentgatewayPortalUnpriced, false) ? "application/json" : default(response.headers["content-type"], null)'
+        body: 'default(metadata.agentgatewayPortalUnpriced, false) ? toJson({"error": {"type": "invalid_request_error", "code": "model_not_priced", "message": "The model " + llm.requestModel + " has no price in the price catalog of the gateway. Virtual keys can call priced models only."}}) : null'
+```
+
+- `llm.costRates` is set when the catalog has rates for the model, also when they are 0 (`project`
+  in `crates/agentgateway/src/llm/catalog/mod.rs`). A free model therefore needs an entry with
+  the price 0, and its calls are recorded with 0 €.
+- agentgateway 1.8 looks the model up in the catalog only for the response's CEL context
+  (`LLMContext::from_llm_info`, `crates/agentgateway/src/cel/types.rs`); no request-phase rule sees
+  the catalog. The refusal comes after the upstream answered, which may have billed the call.
+- Streamed calls are not refused: `process_streaming` (`crates/agentgateway/src/llm/mod.rs`) builds
+  their context without the catalog, so the rule skips `llm.streaming`, or it would refuse every
+  streamed call. Read at v1.8.1, not tried.
+- Tried on kind with 1.8.0 and 1.8.1 (`mise run test:kind`): a call to a model missing from the
+  catalog answered 403 with the error above and left no journal row; a call to a model priced at 0
+  answered 200 and was recorded with 0 €.

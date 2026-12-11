@@ -13,6 +13,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/mahauber/agentgateway-portal/internal/identity"
 	"github.com/mahauber/agentgateway-portal/internal/money"
 )
 
@@ -59,17 +60,26 @@ type Change struct {
 	After  *State `json:"after,omitempty"`
 }
 
-// Revision is one write action on a key, stored as the ConfigMap vk-<name>.v<N>.
+// Revision is one write action on a key, stored as the ConfigMap vk-<name>.v<N>. Actor is the
+// name shown for the person; ActorSubject and ActorIssuer identify the person and are empty in
+// revisions of the cleanup loop and in those written before they were recorded. A refused
+// revision stands for Count refusals (one when Count is zero) of the same action on the same key
+// by the same person with the same message, the first at Time and the last at LastTime; Change
+// and Reason are those of the first.
 type Revision struct {
-	Key     string    `json:"-"`
-	Number  int       `json:"revision"`
-	Time    time.Time `json:"time"`
-	Actor   string    `json:"actor"`
-	Action  Action    `json:"action"`
-	Result  Result    `json:"result"`
-	Change  Change    `json:"change"`
-	Reason  string    `json:"reason"`
-	Message string    `json:"message,omitempty"`
+	Key          string    `json:"-"`
+	Number       int       `json:"revision"`
+	Time         time.Time `json:"time"`
+	Actor        string    `json:"actor"`
+	ActorSubject string    `json:"actor_subject,omitempty"`
+	ActorIssuer  string    `json:"actor_issuer,omitempty"`
+	Action       Action    `json:"action"`
+	Result       Result    `json:"result"`
+	Change       Change    `json:"change"`
+	Reason       string    `json:"reason"`
+	Message      string    `json:"message,omitempty"`
+	Count        int       `json:"count,omitempty"`
+	LastTime     time.Time `json:"last_time,omitzero"`
 
 	obj *corev1.ConfigMap
 }
@@ -77,6 +87,8 @@ type Revision struct {
 const (
 	revisionData     = "revision.json"
 	revisionAttempts = 20
+	refusalWindow    = 24 * time.Hour
+	refusalsPerActor = 50
 )
 
 func revisionName(name string, n int) string {
@@ -142,14 +154,16 @@ func (s *Service) listRevisions(ctx context.Context, name string) ([]Revision, e
 	return out, nil
 }
 
-func (s *Service) newRevision(actor, name string, action Action, reason string) *Revision {
+func (s *Service) newRevision(actor identity.Actor, name string, action Action, reason string) *Revision {
 	return &Revision{
-		Key:    name,
-		Time:   s.opts.Now().UTC().Truncate(time.Second),
-		Actor:  actor,
-		Action: action,
-		Result: ResultPending,
-		Reason: reason,
+		Key:          name,
+		Time:         s.opts.Now().UTC().Truncate(time.Second),
+		Actor:        actor.Name,
+		ActorSubject: actor.Subject,
+		ActorIssuer:  actor.Issuer,
+		Action:       action,
+		Result:       ResultPending,
+		Reason:       reason,
 	}
 }
 
@@ -241,11 +255,102 @@ func (s *Service) refuse(ctx context.Context, r *Revision, cause error) error {
 	r.Result = ResultRefused
 	r.Message = message(cause)
 
-	if err := s.writeRevision(ctx, r); err != nil {
+	if err := s.recordRefusal(ctx, r); err != nil {
 		return errors.Join(cause, fmt.Errorf("record refusal: %w", err))
 	}
 
 	return cause
+}
+
+func (s *Service) recordRefusal(ctx context.Context, r *Revision) error {
+	for range revisionAttempts {
+		own, err := s.listRevisions(ctx, r.Key)
+		if err != nil {
+			return err
+		}
+
+		if p, ok := r.repeatOf(own); ok {
+			err := s.addRefusal(ctx, p, r.Time)
+			if apierrors.IsConflict(err) || apierrors.IsNotFound(err) {
+				continue
+			}
+
+			return err
+		}
+
+		all, err := s.listRevisions(ctx, "")
+		if err != nil {
+			return err
+		}
+
+		if r.recentRefusals(all) >= refusalsPerActor {
+			return ErrRefusalNotRecorded
+		}
+
+		return s.writeRevision(ctx, r)
+	}
+
+	return fmt.Errorf("keys: record refusal of %s: the revision kept changing", r.Key)
+}
+
+func (r *Revision) repeatOf(own []Revision) (Revision, bool) {
+	for _, p := range slices.Backward(own) {
+		if r.repeats(p) {
+			return p, true
+		}
+	}
+
+	return Revision{}, false
+}
+
+func (r *Revision) repeats(p Revision) bool {
+	return p.Result == ResultRefused && p.Key == r.Key && p.Action == r.Action && p.Message == r.Message &&
+		r.sameActor(p) && r.follows(p)
+}
+
+func (r *Revision) recentRefusals(revs []Revision) int {
+	n := 0
+
+	for _, p := range revs {
+		if p.Result == ResultRefused && r.sameActor(p) && r.follows(p) {
+			n++
+		}
+	}
+
+	return n
+}
+
+func (r *Revision) follows(p Revision) bool {
+	d := r.Time.Sub(p.Time)
+
+	return d >= 0 && d < refusalWindow
+}
+
+func (r *Revision) sameActor(o Revision) bool {
+	if r.ActorSubject != "" || o.ActorSubject != "" {
+		return r.ActorSubject == o.ActorSubject && r.ActorIssuer == o.ActorIssuer
+	}
+
+	return r.Actor == o.Actor
+}
+
+func (s *Service) addRefusal(ctx context.Context, p Revision, at time.Time) error {
+	p.Count = max(p.Count, 1) + 1
+	p.LastTime = at
+
+	b, err := json.Marshal(p)
+	if err != nil {
+		return fmt.Errorf("keys: encode revision: %w", err)
+	}
+
+	obj := p.obj.DeepCopy()
+	obj.Data = map[string]string{revisionData: string(b)}
+
+	if err := s.c.Update(ctx, obj); err != nil {
+		return fmt.Errorf("keys: count refusal in %s: %w", obj.Name, err)
+	}
+
+	return nil
 }
 
 func (s *Service) fail(ctx context.Context, r *Revision, result Result, cause error) error {

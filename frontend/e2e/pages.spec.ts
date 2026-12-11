@@ -13,7 +13,7 @@ test("the audit log lists the writes of the month and filters them", async ({ pa
     /11 Dec, 14:10\s*grafana-assistant\s*Rotated\s*admin1\s*old key valid until 18 Dec 2026\s*Done/,
   );
   await expect(rows.nth(2)).toHaveText(
-    /jira-summaries\s*Budget raised\s*admin2\s*€3.00 → €80.00\s*Refused above €50.00 per key/,
+    /jira-summaries\s*Budget raised\s*admin2\s*€3.00 → €80.00\s*Refused above €50.00 per key\s*· 3 times, last 11 Dec, 09:40/,
   );
   await expect(page.getByRole("row", { name: /ci-report-generator/ })).toHaveText(/Model added\s*admin1\s*\+ medium/);
   await expect(page.getByRole("row", { name: /demo-old/ })).toContainText("“Demo over”");
@@ -146,8 +146,8 @@ test.describe("without a session", () => {
   test.use({ scenario: { me: "signed-out" } });
 
   test("the portal sends the browser to the sign-in", async ({ page }) => {
-    await page.goto("/audit");
-    await expect(page).toHaveURL("/auth/login");
+    await page.goto("/audit?month=2026-11");
+    await expect(page).toHaveURL("/auth/login?return=%2Faudit%3Fmonth%3D2026-11");
     await expect(page.getByRole("heading", { name: "Identity provider" })).toBeVisible();
   });
 });

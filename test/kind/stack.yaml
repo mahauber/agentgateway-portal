@@ -1,0 +1,558 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: agentgateway-system
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: v1.37
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ai-gateway
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: v1.37
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: agentgateway-portal
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: v1.37
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: agp-fixtures
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: v1.37
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fixtures
+  namespace: agp-fixtures
+  labels:
+    app.kubernetes.io/name: fixtures
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: fixtures
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: fixtures
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: fixtures
+          image: ${FIXTURES_IMAGE}
+          imagePullPolicy: IfNotPresent
+          args:
+            - -issuer-url=http://fixtures.agp-fixtures.svc.cluster.local:8080
+          ports:
+            - name: issuer
+              containerPort: 8080
+            - name: upstream
+              containerPort: 8081
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: upstream
+            periodSeconds: 2
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fixtures
+  namespace: agp-fixtures
+spec:
+  selector:
+    app.kubernetes.io/name: fixtures
+  ports:
+    - name: issuer
+      port: 8080
+      targetPort: issuer
+    - name: upstream
+      port: 8081
+      targetPort: upstream
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres
+  namespace: agp-fixtures
+  labels:
+    app.kubernetes.io/name: postgres
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: postgres
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: postgres
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: postgres
+          image: postgres:19.0-trixie@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+          env:
+            - name: POSTGRES_HOST_AUTH_METHOD
+              value: trust
+          ports:
+            - name: postgres
+              containerPort: 5432
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "--host", "127.0.0.1", "--username", "postgres"]
+            periodSeconds: 2
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql
+            - name: run
+              mountPath: /var/run/postgresql
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: data
+          emptyDir: {}
+        - name: run
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: agp-fixtures
+spec:
+  selector:
+    app.kubernetes.io/name: postgres
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: valkey
+  namespace: ai-gateway
+  labels:
+    app.kubernetes.io/name: valkey
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: valkey
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: valkey
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: valkey
+          image: docker.io/valkey/valkey:9.1.5@sha256:92ba8a0e8a8830667bf251bf1784f154bbe9ac3087d80d2c65463ac079f4397e
+          args: ["valkey-server", "--save", "", "--appendonly", "no", "--maxmemory", "64mb"]
+          ports:
+            - name: valkey
+              containerPort: 6379
+          readinessProbe:
+            tcpSocket:
+              port: valkey
+            periodSeconds: 2
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: valkey
+  namespace: ai-gateway
+spec:
+  selector:
+    app.kubernetes.io/name: valkey
+  ports:
+    - name: valkey
+      port: 6379
+      targetPort: valkey
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ratelimit
+  namespace: ai-gateway
+data:
+  config.yaml: |
+    domain: agentgateway-portal
+    descriptors:
+      - key: virtual_key
+        rate_limit:
+          unit: month
+          requests_per_unit: 1000000000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ratelimit
+  namespace: ai-gateway
+  labels:
+    app.kubernetes.io/name: ratelimit
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ratelimit
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ratelimit
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: ratelimit
+          image: docker.io/envoyproxy/ratelimit:372004f3@sha256:9b13d0eea91a245502fed5e8bf684cdf43cfbde10787ca4c96dd7cc688b23200
+          command: ["/bin/ratelimit"]
+          env:
+            - name: LOG_LEVEL
+              value: warn
+            - name: REDIS_SOCKET_TYPE
+              value: tcp
+            - name: REDIS_URL
+              value: valkey.ai-gateway.svc.cluster.local:6379
+            - name: RUNTIME_ROOT
+              value: /data
+            - name: RUNTIME_SUBDIRECTORY
+              value: ratelimit
+            - name: RUNTIME_WATCH_ROOT
+              value: "false"
+            - name: USE_STATSD
+              value: "false"
+          ports:
+            - name: grpc
+              containerPort: 8081
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthcheck
+              port: http
+            periodSeconds: 2
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: config
+              mountPath: /data/ratelimit/config/config.yaml
+              subPath: config.yaml
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: ratelimit
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ratelimit
+  namespace: ai-gateway
+spec:
+  selector:
+    app.kubernetes.io/name: ratelimit
+  ports:
+    - name: grpc
+      port: 8081
+      targetPort: grpc
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: model-prices
+  namespace: ai-gateway
+data:
+  catalog.json: |
+    {
+      "providers": {
+        "custom": {
+          "models": {
+            "stub-priced": {"rates": {"input": "10", "output": "20", "cacheRead": "1", "cacheWrite": "12.5"}},
+            "stub-other": {"rates": {"input": "10", "output": "20", "cacheRead": "1", "cacheWrite": "12.5"}},
+            "stub-free": {"rates": {"input": "0", "output": "0", "cacheRead": "0", "cacheWrite": "0"}}
+          }
+        }
+      }
+    }
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayParameters
+metadata:
+  name: agentgateway
+  namespace: ai-gateway
+spec:
+  deployment:
+    spec:
+      replicas: 1
+      template:
+        spec:
+          securityContext:
+            seccompProfile:
+              type: RuntimeDefault
+  service:
+    spec:
+      type: ClusterIP
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 512Mi
+  image:
+    tag: ${PROXY_TAG}
+    digest: ${PROXY_DIGEST}
+  modelCatalog:
+    sources:
+      - configMap:
+          name: model-prices
+          key: catalog.json
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: agentgateway
+  namespace: ai-gateway
+spec:
+  gatewayClassName: agentgateway
+  infrastructure:
+    parametersRef:
+      group: agentgateway.dev
+      kind: AgentgatewayParameters
+      name: agentgateway
+  listeners:
+    - name: direct
+      port: 8080
+      protocol: HTTP
+      allowedRoutes:
+        kinds:
+          - group: agentgateway.dev
+            kind: AgentgatewayModel
+          - group: gateway.networking.k8s.io
+            kind: HTTPRoute
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayModel
+metadata:
+  name: stub-priced
+  namespace: ai-gateway
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: agentgateway
+      sectionName: direct
+  provider: Custom
+  custom:
+    formats:
+      - type: Completions
+  baseURL: http://fixtures.agp-fixtures.svc.cluster.local:8081/v1
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayModel
+metadata:
+  name: stub-other
+  namespace: ai-gateway
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: agentgateway
+      sectionName: direct
+  provider: Custom
+  custom:
+    formats:
+      - type: Completions
+  baseURL: http://fixtures.agp-fixtures.svc.cluster.local:8081/v1
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayModel
+metadata:
+  name: stub-free
+  namespace: ai-gateway
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: agentgateway
+      sectionName: direct
+  provider: Custom
+  custom:
+    formats:
+      - type: Completions
+  baseURL: http://fixtures.agp-fixtures.svc.cluster.local:8081/v1
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayModel
+metadata:
+  name: stub-unpriced
+  namespace: ai-gateway
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: agentgateway
+      sectionName: direct
+  provider: Custom
+  custom:
+    formats:
+      - type: Completions
+  baseURL: http://fixtures.agp-fixtures.svc.cluster.local:8081/v1
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayBackend
+metadata:
+  name: stub
+  namespace: ai-gateway
+spec:
+  ai:
+    provider:
+      host: fixtures.agp-fixtures.svc.cluster.local
+      port: 8081
+      custom:
+        formats:
+          - type: Completions
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: widening
+  namespace: ai-gateway
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: agentgateway
+      sectionName: direct
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /widening/v1
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /v1
+      backendRefs:
+        - group: agentgateway.dev
+          kind: AgentgatewayBackend
+          name: stub
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: widening
+  namespace: ai-gateway
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: widening
+  traffic:
+    authorization:
+      action: Allow
+      policy:
+        matchExpressions:
+          - "true"
+    rateLimit:
+      global:
+        backendRef:
+          kind: Service
+          name: ratelimit
+          port: 8081
+        domain: agentgateway-portal
+        descriptors:
+          - entries:
+              - name: route
+                expression: '"widening"'
+            unit: Requests

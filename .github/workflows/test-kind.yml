@@ -1,0 +1,46 @@
+name: test-kind
+
+on:
+  pull_request:
+    paths:
+      - charts/**
+      - internal/**
+      - cmd/**
+      - test/kind/**
+      - hack/test-kind.ts
+      - .github/workflows/test-kind.yml
+  schedule:
+    - cron: "23 5 * * 1"
+
+permissions: {}
+
+concurrency:
+  group: test-kind-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  kind:
+    name: kind (agentgateway ${{ matrix.agentgateway }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        agentgateway: ["1.8.0", "1.8.1"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - run: mise run test:kind -- --agentgateway-version "${AGENTGATEWAY}" --logs "${RUNNER_TEMP}/kind-logs"
+        env:
+          AGENTGATEWAY: ${{ matrix.agentgateway }}
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kind-logs-${{ matrix.agentgateway }}
+          path: ${{ runner.temp }}/kind-logs/
+          retention-days: 7
+          if-no-files-found: ignore

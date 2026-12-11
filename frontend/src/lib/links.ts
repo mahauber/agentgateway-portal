@@ -9,6 +9,13 @@ export function withQuery(path: string, params: Params): string {
   return text ? `${path}?${text}` : path;
 }
 
+const LOGIN_PATH = "/auth/login";
+
+export function loginPath(current: { pathname: string; search: string }): string {
+  const back = current.pathname + current.search;
+  return withQuery(LOGIN_PATH, { return: back === "/" ? "" : back });
+}
+
 export function keyPath(name: string): string {
   return `/keys/${encodeURIComponent(name)}`;
 }

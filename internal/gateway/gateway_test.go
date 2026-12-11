@@ -187,6 +187,113 @@ func TestChecker_Status(t *testing.T) {
 	expect(t, "status with a refusing ancestor", []any{st.Accepted, st.Attached, st.Message}, []any{false, true, "Accepted: Test"})
 }
 
+func httpRoute(t *testing.T, ns, name, section string, labels map[string]string) *unstructured.Unstructured {
+	t.Helper()
+
+	ref := map[string]any{"name": "ai", "namespace": "gw"}
+	if section != "" {
+		ref["sectionName"] = section
+	}
+
+	u := &unstructured.Unstructured{Object: map[string]any{"spec": map[string]any{"parentRefs": []any{ref}}}}
+	u.SetAPIVersion(gatewayGroup + "/v1")
+	u.SetKind("HTTPRoute")
+	u.SetNamespace(ns)
+	u.SetName(name)
+	u.SetLabels(labels)
+
+	return u
+}
+
+func TestChecker_Status_routeOverrides(t *testing.T) {
+	t.Parallel()
+
+	c, ns := env.Client(t)
+	ch := checker(t, c, ns)
+	selector := map[string]any{"matchLabels": map[string]any{"agentgateway-portal.dev/key": "true"}}
+	global := map[string]any{
+		"backendRef":  map[string]any{"name": "ratelimit", "port": int64(8081)},
+		"domain":      "ai",
+		"descriptors": []any{map[string]any{"entries": []any{map[string]any{"name": "team", "expression": "jwt.sub"}}, "unit": "Requests"}},
+	}
+	routeRef := func(name string) []any {
+		return []any{map[string]any{"group": gatewayGroup, "kind": "HTTPRoute", "name": name}}
+	}
+	authz := func(action string) map[string]any {
+		a := map[string]any{"policy": map[string]any{"matchExpressions": []any{"true"}}}
+		if action != "" {
+			a["action"] = action
+		}
+
+		return map[string]any{"authorization": a}
+	}
+
+	keyPolicy := object(t, "AgentgatewayPolicy", ns, "virtual-keys", map[string]any{
+		"targetRefs": []any{map[string]any{"group": gatewayGroup, "kind": "Gateway", "name": "ai", "sectionName": "direct"}},
+		"traffic":    map[string]any{"apiKeyAuthentication": map[string]any{"mode": "Strict", "secretSelector": selector}},
+	})
+	create(t, c, keyPolicy)
+
+	create(t, c, httpRoute(t, ns, "chat", "direct", nil))
+	create(t, c, httpRoute(t, ns, "all-listeners", "", map[string]string{"team": "a"}))
+	create(t, c, httpRoute(t, ns, "other-listener", "http", nil))
+
+	policies := map[string]map[string]any{
+		"chat-limits":  {"targetRefs": routeRef("chat"), "traffic": map[string]any{"rateLimit": map[string]any{"global": global}}},
+		"chat-allow":   {"targetRefs": routeRef("chat"), "traffic": authz("")},
+		"chat-require": {"targetRefs": routeRef("chat"), "traffic": authz("Require")},
+		"chat-deny":    {"targetRefs": routeRef("chat"), "traffic": authz("Deny")},
+		"chat-local": {"targetRefs": routeRef("chat"), "traffic": map[string]any{"rateLimit": map[string]any{
+			"local": []any{map[string]any{"requests": int64(10), "unit": "Minutes"}},
+		}}},
+		"team-a-keys": {
+			"targetSelectors": []any{map[string]any{"group": gatewayGroup, "kind": "HTTPRoute", "matchLabels": map[string]any{"team": "a"}}},
+			"traffic":         map[string]any{"apiKeyAuthentication": map[string]any{"mode": "Optional", "secretSelector": selector}},
+		},
+		"all-conditional": {"targetRefs": routeRef("all-listeners"), "traffic": map[string]any{"rateLimit": map[string]any{
+			"conditional": []any{map[string]any{"condition": "true", "policy": map[string]any{"global": global}}},
+		}}},
+		"other-limits": {"targetRefs": routeRef("other-listener"), "traffic": map[string]any{"rateLimit": map[string]any{"global": global}}},
+	}
+	for name, spec := range policies {
+		create(t, c, object(t, "AgentgatewayPolicy", ns, name, spec))
+	}
+
+	st, err := ch.Status(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	at := func(policy, route string) string {
+		return "the AgentgatewayPolicy " + ns + "/" + policy + " on the HTTPRoute " + ns + "/" + route + " sets "
+	}
+	allow := "traffic.authorization with action Allow, which can admit a key outside its models or after its expiry"
+	limits := "traffic.rateLimit.global, which replaces the budget and per-minute limits for that route"
+	keyCheck := "traffic.apiKeyAuthentication, which replaces the key check for that route"
+
+	expect(t, "warnings", st.Warnings, []string{
+		at("all-conditional", "all-listeners") + limits,
+		at("chat-allow", "chat") + allow,
+		at("chat-limits", "chat") + limits,
+		at("team-a-keys", "all-listeners") + keyCheck,
+	})
+
+	if err := unstructured.SetNestedField(keyPolicy.Object, "Override", "spec", "strategy", "inheritance"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := c.Update(t.Context(), keyPolicy); err != nil {
+		t.Fatal(err)
+	}
+
+	st, err = ch.Status(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	expect(t, "warnings with inheritance Override", len(st.Warnings), 0)
+}
+
 func TestChecker_Models(t *testing.T) {
 	t.Parallel()
 

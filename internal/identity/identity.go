@@ -3,10 +3,13 @@ package identity
 
 import "context"
 
-// Actor is the person on whose behalf a request runs.
+// Actor is the person on whose behalf a request runs. Subject and Issuer identify the person
+// stably; Name is what the portal shows and may change at the provider.
 type Actor struct {
-	Name  string
-	Admin bool
+	Name    string
+	Subject string
+	Issuer  string
+	Admin   bool
 }
 
 type actorKey struct{}

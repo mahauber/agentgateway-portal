@@ -2,6 +2,7 @@ package keys
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"sync"
 	"testing"
@@ -125,7 +126,7 @@ func TestCleaner_RunOnce_rotated(t *testing.T) {
 	c := NewCleaner(s, slog.New(slog.DiscardHandler))
 	createKey(t, s, "team-c")
 
-	if _, _, err := s.Rotate(t.Context(), "admin1", "team-c", RotateInput{Overlap: 0, Reason: "leak"}); err != nil {
+	if _, _, err := s.Rotate(t.Context(), admin1, "team-c", RotateInput{Overlap: 0, Reason: "leak"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -150,11 +151,11 @@ func TestCleaner_trim(t *testing.T) {
 	ctx := t.Context()
 	createKey(t, s, "team-d")
 
-	if err := s.Revoke(ctx, "admin1", "team-d", RevokeInput{Reason: "done", ConfirmName: "team-d"}); err != nil {
+	if err := s.Revoke(ctx, admin1, "team-d", RevokeInput{Reason: "done", ConfirmName: "team-d"}); err != nil {
 		t.Fatal(err)
 	}
 
-	if _, _, err := s.Create(ctx, "admin1", CreateInput{Name: "team-d", Settings: validSettings()}); err == nil {
+	if _, _, err := s.Create(ctx, admin1, CreateInput{Name: "team-d", Settings: validSettings()}); err == nil {
 		t.Fatal("a revoked name was reused")
 	}
 
@@ -177,7 +178,7 @@ func TestCleaner_trim(t *testing.T) {
 		t.Errorf("revisions of team-d after trimming = %+v; want the newest and the newest done", revs)
 	}
 
-	if _, _, err := s.Create(ctx, "admin1", CreateInput{Name: "team-d", Settings: validSettings()}); err == nil {
+	if _, _, err := s.Create(ctx, admin1, CreateInput{Name: "team-d", Settings: validSettings()}); err == nil {
 		t.Error("trimming freed a revoked name")
 	}
 }
@@ -193,7 +194,7 @@ func TestCleaner_Start(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	k, _, err := s.Create(t.Context(), "admin1", CreateInput{Name: "team-f", Settings: validSettings()})
+	k, _, err := s.Create(t.Context(), admin1, CreateInput{Name: "team-f", Settings: validSettings()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,5 +224,81 @@ func TestCleaner_Start(t *testing.T) {
 
 	if len(secretsOf(t, s, "team-f")) > 0 {
 		t.Error("the loop did not remove the key")
+	}
+}
+
+func TestCleaner_Start_interrupted(t *testing.T) {
+	t.Parallel()
+
+	s, st, clk := stepService(t)
+	c := NewCleaner(s, slog.New(slog.DiscardHandler))
+	later := testNow.AddDate(0, 14, 0)
+
+	expired := func(name string) {
+		clk.Set(testNow)
+		createKey(t, s, name)
+		clk.Set(later)
+	}
+
+	settled := func(name string) bool {
+		revs := revisionsOf(t, s, name)
+		for _, r := range revs {
+			if r.Result == ResultPending {
+				t.Errorf("%s: revision %d stayed pending", name, r.Number)
+			}
+		}
+
+		removed := countRevisions(revs, ActionRemoved)
+		left := len(secretsOf(t, s, name))
+
+		if removed+left != 1 {
+			t.Errorf("%s: %d removed revisions, %d secrets; want one of them", name, removed, left)
+		}
+
+		return removed == 1
+	}
+
+	expired("base")
+	st.arm(-1, nil)
+
+	if err := c.RunOnce(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	calls := st.calls
+	st.disarm()
+	settled("base")
+
+	outcomes := map[bool]int{}
+
+	for at := 0; at <= calls; at++ {
+		name := fmt.Sprintf("run-%d", at)
+		expired(name)
+
+		ctx, cancel := context.WithCancel(t.Context())
+		st.arm(at, cancel)
+
+		err := c.Start(ctx)
+
+		st.disarm()
+		cancel()
+
+		if err != nil {
+			t.Errorf("%s: Start = %v", name, err)
+		}
+
+		outcomes[settled(name)]++
+
+		if err := c.RunOnce(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+
+		revs := revisionsOf(t, s, name)
+		expect(t, name+": expired, removed, secrets after the next run",
+			[]any{countRevisions(revs, ActionExpired), countRevisions(revs, ActionRemoved), len(secretsOf(t, s, name))}, []any{1, 1, 0})
+	}
+
+	if outcomes[true] == 0 || outcomes[false] == 0 {
+		t.Errorf("outcomes = %v; want runs that removed the key and runs that left it", outcomes)
 	}
 }

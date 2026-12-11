@@ -13,6 +13,8 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
+
+	"github.com/mahauber/agentgateway-portal/internal/identity"
 )
 
 // Cleaner is the background loop: it records the expiry of keys, removes generations long
@@ -25,6 +27,8 @@ type Cleaner struct {
 var _ manager.LeaderElectionRunnable = (*Cleaner)(nil)
 
 var _ manager.Runnable = (*Cleaner)(nil)
+
+var systemActor = identity.Actor{Name: SystemActor}
 
 // NewCleaner returns the background loop of s.
 func NewCleaner(s *Service, log *slog.Logger) *Cleaner {
@@ -112,12 +116,18 @@ func expiredMark(name string, g generation) func(Revision) bool {
 func (c *Cleaner) markExpired(ctx context.Context, g generation) error {
 	s := c.s
 	name := g.meta.Name
-	rev := s.newRevision(SystemActor, name, ActionExpired, "")
+	rev := s.newRevision(systemActor, name, ActionExpired, "")
 	rev.Result = ResultDone
 	rev.Change.After = &State{
 		Expires:    g.meta.Expires.UTC(),
 		Generation: g.number,
 	}
+
+	ctx, cancel, err := s.detach(ctx)
+	if err != nil {
+		return err
+	}
+	defer cancel()
 
 	if err := s.writeRevision(ctx, rev); err != nil {
 		return err
@@ -137,8 +147,14 @@ func (c *Cleaner) markExpired(ctx context.Context, g generation) error {
 
 func (c *Cleaner) remove(ctx context.Context, g generation) error {
 	s := c.s
-	rev := s.newRevision(SystemActor, g.meta.Name, ActionRemoved, "")
+	rev := s.newRevision(systemActor, g.meta.Name, ActionRemoved, "")
 	rev.Change.Before = &State{Generation: g.number, Expires: g.meta.Expires.UTC()}
+
+	ctx, cancel, err := s.detach(ctx)
+	if err != nil {
+		return err
+	}
+	defer cancel()
 
 	if err := s.writeRevision(ctx, rev); err != nil {
 		return err
@@ -184,10 +200,24 @@ func (c *Cleaner) trim(ctx context.Context, revs []Revision, now time.Time) erro
 			continue
 		}
 
-		if err := c.s.c.Delete(ctx, r.obj); err != nil && !apierrors.IsNotFound(err) {
-			errs = append(errs, fmt.Errorf("keys: trim %s: %w", r.obj.Name, err))
+		if err := c.trimOne(ctx, r); err != nil {
+			errs = append(errs, err)
 		}
 	}
 
 	return errors.Join(errs...)
+}
+
+func (c *Cleaner) trimOne(ctx context.Context, r *Revision) error {
+	ctx, cancel, err := c.s.detach(ctx)
+	if err != nil {
+		return err
+	}
+	defer cancel()
+
+	if err := c.s.c.Delete(ctx, r.obj); err != nil && !apierrors.IsNotFound(err) {
+		return fmt.Errorf("keys: trim %s: %w", r.obj.Name, err)
+	}
+
+	return nil
 }

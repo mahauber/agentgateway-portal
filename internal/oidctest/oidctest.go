@@ -70,14 +70,20 @@ var chooser = template.Must(template.New("chooser").Parse(`<!doctype html>
 </ul></body></html>
 `))
 
-// Start serves the issuer on listener ln until Close.
+// Start serves the issuer on listener ln until Close, under the URL http:// and the listener's address.
 func Start(ln net.Listener) *Issuer {
+	return StartAt(ln, "http://"+ln.Addr().String())
+}
+
+// StartAt serves the issuer on listener ln until Close, under issuerURL, the address its clients
+// reach it at.
+func StartAt(ln net.Listener, issuerURL string) *Issuer {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		panic(err)
 	}
 
-	i := &Issuer{key: key, codes: map[string]grant{}, users: Users(), RefreshExpiresIn: 7200, url: "http://" + ln.Addr().String()}
+	i := &Issuer{key: key, codes: map[string]grant{}, users: Users(), RefreshExpiresIn: 7200, url: issuerURL}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /.well-known/openid-configuration", i.discovery)

@@ -72,7 +72,11 @@ export const GATEWAY: Gateway = {
       ],
     },
   ],
+  warnings: [],
 };
+
+export const ROUTE_OVERRIDE =
+  "the AgentgatewayPolicy ai-gateway/chat-limits on the HTTPRoute ai-gateway/chat sets traffic.rateLimit.global, which replaces the budget and per-minute limits for that route";
 
 function generation(name: string, n: number, expires: string) {
   return { generation: n, expires, secret: `vk-${name}-${n}` };
@@ -328,11 +332,15 @@ export function revisions(): Revision[] {
       revision: 3,
       time: "2026-12-11T09:02:00Z",
       actor: "admin2",
+      actor_subject: "5d2a9e47-admin2",
+      actor_issuer: "https://id.example.com/realms/agentic",
       action: "updated",
       result: "refused",
       change: { before: { monthly_budget: "3.00" }, after: { monthly_budget: "80.00" } },
       reason: "Quarter end",
       message: "above €50.00 per key",
+      count: 3,
+      last_time: "2026-12-11T09:40:00Z",
     },
     {
       name: "grafana-assistant",

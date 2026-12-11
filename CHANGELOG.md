@@ -24,20 +24,30 @@ Not yet released. Everything below is the first version of the portal.
   `keys.rotationOverlapDays` (default 0, 1, 7 or 14 days), revoke, and a leader-elected loop that
   marks expiry, removes long-expired generations and trims revisions. Every write action, refused
   and failed ones included, leaves a revision. Only a successful create reserves a key name.
+  Revisions record the actor's subject and issuer beside the display name. Repeated refusals of
+  the same action, key, actor and message within 24 hours are counted in one revision (`count`,
+  `last_time`), and an actor gets at most 50 new refused revisions within 24 hours; refusals
+  beyond that are logged, not recorded.
 - Key budgets in euro: no upper limit unless `keys.maxMonthlyBudget` is set; the new-key dialog
   suggests `keys.defaultMonthlyBudget` (default 500 EUR).
 - The gateway check: the status of the AgentgatewayPolicy on the configured listener, what it
   lacks, its budget descriptor, and the AgentgatewayModels attached directly to the Gateway
   listener (not through a ListenerSet), which keys may list.
-- The admin API under `/api/v1`: keys, audit log as JSON and CSV, models, gateway status, the
+- `GET /api/v1/gateway` carries `warnings`: AgentgatewayPolicies on HTTPRoutes of the listener
+  that replace the key check or the rate limits, or add an `Allow` rule, for their route; the key
+  list shows them below the gateway line. The chart's ClusterRole lists HTTPRoutes and
+  AgentgatewayPolicies for it.
+- The admin API under `/api/v1`: keys, audit log as JSON and CSV (with the actor's
+  subject and issuer and the count of repeated refusals), models, gateway status, the
   FOCUS export and the cost summary, admins only.
 - OpenID Connect sign-in (authorization code flow with PKCE) with the admin role from a
   configurable claim of the ID token, sessions in Postgres that end with the provider's session,
-  sign-out at the provider, and bearer JWTs of a configured audience for tools on GET and HEAD.
+  a return to the page that asked for the sign-in (the portal's own pages only), sign-out at the
+  provider, and bearer JWTs of a configured audience for tools on GET and HEAD.
 - Request protection: an `Origin` check on every write, the header `X-Portal-Request: 1` on API
   writes, `SameSite=Lax` cookies, a Content Security Policy without `'unsafe-inline'`,
-  `Referrer-Policy: same-origin`, optional HSTS, body and time limits, and logs that mask key
-  values, `Authorization` and cookies.
+  `Referrer-Policy: same-origin`, HSTS for one year by default when `publicURL` is https, body
+  and time limits, and logs that mask key values, `Authorization` and cookies.
 - The journal: OTLP/HTTP intake of the gateway's access log at `/v1/logs`, deduplicated by trace
   and span id, with cache read and cache write tokens (migration 003), usage per caller, and
   retention of single calls and daily sums (13 months each by default). Its migrations 001 and 002
@@ -60,12 +70,15 @@ Not yet released. Everything below is the first version of the portal.
   against `FOCUS_MAX_CONCURRENT_EXPORTS` and never answers `busy`; the cost data screen's preview
   reads it, so changing the filters there no longer competes with downloads.
 - The frontend (Svelte 5): key list, key detail, new key, one-time key display, rotate and revoke
-  dialogs, audit log and cost data screens, with a dark mode; tested with Playwright against API
+  dialogs, audit log and cost data screens, with a dark mode; a repeated refusal shows how often
+  and when last; tested with Playwright against API
   fixtures (`mise run test:e2e`) and against the real binary (`mise run test:e2e-real`).
 - The Helm chart `agentgateway-portal`: a Deployment with two replicas and leader election, three
-  Services, RBAC limited to the keys namespace, a NetworkPolicy per port, a PodDisruptionBudget, an
-  optional ServiceMonitor, a values schema, and optional AgentgatewayPolicies for key
-  authentication, budgets and per-minute limits and the access log export.
+  Services, RBAC limited to the keys namespace, a NetworkPolicy per port whose egress to the API
+  server, Postgres and the identity provider goes only to the peers the values name (there is no
+  default), a PodDisruptionBudget, an optional ServiceMonitor, a values schema, and optional
+  AgentgatewayPolicies for key authentication, budgets and per-minute limits and the access log
+  export.
 - Checks: spelling (codespell), Markdown (markdownlint-cli2) and a licence allowlist for Go and
   npm dependencies in `mise run test`; Go tests without network in a container
   (`mise run test:offline`); nightly fuzzing; a weekly scan of the image, the tree and the Go code;
@@ -78,6 +91,14 @@ Not yet released. Everything below is the first version of the portal.
 
 ### Security
 
+- The chart's Role in the keys namespace grants only list, create, update and delete on Secrets
+  and ConfigMaps and get, create and update on Leases; its ClusterRole only lists
+  AgentgatewayModels, AgentgatewayPolicies and HTTPRoutes and gets AgentgatewayPolicies. `get`,
+  `watch` and `patch` on Secrets and ConfigMaps are gone.
+- A ValidatingAdmissionPolicy in the chart (`admissionPolicy.enabled`, on by default) lets the
+  portal's service account create, update and delete only `Opaque` Secrets named
+  `vk-<name>-<generation>` with the label `app.kubernetes.io/managed-by: agentgateway-portal` and
+  ConfigMaps named `vk-<name>.v<revision>`. It needs Kubernetes 1.30 or later.
 - The OTLP intake refuses bodies above 4 MiB, compressed or decoded (`OTLP_MAX_BODY_MIB`), more than
   2048 log records per request (`OTLP_MAX_RECORDS`) and more than 128 protobuf messages per allowed
   record, counted before the body is unmarshalled, with 413; beyond 4 requests at once per pod
@@ -86,3 +107,11 @@ Not yet released. Everything below is the first version of the portal.
 - The FOCUS export runs at most 2 exports at once per pod (`FOCUS_MAX_CONCURRENT_EXPORTS`, chart
   value `focus.maxConcurrentExports`) and answers 429 with the code `busy` beyond that, so slow
   downloads cannot take every database connection.
+- The chart's optional gateway policy refuses a virtual-key call to a model that has no price in
+  the gateway's price catalog with 403 and the error `model_not_priced`, so such calls no longer
+  spend without a budget debit and without a journal row. A model meant to be free needs a
+  catalog entry with the price 0. Streamed calls are not refused (see the chart's README).
+- The chart's key policy is authoritative for its listener (`strategy.inheritance: Override`) and its
+  models and expiry rule is a `Require` rule, so a policy on an HTTPRoute of that listener can no
+  longer widen the models, expiry or budget of a key. A route policy that set the key check,
+  authorization, transformation or rate limit there no longer takes effect.

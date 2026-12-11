@@ -158,6 +158,7 @@ func (h *handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 		slog.String("method", r.Method),
 		slog.String("path", r.URL.Path),
 		slog.String("actor", a.Name),
+		slog.String("subject", a.Subject),
 		slog.Int("status", status),
 		slog.String("error", err.Error()),
 	)

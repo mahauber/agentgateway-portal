@@ -318,6 +318,10 @@ export function createdBy(revisions: Revision[]): Revision | null {
   return revisions.find((r) => r.action === "created" && r.result === "done") ?? null;
 }
 
+export function repeats(rev: Revision): number {
+  return Math.max(rev.count ?? 1, 1);
+}
+
 export function maskSecret(secret: string): string {
   return secret.length > 12 ? `${secret.slice(0, 7)}…${secret.slice(-3)}` : "…";
 }

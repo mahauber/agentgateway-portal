@@ -155,3 +155,12 @@ test("a revoked key points to the audit log", async ({ page }) => {
   await expect(page).toHaveURL("/audit?key=demo-old");
   await expect(page.getByRole("row", { name: /demo-old/ })).toContainText("Revoked");
 });
+
+test("a repeated refusal shows how often and when last", async ({ page }) => {
+  await page.goto("/keys/jira-summaries");
+  const revisions = page.getByRole("region", { name: "Revisions" }).getByRole("listitem");
+  await expect(revisions.filter({ hasText: "Refused" })).toContainText(
+    "Refused above €50.00 per key · 3 times, last 11 Dec 2026, 09:40",
+  );
+  await expect(revisions.filter({ hasText: "Refused" })).toContainText("admin2");
+});

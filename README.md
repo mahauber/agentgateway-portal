@@ -53,9 +53,13 @@ namespace: `secretSelector` reads Secrets of the policy's namespace only, and a 
 Gateway of its own namespace. Set `keys.namespace` (empty takes the release namespace) and
 `gateway.namespace` to that namespace. The portal itself may run in another namespace; the chart
 gives it a Role in the keys namespace for the Secrets, the revision ConfigMaps and the leader
-Lease, and a ClusterRole that reads AgentgatewayModels and AgentgatewayPolicies. Anyone who can
-write Secrets in the keys namespace can create keys the gateway accepts; keep that right to the
-portal and cluster admins.
+Lease, a ClusterRole that reads AgentgatewayModels, AgentgatewayPolicies and HTTPRoutes, and a
+ValidatingAdmissionPolicy (`admissionPolicy.enabled`, Kubernetes 1.30 or later) that lets it write
+only its own key Secrets and revisions. Anyone who can write Secrets in the keys namespace can
+create keys the gateway accepts; keep that right to the portal and cluster admins. The portal's
+`list` on Secrets reads every Secret of the keys namespace: keep the Gateway's TLS certificate in
+another namespace and reference it through a ReferenceGrant (see the chart's
+[README](charts/agentgateway-portal/README.md#tls-certificates-in-another-namespace)).
 
 ### Steps
 
@@ -108,11 +112,28 @@ portal and cluster admins.
            podSelector:
              matchLabels:
                app.kubernetes.io/name: agentgateway
+     egress:
+       apiServer:
+         cidrs: [10.0.0.1/32]
+       postgres:
+         to:
+           - namespaceSelector:
+               matchLabels:
+                 kubernetes.io/metadata.name: postgres
+       oidc:
+         to:
+           - ipBlock:
+               cidr: 0.0.0.0/0
+               except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16]
    ```
 
    `networkPolicy.ingress.otlp` must name the gateway's proxy pods, or the collector that
-   forwards their access log: with the list empty, no one reaches the OTLP port. Narrow the
-   egress to the API server, Postgres and the identity provider with `networkPolicy.egress`.
+   forwards their access log: with the list empty, no one reaches the OTLP port. The egress to the
+   API server, Postgres and the identity provider has no default: name each with
+   `networkPolicy.egress` (the API server by the addresses of `kubectl get endpointslices -n
+   default -l kubernetes.io/service-name=kubernetes`), or the chart refuses to render. The
+   example allows the identity provider on any public address; narrow it where its addresses are
+   known.
    `oidc.bearerAudience` lets tools read the API, such as the FOCUS export, with a bearer token
    of that audience; leave it empty to refuse bearer tokens.
 
@@ -145,10 +166,13 @@ With `gatewayPolicy.enabled: true` the chart renders, in the keys namespace:
 - `<gateway.policyName>-access-log`: the access log as OTLP/HTTP to the portal's OTLP Service,
   with the attributes the journal reads.
 
-Those policies own `traffic.apiKeyAuthentication`, `traffic.authorization`, `traffic.rateLimit`
-and `frontend.accessLog` of the listener: agentgateway does not merge these fields across
-policies. Put every rate limit and access log attribute of that listener there, or leave the
-template off and copy the snippets. The chart refuses to render the policies unless
+Those policies own `traffic.apiKeyAuthentication`, `traffic.rateLimit` and `frontend.accessLog`
+of the listener: agentgateway takes each of these fields from one policy. Put every rate limit and
+access log attribute of that listener there, or leave the template off and copy the snippets.
+`traffic.authorization` rules are collected from every policy instead, so another `Allow` rule
+widens access. A policy on an HTTPRoute of the listener can replace the key check or the rate
+limits for that route; the portal shows such policies as warnings (see the chart's
+[README](charts/agentgateway-portal/README.md#policies-on-the-listeners-routes)). The chart refuses to render the policies unless
 `gateway.namespace` is the keys namespace. The policy name the portal checks is
 `gateway.policyName` either way.
 
@@ -177,7 +201,7 @@ exits. The chart sets every variable from its values, each described in
 | `OIDC_BEARER_AUDIENCE` | `oidc.bearerAudience` | empty, refuses bearer tokens | audience of bearer tokens, accepted on GET and HEAD |
 | `SESSION_MAX_AGE` | `sessionMaxAge` | `10h` | longest session; it also ends with the provider's session |
 | `SESSION_COOKIE_SECURE` | none | `true` when `PORTAL_URL` is https | `Secure` on the cookies |
-| `HSTS_MAX_AGE` | `hstsMaxAge` | none | `Strict-Transport-Security` max-age as a duration |
+| `HSTS_MAX_AGE` | `hstsMaxAge` | `8760h` when `PORTAL_URL` is https, else none | `Strict-Transport-Security` max-age as a duration, without `includeSubDomains` or `preload`; `0s` sends none |
 | `KEYS_NAMESPACE` | `keys.namespace` | required (chart: release namespace) | namespace of the key Secrets, revisions and the leader Lease |
 | `KEYS_SELECTOR` | `keys.selector` | `agentgateway-portal.dev/key=true` | label the policy's `secretSelector` matches |
 | `KEYS_MAX_LIFETIME` | `keys.maxLifetime` | `8760h` | latest expiry of a key from now, at least `24h` |
@@ -229,6 +253,7 @@ curl -H "Authorization: Bearer $TOKEN" -o focus.parquet \
 | `frontend/` | the Svelte 5 frontend and its Playwright tests |
 | `charts/agentgateway-portal/` | the Helm chart |
 | `test/e2e-real/` | the driver of the end-to-end test against the real binary |
+| `test/kind/` | the fixtures and manifests of the end-to-end test on kind |
 | `hack/` | scripts behind the tasks, hooks and workflows |
 | `docs/` | design, gateway configuration, compatibility, supported versions, decisions |
 
@@ -252,6 +277,7 @@ task:
 | `mise run test:focus` | writes sample FOCUS exports and validates them with `focus-validator`; needs Docker |
 | `mise run test:offline` | the Go tests in a container without network; needs Docker |
 | `mise run test:fuzz` | every fuzz target for a fixed time |
+| `mise run test:kind` | the portal, agentgateway 1.8.0 or 1.8.1 and Postgres together on a kind cluster of its own, checked through the gateway; needs Docker |
 
 Every pull request closes an issue. A change to a contract of
 [docs/compatibility.md](docs/compatibility.md) or a new subsystem starts as an RFC (issue form

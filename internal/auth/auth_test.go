@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -204,7 +205,13 @@ func signInURL(redirect, username string) string {
 func (p *portal) signIn(t *testing.T, username string) hop {
 	t.Helper()
 
-	login := p.get(t, p.srv.URL+"/auth/login")
+	return p.signInFrom(t, username, p.srv.URL+"/auth/login")
+}
+
+func (p *portal) signInFrom(t *testing.T, username, loginURL string) hop {
+	t.Helper()
+
+	login := p.get(t, loginURL)
 	if login.status != http.StatusFound {
 		t.Fatalf("login = %d", login.status)
 	}
@@ -248,8 +255,8 @@ func TestAuth_signIn(t *testing.T) {
 		user     string
 		expected identity.Actor
 	}{
-		{user: "admin1", expected: identity.Actor{Name: "admin1", Admin: true}},
-		{user: "employee1", expected: identity.Actor{Name: "employee1", Admin: false}},
+		{user: "admin1", expected: identity.Actor{Name: "admin1", Subject: "0b6f3c1e-admin1", Issuer: iss.URL(), Admin: true}},
+		{user: "employee1", expected: identity.Actor{Name: "employee1", Subject: "9c4e1f20-employee1", Issuer: iss.URL(), Admin: false}},
 	}
 
 	for _, tt := range tests {
@@ -281,6 +288,136 @@ func TestAuth_signIn(t *testing.T) {
 
 			if !p.sessions.expires[session.Value].Equal(p.now.Add(2 * time.Hour)) {
 				t.Errorf("session ends %v, want with the provider's session", p.sessions.expires[session.Value])
+			}
+		})
+	}
+}
+
+func TestAuth_signIn_return(t *testing.T) {
+	t.Parallel()
+
+	iss := startIssuer(t)
+
+	tests := []struct {
+		name     string
+		target   string
+		expected string
+	}{
+		{name: "none", expected: "/"},
+		{name: "key page", target: "/keys/team-a", expected: "/keys/team-a"},
+		{name: "audit with filters", target: "/audit?month=2026-11&actor=admin1", expected: "/audit?month=2026-11&actor=admin1"},
+		{name: "protocol-relative", target: "//evil.example/keys/team-a", expected: "/"},
+		{name: "absolute", target: "https://evil.example/", expected: "/"},
+		{name: "backslash", target: "/\\evil.example", expected: "/"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			p := newPortal(t, iss, false)
+
+			login := p.srv.URL + "/auth/login"
+			if tt.target != "" {
+				login += "?return=" + url.QueryEscape(tt.target)
+			}
+
+			if done := p.signInFrom(t, "admin1", login); done.status != http.StatusFound || done.location != tt.expected {
+				t.Errorf("callback = %d to %q, want %q", done.status, done.location, tt.expected)
+			}
+		})
+	}
+}
+
+func TestAuth_signIn_forgedReturn(t *testing.T) {
+	t.Parallel()
+
+	iss := startIssuer(t)
+	p := newPortal(t, iss, false)
+
+	login := p.get(t, p.srv.URL+"/auth/login?return="+url.QueryEscape("/audit"))
+
+	srv, err := url.Parse(p.srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name string
+		back string
+	}{
+		{name: "protocol-relative", back: base64.RawURLEncoding.EncodeToString([]byte("//evil.example"))},
+		{name: "not base64", back: "%%%"},
+	}
+
+	for _, tt := range tests {
+		flowCookie := login.cookies[0]
+		parts := strings.SplitN(flowCookie.Value, ".", 4)
+		p.client.Jar.SetCookies(srv, []*http.Cookie{{Name: flowCookie.Name, Value: strings.Join(append(parts[:3], tt.back), "."), Path: "/"}})
+
+		back := p.get(t, signInURL(login.location, "admin1"))
+		if done := p.get(t, back.location); done.status != http.StatusFound || done.location != "/" {
+			t.Errorf("%s: callback = %d to %q, want the start page", tt.name, done.status, done.location)
+		}
+	}
+}
+
+func TestReturnPath(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		input    string
+		expected string
+	}{
+		{name: "start", input: "/", expected: "/"},
+		{name: "audit", input: "/audit", expected: "/audit"},
+		{name: "costs", input: "/costs", expected: "/costs"},
+		{name: "key", input: "/keys/team-a-batch", expected: "/keys/team-a-batch"},
+		{name: "query", input: "/audit?month=2026-11&action=created&actor=admin1", expected: "/audit?month=2026-11&action=created&actor=admin1"},
+		{name: "encoded query", input: "/costs?caller=a%40b.example&from=2026-11-01", expected: "/costs?caller=a%40b.example&from=2026-11-01"},
+		{name: "start with query", input: "/?q=team", expected: "/?q=team"},
+		{name: "empty", input: "", expected: "/"},
+		{name: "relative", input: "audit", expected: "/"},
+		{name: "protocol-relative", input: "//evil.example", expected: "/"},
+		{name: "protocol-relative with path", input: "//evil.example/keys/a", expected: "/"},
+		{name: "triple slash", input: "///evil.example", expected: "/"},
+		{name: "backslash", input: "/\\evil.example", expected: "/"},
+		{name: "backslash slash", input: "/\\/evil.example", expected: "/"},
+		{name: "two backslashes", input: "\\\\evil.example", expected: "/"},
+		{name: "https", input: "https://evil.example/", expected: "/"},
+		{name: "scheme without slashes", input: "https:evil.example", expected: "/"},
+		{name: "javascript", input: "javascript:alert(1)", expected: "/"},
+		{name: "data", input: "data:text/html,x", expected: "/"},
+		{name: "encoded slashes", input: "/%2F%2Fevil.example", expected: "/"},
+		{name: "encoded slash first", input: "%2F%2Fevil.example", expected: "/"},
+		{name: "encoded backslash", input: "/%5Cevil.example", expected: "/"},
+		{name: "double encoded", input: "/%252F%252Fevil.example", expected: "/"},
+		{name: "encoded dots in key", input: "/keys/%2E%2E", expected: "/"},
+		{name: "dot segments", input: "/keys/../audit", expected: "/"},
+		{name: "user info", input: "/keys/a@evil.example", expected: "/"},
+		{name: "tab", input: "/\t/evil.example", expected: "/"},
+		{name: "encoded tab", input: "/%09/evil.example", expected: "/"},
+		{name: "leading space", input: " /audit", expected: "/"},
+		{name: "newline", input: "/audit\n", expected: "/"},
+		{name: "header injection", input: "/audit?x=1\r\nSet-Cookie:x=y", expected: "/"},
+		{name: "fragment", input: "/audit#x", expected: "/"},
+		{name: "trailing slash", input: "/audit/", expected: "/"},
+		{name: "unknown page", input: "/api/v1/keys", expected: "/"},
+		{name: "sign-out", input: "/auth/logout", expected: "/"},
+		{name: "nested key path", input: "/keys/a/b", expected: "/"},
+		{name: "upper case key", input: "/keys/Team", expected: "/"},
+		{name: "bad escape in query", input: "/audit?x=%zz", expected: "/"},
+		{name: "semicolon in query", input: "/audit?a=b;c=d", expected: "/"},
+		{name: "too long", input: "/audit?x=" + strings.Repeat("a", 1100), expected: "/"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := returnPath(tt.input); got != tt.expected {
+				t.Errorf("returnPath(%q) = %q, want %q", tt.input, got, tt.expected)
 			}
 		})
 	}
@@ -449,8 +586,8 @@ func TestAuth_Middleware_bearer(t *testing.T) {
 		expectedStatus int
 		expected       identity.Actor
 	}{
-		{name: "admin", token: iss.AccessToken("admin1", audience, time.Minute), expectedStatus: http.StatusOK, expected: identity.Actor{Name: "admin1", Admin: true}},
-		{name: "not an admin", token: iss.AccessToken("employee1", audience, time.Minute), expectedStatus: http.StatusOK, expected: identity.Actor{Name: "employee1"}},
+		{name: "admin", token: iss.AccessToken("admin1", audience, time.Minute), expectedStatus: http.StatusOK, expected: identity.Actor{Name: "admin1", Subject: "0b6f3c1e-admin1", Issuer: iss.URL(), Admin: true}},
+		{name: "not an admin", token: iss.AccessToken("employee1", audience, time.Minute), expectedStatus: http.StatusOK, expected: identity.Actor{Name: "employee1", Subject: "9c4e1f20-employee1", Issuer: iss.URL()}},
 		{name: "other audience", token: iss.AccessToken("admin1", "account", time.Minute), expectedStatus: http.StatusUnauthorized},
 		{name: "the portal's client in the audience", token: alsoPortal, expectedStatus: http.StatusUnauthorized},
 		{name: "expired", token: expired, expectedStatus: http.StatusUnauthorized},

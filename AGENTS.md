@@ -23,19 +23,21 @@ FOCUS 1.5 or 1.4. One Go binary with an embedded Svelte 5 frontend.
 | `internal/redact/` | the `slog` `ReplaceAttr` that masks key values (`vk-` + 43 base64url characters) anywhere and the values of `Authorization`, `Cookie` and `Set-Cookie` |
 | `internal/server/` | the handler of `:8080` (middleware, `/api/v1/me`, the SPA), of `:4318` (`/v1/logs`) and of `:9090` (`/metrics`, `/healthz`, `/readyz`), the HTTP metrics and `Serve` with graceful shutdown |
 | `test/e2e-real/` | the driver of `mise run test:e2e-real`: envtest, the test provider, the binary, the seeded journal and Playwright; not in the image |
+| `test/chart/` | tests only: renders the chart's RBAC and admission policy with `helm template`, applies them to envtest and checks what they refuse and that the keys service, the gateway checker and the Lease writes pass as the portal's service account |
+| `test/kind/` | the fixtures of `mise run test:kind`: `main.go`, the stub model upstream (fixed usage, never a real model) and the provider of `internal/oidctest` under the in-cluster issuer URL, built with its own `Dockerfile`; `cluster.yaml` (one node), `stack.yaml` (namespaces, Postgres, Valkey, the rate limit service, the price catalog, the Gateway and its models, and the HTTPRoute `widening` with a route policy that tries to widen the key policy) and `portal-values.yaml`, with `${…}` filled in by the script; not in the image |
 | `charts/agentgateway-portal/` | the Helm chart; `ci/*-values.yaml` are the values the chart check renders; `README.md` describes the optional AgentgatewayPolicies and what they own |
 | `internal/` | the packages of the binary, one per component of the design; `identity` (the signed-in actor), `money` (euro as units of €0.00001) and `usage` (what the journal reports per caller) are shared by the others |
 | `internal/keys/` | virtual keys as labelled Secrets `vk-<name>-<generation>` and their revision ConfigMaps `vk-<name>.v<N>` (ADR-001): validation, create, edit, rotate, revoke, status, and the leader-elected `Cleaner` that marks expiry, removes long-expired generations and trims revisions |
-| `internal/gateway/` | reads the AgentgatewayPolicy status and the AgentgatewayModels on the configured listener (unstructured, no generated types); `testdata/crds/` holds the agentgateway 1.8.0 CRDs for envtest |
+| `internal/gateway/` | reads the AgentgatewayPolicy status, the AgentgatewayModels on the configured listener and the AgentgatewayPolicies on the listener's HTTPRoutes that override the key policy (unstructured, no generated types); `testdata/crds/` holds the agentgateway 1.8.0 CRDs and the Gateway API v1.7.0 `HTTPRoute` CRD for envtest |
 | `internal/keysapi/` | `net/http` handlers of `/api/v1/keys…`, `/audit`, `/audit.csv`, `/models` and `/gateway`; `Register(mux, Deps)` |
-| `internal/kubetest/` | starts envtest for the tests of the packages above |
+| `internal/kubetest/` | starts envtest for the tests of the packages above; `ClientAs` impersonates a ServiceAccount, so RBAC and admission policies apply |
 | `internal/journal/` | the journal, ported from the platform this portal was extracted from: OTLP/HTTP intake `Ingest` for `/v1/logs` with its `Limits`, the mapping of access log attributes (`DefaultMapping`), `Store` with the write statement, partitions, retention, migrations in `migrations/` and `usage.Source` (`Totals`, `Detail`), and the counters `Metrics` |
 | `internal/focus/` | FOCUS 1.4 and 1.5: the views `focus_v1_4` and `focus_v1_5` on `focus_token_charge` over `journal_daily` (migrations 004, 006 and 007 in `migrations/`), and the `Exporter` that streams a range of either as CSV or Parquet, `Options.MaxConcurrent` exports at once, and returns its first rows for the preview (`Preview`, `Record`); `testdata/` holds the golden view rows and CSV of each version |
 | `internal/costsapi/` | the admin-only routes `GET /api/v1/focus` (`version` 1.4 or 1.5, default 1.5), `GET /api/v1/focus/preview` (the same filters, the first `limit` rows as JSON) and `GET /api/v1/costs/summary`; `New(journal, exporter, metrics, log).Register(mux)` |
-| `hack/` | scripts behind mise tasks, hooks and workflows: `test-db.sh` runs a command against a throwaway Postgres container, `test-focus.sh` writes sample FOCUS exports of both versions and `focus-validate.ts` validates them, `test-offline.sh` runs the Go tests in a container without network, `fuzz.sh` runs every fuzz target, `licenses.sh` holds the licence allowlist and its exceptions, `ci-changes.sh` tells CI whether Go or frontend files changed, `security-diff.ts` compares the weekly scan with the previous one, `release-notes.sh` checks a version and prints its section of `CHANGELOG.md`, `test-e2e-real.sh` runs `test/e2e-real`, `validate-chart.sh` lints and validates the chart with the schemas `crd-schemas.ts` builds from `internal/gateway/testdata/crds` |
+| `hack/` | scripts behind mise tasks, hooks and workflows: `test-db.sh` runs a command against a throwaway Postgres container, `test-focus.sh` writes sample FOCUS exports of both versions and `focus-validate.ts` validates them, `test-offline.sh` runs the Go tests in a container without network, `fuzz.sh` runs every fuzz target, `licenses.sh` holds the licence allowlist and its exceptions, `ci-changes.sh` tells CI whether Go or frontend files changed, `security-diff.ts` compares the weekly scan with the previous one, `release-notes.sh` checks a version and prints its section of `CHANGELOG.md`, `test-e2e-real.sh` runs `test/e2e-real`, `test-kind.ts` runs the end-to-end test on kind, `validate-chart.sh` lints and validates the chart with the schemas `crd-schemas.ts` builds from `internal/gateway/testdata/crds` |
 | `frontend/` | Svelte 5 + Vite + TypeScript; `npm run build` writes into `cmd/agentgateway-portal/dist`. `src/lib/api.ts` is the client of every `/api/v1` route with the types of `src/lib/types.ts`, `src/lib/router.svelte.ts` routes `/`, `/keys/:name`, `/audit` and `/costs` with the History API, `src/pages/` holds one component per screen, `src/components/` the dialogs and parts; `e2e/` the Playwright tests, with the API answered by `e2e/fixtures/api.ts` from the data in `e2e/fixtures/data.ts`; `e2e-real/` the Playwright tests against the real binary (`playwright.real.config.ts`); `scripts/shoot.ts` takes the screenshots named like the mock's |
 | `docs/` | `design.md`, `gateway.md` (the access log attributes the gateway exports for the journal, with their CEL expressions), the ADRs in `decisions/`, `compatibility.md` (what stays stable, semver rules) and `supported-versions.md` (agentgateway, Kubernetes, Gateway API, PostgreSQL and what tests them) |
-| `.github/` | Dependabot, the workflows `ci.yml`, `fuzz.yml`, `security-scan-weekly.yml`, `scorecard.yml`, `release.yml` and `mise-upgrade.yml`, the pull request template and the issue forms; no CODEOWNERS |
+| `.github/` | Dependabot, the workflows `ci.yml`, `test-kind.yml`, `fuzz.yml`, `security-scan-weekly.yml`, `scorecard.yml`, `release.yml` and `mise-upgrade.yml`, the pull request template and the issue forms; no CODEOWNERS |
 
 ## Rules
 
@@ -103,7 +105,9 @@ exception only on the owner's word.
 The `go test` hook first runs `setup-envtest use -p path 1.37.0`, which downloads the envtest
 binaries (etcd, kube-apiserver) into the user cache once, and passes them as `KUBEBUILDER_ASSETS`.
 A plain `go test ./...` without that variable skips every test that needs an API server and says
-so; set it with `KUBEBUILDER_ASSETS=$(mise exec -- setup-envtest use -p path 1.37.0)`.
+so; set it with `KUBEBUILDER_ASSETS=$(mise exec -- setup-envtest use -p path 1.37.0)`. The tests of
+`test/chart` also need `helm` on the `PATH` (mise puts it there) and skip without it, so they do
+not run in `mise run test:offline`.
 
 `mise run test:e2e` is not part of `mise run test`: it installs Playwright's Chromium headless shell
 when it is missing, builds the frontend and runs the Playwright tests in `frontend/e2e` against
@@ -134,6 +138,29 @@ reaches the network fails there. It needs Docker.
 `mise run test:fuzz [<time per target>]` (default `1m`) runs every `Fuzz*` target of the module one
 after the other; a failing input lands in `testdata/fuzz/<target>/` of its package.
 
+`mise run test:kind -- [--agentgateway-version 1.8.0|1.8.1] [--keep] [--logs <dir>]` is not part of
+it: `hack/test-kind.ts` creates the kind cluster `agp-e2e` (one node, Kubernetes 1.37.0, the node
+container capped at 6 GiB) with a kubeconfig file of its own under the system's temporary folder
+and passes it to every `kind`, `kubectl` and `helm` call; it never reads or changes another
+kubeconfig or cluster, and reuses `agp-e2e` when it exists. It installs the Gateway API v1.7.0 CRDs
+(checked against a SHA-256), agentgateway's CRD and controller charts from
+`oci://cr.agentgateway.dev/charts` with the controller and proxy images pinned by digest per
+version, and `test/kind/stack.yaml`; builds the portal image and the fixtures image of `test/kind`
+from the working tree, loads them into kind, and installs the chart with its gateway policy and
+NetworkPolicy. Through port-forwards it signs in as admin1 with the code flow of the test provider,
+issues keys through `/api/v1/keys` and checks through the gateway: a call with a new key (200), a
+model the key does not name (403), the old generation after a rotation with overlap 0 (403), the
+budget `limitOverride` (429 after the third call of €0.0098 on a budget of €0.02), the same
+expired, disallowed and over-budget keys through the HTTPRoute `widening` (403, 403, 429), a model
+without a price (403 `model_not_priced`, no journal row) and one with the price 0 (200, a journal
+row of 0 €), the journal row of a call with its cost per direction (read with `psql` in the
+Postgres pod), the FOCUS 1.5 export rows of that key, and a revoked key (401 within 10
+seconds). It prints `PASS` or `FAIL` per check, writes pods, events, the agentgateway resources
+and the logs to `--logs` (default under the temporary folder) when one fails, and deletes the
+cluster and its kubeconfig at the end unless `--keep`. Key names carry the run's time, so a kept
+cluster can run it again. It needs Docker and network access to the registries; a run on a cluster
+with cached images took about two minutes.
+
 `mise run test:focus` is not part of it either: it writes sample exports of FOCUS 1.4 and 1.5 (CSV and
 Parquet) from the fixture rows of `internal/focus` through such a container and validates them with
 the FinOps Foundation's `focus-validator` 2.3.0, run through `uvx` (`hack/focus-validate.ts`): the
@@ -147,6 +174,7 @@ access to PyPI and GitHub.
 | Workflow | When | Does | Permissions |
 |---|---|---|---|
 | `ci.yml` | pull requests, pushes to `main` | `test` (`mise run test`, plus betterleaks over the pull request's commits) always; `test-db`, `test-offline` when Go files changed, `test-e2e` when `frontend/` changed, as `hack/ci-changes.sh` decides; superseded runs on a branch are cancelled, runs on `main` never | `contents: read` |
+| `test-kind.yml` | pull requests that touch `charts/`, `internal/`, `cmd/`, `test/kind/`, the script or the workflow; Mondays | `mise run test:kind` for agentgateway 1.8.0 and 1.8.1 as a matrix; on failure uploads the logs as `kind-logs-<version>` | `contents: read` |
 | `fuzz.yml` | nightly, by hand | `mise run test:fuzz 5m` with the corpus cached; on failure uploads `testdata/fuzz` and opens or comments on the one issue "Nightly fuzzing failed" | `contents: read`; `issues: write` only in the job `report` |
 | `security-scan-weekly.yml` | Mondays, by hand | builds the image, runs Trivy (image, and vulnerabilities and misconfigurations in the tree, with `.trivyignore.yaml`) and govulncheck, writes the findings that are new since the previous run's artifact to the step summary and fails when there is one; uploads SARIF to code scanning when the repository has it | `contents: read`, `actions: read`, `security-events: write` |
 | `scorecard.yml` | Mondays, pushes to `main`, by hand | OpenSSF Scorecard, results not published, SARIF to code scanning when available | read only, `security-events: write` |
@@ -214,6 +242,13 @@ package cannot be made private again.
   create alone, so a refused create does not reserve the name. The cleanup loop therefore keeps
   the newest revision and the newest `done` revision of each name when it trims; dropping the
   second would free a revoked name.
+- A refusal does not always write a revision: one that repeats the action, key, actor and
+  `message` of a refused revision from the last 24 hours raises that revision's `count`, and an
+  actor's 51st new refused revision within 24 hours is not written at all
+  (`keys.ErrRefusalNotRecorded`, joined to the refusal). A test that expects one refused revision
+  per call must vary the message or the actor, or move the clock by `refusalWindow`. The actor is
+  matched by `actor_subject` and `actor_issuer`, by `actor` only in revisions without them; the
+  audit filter `actor` still matches the display name.
 - A rotation creates the new generation first and then looks for a pending or done `revoked`
   revision; a revoke writes that revision before it deletes. Both read through the uncached
   reader given to `keys.New`; with a cached reader a rotation during a revoke can leave a live
@@ -224,6 +259,12 @@ package cannot be made private again.
   revision is written, or a client that goes away leaves the revision `pending` and, in a rotation
   with overlap 0, a new generation nobody received. Only when the 30 s run out does it still stay
   `pending`. `TestService_writesOutliveTheRequest` cancels the request after every client call.
+  The `Cleaner`'s `markExpired`, `remove` and each deletion of `trim` do the same with the
+  manager's context; `TestCleaner_Start_interrupted` cancels it after every client call.
+- A rotation that fails after creating the new generation restores the expiry of every older
+  generation it shortened, but only of those whose expiry is still the one it wrote; a generation
+  another write changed in between keeps that change. When the restore itself fails, the revision
+  ends `failed` with both reasons and the shortened expiries stay.
 - The service writes `expires` as given and the gateway compares `request.startTime <
   timestamp(apiKey.expires)`: a key whose expiry date is `2027-03-01` stops working at
   `2027-03-01T00:00:00Z`, not at the end of that day.
@@ -351,6 +392,9 @@ package cannot be made private again.
   `TEST_ASSET_KUBE_APISERVER` at a wrapper that adds `--advertise-address=192.0.2.1`;
   kube-apiserver refuses a loopback address there. The container's Go comes from its `golang` image, pinned by digest in the
   script; move it with the Go version in `mise.toml`.
+- envtest runs no kube-controller-manager, so a ValidatingAdmissionPolicy never gets
+  `status.typeChecking` there: a CEL expression that does not type-check is found only by a write
+  it fails on. `test/chart` therefore exercises every validation with a write it must refuse.
 - On Colima, a bind mount whose target path equals a path under the host's home folder came up
   empty in the container (seen 2026-12-11); the script mounts the envtest binaries at `/envtest`.
 - codespell matches `skip` against the path as prek passes it (`frontend/package-lock.json`), not
@@ -398,10 +442,39 @@ package cannot be made private again.
 - The binary discovers the provider and migrates the database before it listens; an unreachable
   provider or database makes it exit, and the pod restarts. `/readyz` waits for Postgres and the
   Kubernetes cache.
-- After `/auth/callback` the browser always lands on `/`, not on the page that sent it to sign in.
+- `/auth/login?return=<path>` keeps the page to return to in the flow cookie, and `/auth/callback`
+  sends the browser there. Only `/`, `/audit`, `/costs` and `/keys/<name>` with an optional query
+  pass (`returnPathPattern` in `internal/auth`); anything else lands on `/`. A new route of the
+  frontend's router returns to `/` until that pattern admits it.
 - An AgentgatewayPolicy targets a Gateway of its own namespace and reads key Secrets of that
   namespace only, so the chart's policy template needs `gateway.namespace` equal to the keys
   namespace. The config does not check that, since the portal only reads the policy.
 - A commit stashes unstaged changes, also `.golangci.yml`, but not untracked files, and the
   `golangci-lint` hook lints `test/` too: an untracked `test/` package that needs an unstaged
   linter setting fails every commit until both are committed.
+- kind nodes on Colima stop at boot with `Failed to create control group inotify object: Too many
+  open files` (kind: `could not find a log line that matches "Reached target"`) when other kind
+  clusters use up the VM's `fs.inotify.max_user_instances` (128 by default; seen 2026-12-11 next
+  to a two-node cluster). `colima ssh -- sudo sysctl -w fs.inotify.max_user_instances=512` raises
+  it until the VM restarts.
+- `mise run test:kind` passes its arguments only after `--`; without it mise says the task takes
+  none.
+- The gateway checks a budget before the call with a cost of 0 and debits the call's cost after the
+  response (`hits_addend` in `crates/agentgateway/src/http/remoteratelimit.rs` at v1.8.1), so a
+  call passes while the counter is at or below the limit: a key overspends by up to one call. On
+  kind, a budget of €0.02 let three calls of €0.0098 through.
+- The chart refuses a virtual-key call to a model without a price on the response, with a
+  `traffic.transformation` that sets `:status` 403 and the body when `llm.costRates` is missing.
+  agentgateway 1.8 projects the price catalog only onto the response's CEL context
+  (`LLMContext::from_llm_info`), so no request-phase rule can see it: the upstream has already
+  answered the refused call. A streamed call passes, because `process_streaming` builds its context
+  without the catalog; the rule skips `llm.streaming` so that streamed calls to priced models keep
+  working (read at v1.8.1, not tried). The decision is computed once into the response metadata
+  `agentgatewayPortalUnpriced`: the `set` entries run in order, and after `:status` is 403 a second
+  `response.code < 300` would be false.
+- The chart's key policy needs both `strategy.inheritance: Override` and the action `Require`. A
+  traffic policy on an HTTPRoute of the listener with an Allow rule `true` and a global rate limit
+  of its own let expired, disallowed and over-budget keys through without them; `Require` alone
+  stopped the first two, not the budget (tried on kind with 1.8.1, the HTTPRoute `widening` of
+  `test/kind/stack.yaml`). Inheritance is valid on traffic-only policies; the access log policy is
+  a frontend policy and cannot carry it.

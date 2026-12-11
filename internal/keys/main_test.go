@@ -11,11 +11,19 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/mahauber/agentgateway-portal/internal/identity"
 	"github.com/mahauber/agentgateway-portal/internal/kubetest"
 	"github.com/mahauber/agentgateway-portal/internal/money"
 )
 
 var env *kubetest.Env
+
+const testIssuer = "https://id.example"
+
+var (
+	admin1 = identity.Actor{Name: "admin1", Subject: "sub-admin1", Issuer: testIssuer}
+	admin2 = identity.Actor{Name: "admin2", Subject: "sub-admin2", Issuer: testIssuer}
+)
 
 func TestMain(m *testing.M) {
 	e, err := kubetest.Start()
@@ -70,7 +78,7 @@ func envService(t *testing.T) (*Service, client.Client, *clock) {
 func createKey(t *testing.T, s *Service, name string) (Key, Value) {
 	t.Helper()
 
-	k, v, err := s.Create(t.Context(), "admin1", CreateInput{Name: name, Settings: validSettings()})
+	k, v, err := s.Create(t.Context(), admin1, CreateInput{Name: name, Settings: validSettings()})
 	if err != nil {
 		t.Fatalf("Create(%s): %v", name, err)
 	}
