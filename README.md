@@ -135,6 +135,27 @@ password, and the gateway at `http://localhost:31082/v1`. The provider runs at
 ports 31080 to 31082 must be free. The demo uses its own kubeconfig file and touches no other
 cluster. `mise run demo:down` deletes it.
 
+The screenshots below are taken by hand from `mise run demo -- --release 0.1.0`, the portal
+against a real agentgateway; the ones under [Screenshots](#screenshots) are rendered from fixtures
+by `mise run screenshots`.
+
+<details>
+<summary>Key list, audit log and cost data of the demo</summary>
+
+The key list with a rotation in progress and a budget at 89 %:
+
+![The key list of the demo: four virtual keys, ci-nightly rotating with the old key valid until 18 Dec 2026, support-triage at 89 % of its budget, and the gateway check below](docs/images/demo/demo-keys.jpg)
+
+The audit log of the seeded actions:
+
+![The audit log of the demo: five keys created, a budget raised, a rotation and a revocation, all by admin1](docs/images/demo/demo-audit.jpg)
+
+The cost data of the synthetic November month with the FOCUS preview:
+
+![The cost data page of the demo for November 2026: 676 rows, 437 calls and €3.69 from virtual keys, and the first FOCUS rows by token direction and cache action](docs/images/demo/demo-costs.jpg)
+
+</details>
+
 ## Install
 
 Each release publishes the image `ghcr.io/mahauber/agentgateway-portal:<version>` (linux/amd64

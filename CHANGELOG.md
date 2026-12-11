@@ -21,6 +21,7 @@ without it.
   image of a release, verified with cosign first.
 - The README shows screenshots of every screen with invented data, the chart's README one of them;
   `mise run screenshots` renders them again.
+- The README's "Try it locally" shows screenshots of the kind demo: key list, audit log and cost data.
 - PostgreSQL 18 is supported besides 19; the journal's tests run against both.
 
 ### Changed
