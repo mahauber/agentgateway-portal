@@ -6,6 +6,7 @@ actionlint = "1.7.12"
 betterleaks = "1.10.1"
 biome = "2.6.10"
 bun = "1.4.5"
+gh = "2.107.0"
 go = "1.27.5"
 "go:github.com/google/go-licenses/v2" = "2.0.1"
 "go:golang.org/x/vuln/cmd/govulncheck" = "1.11.0"
@@ -84,3 +85,8 @@ run = "hack/test-focus.sh"
 [tasks."test:offline"]
 description = "Download the Go modules and the Linux envtest binaries, then run go test -race ./... in a throwaway golang container without network (--network none); a test that reaches the network fails; needs Docker"
 run = "hack/test-offline.sh"
+
+[tasks."test:fuzz"]
+description = "Run every Fuzz* target of the module for a fixed time each, one after the other: mise run test:fuzz [<time per target>], default 1m; failing inputs land in testdata/fuzz of their package"
+usage = 'arg "[fuzztime]" default="1m" help="time per target, a Go duration"'
+run = 'hack/fuzz.sh "${usage_fuzztime}"'
