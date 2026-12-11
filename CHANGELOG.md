@@ -11,37 +11,70 @@ without it.
 
 ## [Unreleased]
 
-Not yet released. The packages below are built and tested; the binary does not wire them yet and
-serves only `/healthz` and the frontend's shell.
+Not yet released. Everything below is the first version of the portal.
 
 ### Added
 
+- One binary (`agentgateway-portal`) that serves the UI, the JSON API and the sign-in on `:8080`,
+  the journal's OTLP/HTTP intake `/v1/logs` on `:4318`, and `/metrics`, `/healthz` and `/readyz`
+  on `:9090`, configured from environment variables and secret files; it reports every
+  configuration problem at once and migrates the database at start.
 - Virtual keys as labelled Secrets `vk-<name>-<generation>` with revision ConfigMaps
-  `vk-<name>.v<N>` (ADR-001): issue, edit, rotate with an overlap of 0, 1, 7 or 14 days, revoke,
-  and a leader-elected loop that marks expiry, removes long-expired generations and trims
-  revisions. Every write action, refused and failed ones included, leaves a revision.
+  `vk-<name>.v<N>` (ADR-001): issue, edit, rotate with an overlap from
+  `keys.rotationOverlapDays` (default 0, 1, 7 or 14 days), revoke, and a leader-elected loop that
+  marks expiry, removes long-expired generations and trims revisions. Every write action, refused
+  and failed ones included, leaves a revision. Only a successful create reserves a key name.
+- Key budgets in euro: no upper limit unless `keys.maxMonthlyBudget` is set; the new-key dialog
+  suggests `keys.defaultMonthlyBudget` (default 500 EUR).
 - The gateway check: the status of the AgentgatewayPolicy on the configured listener, what it
-  lacks, its budget descriptor and the AgentgatewayModels attached to the listener.
+  lacks, its budget descriptor, and the AgentgatewayModels attached directly to the Gateway
+  listener (not through a ListenerSet), which keys may list.
 - `GET /api/v1/gateway` carries `warnings`: AgentgatewayPolicies on HTTPRoutes of the listener
   that replace the key check or the rate limits, or add an `Allow` rule, for their route; the key
   list shows them below the gateway line. The chart's ClusterRole lists HTTPRoutes and
   AgentgatewayPolicies for it.
 - The admin API under `/api/v1`: keys, audit log as JSON and CSV, models, gateway status, the
-  FOCUS export and the cost summary, admins only, with a custom header required on writes.
+  FOCUS export and the cost summary, admins only.
+- OpenID Connect sign-in (authorization code flow with PKCE) with the admin role from a
+  configurable claim of the ID token, sessions in Postgres that end with the provider's session,
+  sign-out at the provider, and bearer JWTs of a configured audience for tools on GET and HEAD.
+- Request protection: an `Origin` check on every write, the header `X-Portal-Request: 1` on API
+  writes, `SameSite=Lax` cookies, a Content Security Policy without `'unsafe-inline'`,
+  `Referrer-Policy: same-origin`, optional HSTS, body and time limits, and logs that mask key
+  values, `Authorization` and cookies.
 - The journal: OTLP/HTTP intake of the gateway's access log at `/v1/logs`, deduplicated by trace
-  and span id, with cache read and cache write tokens (migration 003) and usage per caller. Its
-  migrations 001 and 002 are those of the platform it was ported from.
-- FOCUS 1.4: the view `focus_v1_4` over the daily sums (migration 004) and its export as CSV or
-  Parquet, validated with the FinOps Foundation's `focus-validator` 2.3.0 (`mise run test:focus`).
+  and span id, with cache read and cache write tokens (migration 003), usage per caller, and
+  retention of single calls and daily sums (13 months each by default). Its migrations 001 and 002
+  are those of the platform it was ported from.
+- Exact cost per token direction (migration 005): the journal reads the cost of output, cache read
+  and cache write from agentgateway's `llm.cost.*` through access log attributes and puts the rest
+  of the total on input, so the four parts add up to the call's cost. Records without a usable
+  split count as `journal_records_unsplit_total`; their cost, like that of calls recorded before
+  migration 005, stays on the uncached input row of the FOCUS export. `docs/gateway.md` lists the
+  attributes.
+- FOCUS 1.5 and 1.4: the views `focus_v1_5` (migration 007) and `focus_v1_4` (migrations 004 and
+  006) and their export as CSV or Parquet through `GET /api/v1/focus?version=1.5|1.4`, 1.5 by
+  default. The 1.4 view is strictly conformant: `SkuPriceDetails` keys carry the `x_` prefix.
+  Tags carry the prefix `agentgateway/`. The 1.5 view adds `PrincipalId`
+  (`<caller_kind>:<caller>`), `RequesterDetails` and `CredentialId`, which stays empty. Both are
+  validated with the FinOps Foundation's `focus-validator` 2.3.0 against the rules of 1.4
+  (`mise run test:focus`).
 - The frontend (Svelte 5): key list, key detail, new key, one-time key display, rotate and revoke
   dialogs, audit log and cost data screens, with a dark mode; tested with Playwright against API
-  fixtures (`mise run test:e2e`).
+  fixtures (`mise run test:e2e`) and against the real binary (`mise run test:e2e-real`).
+- The Helm chart `agentgateway-portal`: a Deployment with two replicas and leader election, three
+  Services, RBAC limited to the keys namespace, a NetworkPolicy per port, a PodDisruptionBudget, an
+  optional ServiceMonitor, a values schema, and optional AgentgatewayPolicies for key
+  authentication, budgets and per-minute limits and the access log export.
 - Checks: spelling (codespell), Markdown (markdownlint-cli2) and a licence allowlist for Go and
   npm dependencies in `mise run test`; Go tests without network in a container
   (`mise run test:offline`); nightly fuzzing; a weekly scan of the image, the tree and the Go code;
   OpenSSF Scorecard.
 - The release workflow: a multi-arch image and the Helm chart on GHCR, signed with cosign
   (keyless), with SPDX SBOMs, build provenance and signed checksums; see `SECURITY.md`.
+- Documentation: the README with installation and configuration, the design, the gateway
+  configuration, compatibility rules, supported versions, and an RFC process for contract changes
+  and new subsystems.
 
 ### Security
 

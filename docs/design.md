@@ -1,44 +1,58 @@
 # agentgateway-portal v1: design
 
-Approved by the owner on 2026-12-11. A change to this design needs the owner's word; the reasons
+Approved by the owner on 2026-12-11 and brought in line with the decisions the owner made during
+the build and with the code on `main`. A change to this design needs the owner's word; the reasons
 behind the main decisions are in [docs/decisions/](decisions/).
 
 ## Product
 
 A standalone product for any agentgateway (>= 1.8.0) in **Kubernetes mode** (controller + CRDs).
-GitHub `mahauber/agentgateway-portal` (private for now), licence Apache-2.0, UI and docs in
-English.
+GitHub `mahauber/agentgateway-portal`, public, licence Apache-2.0, UI and docs in English.
 
 Two jobs:
 
 1. **Virtual key management, admin-only in v1**: issue, edit, rotate, revoke, expire; a key is
    shown once.
 2. **Cost data**: record every priced model call from the gateway's OTLP access log in Postgres
-   (the "journal") and export it as **FOCUS 1.4** (CSV, Parquet) for other tools.
+   (the "journal"), with its exact cost per token direction, and export it as **FOCUS 1.5** (the
+   default) or **FOCUS 1.4** (CSV, Parquet) for other tools.
 
 Not in v1: self-service, approval flow, per-key routing or guardrails, multi-cluster, own
-analytics beyond the screens listed under UI, OpenCost plugin (after v1), budget raises.
+analytics beyond the screens listed under UI, OpenCost plugin (after v1), budget raises, models
+attached through a ListenerSet (later).
 
 Why it exists: the agentgateway maintainers said in issue #2665 (July 2026) that a writable UI is
 not planned for Kubernetes mode and that analytics is not on the roadmap; Solo Enterprise sells
 this commercially. `kevin-shelaga/agentgateway-console` is a CRD CRUD UI whose "API keys" are
 upstream provider credentials, not consumer keys; there is no overlap.
 
+How changes are made: every pull request closes an issue; a change to a contract of
+[compatibility.md](compatibility.md) or a new subsystem (self-service, an OpenCost plugin,
+ListenerSet support) starts as an RFC and is built only once the owner accepts it. `main` is
+protected: changes arrive through pull requests with a review and the check `test`, linear
+history, and signed commits.
+
 ## Architecture
 
 - **One Go binary, one process, one image**: `cmd/agentgateway-portal`. The Svelte 5 frontend is
-  embedded with `go:embed`. Listeners: `:8080` UI and JSON API, `:4318` OTLP/HTTP `/v1/logs`
-  (journal intake), `:9090` metrics, `/healthz`, `/readyz`. A NetworkPolicy separates the ports
-  (OTLP only from the collector or the gateway).
+  embedded with `go:embed`. Listeners: `:8080` UI, JSON API and sign-in, `:4318` OTLP/HTTP
+  `/v1/logs` (journal intake), `:9090` `/metrics`, `/healthz`, `/readyz`. A NetworkPolicy
+  separates the ports (OTLP only from the collector or the gateway).
 - **Kubernetes objects are the source of truth for keys** (Helm-style: data in labelled objects).
   No CRD, no separate controller. Postgres holds the journal and the sessions only.
-- **controller-runtime** for a cached client (restricted to the keys namespace) and a background
-  loop with **leader election** (Lease) for cleanup.
-- Generic **OIDC** sign-in (authorization code flow with PKCE); admin from a configurable claim
-  (path and value).
+- **controller-runtime** for a cached client (restricted to the keys namespace) and the
+  leader-only runnables, elected by a Lease in the keys namespace: the key cleanup loop and the
+  journal maintenance (partitions and retention).
+- Generic **OIDC** sign-in (authorization code flow with PKCE, state and nonce); admin from a
+  configurable claim (dotted path and value) of the ID token, read at sign-in. Tools read the API
+  with a bearer JWT.
+- At start the binary migrates the database and discovers the provider before it listens; either
+  failing makes it exit. `/readyz` waits for Postgres and the Kubernetes cache.
 - Language: **Go**, not Rust. Logic races are handled by `resourceVersion` optimistic
   concurrency, the Lease, Postgres constraints and tests that run actions concurrently;
   `go test -race` everywhere.
+- All settings come from environment variables, secrets from files they name; the binary reports
+  every problem at once. The Helm chart sets them from its values.
 
 ## Verified on kind with agentgateway 1.8.0 (2026-12-11)
 
@@ -55,8 +69,9 @@ upstream provider credentials, not consumer keys; there is no overlap.
 
 ## Key storage
 
-Keys namespace: configurable (`keys.namespace`); it must be the namespace of the
-AgentgatewayPolicy.
+Keys namespace: configurable (`keys.namespace`, default the release namespace); it must be the
+namespace of the AgentgatewayPolicy. The binary refuses a policy namespace other than the keys
+namespace.
 
 ### Key Secret
 
@@ -66,28 +81,33 @@ Name `vk-<name>-<generation>`, generation starting at 1.
   `agentgateway-portal.dev/name: <name>`, `agentgateway-portal.dev/generation: "<n>"`,
   `app.kubernetes.io/managed-by: agentgateway-portal`
 - annotations: `agentgateway-portal.dev/purpose`, `agentgateway-portal.dev/created-by`,
-  `agentgateway-portal.dev/created-at`, `agentgateway-portal.dev/reason`
+  `agentgateway-portal.dev/created-at`, `agentgateway-portal.dev/reason` (the reason of the
+  rotation that created the generation)
 - exactly one data entry, key `<name>`, value:
 
   ```json
   {"keyHash":"sha256:<hex>","metadata":{"name":"<name>","models":["low","medium"],"issued":"<RFC3339>","expires":"<RFC3339>","cost_center":"CC-1001","monthly_budget_units":1500000,"requests_per_minute":60,"tokens_per_minute":200000}}
   ```
 
-  Optional fields are omitted when unset. Budget units = euro × `budgets.unitsPerEuro` (default
-  100000, matching a cost expression `math.round(cost * 100000)`).
+  `requests_per_minute` and `tokens_per_minute` are omitted when unset. Budget units = euro ×
+  `keys.unitsPerEuro` (default 100000, matching a cost expression `math.round(cost * 100000)`);
+  a budget must come out as whole units.
 
 Life cycle:
 
 - **Rotation**: a new Secret of generation n+1 with the **same `metadata.name`**, models, budget
-  and expiry; the old generation's `metadata.expires` is set to now + overlap (0, 1, 7 or 14 days;
-  default 7). The same name keeps the same budget counter and the same journal caller.
+  and expiry; the older generations' `metadata.expires` is set to now + overlap, or kept when it
+  is earlier. The overlap is one of `keys.rotationOverlapDays` (default 0, 1, 7 or 14 days; the
+  API's default is 7). An expired key is extended before it can be rotated. The same name keeps
+  the same budget counter and the same journal caller.
 - **Revoke**: delete the Secret of every generation.
-- **Names**: `^[a-z0-9]([a-z0-9-]{0,40}[a-z0-9])?$`, never reused: a name is taken while any
-  revision of it exists.
+- **Names**: `^[a-z0-9]([a-z0-9-]{0,40}[a-z0-9])?$`, never reused: a name is taken while a key
+  Secret of it exists or a revision of it with result `done` exists. Only a successful create
+  reserves a name; a refused or failed create does not.
 - **Key value**: `vk-` + base64url of 32 bytes from `crypto/rand`; shown once in the API response
   of create and rotate, never logged, never stored, sent with `Cache-Control: no-store`.
 - Secrets that carry the selector label but no `managed-by` label are listed as "not from
-  portal" (read-only in the UI).
+  portal" (read-only in the UI and the API).
 
 ### Revision ConfigMap
 
@@ -97,12 +117,13 @@ Name `vk-<name>.v<N>`; no selector label, no hash.
 - data `revision.json`:
 
   ```json
-  {"revision":N,"time":"…","actor":"admin1","action":"created|updated|rotated|revoked|expired|removed|refused|failed","result":"done|refused|failed","change":{…before/after…},"reason":"…"}
+  {"revision":N,"time":"…","actor":"admin1","action":"created|updated|rotated|revoked|expired|removed","result":"pending|done|refused|failed","change":{"before":{…},"after":{…}},"reason":"…","message":"…"}
   ```
 
+  `message` says why an action was refused or failed.
 - Order of writes: the revision first (result `pending`), then the Secret, then the revision
   updated to `done` or `failed`. The key value is returned only when all of them succeeded.
-- Every write action gets a revision, refused and failed ones too.
+- Every write action gets a revision; a refused one is written directly with result `refused`.
 
 ### Background loop
 
@@ -111,96 +132,158 @@ Runs on the leader only:
 - delete key Secrets whose `expires` lies more than `keys.removeAfter` (default 30 days) in the
   past (revision `removed`, actor `system`);
 - write an `expired` revision once when a key passes its expiry;
-- trim revisions older than `audit.retention` (default 13 months), but keep the newest revision
-  of each name.
+- trim revisions older than `keys.auditRetentionMonths` (default 13 months), but keep the newest
+  revision and the newest `done` revision of each name, so that a revoked name stays taken.
 
 Limits configured in the values: `keys.maxLifetime` (default 8760h), `keys.maxMonthlyBudget`
-(euro), `keys.rotationOverlaps`.
+(euro; empty, the default, sets no upper limit), `keys.defaultMonthlyBudget` (euro, default 500,
+the budget the new-key dialog suggests; at most `keys.maxMonthlyBudget` when that is set),
+`keys.rotationOverlapDays`.
 
 ## Gateway side
 
-Shipped as an optional template in the chart and documented as CEL snippets. An
-AgentgatewayPolicy on a configured Gateway listener with:
+Shipped as an optional template in the chart (`gatewayPolicy.enabled`, off by default) and
+documented as snippets in the chart's README and in [gateway.md](gateway.md). Two
+AgentgatewayPolicies in the keys namespace on the configured Gateway listener:
 
-- `apiKeyAuthentication: {mode: <configurable, default Strict>, secretSelector: {matchLabels: <selector>}}`
-- the authorization rule
-  `("*" in apiKey.models || llm.requestModel in apiKey.models) && request.startTime < timestamp(apiKey.expires)`
-- global rate limit descriptors: `virtual_key = apiKey.name`, unit `Tokens`, cost =
-  `math.round(<cost> * unitsPerEuro)`, `limitOverride` from `apiKey.monthly_budget_units` (unit
-  month); optional `Requests` per minute and `Tokens` per minute descriptors with overrides.
-- the access log attributes the journal needs: caller kind, cost centre, `virtual_key`, user
-  agent.
+- `<gateway.policyName>`:
+  - `apiKeyAuthentication: {mode: <gatewayPolicy.apiKeyMode, default Strict>, secretSelector: {matchLabels: <selector>}}`
+  - the authorization rule
+    `("*" in apiKey.models || llm.requestModel in apiKey.models) && request.startTime < timestamp(apiKey.expires)`
+  - global rate limit descriptors: `virtual_key = apiKey.name`, unit `Tokens`, cost =
+    `int(math.round(llm.cost.total * <unitsPerEuro>.0))`, `limitOverride` from
+    `apiKey.monthly_budget_units` (unit month); optional `Requests` per minute and `Tokens` per
+    minute descriptors with overrides from the key's limits, a large `unlimited` value for keys
+    without them.
+- `<gateway.policyName>-access-log`: the access log as OTLP/HTTP to the portal's OTLP Service,
+  with the attributes the journal reads: caller kind, `virtual_key`, cost centre, user agent and
+  the cost per direction from `llm.cost.*` ([gateway.md](gateway.md)).
 
-The product cannot merge into existing policies (`traffic.rateLimit` and `frontend.http` are one
-field each); it either owns the policy for a listener or documents the snippets.
+A policy targets a Gateway of its own namespace, so the template needs `gateway.namespace` equal
+to the keys namespace and refuses to render otherwise.
+
+The product cannot merge into existing policies (`traffic.rateLimit`, `frontend.accessLog` and
+`frontend.http` are one field each); it either owns these fields for a listener or documents the
+snippets.
+
+The portal offers only AgentgatewayModels whose `parentRefs` name the configured Gateway directly,
+with the configured listener or no `sectionName`; models attached through a ListenerSet are not
+offered yet. Models with `visibility: Internal` and models that match a wildcard are left out,
+since a key lists exact names.
 
 ## Journal and FOCUS
 
 - Port the journal of the platform this portal was extracted from (Go,
   tested). Its migrations 001 and 002 must stay compatible, so that the platform's existing
   database carries over. Migration 003 adds cache read and cache write token columns
-  (agentgateway 1.8 prices them).
-- OTLP/HTTP intake on `:4318/v1/logs`, deduplication by trace and span id (hash fallback), 503
-  when Postgres is down so that the collector retries, a metric for `unpriced` records. The OTLP
-  decoding is fuzzed.
-- FOCUS 1.4 view `focus_v1_4` over `journal_daily`: one row per day, caller, model and token
-  direction (input, output, cache read, cache write). Columns at least: `BilledCost`,
-  `EffectiveCost`, `ListCost` (= cost), `BillingCurrency` (configured, default EUR),
-  `ChargePeriodStart`/`End`, `BillingPeriodStart`/`End`, `ChargeCategory` `Usage`,
-  `ServiceCategory` `AI and Machine Learning`, `ServiceName` `agentgateway`, `ResourceName` = the
-  model the caller named, `ConsumedQuantity` = tokens, `ConsumedUnit` `Tokens`,
-  `SkuPriceDetails` JSON with `TokenDirection`, `TokenCacheAction` and `ModelId` (the real
-  model), `Tags` JSON with `cost_center`, `caller_kind`, `caller`, `client`. Every mandatory
-  column of FOCUS 1.4 and of "FOCUS for AI"
-  (<https://focus.finops.org/technology-categories/focus-for-ai/>) is filled.
-- Export `GET /api/v1/focus?from=YYYY-MM-DD&to=YYYY-MM-DD&format=csv|parquet[&caller_kind=…][&cost_center=…]`,
-  streamed, range limited (default at most 92 days), admin only (session, or a bearer JWT with
-  the admin claim). The output is validated with `focus_validator` in a test task where it
-  supports 1.4, else 1.3, with the gap noted.
+  (agentgateway 1.8 prices them), 005 the cost per direction.
+- OTLP/HTTP intake on `:4318/v1/logs` (protobuf, plain or gzip), deduplication by trace and span
+  id (hash fallback), 503 when Postgres is down so that the collector retries, a metric for
+  `unpriced` records. The OTLP decoding is fuzzed. Callers are people and machines (`jwt.sub`),
+  virtual keys (`virtual_key`) and agents (`agent_namespace`).
+- **Exact cost per token direction**: the journal reads the cost of each direction from
+  agentgateway's `llm.cost.*` through access log attributes and adds the parts up in exact
+  decimals: output (with reasoning and output audio), cache read, cache write (with its one- and
+  twelve-hour parts), and input as the total minus the other three, so the four parts of every
+  call add up to its total. A record without a usable split keeps all four parts at 0 and is
+  counted as `journal_records_unsplit_total`; its whole cost, like that of every call recorded
+  before migration 005, stays on the row of the uncached input tokens, and the
+  `ChargeDescription` of that day's rows says so.
+- Retention: `journal.eventRetentionMonths` for single calls and
+  `journal.dailyRetentionMonths` for the daily sums (default 13 each).
+- FOCUS views over `journal_daily` (through the shared view `focus_token_charge`): one row per
+  day, caller, model and token direction (uncached input, output, cache read, cache write); a row
+  is written when it has tokens or cost, the uncached input row always. Both versions return the
+  same rows in the same order.
+  - `focus_v1_4`, strict FOCUS 1.4. Columns: `BilledCost`, `EffectiveCost`, `ListCost`,
+    `ContractedCost` (= cost), `BillingCurrency` (configured, default EUR), `BillingAccountId`
+    and `BillingAccountName` (configured), `ChargePeriodStart`/`End`,
+    `BillingPeriodStart`/`End`, `ChargeCategory` `Usage`, `ServiceCategory`
+    `AI and Machine Learning`, `ServiceSubcategory` `Generative AI`, `ServiceName`
+    `agentgateway`, `ResourceId` and `ResourceName` = the model the caller named,
+    `ConsumedQuantity` = tokens, `ConsumedUnit` `Tokens`, `SkuId` and `SkuPriceId` = the real
+    model and the direction, `SkuPriceDetails` JSON with `x_ModelId` (the real model),
+    `x_TokenDirection` and `x_TokenCacheAction` (FOCUS 1.4 defines none of these keys, so they
+    carry the `x_` prefix), `Tags` JSON with `agentgateway/caller`, `agentgateway/caller_kind`,
+    `agentgateway/client` and `agentgateway/cost_center` (provider-defined tags carry a prefix).
+    Every mandatory column of FOCUS 1.4 and of "FOCUS for AI"
+    (<https://focus.finops.org/technology-categories/focus-for-ai/>) is filled.
+  - `focus_v1_5`, FOCUS 1.5: the same columns, `SkuPriceDetails` with the keys `ModelId`,
+    `TokenDirection` and `TokenCacheAction` that 1.5 defines, and the requester columns after
+    them: `CredentialId` stays null (the journal records neither the key generation nor a
+    session), `PrincipalId` is `<caller_kind>:<caller>`, `RequesterDetails` holds one `Principal`
+    of type `User`, `Service Account`, `API Key` or `Agent`.
+- Export `GET /api/v1/focus?from=YYYY-MM-DD&to=YYYY-MM-DD[&version=1.5|1.4][&format=csv|parquet][&caller_kind=…][&cost_center=…]`,
+  version 1.5 and format CSV by default, streamed, range limited (`focus.maxRangeDays`, default
+  92 days), admin only (session, or a bearer JWT with the admin claim). Sums of `BilledCost`
+  equal the journal's. The output is validated with the FinOps Foundation's `focus-validator`
+  2.3.0 in a test task (`mise run test:focus`): the 1.4 export against the rules of 1.4, the 1.5
+  export against the same rules, because 2.3.0 cannot load those of 1.5 yet.
 
 ## API
 
-JSON under `/api/v1`, admin only. CSRF protection: a `SameSite=Lax` cookie, an `Origin` check and
-a custom header on writes.
+JSON under `/api/v1`, admin only; a signed-in non-admin gets 403, a request without a session or
+bearer 401. CSRF protection: a `SameSite=Lax`, `HttpOnly` session cookie (`__Host-` prefixed and
+`Secure` under https), an `Origin` check that refuses every request but GET, HEAD and OPTIONS
+whose `Origin` is not exactly the portal's URL (sign-out included), and the header
+`X-Portal-Request: 1` on writes. Bearer JWTs with the audience `oidc.bearerAudience` are accepted
+on GET and HEAD only; a bearer that fails its checks answers 401.
 
 | Method and path | Request | Response |
 |---|---|---|
 | `GET /me` | | `{name, admin}` |
-| `GET /keys` | | list: `name`, `status` (`active`, `budget_used`, `rotating`, `expiring`, `expired`, `foreign`), `cost_center`, `models`, `monthly_budget`, `requests_per_minute`, `tokens_per_minute`, `expires`, `generations` `[{generation, expires, secret}]`, `spend_month`, `used_percent`, `last_call`, `managed` (bool), `purpose` |
-| `POST /keys` | `{name, purpose, cost_center, models, monthly_budget (decimal string), expires (date), requests_per_minute?, tokens_per_minute?}` | 201 `{key: {…}, secret: "vk-…"}` |
-| `GET /keys/{name}` | | key + month usage `{spend, calls, tokens_in, tokens_out, cache_read, cache_write, by_model[], last_client}` + `revisions[]` |
-| `PATCH /keys/{name}` | `{purpose?, models?, monthly_budget?, expires?, cost_center?, limits?, reason}` with `If-Match` = `resourceVersion` | 200, or 409 |
-| `POST /keys/{name}/rotate` | `{overlap_days, reason}` | `{key, secret}` |
-| `POST /keys/{name}/revoke` | `{reason, confirm_name}` | 200 |
-| `GET /audit?month=&action=&actor=&key=` | | revisions |
-| `GET /audit.csv` | | revisions as CSV |
-| `GET /models` | | offered models (AgentgatewayModels attached to the configured listener) |
-| `GET /gateway` | | policy status, selector, number of key entries, last check |
-| `GET /costs/summary?from=&to=` | | totals, by caller kind, unpriced count, journal start |
+| `GET /keys` | | `{namespace, limits, keys}`; `limits`: `max_monthly_budget` (null without a limit), `default_monthly_budget`, `max_lifetime_days`, `remove_after_days`, `rotation_overlaps`; each key: `name`, `status` (`active`, `budget_used`, `rotating`, `expiring`, `expired`, `foreign`), `managed` (bool), `purpose`, `cost_center`, `models`, `monthly_budget`, `requests_per_minute`, `tokens_per_minute`, `issued`, `expires`, `created_by`, `generations` `[{generation, expires, secret}]`, `spend_month`, `used_percent`, `last_call` (the last three null when the journal cannot be read), `resource_version` |
+| `POST /keys` | `{name, purpose, cost_center, models, monthly_budget (decimal string), expires (date), requests_per_minute?, tokens_per_minute?}` | 201 `{key, secret: "vk-…"}`; 409 `name_taken` |
+| `GET /keys/{name}` | | `{key, usage, revisions[]}` with `ETag` = `resource_version` for managed keys; `usage` is the month `{spend, calls, tokens_in, tokens_out, cache_read, cache_write, by_model[{model, real_model, calls, tokens, cost}], last_client, last_call}`, null when the journal cannot be read |
+| `PATCH /keys/{name}` | `{purpose?, models?, monthly_budget?, expires?, cost_center?, limits?: {requests_per_minute, tokens_per_minute}, reason}` with `If-Match` = `resource_version` | 200 `{key}` with the new `ETag`; 428 without `If-Match`; 409 when changed meanwhile or not from the portal |
+| `POST /keys/{name}/rotate` | `{overlap_days?, reason}` | `{key, secret}` |
+| `POST /keys/{name}/revoke` | `{reason, confirm_name}` | `{name, revoked: true}` |
+| `GET /audit?month=YYYY-MM&action=&actor=&key=` | | revisions, newest first, each with its key `name` |
+| `GET /audit.csv` | same filters | revisions as CSV |
+| `GET /models` | | offered models `[{name, resource, virtual, accepted}]` (see Gateway side) |
+| `GET /gateway` | | policy status: `policy`, `found`, `accepted`, `attached`, `message`, `gateway`, `listener`, `selector`, `selector_matches`, `key_entries`, `budget_descriptor`, `checked_at`, `base_url`, `ancestors[]` |
+| `GET /costs/summary?from=&to=` | | `{from, to, currency, cost, calls, tokens, rows, by_caller_kind[], unpriced, journal_start}`; `unpriced` counts this process's records since it started |
 | `GET /focus` | see above | CSV or Parquet stream |
 
-Money: decimal strings in JSON, `numeric` in SQL. Errors: `{error: {code, message}}`.
+Money: decimal strings in JSON, `numeric` in SQL. Errors: `{error: {code, message}}`. An export
+that fails before its first byte answers 503; one that fails later breaks the download.
+
+Sign-in routes beside the API: `GET /auth/login`, `GET /auth/callback`, `POST /auth/logout`
+(ends the session and goes to the provider's end-session endpoint with `id_token_hint`). A
+session ends with the provider's session or at `sessionMaxAge` (default 10h), whichever comes
+first, and is never extended.
+
+Response headers of the UI and API listener: `Content-Security-Policy: default-src 'self';
+form-action 'self' <provider>; frame-ancestors 'none'; base-uri 'none'`,
+`X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin` (with `no-referrer`, browsers
+send `Origin: null` on same-origin form posts, and the `Origin` check refuses them), and
+`Strict-Transport-Security` when `hstsMaxAge` is set.
 
 ## UI
 
 Screens, from the approved HTML mock: key list (attention box, filters, table with budget bars,
-gateway status line), empty state with gateway check, new key dialog (with optional requests per
-minute and tokens per window fields), one-time key display, key detail (spend, calls, tokens,
-details, spend by model, revisions), rotate dialog, revoke dialog (type the name to confirm),
-audit log, cost data (FOCUS export, summary, preview, curl example), phone list. Look and tokens
-from the platform's portal (its `app.css`):
-Inter and Space Grotesk, blue, plus a dark mode.
+gateway status line), empty state with gateway check, new key dialog (budget prefilled with the
+configured default, with optional requests per minute and tokens per minute fields), one-time key
+display, key detail (spend, calls, tokens, details, spend by model, revisions), rotate dialog,
+revoke dialog (type the name to confirm), audit log, cost data (FOCUS export, summary, preview,
+curl example), phone list, and a page for signed-in people who are not admins. Look and tokens
+from the platform's portal (its `app.css`): Inter and Space Grotesk, blue, plus a dark mode. The
+UI works under `default-src 'self'` without `'unsafe-inline'`.
 
 ## Quality bar
 
 The owner's requirement: no vulnerabilities, no races.
 
-- `go test -race ./...`, golangci-lint with gosec, govulncheck, fuzz tests for parsers, envtest
-  for all Kubernetes writes including concurrent edits, Postgres tests in a throwaway container,
-  authorization tests per route (admin, non-admin, anonymous), CSRF tests.
-- Frontend: svelte-check, vitest, Playwright against a stand-in with fixtures.
+- `go test -race ./...`, golangci-lint with gosec, govulncheck, fuzz tests for parsers (nightly
+  in CI), envtest for all Kubernetes writes including concurrent edits, Postgres tests in a
+  throwaway container, Go tests without network, authorization tests per route (admin,
+  non-admin, anonymous), CSRF tests.
+- Frontend: svelte-check, vitest, Playwright against fixtures, and Playwright against the real
+  binary with envtest, Postgres and a test OpenID provider.
 - Image: multi-stage, static, distroless nonroot, read-only root file system; SBOM, SLSA
-  provenance and cosign keyless signing on release tags; the Helm chart as a signed OCI artefact.
+  provenance and cosign keyless signing on every release; the Helm chart as a signed OCI
+  artefact. Releases are cut by hand from `main` by a workflow that creates the tag.
 - Dependabot (gomod, npm, github-actions, docker) and a weekly mise upgrade workflow; actions
-  pinned by SHA; OpenSSF Scorecard; `SECURITY.md`.
+  pinned by SHA; a weekly scan of the image and the tree; OpenSSF Scorecard; a licence allowlist
+  for Go and npm dependencies; `SECURITY.md`.
 - An independent security review before v1.
