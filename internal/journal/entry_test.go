@@ -1,0 +1,328 @@
+package journal
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
+	logspb "go.opentelemetry.io/proto/otlp/logs/v1"
+	resourcepb "go.opentelemetry.io/proto/otlp/resource/v1"
+
+	"github.com/mahauber/agentgateway-portal/internal/usage"
+)
+
+var (
+	testNow    = time.Date(2026, time.November, 10, 12, 0, 0, 0, time.UTC)
+	testWindow = WindowAt(testNow)
+	testTrace  = []byte{0x4b, 0xf9, 0x2f, 0x35, 0x77, 0xb3, 0x4d, 0xa6, 0xa3, 0xce, 0x92, 0x9d, 0x0e, 0x0e, 0x47, 0x36}
+	testSpan   = []byte{0x00, 0xf0, 0x67, 0xaa, 0x0b, 0xa9, 0x02, 0xb7}
+)
+
+func str(k, v string) *commonpb.KeyValue {
+	return &commonpb.KeyValue{Key: k, Value: &commonpb.AnyValue{Value: &commonpb.AnyValue_StringValue{StringValue: v}}}
+}
+
+func num(k string, v int64) *commonpb.KeyValue {
+	return &commonpb.KeyValue{Key: k, Value: &commonpb.AnyValue{Value: &commonpb.AnyValue_IntValue{IntValue: v}}}
+}
+
+func dbl(k string, v float64) *commonpb.KeyValue {
+	return &commonpb.KeyValue{Key: k, Value: &commonpb.AnyValue{Value: &commonpb.AnyValue_DoubleValue{DoubleValue: v}}}
+}
+
+func agentCall(extra ...*commonpb.KeyValue) *logspb.LogRecord {
+	attrs := []*commonpb.KeyValue{
+		str("gateway", "ai-gateway/ai-gateway"),
+		str("trace.id", "4bf92f3577b34da6a3ce929d0e0e4736"),
+		str("span.id", "00f067aa0ba902b7"),
+		str("jwt.sub", "it-helpdesk/it-helpdesk"),
+		num("http.response.status_code", 200),
+		str("gen_ai.operation.name", "chat"),
+		str("gen_ai.provider.name", "custom"),
+		str("gen_ai.request.model", "spark-base"),
+		str("agw.ai.original_model", "spark-base"),
+		num("gen_ai.usage.input_tokens", 1834),
+		num("gen_ai.usage.output_tokens", 212),
+		str("agw.ai.usage.cost.total", "0.0020460"),
+		str("duration", "2140ms"),
+		str("agent_namespace", "it-helpdesk"),
+	}
+
+	return &logspb.LogRecord{
+		ObservedTimeUnixNano: uint64(testNow.Add(-time.Minute).UnixNano()),
+		SeverityNumber:       logspb.SeverityNumber_SEVERITY_NUMBER_INFO,
+		SeverityText:         "INFO",
+		Attributes:           append(attrs, extra...),
+		TraceId:              testTrace,
+		SpanId:               testSpan,
+	}
+}
+
+func personCall(extra ...*commonpb.KeyValue) *logspb.LogRecord {
+	rec := agentCall(extra...)
+	rec.Attributes = without(rec.Attributes, "agent_namespace", "jwt.sub")
+	rec.Attributes = append(rec.Attributes, str("jwt.sub", "6f1c2b9e-0d7a-4c55-9a51-2f4e8c1d3b70"))
+
+	return rec
+}
+
+func keyCall(extra ...*commonpb.KeyValue) *logspb.LogRecord {
+	rec := agentCall(extra...)
+	rec.Attributes = without(rec.Attributes, "agent_namespace", "jwt.sub")
+	rec.Attributes = append(rec.Attributes, str("caller_kind", "virtual_key"), str("virtual_key", "team-a"))
+
+	return rec
+}
+
+func without(attrs []*commonpb.KeyValue, keys ...string) []*commonpb.KeyValue {
+	kept := []*commonpb.KeyValue{}
+
+	for _, kv := range attrs {
+		drop := false
+
+		for _, k := range keys {
+			drop = drop || kv.GetKey() == k
+		}
+
+		if !drop {
+			kept = append(kept, kv)
+		}
+	}
+
+	return kept
+}
+
+func replaced(rec *logspb.LogRecord, kv *commonpb.KeyValue) *logspb.LogRecord {
+	rec.Attributes = append(without(rec.Attributes, kv.GetKey()), kv)
+
+	return rec
+}
+
+func TestWindowAt(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name          string
+		now           time.Time
+		expectedStart time.Time
+	}{
+		{name: "mid month", now: testNow, expectedStart: time.Date(2026, time.October, 1, 0, 0, 0, 0, time.UTC)},
+		{name: "january", now: time.Date(2027, time.January, 1, 0, 30, 0, 0, time.UTC), expectedStart: time.Date(2026, time.December, 1, 0, 0, 0, 0, time.UTC)},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			w := WindowAt(tt.now)
+			if !w.Start.Equal(tt.expectedStart) || !w.End.Equal(tt.now.Add(time.Hour)) {
+				t.Errorf("WindowAt(%v) = %v, want start %v and end one hour later", tt.now, w, tt.expectedStart)
+			}
+		})
+	}
+}
+
+func TestMappingDecide(t *testing.T) {
+	t.Parallel()
+
+	m := DefaultMapping()
+	at := testNow.Add(-time.Minute)
+
+	tests := []struct {
+		name     string
+		rec      *logspb.LogRecord
+		expected Decision
+	}{
+		{
+			name: "agent call",
+			rec:  agentCall(),
+			expected: Decision{Entry: Entry{
+				OccurredAt: at, RequestID: "4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7",
+				CallerKind: usage.Agent, CallerID: "it-helpdesk", Model: "spark-base", RealModel: "spark-base",
+				InputTokens: 1834, OutputTokens: 212, CostEUR: "0.0020460", HTTPStatus: 200, Client: "agent",
+			}},
+		},
+		{
+			name: "person call through a tier with cost centre",
+			rec:  personCall(str("cost_center", "4711"), str("agw.ai.original_model", "low"), str("user_agent", "claude-cli/2.0.14 (external, cli)")),
+			expected: Decision{Entry: Entry{
+				OccurredAt: at, RequestID: "4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7",
+				CallerKind: usage.Person, CallerID: "6f1c2b9e-0d7a-4c55-9a51-2f4e8c1d3b70", CostCenter: "4711",
+				Model: "low", RealModel: "spark-base", InputTokens: 1834, OutputTokens: 212, CostEUR: "0.0020460",
+				HTTPStatus: 200, Client: "claude-cli",
+			}},
+		},
+		{
+			name: "machine call",
+			rec:  personCall(str("caller_kind", "machine")),
+			expected: Decision{Entry: Entry{
+				OccurredAt: at, RequestID: "4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7",
+				CallerKind: usage.Machine, CallerID: "6f1c2b9e-0d7a-4c55-9a51-2f4e8c1d3b70",
+				Model: "spark-base", RealModel: "spark-base", InputTokens: 1834, OutputTokens: 212,
+				CostEUR: "0.0020460", HTTPStatus: 200, Client: "unknown",
+			}},
+		},
+		{
+			name: "virtual key call",
+			rec:  keyCall(str("cost_center", "CC-1001"), str("user_agent", "OpenAI/Python 1.109.1")),
+			expected: Decision{Entry: Entry{
+				OccurredAt: at, RequestID: "4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7",
+				CallerKind: usage.VirtualKey, CallerID: "team-a", CostCenter: "CC-1001",
+				Model: "spark-base", RealModel: "spark-base", InputTokens: 1834, OutputTokens: 212,
+				CostEUR: "0.0020460", HTTPStatus: 200, Client: "openai",
+			}},
+		},
+		{name: "virtual key call without the key name", rec: &logspb.LogRecord{Attributes: without(keyCall().GetAttributes(), "virtual_key")}, expected: Decision{Reason: ReasonNoCaller}},
+		{name: "person call without subject", rec: &logspb.LogRecord{Attributes: without(personCall().GetAttributes(), "jwt.sub")}, expected: Decision{Reason: ReasonNoCaller}},
+		{
+			name: "cost as double and status from the stdout name",
+			rec: &logspb.LogRecord{
+				TimeUnixNano: uint64(at.UnixNano()) + 999,
+				TraceId:      testTrace, SpanId: testSpan,
+				Attributes: []*commonpb.KeyValue{
+					str("agent_namespace", "hr"), str("gen_ai.request.model", "spark-base"),
+					dbl("agw.ai.usage.cost.total", 0.25), num("http.status", 429),
+				},
+			},
+			expected: Decision{Entry: Entry{
+				OccurredAt: at, RequestID: "4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7",
+				CallerKind: usage.Agent, CallerID: "hr", Model: "spark-base", RealModel: "spark-base",
+				CostEUR: "0.25", HTTPStatus: 429, Client: "agent",
+			}},
+		},
+		{name: "tool call", rec: replaced(&logspb.LogRecord{ObservedTimeUnixNano: 1}, str("mcp.method.name", "tools/call")), expected: Decision{Reason: ReasonUnpriced}},
+		{name: "model call without price", rec: &logspb.LogRecord{Attributes: without(agentCall().GetAttributes(), "agw.ai.usage.cost.total")}, expected: Decision{Reason: ReasonUnpriced}},
+		{name: "no caller", rec: &logspb.LogRecord{Attributes: without(agentCall().GetAttributes(), "agent_namespace", "jwt.sub")}, expected: Decision{Reason: ReasonNoCaller}},
+		{name: "cost not a decimal", rec: replaced(agentCall(), str("agw.ai.usage.cost.total", "1e-3")), expected: Decision{Reason: ReasonInvalid}},
+		{name: "negative cost", rec: replaced(agentCall(), dbl("agw.ai.usage.cost.total", -1)), expected: Decision{Reason: ReasonInvalid}},
+		{name: "negative tokens", rec: replaced(agentCall(), num("gen_ai.usage.input_tokens", -1)), expected: Decision{Reason: ReasonInvalid}},
+		{name: "status below 100", rec: replaced(agentCall(), num("http.response.status_code", 42)), expected: Decision{Reason: ReasonInvalid}},
+		{name: "unknown caller kind", rec: personCall(str("caller_kind", "agent")), expected: Decision{Reason: ReasonInvalid}},
+		{name: "caller with nul byte", rec: replaced(agentCall(), str("agent_namespace", "a\x00b")), expected: Decision{Reason: ReasonInvalid}},
+		{name: "caller too long", rec: replaced(agentCall(), str("agent_namespace", strings.Repeat("a", 256))), expected: Decision{Reason: ReasonInvalid}},
+		{name: "no time", rec: func() *logspb.LogRecord { r := agentCall(); r.ObservedTimeUnixNano = 0; return r }(), expected: Decision{Reason: ReasonInvalid}},
+		{name: "before the window", rec: func() *logspb.LogRecord {
+			r := agentCall()
+			r.TimeUnixNano = uint64(testWindow.Start.Add(-time.Nanosecond).UnixNano())
+
+			return r
+		}(), expected: Decision{Reason: ReasonOutOfRange}},
+		{name: "after the window", rec: func() *logspb.LogRecord {
+			r := agentCall()
+			r.TimeUnixNano = uint64(testWindow.End.UnixNano())
+
+			return r
+		}(), expected: Decision{Reason: ReasonOutOfRange}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := m.Decide(tt.rec, &resourcepb.Resource{}, testWindow)
+			if got != tt.expected {
+				t.Errorf("Decide() = %+v, want %+v", got, tt.expected)
+			}
+		})
+	}
+}
+
+func TestMappingDecide_requestIDWithoutSpan(t *testing.T) {
+	t.Parallel()
+
+	m := DefaultMapping()
+	res := &resourcepb.Resource{Attributes: []*commonpb.KeyValue{str("service.name", "ai-gateway")}}
+
+	unsampled := func() *logspb.LogRecord {
+		r := agentCall()
+		r.SpanId = nil
+
+		return r
+	}
+
+	first := m.Decide(unsampled(), res, testWindow).Entry.RequestID
+	again := m.Decide(unsampled(), res, testWindow).Entry.RequestID
+
+	other := unsampled()
+	other.ObservedTimeUnixNano++
+
+	if !strings.HasPrefix(first, "sha256-") || len(first) != len("sha256-")+32 {
+		t.Fatalf("request id = %q, want sha256- and 32 hex digits", first)
+	}
+
+	if first != again {
+		t.Errorf("the same record got request ids %q and %q", first, again)
+	}
+
+	if id := m.Decide(other, res, testWindow).Entry.RequestID; id == first {
+		t.Errorf("two different records got the same request id %q", id)
+	}
+}
+
+func TestMappingDecide_client(t *testing.T) {
+	t.Parallel()
+
+	m := DefaultMapping()
+	renamed := DefaultMapping()
+	renamed.UserAgent = []string{"http.user_agent"}
+
+	tests := []struct {
+		name     string
+		mapping  Mapping
+		rec      *logspb.LogRecord
+		expected string
+	}{
+		{name: "agent with a user agent", mapping: m, rec: agentCall(str("user_agent", "kagent-adk/1.0")), expected: "agent"},
+		{name: "person with codex", mapping: m, rec: personCall(str("user_agent", "codex_cli_rs/0.53.0 (Mac OS 26.1.0; arm64)")), expected: "codex_cli_rs"},
+		{name: "person without the attribute", mapping: m, rec: personCall(), expected: "unknown"},
+		{name: "user agent not a string", mapping: m, rec: personCall(num("user_agent", 7)), expected: "unknown"},
+		{name: "user agent longer than any other text", mapping: m, rec: personCall(str("user_agent", "opencode/"+strings.Repeat("x", 300))), expected: "opencode"},
+		{name: "renamed attribute", mapping: renamed, rec: personCall(str("http.user_agent", "opencode/0.15.3")), expected: "opencode"},
+		{name: "default name ignored after renaming", mapping: renamed, rec: personCall(str("user_agent", "opencode/0.15.3")), expected: "unknown"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			d := tt.mapping.Decide(tt.rec, &resourcepb.Resource{}, testWindow)
+			if d.Reason != "" || d.Entry.Client != tt.expected {
+				t.Errorf("Decide() = client %q, reason %q; want client %q", d.Entry.Client, d.Reason, tt.expected)
+			}
+		})
+	}
+}
+
+func TestClientName(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		userAgent string
+		expected  string
+	}{
+		{name: "claude code", userAgent: "claude-cli/2.0.14 (external, cli)", expected: "claude-cli"},
+		{name: "copilot", userAgent: "copilot/0.0.354 (darwin v24.3.0) term/unknown", expected: "copilot"},
+		{name: "upper case", userAgent: "OpenAI/Python 1.109.1", expected: "openai"},
+		{name: "space before slash", userAgent: "Go-http-client 1.1/x", expected: "go-http-client"},
+		{name: "leading space", userAgent: "  opencode/0.15", expected: "opencode"},
+		{name: "other characters dropped", userAgent: "my+tool€(beta)/1", expected: "mytoolbeta"},
+		{name: "dots and underscores kept", userAgent: "a.b_c-d/1", expected: "a.b_c-d"},
+		{name: "cut to forty", userAgent: strings.Repeat("x", 50) + "/1", expected: strings.Repeat("x", 40)},
+		{name: "cut after dropping", userAgent: strings.Repeat("x+", 45), expected: strings.Repeat("x", 40)},
+		{name: "empty", userAgent: "", expected: "unknown"},
+		{name: "nothing left", userAgent: "€€€/1.0", expected: "unknown"},
+		{name: "starts with a slash", userAgent: "/1.0", expected: "unknown"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := ClientName(tt.userAgent); got != tt.expected {
+				t.Errorf("ClientName(%q) = %q, want %q", tt.userAgent, got, tt.expected)
+			}
+		})
+	}
+}

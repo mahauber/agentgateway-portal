@@ -18,6 +18,8 @@ FOCUS 1.4. One Go binary with an embedded Svelte 5 frontend.
 |---|---|
 | `cmd/agentgateway-portal/` | `main.go`: reads the config, wires the packages and serves; `dist/` holds the built frontend, embedded with `//go:embed all:dist` |
 | `internal/` | the packages of the binary, one per component of the design; `identity` (the signed-in actor), `money` (euro as units of €0.00001) and `usage` (what the journal reports per caller) are shared by the others |
+| `internal/journal/` | the journal, ported from `sovereign-agentic-platform` (`apps/portal/internal/journal`): OTLP/HTTP intake `Ingest` for `/v1/logs`, the mapping of access log attributes (`DefaultMapping`), `Store` with the write statement, partitions, retention and migrations in `migrations/`, and the counters `Metrics` |
+| `hack/` | scripts behind mise tasks; `test-db.sh` runs a command against a throwaway Postgres container |
 | `frontend/` | Svelte 5 + Vite + TypeScript; `npm run build` writes into `cmd/agentgateway-portal/dist` |
 | `docs/` | `design.md` and the ADRs in `decisions/` |
 | `.github/` | Dependabot, CI (`ci.yml`, checks only) and the weekly mise upgrade |
@@ -58,14 +60,25 @@ frontend's TypeScript and JSON, `golangci-lint fmt` and `golangci-lint run`, `go
 `go test -race ./...`, `govulncheck ./...`, and `svelte-check` and `vitest` for `frontend/`. The
 frontend hooks run `npm ci` when `node_modules` is older than `package-lock.json`.
 
+`mise run test:db` is not part of it: it runs the Go tests with the build tag `integration` against a
+throwaway Postgres 19 container `agp-db-<pid>` (`hack/test-db.sh`) with a memory limit, bound to
+`127.0.0.1` and removed with its volumes at the end; it needs Docker.
+A Postgres test without `TEST_DATABASE_URL` skips.
+
 ## Traps
 
 - `//go:embed all:dist` fails to compile without a file in `cmd/agentgateway-portal/dist`. Keep
   `dist/.gitkeep`; the Vite build empties the folder and writes it again.
 - TypeScript is pinned to 6.x: `svelte-check` 4.7.9 accepts `typescript` `^5.0.0 || ^6.0.0` only
   (its `peerDependencies`), although 7.x is the npm `latest`.
-- The Dockerfile copies `go.mod` alone, because the module has no dependencies yet. Add `go.sum`
-  to that `COPY` with the first dependency.
+- The Dockerfile copies `go.mod` and `go.sum` before the sources so that `go mod download` is cached;
+  keep both in that `COPY`.
 - actionlint runs shellcheck from the `PATH`. On a machine where mise has a shellcheck shim but no
   version for this folder, actionlint stops with a fatal error; `shellcheck` is pinned in
   `mise.toml` for that reason.
+- The journal reads the caller of a virtual key call from the attribute `virtual_key` when
+  `caller_kind` is `virtual_key`, people and machines from `jwt.sub`, agents from
+  `agent_namespace`. The platform's journal reads every caller but agents from `jwt.sub`, which a
+  key call does not carry; there such a call counts as `no_caller` (read in its code, not tried).
+- `TestMigrations_platformCompatible` pins the SHA-256 of migrations 001 and 002. Never edit them;
+  add a new migration instead.

@@ -1,0 +1,135 @@
+// Package journal records every priced model call of agentgateway in Postgres: one row per
+// request in a table partitioned by month, plus exact daily sums per caller, cost centre, model and
+// client. It takes the gateway's access log over OTLP/HTTP.
+package journal
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+const writeSQL = `
+WITH incoming AS (
+    SELECT * FROM unnest(
+        $1::timestamptz[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[],
+        $8::bigint[], $9::bigint[], $10::text[], $11::bigint[], $12::text[]
+    ) AS i (occurred_at, request_id, caller_kind, caller_id, cost_center, model, real_model,
+            input_tokens, output_tokens, cost_eur, http_status, client)
+),
+inserted AS (
+    INSERT INTO journal_event (occurred_at, input_tokens, output_tokens, http_status, request_id,
+        caller_kind, caller_id, cost_center, model, real_model, cost_eur, client)
+    SELECT occurred_at, input_tokens, output_tokens, nullif(http_status, 0)::smallint, request_id,
+        caller_kind, caller_id, cost_center, model, real_model, cost_eur::numeric, client
+    FROM incoming
+    ORDER BY occurred_at, request_id
+    ON CONFLICT DO NOTHING
+    RETURNING occurred_at, caller_kind, caller_id, cost_center, model, real_model, client,
+        input_tokens, output_tokens, cost_eur
+),
+summed AS (
+    INSERT INTO journal_daily AS d (caller_kind, caller_id, day, cost_center, model, real_model,
+        client, requests, input_tokens, output_tokens, cost_eur)
+    SELECT caller_kind, caller_id, (occurred_at AT TIME ZONE 'UTC')::date, cost_center, model,
+        real_model, client, count(*), sum(input_tokens), sum(output_tokens), sum(cost_eur)
+    FROM inserted
+    GROUP BY 1, 2, 3, 4, 5, 6, 7
+    ORDER BY 1, 2, 3, 4, 5, 6, 7
+    ON CONFLICT (caller_kind, caller_id, day, cost_center, model, real_model, client) DO UPDATE SET
+        requests = d.requests + excluded.requests,
+        input_tokens = d.input_tokens + excluded.input_tokens,
+        output_tokens = d.output_tokens + excluded.output_tokens,
+        cost_eur = d.cost_eur + excluded.cost_eur
+)
+SELECT count(*) FROM inserted`
+
+// Store writes entries to Postgres, keeps its partitions and retention and reports usage.
+type Store struct {
+	pool      *pgxpool.Pool
+	retention Retention
+}
+
+// Retention says how many months events and daily sums are kept after the month or day they
+// belong to has ended.
+type Retention struct {
+	EventMonths int
+	DailyMonths int
+}
+
+// New returns a store on pool that keeps data as long as retention says.
+func New(pool *pgxpool.Pool, retention Retention) *Store {
+	return &Store{pool: pool, retention: retention}
+}
+
+// Open connects to the database at url, which may carry pgx pool settings such as pool_max_conns,
+// and checks that it answers. Times read from timestamptz columns are in UTC.
+func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
+	cfg, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		return nil, errors.New("journal: cannot parse the database url")
+	}
+
+	cfg.AfterConnect = func(_ context.Context, conn *pgx.Conn) error {
+		conn.TypeMap().RegisterType(&pgtype.Type{
+			Name: "timestamptz", OID: pgtype.TimestamptzOID, Codec: &pgtype.TimestamptzCodec{ScanLocation: time.UTC},
+		})
+
+		return nil
+	}
+
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		return nil, fmt.Errorf("journal: open: %w", err)
+	}
+
+	if err := pool.Ping(ctx); err != nil {
+		pool.Close()
+
+		return nil, fmt.Errorf("journal: ping: %w", err)
+	}
+
+	return pool, nil
+}
+
+// Write records entries in one statement, which is one transaction: each event once, keyed by its
+// time and request identity, and the daily sums grown by exactly the events that were new. It
+// returns how many entries were new; the rest were already recorded.
+func (s *Store) Write(ctx context.Context, entries []Entry) (int, error) {
+	n := len(entries)
+	at := make([]time.Time, n)
+	id, kind, caller, cc := make([]string, n), make([]string, n), make([]string, n), make([]string, n)
+	model, realModel, cost := make([]string, n), make([]string, n), make([]string, n)
+	in, out, status := make([]int64, n), make([]int64, n), make([]int64, n)
+	client := make([]string, n)
+
+	for i, e := range entries {
+		at[i], id[i], kind[i], caller[i] = e.OccurredAt, e.RequestID, string(e.CallerKind), e.CallerID
+		cc[i], model[i], realModel[i], cost[i] = e.CostCenter, e.Model, e.RealModel, e.CostEUR
+		in[i], out[i], status[i] = e.InputTokens, e.OutputTokens, e.HTTPStatus
+		client[i] = e.Client
+	}
+
+	var inserted int
+	if err := s.pool.QueryRow(ctx, writeSQL,
+		at, id, kind, caller, cc, model, realModel, in, out, cost, status, client,
+	).Scan(&inserted); err != nil {
+		return 0, fmt.Errorf("journal: write %d entries: %w", n, err)
+	}
+
+	return inserted, nil
+}
+
+// Ping checks that the database answers.
+func (s *Store) Ping(ctx context.Context) error {
+	if err := s.pool.Ping(ctx); err != nil {
+		return fmt.Errorf("journal: ping: %w", err)
+	}
+
+	return nil
+}

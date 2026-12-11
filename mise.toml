@@ -47,3 +47,7 @@ description = "Build the frontend and the binary bin/agentgateway-portal"
 depends = ["frontend:build"]
 run = "go build -trimpath -o bin/agentgateway-portal ./cmd/agentgateway-portal"
 
+
+[tasks."test:db"]
+description = "Run the Postgres tests (build tag integration) against a throwaway Postgres 19 container agp-db-<pid> with a memory limit on a random port of 127.0.0.1, removed with its volumes afterwards; needs Docker"
+run = "hack/test-db.sh go test -tags integration -count=1 -race ./..."
