@@ -125,5 +125,13 @@ usage = 'arg "[fuzztime]" default="1m" help="time per target, a Go duration"'
 run = 'hack/fuzz.sh "${usage_fuzztime}"'
 
 [tasks."test:kind"]
-description = "Create the kind cluster agp-e2e with a kubeconfig of its own, install agentgateway (CRDs and controller), Postgres, Valkey with the rate limit service, the stub model upstream and test OpenID provider of test/kind and the portal from the chart with its gateway policy, check keys, budget, prices, revocation, journal and FOCUS export through the gateway, and delete the cluster: mise run test:kind -- [--agentgateway-version <1.8.0|1.8.1>] [--keep] [--logs <dir>]; needs Docker; not part of test"
+description = "Create the kind cluster agp-e2e with a kubeconfig of its own, install agentgateway (CRDs and controller), Postgres, Valkey with the rate limit service, the stub model upstream and test OpenID provider of test/kind and the portal from the chart with its gateway policy (the working tree, or with --release the published chart and image of that version, verified with cosign), check keys, budget, prices, revocation, journal and FOCUS export through the gateway, and delete the cluster: mise run test:kind -- [--agentgateway-version <1.8.0|1.8.1>] [--release <version>] [--keep] [--logs <dir>]; needs Docker; not part of test"
 run = "bun run hack/test-kind.ts"
+
+[tasks.demo]
+description = "Bring up the demo on the kind cluster agp-demo (kept, kubeconfig of its own, host ports 31080-31082 on 127.0.0.1): the stack of test:kind, the portal from the working tree or with --release from the published chart and image (verified with cosign), seeded keys and model calls; prints the URLs and how to sign in: mise run demo -- [--release <version>] [--agentgateway-version <1.8.0|1.8.1>]; needs Docker; touches no other cluster"
+run = "bun run hack/demo.ts"
+
+[tasks."demo:down"]
+description = "Delete the kind cluster agp-demo of mise run demo and its kubeconfig file; touches no other cluster"
+run = "bun run hack/demo.ts --down"

@@ -14,6 +14,11 @@ without it.
 ### Added
 
 - The chart's `values.yaml` describes every key; its README lists them in a table from helm-docs.
+- `mise run demo` brings up a demo with seeded keys and model calls on the kind cluster
+  `agp-demo`, from the working tree or with `--release <version>` from a published release;
+  `mise run demo:down` deletes it.
+- `mise run test:kind -- --release <version>` runs the kind test against the published chart and
+  image of a release, verified with cosign first.
 - The README shows screenshots of every screen with invented data, the chart's README one of them;
   `mise run screenshots` renders them again.
 - PostgreSQL 18 is supported besides 19; the journal's tests run against both.
