@@ -20,14 +20,15 @@ As of 2026-12-11, before the first release:
 | 1.8.0 CRDs (`AgentgatewayPolicy`, `AgentgatewayModel`) | 1.37.0 (envtest) | none | none | `mise run test`: key writes and gateway reads against the API server with the CRDs of `internal/gateway/testdata/crds/` | 2026-12-11 |
 | none | none | none | 19.0 | `mise run test:db`: journal, FOCUS view and export against a throwaway container | 2026-12-11 |
 | 1.8.0 | kind, by hand | not recorded | none | the facts in [ADR-001](decisions/ADR-001-keys-as-labelled-secrets-without-a-crd.md): key Secrets reach the gateway within a second, `limitOverride` reads key metadata, `secretSelector` reads the policy's namespace only | 2026-12-11, once |
-| 1.8.0, 1.8.1 (charts and images pinned by digest in `hack/test-kind.ts`) | 1.37.0 (kind 0.33.0, one node) | v1.7.0, standard channel | 19.0 | `mise run test:kind`: keys issued through the API authenticate at the gateway; models, expiry, budget `limitOverride` and revocation hold; the access log reaches the journal with the cost per direction and the FOCUS 1.5 export | 2026-12-11 |
+| 1.8.0, 1.8.1 (charts and images pinned by digest in `hack/test-kind.ts`) | 1.37.0 (kind 0.33.0, one node) | v1.7.0, standard channel | 19.0 | `mise run test:kind`, in CI on pull requests and weekly (`test-kind.yml`): keys issued through the API authenticate at the gateway; models, expiry, budget `limitOverride` and revocation hold; the access log reaches the journal with the cost per direction and the FOCUS 1.5 export | 2026-12-11 |
 
 A version leaves the "Supported" table above only with a release that says so in `CHANGELOG.md`.
 
 ## Updating this page
 
 - A new agentgateway release: put its CRDs into the tests, add its controller and proxy digests to
-  `VERSIONS` in `hack/test-kind.ts`, run them, then add it here.
+  `VERSIONS` in `hack/test-kind.ts` and the version to the matrix of `test-kind.yml`, run both, then
+  add it here.
 - A new Kubernetes minor: move the envtest version in the `go-test` hook of
   `.pre-commit-config.yaml`, in `hack/test-offline.sh` and in the skip message of
   `internal/kubetest` together, then here.
