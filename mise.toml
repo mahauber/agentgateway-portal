@@ -21,6 +21,7 @@ kubectl = "1.37.4"
 node = "26.15.0"
 "npm:license-checker-rseidelsohn" = "5.0.1"
 "npm:markdownlint-cli2" = "0.24.2"
+oxipng = "10.2.1"
 "pipx:codespell" = "2.4.3"
 prek = "0.6.1"
 setup-envtest = "0.25.3"
@@ -78,6 +79,17 @@ run = [
   "npx playwright install --only-shell chromium",
   "npm run build",
   "npm run --silent shoot --",
+]
+
+[tasks.screenshots]
+description = "Render the screenshots of docs/images from the built frontend with the sample data of frontend/e2e/fixtures/showcase.ts, every /api/v1 call answered by route interception, and compress them losslessly with oxipng; installs Playwright's Chromium headless shell when it is missing; not part of test"
+depends = ["frontend:install"]
+dir = "frontend"
+run = [
+  "npx playwright install --only-shell chromium",
+  "npm run build",
+  "node scripts/screenshots.ts ../docs/images",
+  "oxipng --opt max --strip safe --quiet ../docs/images/*.png",
 ]
 
 [tasks."test:e2e-real"]
