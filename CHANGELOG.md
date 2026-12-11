@@ -30,6 +30,12 @@ without it.
   asset `image-digest.txt`) and names `<image>:<version>@<digest>` in `artifacthub.io/images`. To
   run another tag, set `image.digest` to that image's digest or to `""`.
 
+### Fixed
+
+- The key page's card `Tokens in <month>` counted the cache tokens twice, once inside the input
+  tokens and once on their own; it now equals the sum of the spend-by-model rows, and its
+  breakdown names the input without the cache as uncached input.
+
 ## [0.1.0] - 2026-12-11
 
 The first release of the portal. The image is `ghcr.io/mahauber/agentgateway-portal:0.1.0`, the
