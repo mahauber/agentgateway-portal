@@ -87,12 +87,8 @@ func (f *fakeExporter) Preview(_ context.Context, filter focus.Filter, v focus.V
 
 type fakeCounter struct{}
 
-func (fakeCounter) Ignored(r journal.Reason) uint64 {
-	if r == journal.ReasonUnpriced {
-		return 17
-	}
-
-	return 99
+func (fakeCounter) Unpriced() uint64 {
+	return 17
 }
 
 func newMux(j *fakeJournal, e *fakeExporter) *http.ServeMux {

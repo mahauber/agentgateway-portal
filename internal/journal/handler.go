@@ -28,7 +28,7 @@ type Writer interface {
 }
 
 // Ingest receives OTLP/HTTP log export requests in protobuf, as the OpenTelemetry Collector's
-// otlphttp exporter sends them, and writes the priced model calls among their records. Create it
+// otlphttp exporter sends them, and writes the model calls among their records. Create it
 // with NewIngest.
 type Ingest struct {
 	Writer  Writer
@@ -52,7 +52,7 @@ func NewIngest(w Writer, mapping Mapping, metrics *Metrics, log *slog.Logger, li
 	}
 }
 
-// ServeHTTP answers 200 when every priced model call of the request is recorded, 400 for a
+// ServeHTTP answers 200 when every model call of the request is recorded, 400 for a
 // request that cannot be read, 413 for one above the limits, and 503, which the sender retries,
 // when the write failed or the intake is busy with other requests.
 func (h *Ingest) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -73,29 +73,8 @@ func (h *Ingest) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	window := WindowAt(h.Now())
-	entries := []Entry{}
-	ignored := map[Reason]uint64{}
-	unsplit := uint64(0)
-
-	for _, rl := range req.GetResourceLogs() {
-		for _, sl := range rl.GetScopeLogs() {
-			for _, rec := range sl.GetLogRecords() {
-				d := h.Mapping.Decide(rec, rl.GetResource(), window)
-				if d.Reason != "" {
-					ignored[d.Reason]++
-
-					continue
-				}
-
-				entries = append(entries, d.Entry)
-
-				if d.Unsplit {
-					unsplit++
-				}
-			}
-		}
-	}
+	t := h.decide(req, WindowAt(h.Now()))
+	entries, ignored := t.entries, t.ignored
 
 	inserted := 0
 	if len(entries) > 0 {
@@ -111,7 +90,8 @@ func (h *Ingest) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	h.Metrics.accepted.Add(uint64(inserted))
 	h.Metrics.duplicate.Add(uint64(len(entries) - inserted))
-	h.Metrics.unsplit.Add(unsplit)
+	h.Metrics.unsplit.Add(t.unsplit)
+	h.Metrics.unpriced.Add(t.unpriced)
 
 	for reason, n := range ignored {
 		h.Metrics.ignoredOf(reason).Add(n)
@@ -124,6 +104,42 @@ func (h *Ingest) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", protobufType)
 	w.WriteHeader(http.StatusOK)
+}
+
+type tally struct {
+	entries  []Entry
+	ignored  map[Reason]uint64
+	unsplit  uint64
+	unpriced uint64
+}
+
+func (h *Ingest) decide(req *logspb.LogsData, window Window) tally {
+	t := tally{entries: []Entry{}, ignored: map[Reason]uint64{}}
+
+	for _, rl := range req.GetResourceLogs() {
+		for _, sl := range rl.GetScopeLogs() {
+			for _, rec := range sl.GetLogRecords() {
+				d := h.Mapping.Decide(rec, rl.GetResource(), window)
+				if d.Reason != "" {
+					t.ignored[d.Reason]++
+
+					continue
+				}
+
+				t.entries = append(t.entries, d.Entry)
+
+				if d.Unsplit {
+					t.unsplit++
+				}
+
+				if d.Entry.Unpriced {
+					t.unpriced++
+				}
+			}
+		}
+	}
+
+	return t
 }
 
 func (h *Ingest) read(w http.ResponseWriter, r *http.Request) (*logspb.LogsData, int, error) {

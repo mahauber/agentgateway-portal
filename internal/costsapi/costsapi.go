@@ -35,9 +35,9 @@ type Exporter interface {
 	Preview(ctx context.Context, f focus.Filter, v focus.Version, limit int) ([]focus.Row, error)
 }
 
-// Counter reports the records the journal ignored; *journal.Metrics is one.
+// Counter reports the calls without a price the journal received; *journal.Metrics is one.
 type Counter interface {
-	Ignored(reason journal.Reason) uint64
+	Unpriced() uint64
 }
 
 // API holds the handlers of the cost routes.
@@ -126,7 +126,7 @@ func (a *API) summary(w http.ResponseWriter, r *http.Request) {
 
 	out := summaryJSON{
 		From: q.Get("from"), To: q.Get("to"), Currency: a.exporter.Currency(), Cost: s.Cost, Calls: s.Calls,
-		Tokens: s.Tokens, Rows: rows, ByCallerKind: []kindJSON{}, Unpriced: a.counter.Ignored(journal.ReasonUnpriced),
+		Tokens: s.Tokens, Rows: rows, ByCallerKind: []kindJSON{}, Unpriced: a.counter.Unpriced(),
 		JournalStart: s.JournalStart,
 	}
 

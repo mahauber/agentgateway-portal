@@ -202,8 +202,7 @@ func TestMappingDecide(t *testing.T) {
 				CostEUR: "0.25", HTTPStatus: 429, Client: "agent",
 			}, Unsplit: true},
 		},
-		{name: "tool call", rec: replaced(&logspb.LogRecord{ObservedTimeUnixNano: 1}, str("mcp.method.name", "tools/call")), expected: Decision{Reason: ReasonUnpriced}},
-		{name: "model call without price", rec: &logspb.LogRecord{Attributes: without(agentCall().GetAttributes(), "agw.ai.usage.cost.total")}, expected: Decision{Reason: ReasonUnpriced}},
+		{name: "tool call", rec: replaced(&logspb.LogRecord{ObservedTimeUnixNano: 1}, str("mcp.method.name", "tools/call")), expected: Decision{Reason: ReasonNoCost}},
 		{name: "no caller", rec: &logspb.LogRecord{Attributes: without(agentCall().GetAttributes(), "agent_namespace", "jwt.sub")}, expected: Decision{Reason: ReasonNoCaller}},
 		{name: "cost not a decimal", rec: replaced(agentCall(), str("agw.ai.usage.cost.total", "1e-3")), expected: Decision{Reason: ReasonInvalid}},
 		{name: "negative cost", rec: replaced(agentCall(), dbl("agw.ai.usage.cost.total", -1)), expected: Decision{Reason: ReasonInvalid}},
@@ -239,6 +238,50 @@ func TestMappingDecide(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestMappingDecide_unpriced(t *testing.T) {
+	t.Parallel()
+
+	m := DefaultMapping()
+	at := testNow.Add(-time.Minute)
+
+	tests := []struct {
+		name     string
+		rec      *logspb.LogRecord
+		expected Decision
+	}{
+		{
+			name: "virtual key call without price",
+			rec:  unpriced(keyCall(str("user_agent", "OpenAI/Python 1.109.1"))),
+			expected: Decision{Entry: Entry{
+				OccurredAt: at, RequestID: "4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7",
+				CallerKind: usage.VirtualKey, CallerID: "team-a", Model: "spark-base", RealModel: "spark-base",
+				InputTokens: 1834, OutputTokens: 212, CostEUR: "0", HTTPStatus: 200, Client: "openai",
+				Split: Split{Input: "0", Output: "0", CacheRead: "0", CacheWrite: "0"}, Unpriced: true,
+			}},
+		},
+		{name: "refused call without cost", rec: unpriced(replaced(keyCall(), num("http.response.status_code", 403))), expected: Decision{Reason: ReasonNoCost}},
+		{name: "call without cost or status", rec: unpriced(&logspb.LogRecord{ObservedTimeUnixNano: 1, Attributes: without(agentCall().GetAttributes(), "http.response.status_code")}), expected: Decision{Reason: ReasonNoCost}},
+		{name: "call without price or caller", rec: unpriced(&logspb.LogRecord{ObservedTimeUnixNano: 1, Attributes: without(agentCall().GetAttributes(), "agent_namespace", "jwt.sub")}), expected: Decision{Reason: ReasonNoCaller}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := m.Decide(tt.rec, &resourcepb.Resource{}, testWindow)
+			if got != tt.expected {
+				t.Errorf("Decide() = %+v, want %+v", got, tt.expected)
+			}
+		})
+	}
+}
+
+func unpriced(rec *logspb.LogRecord) *logspb.LogRecord {
+	rec.Attributes = without(rec.Attributes, "agw.ai.usage.cost.total")
+
+	return rec
 }
 
 func splitCall(total string, extra ...*commonpb.KeyValue) *logspb.LogRecord {

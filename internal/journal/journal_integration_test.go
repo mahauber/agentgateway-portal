@@ -628,7 +628,10 @@ func TestIngest_endToEnd(t *testing.T) {
 
 	rec := agentCall()
 	rec.ObservedTimeUnixNano = uint64(time.Now().Add(-time.Minute).UnixNano())
-	body := export(t, rec, &logspb.LogRecord{ObservedTimeUnixNano: 1})
+	free := unpriced(keyCall())
+	free.ObservedTimeUnixNano = rec.ObservedTimeUnixNano
+	free.SpanId = []byte{0, 0, 0, 0, 0, 0, 0, 1}
+	body := export(t, rec, &logspb.LogRecord{ObservedTimeUnixNano: 1}, free)
 
 	for range 2 {
 		w := post(h, body, nil)
@@ -637,12 +640,27 @@ func TestIngest_endToEnd(t *testing.T) {
 		}
 	}
 
-	if a, d, i := h.Metrics.accepted.Load(), h.Metrics.duplicate.Load(), h.Metrics.ignoredOf(ReasonUnpriced).Load(); a != 1 || d != 1 || i != 2 {
-		t.Errorf("accepted %d, duplicate %d, unpriced %d; want 1, 1, 2", a, d, i)
+	m := h.Metrics
+	if a, d, i, u := m.accepted.Load(), m.duplicate.Load(), m.ignoredOf(ReasonNoCost).Load(), m.unpriced.Load(); a != 2 || d != 2 || i != 2 || u != 2 {
+		t.Errorf("accepted %d, duplicate %d, no_cost %d, unpriced %d; want 2, 2, 2, 2", a, d, i, u)
 	}
 
 	if cost := scalar[string](t, pool, "SELECT cost_eur::text FROM journal_daily WHERE caller_id = 'it-helpdesk'"); cost != "0.0020460" {
 		t.Errorf("daily cost = %s, want 0.0020460", cost)
+	}
+
+	if row := scalar[string](t, pool, `SELECT concat_ws('|', cost_eur, cost_input_eur, cost_output_eur, cost_cache_read_eur, cost_cache_write_eur, unpriced::text)
+		FROM journal_event WHERE caller_id = 'team-a'`); row != "0|0|0|0|0|true" {
+		t.Errorf("unpriced event = %s, want 0|0|0|0|0|true", row)
+	}
+
+	if row := scalar[string](t, pool, `SELECT concat_ws('|', requests, unpriced_requests, cost_eur, input_tokens)
+		FROM journal_daily WHERE caller_id = 'team-a'`); row != "1|1|0|1834" {
+		t.Errorf("unpriced daily sum = %s, want 1|1|0|1834", row)
+	}
+
+	if n := scalar[int64](t, pool, "SELECT unpriced_requests FROM journal_daily WHERE caller_id = 'it-helpdesk'"); n != 0 {
+		t.Errorf("priced daily sum has %d unpriced requests, want 0", n)
 	}
 
 	if err := j.Ping(t.Context()); err != nil {

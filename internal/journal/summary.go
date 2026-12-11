@@ -12,7 +12,8 @@ import (
 )
 
 const summarySQL = `
-SELECT caller_kind, sum(cost_eur)::text, sum(requests)::bigint, sum(input_tokens + output_tokens)::bigint
+SELECT caller_kind, sum(cost_eur)::text, sum(requests)::bigint, sum(input_tokens + output_tokens)::bigint,
+    sum(unpriced_requests)::bigint
 FROM journal_daily
 WHERE day >= $1::date AND day <= $2::date
 GROUP BY caller_kind
@@ -28,9 +29,11 @@ type KindSummary struct {
 // Summary is what all callers spent in a range of days. Tokens counts input and output tokens as
 // agentgateway logs them; the input tokens include those read from or written to the prompt cache.
 type Summary struct {
-	Cost         money.Units
-	Calls        int64
-	Tokens       int64
+	Cost   money.Units
+	Calls  int64
+	Tokens int64
+	// Unpriced counts the calls among Calls that had no price and are recorded at 0.
+	Unpriced     int64
 	ByCallerKind []KindSummary
 	// JournalStart is the first day with a daily sum, or nil while the journal is empty.
 	JournalStart *time.Time
@@ -53,10 +56,11 @@ func (s *Store) Summary(ctx context.Context, from, to time.Time) (Summary, error
 			k        KindSummary
 			cost     string
 			tokens   int64
+			unpriced int64
 			roundErr error
 		)
 
-		if err := r.Scan(&k.Kind, &cost, &k.Calls, &tokens); err != nil {
+		if err := r.Scan(&k.Kind, &cost, &k.Calls, &tokens, &unpriced); err != nil {
 			return k, err
 		}
 
@@ -64,6 +68,7 @@ func (s *Store) Summary(ctx context.Context, from, to time.Time) (Summary, error
 		total = append(total, cost)
 		sum.Calls += k.Calls
 		sum.Tokens += tokens
+		sum.Unpriced += unpriced
 
 		return k, roundErr
 	})
