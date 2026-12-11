@@ -10,7 +10,8 @@ the merge base of <base> and <head> (default HEAD), in the format of \$GITHUB_OU
 
 - Documentation alone (*.md, also under charts/, docs/, LICENSE, issue templates) sets nothing.
 - frontend/ sets frontend.
-- charts/, hack/validate-chart.sh, hack/crd-schemas.ts and hack/test-kind.ts set chart.
+- charts/ (README.md.gotmpl too, unlike the README.md that helm-docs generates from it),
+  hack/validate-chart.sh, hack/crd-schemas.ts and hack/test-kind.ts set chart.
 - mise.toml, mise.lock, .github/workflows/ci.yml, .github/actions/ and this script set go,
   frontend and chart, and hooks=all.
 - .pre-commit-config.yaml, .codespellrc and .markdownlint-cli2.yaml set hooks=all.

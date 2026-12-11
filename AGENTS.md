@@ -200,11 +200,11 @@ the classes `go`, `frontend` and `chart`:
 | `ci-ok` | always: fails when a job it needs failed or was cancelled, passes when they passed or were skipped | always | always |
 
 Documentation alone (`*.md`, `docs/`) sets no class, so such a pull request runs only the hooks
-for those files and betterleaks. `chart` is set by `charts/` and the scripts of the chart check
-and the kind test; `go` by everything else that is not documentation or `frontend/`. Superseded
-runs on a branch are cancelled, runs on `main` never. A push to `main` checks nothing; the pull
-request's run covers the merged tree because the ruleset `main` requires branches to be up to
-date. The caches are keyed on the Go version and `go.sum`, and on `frontend/package-lock.json`;
+for those files and betterleaks. `chart` is set by `charts/` (the README template
+`README.md.gotmpl` too) and the scripts of the chart check and the kind test; `go` by everything
+else that is not documentation or `frontend/`. Superseded runs on a branch are cancelled, runs on
+`main` never. A push to `main` checks nothing; the pull request's run covers the merged tree
+because the ruleset `main` requires branches to be up to date. The caches are keyed on the Go version and `go.sum`, and on `frontend/package-lock.json`;
 pull requests restore those of `main` and save their own only when the key is missing.
 
 `ci-ok` is the one check the ruleset `main` requires; add a new job to its `needs`. Never run a
