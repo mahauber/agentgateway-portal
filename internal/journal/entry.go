@@ -1,0 +1,372 @@
+package journal
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"math"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
+	logspb "go.opentelemetry.io/proto/otlp/logs/v1"
+	resourcepb "go.opentelemetry.io/proto/otlp/resource/v1"
+	"google.golang.org/protobuf/proto"
+
+	"github.com/mahauber/agentgateway-portal/internal/usage"
+)
+
+const (
+	maxText   = 255
+	minStatus = 100
+	maxStatus = 999
+)
+
+// Reason tells why a log record was not written to the journal.
+type Reason string
+
+// The reasons for ignoring a record.
+const (
+	ReasonUnpriced   Reason = "unpriced"
+	ReasonNoCaller   Reason = "no_caller"
+	ReasonInvalid    Reason = "invalid"
+	ReasonOutOfRange Reason = "out_of_range"
+)
+
+var reasons = [...]Reason{ReasonUnpriced, ReasonNoCaller, ReasonInvalid, ReasonOutOfRange}
+
+// Reasons lists every Reason.
+func Reasons() []Reason {
+	return slices.Clone(reasons[:])
+}
+
+// Entry is one priced model call as the journal records it. It never holds prompt or answer content.
+type Entry struct {
+	OccurredAt   time.Time
+	RequestID    string
+	CallerKind   usage.CallerKind
+	CallerID     string
+	CostCenter   string
+	Model        string
+	RealModel    string
+	InputTokens  int64
+	OutputTokens int64
+	CacheRead    int64
+	CacheWrite   int64
+	CostEUR      string
+	HTTPStatus   int64
+	Client       string
+}
+
+// Decision is the outcome for one log record: an entry, or the reason it is ignored.
+type Decision struct {
+	Entry  Entry
+	Reason Reason
+}
+
+// Window is the time range of records the journal accepts, from Start inclusive to End exclusive.
+type Window struct {
+	Start time.Time
+	End   time.Time
+}
+
+// WindowAt returns the range accepted at now: from the start of the previous month in UTC, whose
+// partition always exists, to one hour after now.
+func WindowAt(now time.Time) Window {
+	now = now.UTC()
+
+	return Window{
+		Start: time.Date(now.Year(), now.Month()-1, 1, 0, 0, 0, 0, time.UTC),
+		End:   now.Add(time.Hour),
+	}
+}
+
+// The client names that are not taken from a User-Agent.
+const (
+	ClientAgent   = "agent"
+	ClientUnknown = "unknown"
+)
+
+const maxClient = 40
+
+var (
+	decimalCost   = regexp.MustCompile(`^[0-9]{1,15}(\.[0-9]{1,30})?$`)
+	errNotPresent = errors.New("not present")
+)
+
+// Decide turns a log record into an entry, or says why it is ignored.
+func (m Mapping) Decide(rec *logspb.LogRecord, res *resourcepb.Resource, window Window) Decision {
+	attrs := make(map[string]*commonpb.AnyValue, len(rec.GetAttributes()))
+	for _, kv := range rec.GetAttributes() {
+		attrs[kv.GetKey()] = kv.GetValue()
+	}
+
+	model, modelErr := text(attrs, m.Model)
+	cost, costErr := costOf(attrs, m.Cost)
+
+	if errors.Is(modelErr, errNotPresent) || errors.Is(costErr, errNotPresent) {
+		return Decision{Reason: ReasonUnpriced}
+	}
+
+	kind, caller, callerErr := m.caller(attrs)
+	if errors.Is(callerErr, errNotPresent) {
+		return Decision{Reason: ReasonNoCaller}
+	}
+
+	e, err := m.entry(rec, res, attrs)
+	if errors.Join(modelErr, costErr, callerErr, err) != nil {
+		return Decision{Reason: ReasonInvalid}
+	}
+
+	e.Model, e.CostEUR, e.CallerKind, e.CallerID = model, cost, kind, caller
+	if e.RealModel == "" {
+		e.RealModel = model
+	}
+
+	e.Client = ClientAgent
+	if kind != usage.Agent {
+		e.Client = ClientName(userAgent(attrs, m.UserAgent))
+	}
+
+	if e.OccurredAt.Before(window.Start) || !e.OccurredAt.Before(window.End) {
+		return Decision{Reason: ReasonOutOfRange}
+	}
+
+	return Decision{Entry: e}
+}
+
+func (m Mapping) entry(rec *logspb.LogRecord, res *resourcepb.Resource, attrs map[string]*commonpb.AnyValue) (Entry, error) {
+	realModel, realErr := optional(text(attrs, m.RealModel))
+	costCenter, ccErr := optional(text(attrs, m.CostCenter))
+	in, inErr := count(attrs, m.InputTokens, math.MaxInt64)
+	out, outErr := count(attrs, m.OutputTokens, math.MaxInt64)
+	cacheRead, readErr := count(attrs, m.CacheRead, math.MaxInt64)
+	cacheWrite, writeErr := count(attrs, m.CacheWrite, math.MaxInt64)
+
+	status, statusErr := count(attrs, m.HTTPStatus, maxStatus)
+	if status != 0 && status < minStatus {
+		statusErr = errors.New("not an http status")
+	}
+
+	at, atErr := occurredAt(rec)
+	id, idErr := requestID(rec, res)
+
+	return Entry{
+		OccurredAt:   at,
+		RequestID:    id,
+		CostCenter:   costCenter,
+		RealModel:    realModel,
+		InputTokens:  in,
+		OutputTokens: out,
+		CacheRead:    cacheRead,
+		CacheWrite:   cacheWrite,
+		HTTPStatus:   status,
+	}, errors.Join(realErr, ccErr, inErr, outErr, readErr, writeErr, statusErr, atErr, idErr)
+}
+
+func (m Mapping) caller(attrs map[string]*commonpb.AnyValue) (usage.CallerKind, string, error) {
+	ns, err := text(attrs, m.AgentNamespace)
+	if !errors.Is(err, errNotPresent) {
+		return usage.Agent, ns, err
+	}
+
+	kind, err := text(attrs, m.CallerKind)
+	if errors.Is(err, errNotPresent) {
+		kind, err = string(usage.Person), nil
+	}
+
+	if err != nil {
+		return "", "", err
+	}
+
+	switch k := usage.CallerKind(kind); k {
+	case usage.Person, usage.Machine:
+		id, err := text(attrs, m.Subject)
+
+		return k, id, err
+	case usage.VirtualKey:
+		id, err := text(attrs, m.VirtualKey)
+
+		return k, id, err
+	case usage.Agent:
+	}
+
+	return "", "", fmt.Errorf("caller kind %q is not person, machine or virtual_key", kind)
+}
+
+func occurredAt(rec *logspb.LogRecord) (time.Time, error) {
+	nanos := rec.GetTimeUnixNano()
+	if nanos == 0 {
+		nanos = rec.GetObservedTimeUnixNano()
+	}
+
+	if nanos == 0 || nanos > math.MaxInt64 {
+		return time.Time{}, errors.New("no time")
+	}
+
+	return time.Unix(0, int64(nanos)).UTC().Truncate(time.Microsecond), nil
+}
+
+func requestID(rec *logspb.LogRecord, res *resourcepb.Resource) (string, error) {
+	trace, span := rec.GetTraceId(), rec.GetSpanId()
+	if len(trace) == 16 && len(span) == 8 && !zero(trace) && !zero(span) {
+		return hex.EncodeToString(trace) + "-" + hex.EncodeToString(span), nil
+	}
+
+	opts := proto.MarshalOptions{Deterministic: true}
+
+	recBytes, err := opts.Marshal(rec)
+	if err != nil {
+		return "", fmt.Errorf("marshal record: %w", err)
+	}
+
+	resBytes, err := opts.Marshal(res)
+	if err != nil {
+		return "", fmt.Errorf("marshal resource: %w", err)
+	}
+
+	sum := sha256.Sum256(append(recBytes, resBytes...))
+
+	return "sha256-" + hex.EncodeToString(sum[:16]), nil
+}
+
+func zero(b []byte) bool {
+	for _, c := range b {
+		if c != 0 {
+			return false
+		}
+	}
+
+	return true
+}
+
+func lookup(attrs map[string]*commonpb.AnyValue, names []string) (*commonpb.AnyValue, bool) {
+	for _, name := range names {
+		if v, ok := attrs[name]; ok && v.GetValue() != nil {
+			return v, true
+		}
+	}
+
+	return nil, false
+}
+
+func optional(s string, err error) (string, error) {
+	if errors.Is(err, errNotPresent) {
+		return "", nil
+	}
+
+	return s, err
+}
+
+func text(attrs map[string]*commonpb.AnyValue, names []string) (string, error) {
+	v, ok := lookup(attrs, names)
+	if !ok {
+		return "", errNotPresent
+	}
+
+	s, isString := v.GetValue().(*commonpb.AnyValue_StringValue)
+
+	switch {
+	case !isString:
+		return "", errors.New("not a string")
+	case s.StringValue == "":
+		return "", errNotPresent
+	case len(s.StringValue) > maxText || strings.ContainsRune(s.StringValue, 0) || !utf8.ValidString(s.StringValue):
+		return "", errors.New("not a short text")
+	}
+
+	return s.StringValue, nil
+}
+
+func count(attrs map[string]*commonpb.AnyValue, names []string, highest int64) (int64, error) {
+	v, ok := lookup(attrs, names)
+	if !ok {
+		return 0, nil
+	}
+
+	var n int64
+
+	switch x := v.GetValue().(type) {
+	case *commonpb.AnyValue_IntValue:
+		n = x.IntValue
+	case *commonpb.AnyValue_StringValue:
+		parsed, err := strconv.ParseInt(x.StringValue, 10, 64)
+		if err != nil {
+			return 0, errors.New("not a whole number")
+		}
+
+		n = parsed
+	default:
+		return 0, errors.New("not a whole number")
+	}
+
+	if n < 0 || n > highest {
+		return 0, errors.New("out of range")
+	}
+
+	return n, nil
+}
+
+func costOf(attrs map[string]*commonpb.AnyValue, names []string) (string, error) {
+	v, ok := lookup(attrs, names)
+	if !ok {
+		return "", errNotPresent
+	}
+
+	var s string
+
+	switch x := v.GetValue().(type) {
+	case *commonpb.AnyValue_StringValue:
+		s = x.StringValue
+	case *commonpb.AnyValue_DoubleValue:
+		s = strconv.FormatFloat(x.DoubleValue, 'f', -1, 64)
+	case *commonpb.AnyValue_IntValue:
+		s = strconv.FormatInt(x.IntValue, 10)
+	}
+
+	if !decimalCost.MatchString(s) {
+		return "", errors.New("not a decimal")
+	}
+
+	return s, nil
+}
+
+// ClientName returns the product token of a User-Agent header: the text before the first "/" or
+// space, lower-cased, without any character but a-z, 0-9, ".", "_" and "-", cut to 40 characters.
+// It returns "unknown" when nothing is left.
+func ClientName(userAgent string) string {
+	token, _, _ := strings.Cut(strings.TrimSpace(userAgent), "/")
+	token, _, _ = strings.Cut(token, " ")
+
+	var b strings.Builder
+
+	for _, r := range strings.ToLower(token) {
+		if b.Len() == maxClient {
+			break
+		}
+
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '.' || r == '_' || r == '-' {
+			b.WriteRune(r)
+		}
+	}
+
+	if b.Len() == 0 {
+		return ClientUnknown
+	}
+
+	return b.String()
+}
+
+func userAgent(attrs map[string]*commonpb.AnyValue, names []string) string {
+	v, ok := lookup(attrs, names)
+	if !ok {
+		return ""
+	}
+
+	return v.GetStringValue()
+}

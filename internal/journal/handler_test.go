@@ -1,0 +1,258 @@
+package journal
+
+import (
+	"bytes"
+	"compress/gzip"
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	logspb "go.opentelemetry.io/proto/otlp/logs/v1"
+	resourcepb "go.opentelemetry.io/proto/otlp/resource/v1"
+	"google.golang.org/protobuf/encoding/protowire"
+	"google.golang.org/protobuf/proto"
+)
+
+type fakeWriter struct {
+	seen    map[string]bool
+	err     error
+	batches [][]Entry
+}
+
+func (f *fakeWriter) Write(_ context.Context, entries []Entry) (int, error) {
+	if f.err != nil {
+		return 0, f.err
+	}
+
+	f.batches = append(f.batches, entries)
+	n := 0
+
+	for _, e := range entries {
+		if !f.seen[e.RequestID] {
+			f.seen[e.RequestID] = true
+			n++
+		}
+	}
+
+	return n, nil
+}
+
+func newIngest(w Writer) *Ingest {
+	return &Ingest{
+		Writer:  w,
+		Mapping: DefaultMapping(),
+		Metrics: NewMetrics(),
+		Log:     slog.New(slog.DiscardHandler),
+		Now:     func() time.Time { return testNow },
+	}
+}
+
+func export(tb testing.TB, records ...*logspb.LogRecord) []byte {
+	tb.Helper()
+
+	body, err := proto.Marshal(&logspb.LogsData{ResourceLogs: []*logspb.ResourceLogs{{
+		Resource:  &resourcepb.Resource{Attributes: nil},
+		ScopeLogs: []*logspb.ScopeLogs{{LogRecords: records}},
+	}}})
+	if err != nil {
+		tb.Fatal(err)
+	}
+
+	return body
+}
+
+func post(h http.Handler, body []byte, headers map[string]string) *httptest.ResponseRecorder {
+	r := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/logs", bytes.NewReader(body))
+	r.Header.Set("Content-Type", protobufType)
+
+	for k, v := range headers {
+		r.Header.Set(k, v)
+	}
+
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+
+	return w
+}
+
+func zipped(tb testing.TB, body []byte) []byte {
+	tb.Helper()
+
+	var b bytes.Buffer
+
+	gz := gzip.NewWriter(&b)
+	if _, err := gz.Write(body); err != nil {
+		tb.Fatal(err)
+	}
+
+	if err := gz.Close(); err != nil {
+		tb.Fatal(err)
+	}
+
+	return b.Bytes()
+}
+
+func statusMessage(t *testing.T, body []byte) (uint64, string) {
+	t.Helper()
+
+	var (
+		code uint64
+		msg  string
+	)
+
+	for len(body) > 0 {
+		num, typ, n := protowire.ConsumeTag(body)
+		if n < 0 {
+			t.Fatalf("response is not a google.rpc.Status: %x", body)
+		}
+
+		body = body[n:]
+
+		switch {
+		case num == 1 && typ == protowire.VarintType:
+			code, n = protowire.ConsumeVarint(body)
+		case num == 2 && typ == protowire.BytesType:
+			msg, n = protowire.ConsumeString(body)
+		default:
+			t.Fatalf("unexpected field %d in google.rpc.Status", num)
+		}
+
+		body = body[n:]
+	}
+
+	return code, msg
+}
+
+func TestIngestServeHTTP(t *testing.T) {
+	t.Parallel()
+
+	tool := &logspb.LogRecord{ObservedTimeUnixNano: 1}
+	invalid := replaced(agentCall(), str("agw.ai.usage.cost.total", "free"))
+	other := agentCall()
+	other.SpanId = []byte{1, 2, 3, 4, 5, 6, 7, 8}
+
+	tests := []struct {
+		name              string
+		body              []byte
+		headers           map[string]string
+		expectedStatus    int
+		expectedCode      uint64
+		expectedAccepted  uint64
+		expectedDuplicate uint64
+	}{
+		{name: "plain", body: export(t, agentCall(), tool, invalid, other), expectedStatus: http.StatusOK, expectedAccepted: 2},
+		{name: "gzip", body: zipped(t, export(t, agentCall(), agentCall())), headers: map[string]string{"Content-Encoding": "gzip"}, expectedStatus: http.StatusOK, expectedAccepted: 1, expectedDuplicate: 1},
+		{name: "only ignored records", body: export(t, tool), expectedStatus: http.StatusOK},
+		{name: "json", body: []byte(`{}`), headers: map[string]string{"Content-Type": "application/json"}, expectedStatus: http.StatusUnsupportedMediaType, expectedCode: codeInvalidArgument},
+		{name: "unknown encoding", body: export(t), headers: map[string]string{"Content-Encoding": "zstd"}, expectedStatus: http.StatusUnsupportedMediaType, expectedCode: codeInvalidArgument},
+		{name: "broken gzip", body: []byte("plain"), headers: map[string]string{"Content-Encoding": "gzip"}, expectedStatus: http.StatusBadRequest, expectedCode: codeInvalidArgument},
+		{name: "not protobuf", body: []byte{0xff, 0xff, 0xff}, expectedStatus: http.StatusBadRequest, expectedCode: codeInvalidArgument},
+		{name: "too large", body: zipped(t, make([]byte, maxDecodedBody+1)), headers: map[string]string{"Content-Encoding": "gzip"}, expectedStatus: http.StatusRequestEntityTooLarge, expectedCode: codeInvalidArgument},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			h := newIngest(&fakeWriter{seen: map[string]bool{}})
+			w := post(h, tt.body, tt.headers)
+
+			if w.Code != tt.expectedStatus {
+				t.Fatalf("status = %d, want %d", w.Code, tt.expectedStatus)
+			}
+
+			if tt.expectedStatus == http.StatusOK && w.Body.Len() != 0 {
+				t.Errorf("body = %x, want an empty ExportLogsServiceResponse", w.Body.Bytes())
+			}
+
+			if tt.expectedCode != 0 {
+				if code, _ := statusMessage(t, w.Body.Bytes()); code != tt.expectedCode {
+					t.Errorf("status code = %d, want %d", code, tt.expectedCode)
+				}
+			}
+
+			if got := h.Metrics.accepted.Load(); got != tt.expectedAccepted {
+				t.Errorf("accepted = %d, want %d", got, tt.expectedAccepted)
+			}
+
+			if got := h.Metrics.duplicate.Load(); got != tt.expectedDuplicate {
+				t.Errorf("duplicate = %d, want %d", got, tt.expectedDuplicate)
+			}
+		})
+	}
+}
+
+func TestIngestServeHTTP_writeFails(t *testing.T) {
+	t.Parallel()
+
+	h := newIngest(&fakeWriter{err: errors.New("connection refused")})
+	w := post(h, export(t, agentCall(), &logspb.LogRecord{ObservedTimeUnixNano: 1}), nil)
+
+	if w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want 503 so that the collector retries", w.Code)
+	}
+
+	code, msg := statusMessage(t, w.Body.Bytes())
+	if code != codeUnavailable || strings.Contains(msg, "refused") {
+		t.Errorf("status = %d %q, want UNAVAILABLE without the database error", code, msg)
+	}
+
+	if h.Metrics.failed.Load() != 1 || h.Metrics.ignoredOf(ReasonUnpriced).Load() != 0 {
+		t.Errorf("failed = %d and unpriced = %d, want 1 and 0 until the retry succeeds",
+			h.Metrics.failed.Load(), h.Metrics.ignoredOf(ReasonUnpriced).Load())
+	}
+}
+
+func TestIngestServeHTTP_countsIgnored(t *testing.T) {
+	t.Parallel()
+
+	h := newIngest(&fakeWriter{seen: map[string]bool{}})
+	old := agentCall()
+	old.ObservedTimeUnixNano = uint64(testNow.AddDate(0, -3, 0).UnixNano())
+	records := []*logspb.LogRecord{
+		{ObservedTimeUnixNano: 1},
+		replaced(agentCall(), str("agw.ai.usage.cost.total", "free")),
+		{Attributes: without(agentCall().GetAttributes(), "agent_namespace", "jwt.sub")},
+		old,
+	}
+
+	if w := post(h, export(t, records...), nil); w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", w.Code)
+	}
+
+	for _, r := range Reasons() {
+		if got := h.Metrics.ignoredOf(r).Load(); got != 1 {
+			t.Errorf("ignored %s = %d, want 1", r, got)
+		}
+	}
+}
+
+func TestIngestServeHTTP_bodyLimit(t *testing.T) {
+	t.Parallel()
+
+	h := newIngest(&fakeWriter{seen: map[string]bool{}})
+	r := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/logs",
+		io.LimitReader(zeroReader{}, maxBody+1))
+	r.Header.Set("Content-Type", protobufType)
+
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+
+	if w.Code != http.StatusRequestEntityTooLarge {
+		t.Errorf("status = %d, want 413", w.Code)
+	}
+}
+
+type zeroReader struct{}
+
+func (zeroReader) Read(p []byte) (int, error) {
+	clear(p)
+
+	return len(p), nil
+}

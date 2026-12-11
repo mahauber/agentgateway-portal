@@ -1,0 +1,281 @@
+package focus
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"iter"
+	"net/http"
+	"regexp"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/mahauber/agentgateway-portal/internal/usage"
+)
+
+// Format is the file format of an export.
+type Format string
+
+// The formats of an export.
+const (
+	CSV     Format = "csv"
+	Parquet Format = "parquet"
+)
+
+// The errors of a filter that the caller can correct.
+var (
+	ErrInvalidRange = errors.New("focus: from and to must be days with from not after to")
+	ErrRangeTooLong = errors.New("focus: the range is longer than allowed")
+	ErrInvalidKind  = errors.New("focus: caller kind must be person, machine, virtual_key or agent")
+	ErrInvalidText  = errors.New("focus: cost centre is not a short text")
+	ErrFormat       = errors.New("focus: format must be csv or parquet")
+)
+
+const (
+	defaultMaxRangeDays = 92
+	defaultName         = "agentgateway"
+	maxText             = 255
+	flushEvery          = 256
+	flushFirst          = 8
+)
+
+var currencyCode = regexp.MustCompile(`^[A-Z]{3}$`)
+
+// Options configures the export. Empty fields take their defaults.
+type Options struct {
+	// Currency is the ISO 4217 code of BillingCurrency, EUR by default.
+	Currency string
+	// BillingAccountID and BillingAccountName fill the columns of that name, agentgateway by
+	// default.
+	BillingAccountID   string
+	BillingAccountName string
+	// ProviderName fills HostProviderName, InvoiceIssuerName and ServiceProviderName,
+	// agentgateway by default.
+	ProviderName string
+	// MaxRangeDays is the longest range of days one export covers, 92 by default.
+	MaxRangeDays int
+}
+
+func (o Options) withDefaults() Options {
+	if o.Currency == "" {
+		o.Currency = "EUR"
+	}
+
+	if o.BillingAccountID == "" {
+		o.BillingAccountID = defaultName
+	}
+
+	if o.BillingAccountName == "" {
+		o.BillingAccountName = defaultName
+	}
+
+	if o.ProviderName == "" {
+		o.ProviderName = defaultName
+	}
+
+	if o.MaxRangeDays == 0 {
+		o.MaxRangeDays = defaultMaxRangeDays
+	}
+
+	return o
+}
+
+func (o Options) check() error {
+	var errs []error
+
+	if !currencyCode.MatchString(o.Currency) {
+		errs = append(errs, fmt.Errorf("currency %q is not an ISO 4217 code", o.Currency))
+	}
+
+	for _, s := range []string{o.BillingAccountID, o.BillingAccountName, o.ProviderName} {
+		if !shortText(s) {
+			errs = append(errs, fmt.Errorf("%q is not a short text", s))
+		}
+	}
+
+	if o.MaxRangeDays < 1 {
+		errs = append(errs, errors.New("the longest range must be at least one day"))
+	}
+
+	if err := errors.Join(errs...); err != nil {
+		return fmt.Errorf("focus: options: %w", err)
+	}
+
+	return nil
+}
+
+// Filter selects the rows of an export: the days from From to To, both included, as dates in UTC,
+// and optionally one caller kind and one cost centre.
+type Filter struct {
+	From       time.Time
+	To         time.Time
+	CallerKind usage.CallerKind
+	CostCenter string
+}
+
+// Exporter streams the view focus_v1_4 as CSV or Parquet.
+type Exporter struct {
+	pool *pgxpool.Pool
+	opts Options
+}
+
+// New returns an exporter that reads from pool with opts, or an error when opts are invalid.
+func New(pool *pgxpool.Pool, opts Options) (*Exporter, error) {
+	opts = opts.withDefaults()
+	if err := opts.check(); err != nil {
+		return nil, err
+	}
+
+	return &Exporter{pool: pool, opts: opts}, nil
+}
+
+// Currency returns the billing currency of the export.
+func (e *Exporter) Currency() string {
+	return e.opts.Currency
+}
+
+// Check returns ErrInvalidRange, ErrRangeTooLong, ErrInvalidKind or ErrInvalidText when f
+// cannot be exported.
+func (e *Exporter) Check(f Filter) error {
+	return f.check(e.opts.MaxRangeDays)
+}
+
+func (f Filter) check(maxDays int) error {
+	from, to := day(f.From), day(f.To)
+
+	switch {
+	case f.From.IsZero() || f.To.IsZero() || to.Before(from):
+		return ErrInvalidRange
+	case maxDays > 0 && int64(to.Sub(from)/(24*time.Hour)) >= int64(maxDays):
+		return fmt.Errorf("%w: at most %d days", ErrRangeTooLong, maxDays)
+	}
+
+	switch f.CallerKind {
+	case "", usage.Agent, usage.Person, usage.Machine, usage.VirtualKey:
+	default:
+		return ErrInvalidKind
+	}
+
+	if f.CostCenter != "" && !shortText(f.CostCenter) {
+		return ErrInvalidText
+	}
+
+	return nil
+}
+
+// Export writes the rows of f in format to the writer that begin returns. It calls begin only
+// once the query has started, so an error returned before that leaves the caller free to answer
+// otherwise; an error after it means the output is cut short. Memory stays bounded by the rows of
+// one Parquet row group.
+func (e *Exporter) Export(ctx context.Context, f Filter, format Format, begin func() io.Writer) error {
+	if err := e.Check(f); err != nil {
+		return err
+	}
+
+	if format != CSV && format != Parquet {
+		return ErrFormat
+	}
+
+	tx, err := e.pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return fmt.Errorf("focus: begin: %w", err)
+	}
+
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+
+	rows, err := e.query(ctx, tx, f)
+	if err != nil {
+		return fmt.Errorf("focus: query: %w", err)
+	}
+	defer rows.Close()
+
+	first, hasFirst, err := peek(rows)
+	if err != nil {
+		return fmt.Errorf("focus: query: %w", err)
+	}
+
+	write := writeCSV
+	if format == Parquet {
+		write = writeParquet
+	}
+
+	if err := write(begin(), stream(rows, first, hasFirst)); err != nil {
+		return fmt.Errorf("focus: write %s: %w", format, err)
+	}
+
+	return nil
+}
+
+func (e *Exporter) query(ctx context.Context, tx pgx.Tx, f Filter) (pgx.Rows, error) {
+	if _, err := tx.Exec(ctx, settingsSQL,
+		e.opts.Currency, e.opts.BillingAccountID, e.opts.BillingAccountName, e.opts.ProviderName,
+	); err != nil {
+		return nil, err
+	}
+
+	return tx.Query(ctx, selectSQL, day(f.From), day(f.To).AddDate(0, 0, 1), string(f.CallerKind), f.CostCenter)
+}
+
+func stream(rows pgx.Rows, first Row, hasFirst bool) iter.Seq2[Row, error] {
+	return func(yield func(Row, error) bool) {
+		if !hasFirst || !yield(first, nil) {
+			return
+		}
+
+		for rows.Next() {
+			r, err := scan(rows)
+			if !yield(r, err) || err != nil {
+				return
+			}
+		}
+
+		if err := rows.Err(); err != nil {
+			yield(Row{}, err)
+		}
+	}
+}
+
+func peek(rows pgx.Rows) (Row, bool, error) {
+	if !rows.Next() {
+		return Row{}, false, rows.Err()
+	}
+
+	r, err := scan(rows)
+
+	return r, err == nil, err
+}
+
+func day(t time.Time) time.Time {
+	y, m, d := t.UTC().Date()
+
+	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+}
+
+func shortText(s string) bool {
+	return s != "" && len(s) <= maxText && !strings.ContainsRune(s, 0) && utf8.ValidString(s)
+}
+
+func flush(w io.Writer) {
+	if f, ok := w.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+// Count returns how many rows an export of f holds. Unlike an export, it takes a range of any length.
+func (e *Exporter) Count(ctx context.Context, f Filter) (int64, error) {
+	if err := f.check(0); err != nil {
+		return 0, err
+	}
+
+	var n int64
+	if err := e.pool.QueryRow(ctx, countSQL, day(f.From), day(f.To).AddDate(0, 0, 1), string(f.CallerKind), f.CostCenter).Scan(&n); err != nil {
+		return 0, fmt.Errorf("focus: count: %w", err)
+	}
+
+	return n, nil
+}

@@ -22,6 +22,10 @@ FOCUS 1.4. One Go binary with an embedded Svelte 5 frontend.
 | `internal/gateway/` | reads the AgentgatewayPolicy status and the AgentgatewayModels on the configured listener (unstructured, no generated types); `testdata/crds/` holds the agentgateway 1.8.0 CRDs for envtest |
 | `internal/keysapi/` | `net/http` handlers of `/api/v1/keys…`, `/audit`, `/audit.csv`, `/models` and `/gateway`; `Register(mux, Deps)` |
 | `internal/kubetest/` | starts envtest for the tests of the packages above |
+| `internal/journal/` | the journal, ported from `sovereign-agentic-platform` (`apps/portal/internal/journal`): OTLP/HTTP intake `Ingest` for `/v1/logs`, the mapping of access log attributes (`DefaultMapping`), `Store` with the write statement, partitions, retention, migrations in `migrations/` and `usage.Source` (`Totals`, `Detail`), and the counters `Metrics` |
+| `internal/focus/` | FOCUS 1.4: the view `focus_v1_4` over `journal_daily` (migration 004 in `migrations/`), and the `Exporter` that streams a range of it as CSV or Parquet; `testdata/` holds the golden view rows and CSV |
+| `internal/costsapi/` | the admin-only routes `GET /api/v1/focus` and `GET /api/v1/costs/summary`; `New(journal, exporter, metrics, log).Register(mux)` |
+| `hack/` | scripts behind mise tasks: `test-db.sh` runs a command against a throwaway Postgres container, `test-focus.sh` writes a sample FOCUS export and `focus-validate.ts` validates it |
 | `frontend/` | Svelte 5 + Vite + TypeScript; `npm run build` writes into `cmd/agentgateway-portal/dist`. `src/lib/api.ts` is the client of every `/api/v1` route with the types of `src/lib/types.ts`, `src/lib/router.svelte.ts` routes `/`, `/keys/:name`, `/audit` and `/costs` with the History API, `src/pages/` holds one component per screen, `src/components/` the dialogs and parts; `e2e/` the Playwright tests, with the API answered by `e2e/fixtures/api.ts` from the data in `e2e/fixtures/data.ts`; `scripts/shoot.ts` takes the screenshots named like the mock's |
 | `docs/` | `design.md` and the ADRs in `decisions/` |
 | `.github/` | Dependabot, CI (`ci.yml`, checks only) and the weekly mise upgrade |
@@ -75,6 +79,17 @@ under `frontend/`. `mise run frontend:shots -- <folder> d-keys d-keys:dark m-key
 screenshots of the real UI under the names of the approved mock (desktop 1440x900 at 1.5, phone
 412x892 at 2) with the same fixtures.
 
+`mise run test:db` is not part of it: it runs the Go tests with the build tag `integration` against a
+throwaway Postgres 19 container `agp-db-<pid>` (`hack/test-db.sh`) with a memory limit, bound to
+`127.0.0.1` and removed with its volumes at the end; it needs Docker.
+A Postgres test without `TEST_DATABASE_URL` skips.
+
+`mise run test:focus` is not part of it either: it writes a sample export (CSV and Parquet) from the
+fixture rows of `internal/focus` through such a container and validates both with the FinOps
+Foundation's `focus-validator` 2.3.0 against FOCUS 1.4, run through `uvx` (`hack/focus-validate.ts`).
+It fails on a failed rule that is not a known failure of that validator version, and on a known
+failure that passes. It needs Docker and access to PyPI and GitHub.
+
 ## Traps
 
 - `//go:embed all:dist` fails to compile without a file in `cmd/agentgateway-portal/dist`. Keep
@@ -115,3 +130,58 @@ screenshots of the real UI under the names of the approved mock (desktop 1440x90
 - The service writes `expires` as given and the gateway compares `request.startTime <
   timestamp(apiKey.expires)`: a key whose expiry date is `2027-03-01` stops working at
   `2027-03-01T00:00:00Z`, not at the end of that day.
+- The Dockerfile copies `go.mod` and `go.sum` before the sources so that `go mod download` is cached;
+  keep both in that `COPY`.
+- The journal reads the caller of a virtual key call from the attribute `virtual_key` when
+  `caller_kind` is `virtual_key`, people and machines from `jwt.sub`, agents from
+  `agent_namespace`. The platform's journal reads every caller but agents from `jwt.sub`, which a
+  key call does not carry; there such a call counts as `no_caller` (read in its code, not tried).
+- `TestMigrations_platformCompatible` pins the SHA-256 of migrations 001 and 002. Never edit them;
+  add a new migration instead.
+- Cache tokens come from `gen_ai.usage.cache_read.input_tokens` and
+  `gen_ai.usage.cache_creation.input_tokens`, which agentgateway 1.8.0 writes into the access log
+  (`crates/agentgateway/src/telemetry/log.rs`). Its `gen_ai.usage.input_tokens` already includes
+  both: the log takes `input_tokens` of `LLMContext`, which `from_llm_info` in `cel/types.rs`
+  sets from `normalized_input_tokens` (read at tag v1.8.0, not tried). The access log carries only
+  the total cost (`agw.ai.usage.cost.total`); the cost per direction is in traces only.
+- Migration 004 (`focus_v1_4`) lives in `internal/focus/migrations` but continues the journal's
+  numbering under the app `journal` in `schema_migration`. Migrate with
+  `journal.Migrate(ctx, pool, focus.Migrations())`; a binary that migrates without it refuses to
+  start on a database at version 4 ("newer than the migrations of this binary").
+- The view reads currency, billing account and provider name from the settings
+  `agentgateway_portal.billing_currency`, `.billing_account_id`, `.billing_account_name` and
+  `.provider_name` (defaults EUR and `agentgateway`); the exporter sets them per transaction with
+  `set_config(…, true)`. A plain `SELECT` on the view in another session shows the defaults.
+- The access log has only the total cost of a call, so the view puts a day's cost on the row of the
+  uncached input tokens and 0 on the output, cache read and cache write rows; `ChargeDescription`
+  says so. Sums of `BilledCost` equal the journal's; the cost per direction does not exist.
+  Uncached input is `input_tokens - cache_read_tokens - cache_write_tokens`, floored at 0.
+- Never derive a period from a `date` with `date_trunc` without casting to `timestamp` first: on a
+  `date` it returns `timestamptz` in the session's time zone. `TestView_settings` runs the view
+  under a session time zone of +14:00.
+- The Parquet export stores costs as `DECIMAL(38, 18)`, rounded half away from zero; the CSV
+  carries the exact `numeric` text. A cost of 10^20 or more fails the Parquet export. CSV text
+  cells that start with `=`, `+`, `-`, `@`, a tab or a carriage return get a leading `'`; decimals
+  and times never do.
+- `unpriced` in `/api/v1/costs/summary` is the counter of this process since it started
+  (`journal.Metrics`), not a stored number: it starts at 0 after every restart, and each replica
+  counts only the records it received.
+- An export that fails after its first byte ends the response with `panic(http.ErrAbortHandler)`,
+  so the client sees a broken download instead of a file that looks complete. An error before
+  that answers 503 as JSON.
+- `focus-validator` 2.3.0 reads `focus_validator/rules/currency_codes.csv` relative to the working
+  folder; `hack/focus-validate.ts` runs it in a temporary folder with that file from the
+  validator's tag. Its known failures, all from the validator's own 1.4 model and none from the
+  data (checked by hand on 2026-12-11): `CAU-CostAndUsage-D-021-M` and `-D-038-M` ask for
+  `PublisherName` and `ProviderName`, which FOCUS 1.4 no longer has (its `dataset.md` lists
+  `HostProviderName` and `ServiceProviderName`); `CAU-AllocatedMethodDetailsObject-O-000-M`,
+  `-O-025-M`, `CAU-CommitmentProgramEligibilityDetailsObject-O-001-M` and
+  `CAU-ContractAppliedObject-O-067-M` check the JSON schema of conditional columns the export does
+  not have; `CAU-ConsumedQuantity-C-006-C` queries `CommitmentDiscountStatus`, which the export does
+  not have, and `-C-005-C`, `-C-003-C` and `-C-000-C` fail as its parents (the console shows
+  `-C-009-C` passing). Update `KNOWN_FAILURES` with a new validator version.
+- The validator's JUnit report writes `<error>` without a name and some `<testcase>` elements
+  self-closed; read it per `<testcase` chunk, not with one regular expression across elements.
+- `TokenDirection`, `TokenCacheAction` and `ModelId` in `SkuPriceDetails` are FOCUS-defined only
+  from FOCUS 1.5; FOCUS 1.4 asks for an `x_` prefix on keys it does not define. The design names
+  them without the prefix, and the validator does not check the keys.

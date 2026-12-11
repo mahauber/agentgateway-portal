@@ -1,0 +1,40 @@
+package journal
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestMetricsServeHTTP(t *testing.T) {
+	t.Parallel()
+
+	m := NewMetrics()
+	m.accepted.Add(3)
+	m.duplicate.Add(1)
+	m.failed.Add(2)
+	m.ignoredOf(ReasonUnpriced).Add(5)
+
+	w := httptest.NewRecorder()
+	m.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/metrics", nil))
+
+	if ct := w.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/plain; version=0.0.4") {
+		t.Errorf("content type = %q, want the Prometheus text format", ct)
+	}
+
+	for _, line := range []string{
+		"# TYPE journal_records_accepted_total counter",
+		"journal_records_accepted_total 3",
+		"journal_records_duplicate_total 1",
+		"journal_records_failed_total 2",
+		`journal_records_ignored_total{reason="unpriced"} 5`,
+		`journal_records_ignored_total{reason="no_caller"} 0`,
+		`journal_records_ignored_total{reason="invalid"} 0`,
+		`journal_records_ignored_total{reason="out_of_range"} 0`,
+	} {
+		if !strings.Contains(w.Body.String(), line+"\n") {
+			t.Errorf("metrics lack %q:\n%s", line, w.Body.String())
+		}
+	}
+}
