@@ -14,6 +14,7 @@ without it.
 ### Added
 
 - The chart's `values.yaml` describes every key; its README lists them in a table from helm-docs.
+- PostgreSQL 18 is supported besides 19; the journal's tests run against both.
 
 ## [0.1.0] - 2026-12-11
 

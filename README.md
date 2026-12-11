@@ -29,7 +29,7 @@ To run the portal:
 
 - agentgateway 1.8 or later in Kubernetes mode, with its CRDs; the supported versions are in
   [docs/supported-versions.md](docs/supported-versions.md).
-- PostgreSQL for the journal and the sessions (tested with 19), and a database the portal may
+- PostgreSQL for the journal and the sessions (tested with 18 and 19), and a database the portal may
   create tables in; it migrates the schema at start.
 - An OpenID Connect provider with a confidential client for the portal.
 - For budgets and per-minute limits: a global rate limit service that the gateway calls.
