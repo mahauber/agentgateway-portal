@@ -1,0 +1,66 @@
+repos:
+  - repo: local
+    hooks:
+      - id: betterleaks
+        name: betterleaks
+        language: system
+        entry: betterleaks git --pre-commit --redact --staged --verbose
+        pass_filenames: false
+      - id: hadolint
+        name: hadolint
+        language: system
+        entry: hadolint
+        files: (^|/)Dockerfile$
+      - id: actionlint
+        name: actionlint
+        language: system
+        entry: actionlint
+        files: ^\.github/workflows/.+\.ya?ml$
+      - id: biome
+        name: biome
+        language: system
+        entry: biome check --no-errors-on-unmatched
+        files: ^(frontend/.+\.(ts|js|json)|biome\.json)$
+        exclude: ^frontend/package-lock\.json$
+      - id: golangci-lint-fmt
+        name: golangci-lint fmt
+        language: system
+        entry: golangci-lint fmt ./...
+        files: (\.go|^\.golangci\.yml)$
+        pass_filenames: false
+      - id: golangci-lint
+        name: golangci-lint run
+        language: system
+        entry: golangci-lint run ./...
+        files: (\.go|^go\.(mod|sum)|^\.golangci\.yml)$
+        pass_filenames: false
+      - id: go-mod-tidy
+        name: go mod tidy
+        language: system
+        entry: go mod tidy -diff
+        files: (\.go|^go\.(mod|sum))$
+        pass_filenames: false
+      - id: go-test
+        name: go test
+        language: system
+        entry: go test -race ./...
+        files: (\.go|^go\.(mod|sum)|^cmd/agentgateway-portal/dist/)
+        pass_filenames: false
+      - id: govulncheck
+        name: govulncheck
+        language: system
+        entry: govulncheck ./...
+        files: (\.go|^go\.(mod|sum))$
+        pass_filenames: false
+      - id: svelte-check
+        name: svelte-check frontend
+        language: system
+        entry: bash -c 'cd frontend && { [ node_modules/.package-lock.json -nt package-lock.json ] || npm ci --no-audit --no-fund; } && npm run --silent check'
+        files: ^frontend/
+        pass_filenames: false
+      - id: vitest
+        name: vitest frontend
+        language: system
+        entry: bash -c 'cd frontend && { [ node_modules/.package-lock.json -nt package-lock.json ] || npm ci --no-audit --no-fund; } && npm run --silent test'
+        files: ^frontend/
+        pass_filenames: false

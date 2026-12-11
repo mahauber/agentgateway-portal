@@ -1,0 +1,10 @@
+*
+!go.mod
+!go.sum
+!cmd/
+!internal/
+!frontend/
+**/*_test.go
+cmd/agentgateway-portal/dist
+frontend/node_modules
+frontend/**/*.test.ts
