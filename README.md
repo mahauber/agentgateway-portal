@@ -225,6 +225,7 @@ curl -H "Authorization: Bearer $TOKEN" -o focus.parquet \
 | `frontend/` | the Svelte 5 frontend and its Playwright tests |
 | `charts/agentgateway-portal/` | the Helm chart |
 | `test/e2e-real/` | the driver of the end-to-end test against the real binary |
+| `test/kind/` | the fixtures and manifests of the end-to-end test on kind |
 | `hack/` | scripts behind the tasks, hooks and workflows |
 | `docs/` | design, gateway configuration, compatibility, supported versions, decisions |
 
@@ -248,6 +249,7 @@ task:
 | `mise run test:focus` | writes sample FOCUS exports and validates them with `focus-validator`; needs Docker |
 | `mise run test:offline` | the Go tests in a container without network; needs Docker |
 | `mise run test:fuzz` | every fuzz target for a fixed time |
+| `mise run test:kind` | the portal, agentgateway 1.8.0 or 1.8.1 and Postgres together on a kind cluster of its own, checked through the gateway; needs Docker |
 
 Every pull request closes an issue. A change to a contract of
 [docs/compatibility.md](docs/compatibility.md) or a new subsystem starts as an RFC (issue form
