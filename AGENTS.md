@@ -224,6 +224,12 @@ package cannot be made private again.
   revision is written, or a client that goes away leaves the revision `pending` and, in a rotation
   with overlap 0, a new generation nobody received. Only when the 30 s run out does it still stay
   `pending`. `TestService_writesOutliveTheRequest` cancels the request after every client call.
+  The `Cleaner`'s `markExpired`, `remove` and each deletion of `trim` do the same with the
+  manager's context; `TestCleaner_Start_interrupted` cancels it after every client call.
+- A rotation that fails after creating the new generation restores the expiry of every older
+  generation it shortened, but only of those whose expiry is still the one it wrote; a generation
+  another write changed in between keeps that change. When the restore itself fails, the revision
+  ends `failed` with both reasons and the shortened expiries stay.
 - The service writes `expires` as given and the gateway compares `request.startTime <
   timestamp(apiKey.expires)`: a key whose expiry date is `2027-03-01` stops working at
   `2027-03-01T00:00:00Z`, not at the end of that day.
