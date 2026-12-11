@@ -1,0 +1,522 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "definitions": {
+    "duration": { "type": "string", "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$" },
+    "euro": { "type": "string", "pattern": "^[0-9]{1,12}(\\.[0-9]{1,5})?$" },
+    "peers": {
+      "type": "array",
+      "description": "NetworkPolicyPeer objects (podSelector, namespaceSelector, ipBlock).",
+      "items": { "type": "object" }
+    },
+    "ports": { "type": "array", "items": { "type": "integer", "minimum": 1, "maximum": 65535 }, "minItems": 1 }
+  },
+  "required": ["publicURL", "database", "oidc", "gateway"],
+  "properties": {
+    "replicaCount": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Pods of the portal. One holds the leader lease and runs the cleanup loop; all serve."
+    },
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The portal's image, pinned by tag and digest.",
+      "properties": {
+        "repository": { "type": "string", "minLength": 1, "description": "Image repository." },
+        "tag": { "type": "string", "description": "Image tag; empty takes the chart's appVersion." },
+        "digest": {
+          "type": "string",
+          "pattern": "^(sha256:[a-f0-9]{64})?$",
+          "description": "Image digest (sha256:…); set it to run exactly that image."
+        },
+        "pullPolicy": {
+          "type": "string",
+          "enum": ["Always", "IfNotPresent", "Never"],
+          "description": "Image pull policy."
+        }
+      }
+    },
+    "imagePullSecrets": { "type": "array", "items": { "type": "object" }, "description": "Pull secrets of the pod." },
+    "publicURL": {
+      "type": "string",
+      "pattern": "^https?://[^/?#]+$",
+      "description": "Origin under which browsers reach the portal (PORTAL_URL), such as https://portal.example.org. Writes must come from it; cookies are Secure when it is https."
+    },
+    "logFormat": { "type": "string", "enum": ["json", "text"], "description": "Log format (LOG_FORMAT)." },
+    "hstsMaxAge": {
+      "anyOf": [{ "const": "" }, { "$ref": "#/definitions/duration" }],
+      "description": "Strict-Transport-Security max-age as a duration, such as 8760h; empty sends none (HSTS_MAX_AGE)."
+    },
+    "sessionMaxAge": {
+      "$ref": "#/definitions/duration",
+      "description": "Longest session; a session also ends with the identity provider's session and is never extended (SESSION_MAX_AGE)."
+    },
+    "database": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["existingSecret"],
+      "description": "Postgres of the journal and the sessions.",
+      "properties": {
+        "existingSecret": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Secret in the release namespace that holds the connection string."
+        },
+        "key": { "type": "string", "minLength": 1, "description": "Key of the connection string in that Secret." }
+      }
+    },
+    "oidc": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["issuer", "clientId", "existingSecret"],
+      "description": "OpenID Connect sign-in (authorization code flow with PKCE) and bearer tokens of tools.",
+      "properties": {
+        "issuer": {
+          "type": "string",
+          "pattern": "^https?://",
+          "description": "Issuer URL of the identity provider (OIDC_ISSUER)."
+        },
+        "clientId": { "type": "string", "minLength": 1, "description": "Client id of the portal (OIDC_CLIENT_ID)." },
+        "existingSecret": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Secret in the release namespace that holds the client secret."
+        },
+        "key": { "type": "string", "minLength": 1, "description": "Key of the client secret in that Secret." },
+        "redirectURL": {
+          "type": "string",
+          "description": "Redirect URL registered at the provider; empty takes publicURL + /auth/callback (OIDC_REDIRECT_URL)."
+        },
+        "scopes": {
+          "type": "array",
+          "items": { "type": "string" },
+          "contains": { "const": "openid" },
+          "description": "Scopes of the sign-in; must contain openid (OIDC_SCOPES)."
+        },
+        "adminClaim": {
+          "type": "string",
+          "pattern": "^[^.]+(\\.[^.]+)*$",
+          "description": "Dotted path into the ID token's claims, or a bearer token's, whose value (a string or a list of strings) must hold adminValue (OIDC_ADMIN_CLAIM)."
+        },
+        "adminValue": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Value of adminClaim that makes an admin (OIDC_ADMIN_VALUE)."
+        },
+        "nameClaim": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Claim shown as the actor in revisions; the subject when missing (OIDC_NAME_CLAIM)."
+        },
+        "bearerAudience": {
+          "type": "string",
+          "description": "Audience a bearer token of a tool must carry for the read-only API, such as the FOCUS export; empty refuses bearer tokens (OIDC_BEARER_AUDIENCE)."
+        }
+      }
+    },
+    "keys": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Virtual keys as labelled Secrets.",
+      "properties": {
+        "namespace": {
+          "type": "string",
+          "description": "Namespace of the key Secrets, revisions and the leader lease; must be the AgentgatewayPolicy's. Empty takes the release namespace (KEYS_NAMESPACE)."
+        },
+        "selector": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Label the policy's secretSelector matches (KEYS_SELECTOR).",
+          "properties": {
+            "key": { "type": "string", "minLength": 1, "description": "Label key." },
+            "value": { "type": "string", "minLength": 1, "description": "Label value." }
+          }
+        },
+        "maxLifetime": {
+          "$ref": "#/definitions/duration",
+          "description": "Latest expiry of a key from now, at least 24h (KEYS_MAX_LIFETIME)."
+        },
+        "defaultMonthlyBudget": {
+          "$ref": "#/definitions/euro",
+          "description": "Monthly budget in euro that the new-key dialog suggests (KEYS_DEFAULT_MONTHLY_BUDGET)."
+        },
+        "maxMonthlyBudget": {
+          "anyOf": [{ "const": "" }, { "$ref": "#/definitions/euro" }],
+          "description": "Highest monthly budget of a key in euro; empty sets no limit (KEYS_MAX_MONTHLY_BUDGET)."
+        },
+        "rotationOverlapDays": {
+          "type": "array",
+          "items": { "type": "integer", "minimum": 0, "maximum": 3650 },
+          "minItems": 1,
+          "description": "Days the old key keeps working after a rotation, offered in the rotate dialog (KEYS_ROTATION_OVERLAP_DAYS)."
+        },
+        "removeAfter": {
+          "$ref": "#/definitions/duration",
+          "description": "How long after its expiry a key generation is deleted (KEYS_REMOVE_AFTER)."
+        },
+        "auditRetentionMonths": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1200,
+          "description": "Months revisions are kept; the newest revision of each name stays (AUDIT_RETENTION_MONTHS)."
+        },
+        "unitsPerEuro": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000000,
+          "description": "Budget units per euro in the key metadata and the rate limit cost expression (BUDGET_UNITS_PER_EURO)."
+        }
+      }
+    },
+    "gateway": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["namespace", "name"],
+      "description": "The Gateway, listener and AgentgatewayPolicy whose keys the portal manages.",
+      "properties": {
+        "policyName": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Name of the AgentgatewayPolicy with apiKeyAuthentication in the keys namespace (GATEWAY_POLICY_NAME)."
+        },
+        "namespace": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Namespace of the Gateway (GATEWAY_NAMESPACE)."
+        },
+        "name": { "type": "string", "minLength": 1, "description": "Name of the Gateway (GATEWAY_NAME)." },
+        "listener": {
+          "type": "string",
+          "description": "Listener (sectionName) of the Gateway; empty means the whole Gateway (GATEWAY_LISTENER)."
+        },
+        "modelNamespace": {
+          "type": "string",
+          "description": "Namespace of the AgentgatewayModels offered to keys; empty lists every namespace (GATEWAY_MODEL_NAMESPACE)."
+        },
+        "baseURL": {
+          "type": "string",
+          "description": "Public OpenAI base URL of the gateway, shown with a new key (GATEWAY_BASE_URL)."
+        }
+      }
+    },
+    "journal": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Retention of the journal.",
+      "properties": {
+        "eventRetentionMonths": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1200,
+          "description": "Months the single calls are kept (JOURNAL_EVENT_RETENTION_MONTHS)."
+        },
+        "dailyRetentionMonths": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1200,
+          "description": "Months the daily sums are kept (JOURNAL_DAILY_RETENTION_MONTHS)."
+        }
+      }
+    },
+    "focus": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Columns and limits of the FOCUS export.",
+      "properties": {
+        "billingCurrency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$",
+          "description": "ISO 4217 code of BillingCurrency (FOCUS_BILLING_CURRENCY)."
+        },
+        "billingAccountId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "BillingAccountId (FOCUS_BILLING_ACCOUNT_ID)."
+        },
+        "billingAccountName": {
+          "type": "string",
+          "minLength": 1,
+          "description": "BillingAccountName (FOCUS_BILLING_ACCOUNT_NAME)."
+        },
+        "providerName": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Provider and invoice issuer names (FOCUS_PROVIDER_NAME)."
+        },
+        "maxRangeDays": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3660,
+          "description": "Longest range of days of one export (FOCUS_MAX_RANGE_DAYS)."
+        }
+      }
+    },
+    "leaderElectionId": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Name of the Lease in the keys namespace (LEADER_ELECTION_ID)."
+    },
+    "serviceAccount": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "ServiceAccount of the pods.",
+      "properties": {
+        "create": { "type": "boolean", "description": "Create the ServiceAccount." },
+        "name": { "type": "string", "description": "Name; empty takes the release's full name." },
+        "annotations": { "type": "object", "description": "Annotations of the ServiceAccount." }
+      }
+    },
+    "service": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Ports and Services: <fullname> for UI and API, <fullname>-otlp for the journal intake, <fullname>-metrics for metrics and probes.",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": ["ClusterIP", "NodePort", "LoadBalancer"],
+          "description": "Type of the UI and API Service; the others are ClusterIP."
+        },
+        "httpPort": { "type": "integer", "minimum": 1, "maximum": 65535, "description": "UI and API port." },
+        "otlpPort": { "type": "integer", "minimum": 1, "maximum": 65535, "description": "OTLP/HTTP port of /v1/logs." },
+        "metricsPort": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "description": "Port of /metrics, /healthz and /readyz."
+        }
+      }
+    },
+    "resources": {
+      "type": "object",
+      "description": "Resources of the container; a CPU request and no CPU limit, a memory request and limit. GOMEMLIMIT follows the memory limit."
+    },
+    "podAnnotations": { "type": "object", "description": "Extra annotations of the pods." },
+    "podLabels": { "type": "object", "description": "Extra labels of the pods." },
+    "nodeSelector": { "type": "object", "description": "Node selector of the pods." },
+    "tolerations": { "type": "array", "description": "Tolerations of the pods." },
+    "affinity": { "type": "object", "description": "Affinity of the pods." },
+    "priorityClassName": { "type": "string", "description": "Priority class of the pods." },
+    "terminationGracePeriodSeconds": {
+      "type": "integer",
+      "minimum": 30,
+      "description": "Grace period; covers the preStop sleep, 20 seconds of draining and the manager's stop."
+    },
+    "preStopSleepSeconds": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Seconds the pod waits in preStop while the endpoints drop it."
+    },
+    "topologySpreadConstraints": {
+      "type": "array",
+      "items": { "type": "object" },
+      "description": "Topology spread constraints; the chart adds the pods' labelSelector to each."
+    },
+    "podDisruptionBudget": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "PodDisruptionBudget, rendered when replicaCount is above 1.",
+      "properties": {
+        "enabled": { "type": "boolean", "description": "Render the PodDisruptionBudget." },
+        "minAvailable": { "type": ["integer", "string"], "description": "Pods that must stay available." }
+      }
+    },
+    "serviceMonitor": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "ServiceMonitor of the Prometheus Operator for the metrics Service.",
+      "properties": {
+        "enabled": { "type": "boolean", "description": "Render the ServiceMonitor." },
+        "interval": { "type": "string", "description": "Scrape interval." },
+        "labels": { "type": "object", "description": "Extra labels, such as the one the Prometheus selects." }
+      }
+    },
+    "networkPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "One NetworkPolicy for the pods with a rule per port.",
+      "properties": {
+        "enabled": { "type": "boolean", "description": "Render the NetworkPolicy." },
+        "ingress": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "http": {
+              "$ref": "#/definitions/peers",
+              "description": "Who reaches the UI and API port, such as the ingress or gateway proxy; empty admits everyone."
+            },
+            "otlp": {
+              "$ref": "#/definitions/peers",
+              "description": "Who reaches the OTLP port: the agentgateway proxy or the collector; empty admits no one."
+            },
+            "metrics": {
+              "$ref": "#/definitions/peers",
+              "description": "Who reaches the metrics port, such as Prometheus; empty admits no one. The kubelet's probes are not affected."
+            }
+          }
+        },
+        "egress": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "dns": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "The cluster DNS on port 53.",
+              "properties": {
+                "namespace": { "type": "string", "minLength": 1, "description": "Namespace of the DNS pods." },
+                "podLabels": { "type": "object", "description": "Labels of the DNS pods." }
+              }
+            },
+            "apiServer": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "The Kubernetes API server. Policies see the addresses behind the kubernetes Service, not the Service address.",
+              "properties": {
+                "cidrs": {
+                  "type": "array",
+                  "items": { "type": "string" },
+                  "description": "Addresses of the API server endpoints; empty allows the ports to any address."
+                },
+                "ports": { "$ref": "#/definitions/ports", "description": "Ports of the API server endpoints." }
+              }
+            },
+            "postgres": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "Postgres.",
+              "properties": {
+                "to": {
+                  "$ref": "#/definitions/peers",
+                  "description": "Peers of Postgres; empty allows the port to any address."
+                },
+                "port": { "type": "integer", "minimum": 1, "maximum": 65535, "description": "Postgres port." }
+              }
+            },
+            "oidc": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "The identity provider: discovery, keys and the token endpoint.",
+              "properties": {
+                "to": {
+                  "$ref": "#/definitions/peers",
+                  "description": "Peers of the identity provider; empty allows the ports to any address."
+                },
+                "ports": { "$ref": "#/definitions/ports", "description": "Ports of the identity provider." }
+              }
+            }
+          }
+        }
+      }
+    },
+    "gatewayPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Optional AgentgatewayPolicies for the listener: one with apiKeyAuthentication, authorization and the global rate limit, one with the OTLP access log to the portal. They own traffic.rateLimit and frontend.accessLog of that listener; see the chart README.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Render the policies; needs gateway.namespace to be the keys namespace."
+        },
+        "apiKeyMode": {
+          "type": "string",
+          "enum": ["Strict", "Optional", "Permissive"],
+          "description": "Mode of apiKeyAuthentication."
+        },
+        "rateLimit": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "The global rate limit service that counts budgets and per-minute limits.",
+          "properties": {
+            "backendRef": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": { "type": "string", "description": "Service of the rate limit service." },
+                "namespace": { "type": "string", "description": "Its namespace; empty is the keys namespace." },
+                "port": { "type": "integer", "minimum": 1, "maximum": 65535, "description": "Its gRPC port." }
+              }
+            },
+            "domain": { "type": "string", "description": "Rate limit domain." },
+            "failureMode": {
+              "type": "string",
+              "enum": ["FailClosed", "FailOpen"],
+              "description": "What happens to calls while the rate limit service cannot be reached."
+            },
+            "budgetDescriptor": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "Descriptor entry name of the monthly budget per key; the portal's gateway check looks for it."
+            },
+            "costExpression": {
+              "type": "string",
+              "minLength": 1,
+              "description": "CEL expression of a call's cost in euro; the chart multiplies it by keys.unitsPerEuro and rounds."
+            },
+            "requestsPerMinute": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "Descriptor for a key's requests_per_minute.",
+              "properties": {
+                "enabled": { "type": "boolean", "description": "Render the descriptor." },
+                "descriptor": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "description": "Descriptor entry name."
+                },
+                "unlimited": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "Limit of a key without requests_per_minute."
+                }
+              }
+            },
+            "tokensPerMinute": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "Descriptor for a key's tokens_per_minute.",
+              "properties": {
+                "enabled": { "type": "boolean", "description": "Render the descriptor." },
+                "descriptor": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "description": "Descriptor entry name."
+                },
+                "unlimited": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "Limit of a key without tokens_per_minute."
+                }
+              }
+            }
+          }
+        },
+        "accessLog": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "The access log export to the portal's OTLP Service.",
+          "properties": {
+            "filter": { "type": "string", "description": "CEL filter of the exported records." },
+            "attributes": {
+              "type": "array",
+              "description": "Attributes added to every record: the caller attributes and the cost per direction that the journal reads (docs/gateway.md).",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["name", "expression"],
+                "properties": {
+                  "name": { "type": "string", "minLength": 1, "maxLength": 256, "description": "Attribute name." },
+                  "expression": { "type": "string", "minLength": 1, "description": "CEL expression." }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

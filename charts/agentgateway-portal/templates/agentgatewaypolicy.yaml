@@ -1,0 +1,98 @@
+{{- if .Values.gatewayPolicy.enabled }}
+{{- $p := .Values.gatewayPolicy }}
+{{- $ns := include "agp.keysNamespace" . }}
+{{- if ne .Values.gateway.namespace $ns }}
+{{- fail "gatewayPolicy: gateway.namespace must be the keys namespace; a policy targets a Gateway of its own namespace and reads keys from it" }}
+{{- end }}
+{{- $target := dict "group" "gateway.networking.k8s.io" "kind" "Gateway" "name" (required "gateway.name is required" .Values.gateway.name) }}
+{{- with .Values.gateway.listener }}{{ $_ := set $target "sectionName" . }}{{ end }}
+{{- $cost := printf "int(math.round(%s * %d.0))" $p.rateLimit.costExpression (int64 .Values.keys.unitsPerEuro) }}
+{{- $sel := .Values.keys.selector }}
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: {{ .Values.gateway.policyName }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "agp.labels" . | nindent 4 }}
+spec:
+  targetRefs:
+    - {{ toYaml $target | nindent 6 | trim }}
+  traffic:
+    apiKeyAuthentication:
+      mode: {{ $p.apiKeyMode }}
+      secretSelector:
+        matchLabels:
+          {{ $sel.key }}: {{ $sel.value | quote }}
+    authorization:
+      action: Allow
+      policy:
+        matchExpressions:
+          - '("*" in apiKey.models || llm.requestModel in apiKey.models) && request.startTime < timestamp(apiKey.expires)'
+    rateLimit:
+      global:
+        backendRef:
+          kind: Service
+          name: {{ required "gatewayPolicy.rateLimit.backendRef.name is required" $p.rateLimit.backendRef.name }}
+          {{- with $p.rateLimit.backendRef.namespace }}
+          namespace: {{ . }}
+          {{- end }}
+          port: {{ $p.rateLimit.backendRef.port }}
+        domain: {{ required "gatewayPolicy.rateLimit.domain is required" $p.rateLimit.domain }}
+        failureMode: {{ $p.rateLimit.failureMode }}
+        descriptors:
+          - entries:
+              - name: {{ $p.rateLimit.budgetDescriptor }}
+                expression: apiKey.name
+            unit: Tokens
+            cost: {{ $cost | squote }}
+            limitOverride: '{"unit": "month", "requestsPerUnit": int(apiKey.monthly_budget_units)}'
+          {{- with $p.rateLimit.requestsPerMinute }}
+          {{- if .enabled }}
+          - entries:
+              - name: {{ .descriptor }}
+                expression: apiKey.name
+            unit: Requests
+            limitOverride: {{ printf "{\"unit\": \"minute\", \"requestsPerUnit\": int(default(apiKey.requests_per_minute, %d))}" (int64 .unlimited) | squote }}
+          {{- end }}
+          {{- end }}
+          {{- with $p.rateLimit.tokensPerMinute }}
+          {{- if .enabled }}
+          - entries:
+              - name: {{ .descriptor }}
+                expression: apiKey.name
+            unit: Tokens
+            limitOverride: {{ printf "{\"unit\": \"minute\", \"requestsPerUnit\": int(default(apiKey.tokens_per_minute, %d))}" (int64 .unlimited) | squote }}
+          {{- end }}
+          {{- end }}
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: {{ printf "%s-access-log" .Values.gateway.policyName | trunc 63 | trimSuffix "-" }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "agp.labels" . | nindent 4 }}
+spec:
+  targetRefs:
+    - {{ toYaml $target | nindent 6 | trim }}
+  frontend:
+    accessLog:
+      attributes:
+        add:
+          {{- range $p.accessLog.attributes }}
+          - name: {{ .name | quote }}
+            expression: {{ .expression | squote }}
+          {{- end }}
+      otlp:
+        backendRef:
+          kind: Service
+          name: {{ include "agp.fullname" . }}-otlp
+          namespace: {{ .Release.Namespace }}
+          port: {{ .Values.service.otlpPort }}
+        protocol: HTTP
+        path: /v1/logs
+        {{- with $p.accessLog.filter }}
+        filter: {{ . | squote }}
+        {{- end }}
+{{- end }}

@@ -1,0 +1,181 @@
+replicaCount: 2
+
+image:
+  repository: ghcr.io/mahauber/agentgateway-portal
+  tag: ""
+  digest: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+publicURL: ""
+
+logFormat: json
+
+hstsMaxAge: ""
+
+sessionMaxAge: 10h
+
+database:
+  existingSecret: ""
+  key: url
+
+oidc:
+  issuer: ""
+  clientId: ""
+  existingSecret: ""
+  key: client-secret
+  redirectURL: ""
+  scopes:
+    - openid
+    - profile
+    - email
+  adminClaim: realm_access.roles
+  adminValue: platform-admin
+  nameClaim: preferred_username
+  bearerAudience: ""
+
+keys:
+  namespace: ""
+  selector:
+    key: agentgateway-portal.dev/key
+    value: "true"
+  maxLifetime: 8760h
+  defaultMonthlyBudget: "500"
+  maxMonthlyBudget: ""
+  rotationOverlapDays: [0, 1, 7, 14]
+  removeAfter: 720h
+  auditRetentionMonths: 13
+  unitsPerEuro: 100000
+
+gateway:
+  policyName: agentgateway-portal-keys
+  namespace: ""
+  name: ""
+  listener: ""
+  modelNamespace: ""
+  baseURL: ""
+
+journal:
+  eventRetentionMonths: 13
+  dailyRetentionMonths: 13
+
+focus:
+  billingCurrency: EUR
+  billingAccountId: agentgateway
+  billingAccountName: agentgateway
+  providerName: agentgateway
+  maxRangeDays: 92
+
+leaderElectionId: agentgateway-portal
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+service:
+  type: ClusterIP
+  httpPort: 8080
+  otlpPort: 4318
+  metricsPort: 9090
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    memory: 512Mi
+
+podAnnotations: {}
+podLabels: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}
+priorityClassName: ""
+terminationGracePeriodSeconds: 40
+preStopSleepSeconds: 5
+
+topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: topology.kubernetes.io/zone
+    whenUnsatisfiable: ScheduleAnyway
+  - maxSkew: 1
+    topologyKey: kubernetes.io/hostname
+    whenUnsatisfiable: ScheduleAnyway
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+serviceMonitor:
+  enabled: false
+  interval: 30s
+  labels: {}
+
+networkPolicy:
+  enabled: true
+  ingress:
+    http: []
+    otlp: []
+    metrics: []
+  egress:
+    dns:
+      namespace: kube-system
+      podLabels:
+        k8s-app: kube-dns
+    apiServer:
+      cidrs: []
+      ports: [443, 6443]
+    postgres:
+      to: []
+      port: 5432
+    oidc:
+      to: []
+      ports: [443]
+
+gatewayPolicy:
+  enabled: false
+  apiKeyMode: Strict
+  rateLimit:
+    backendRef:
+      name: ""
+      namespace: ""
+      port: 8081
+    domain: ""
+    failureMode: FailClosed
+    budgetDescriptor: virtual_key
+    costExpression: llm.cost.total
+    requestsPerMinute:
+      enabled: false
+      descriptor: virtual_key_requests
+      unlimited: 1000000000
+    tokensPerMinute:
+      enabled: false
+      descriptor: virtual_key_tokens
+      unlimited: 1000000000000
+  accessLog:
+    filter: has(llm.requestModel)
+    attributes:
+      - name: caller_kind
+        expression: 'default(apiKey.name, "") != "" ? "virtual_key" : "person"'
+      - name: virtual_key
+        expression: apiKey.name
+      - name: cost_center
+        expression: apiKey.cost_center
+      - name: user_agent
+        expression: request.headers["user-agent"]
+      - name: agw.ai.usage.cost.output
+        expression: llm.cost.output
+      - name: agw.ai.usage.cost.reasoning
+        expression: llm.cost.reasoning
+      - name: agw.ai.usage.cost.output_audio
+        expression: llm.cost.outputAudio
+      - name: agw.ai.usage.cost.cache_read
+        expression: llm.cost.cacheRead
+      - name: agw.ai.usage.cost.cache_write
+        expression: llm.cost.cacheWrite
+      - name: agw.ai.usage.cost.cache_write_details.1h
+        expression: '"1h" in llm.cost.cacheWriteDetails ? llm.cost.cacheWriteDetails["1h"] : 0.0'
+      - name: agw.ai.usage.cost.cache_write_details.12h
+        expression: '"12h" in llm.cost.cacheWriteDetails ? llm.cost.cacheWriteDetails["12h"] : 0.0'

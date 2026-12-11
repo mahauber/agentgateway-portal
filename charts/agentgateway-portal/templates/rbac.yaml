@@ -1,0 +1,59 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "agp.fullname" . }}
+  namespace: {{ include "agp.keysNamespace" . }}
+  labels:
+    {{- include "agp.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [secrets, configmaps]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: ["", events.k8s.io]
+    resources: [events]
+    verbs: [create, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "agp.fullname" . }}
+  namespace: {{ include "agp.keysNamespace" . }}
+  labels:
+    {{- include "agp.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "agp.fullname" . }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "agp.serviceAccountName" . }}
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ printf "%s-%s" .Release.Namespace (include "agp.fullname" .) | trunc 63 | trimSuffix "-" }}
+  labels:
+    {{- include "agp.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [agentgateway.dev]
+    resources: [agentgatewaymodels, agentgatewaypolicies]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ printf "%s-%s" .Release.Namespace (include "agp.fullname" .) | trunc 63 | trimSuffix "-" }}
+  labels:
+    {{- include "agp.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ printf "%s-%s" .Release.Namespace (include "agp.fullname" .) | trunc 63 | trimSuffix "-" }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "agp.serviceAccountName" . }}
+    namespace: {{ .Release.Namespace }}
