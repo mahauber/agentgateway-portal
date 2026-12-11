@@ -267,6 +267,8 @@ package cannot be made private again.
 - A commit runs the frontend hooks with the unstaged changes stashed. When `package.json` and
   `package-lock.json` are changed but not staged, their `npm ci` installs the committed lockfile;
   run `npm ci` in `frontend/` again afterwards.
+- `frontend/.npmrc` sets `ignore-scripts=true`, also for the image build: npm runs no install scripts
+  of dependencies. A dependency that needs one does not work; ask the owner before allowing it.
 - actionlint runs shellcheck from the `PATH`. On a machine where mise has a shellcheck shim but no
   version for this folder, actionlint stops with a fatal error; `shellcheck` is pinned in
   `mise.toml` for that reason.
