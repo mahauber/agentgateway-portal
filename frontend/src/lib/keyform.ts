@@ -21,7 +21,7 @@ export function emptyForm(now: Date, limits: KeyLimits): KeyForm {
     name: "",
     purpose: "",
     costCenter: "",
-    budget: "",
+    budget: limits.default_monthly_budget,
     expires: defaultExpiry(now, limits),
     models: [],
     rpm: "",

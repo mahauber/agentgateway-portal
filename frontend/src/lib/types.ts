@@ -21,15 +21,19 @@ export interface Key {
   tokens_per_minute?: number | null;
   expires?: string | null;
   generations: Generation[];
-  spend_month: string;
-  used_percent?: number | null;
+  spend_month: string | null;
+  used_percent: number | null;
   last_call?: string | null;
   managed: boolean;
   purpose?: string | null;
+  issued?: string | null;
+  created_by?: string | null;
+  resource_version: string;
 }
 
 export interface KeyLimits {
-  max_monthly_budget?: string | null;
+  max_monthly_budget: string | null;
+  default_monthly_budget: string;
   max_lifetime_days: number;
   remove_after_days: number;
   rotation_overlaps: number[];
@@ -58,6 +62,7 @@ export interface Usage {
   cache_write: number;
   by_model: ModelUsage[];
   last_client?: string | null;
+  last_call?: string | null;
 }
 
 export type RevisionAction =
@@ -102,7 +107,7 @@ export interface Revision {
 
 export interface KeyDetail {
   key: Key;
-  usage: Usage;
+  usage: Usage | null;
   revisions: Revision[];
 }
 
@@ -132,13 +137,45 @@ export interface Issued {
   secret: string;
 }
 
+export interface Updated {
+  key: Key;
+}
+
+export interface Revoked {
+  name: string;
+  revoked: boolean;
+}
+
 export interface Model {
   name: string;
+  resource: string;
+  virtual: boolean;
+  accepted: boolean;
+}
+
+export interface Condition {
+  type: string;
+  status: string;
+  reason: string;
+  message: string;
+  last_transition_time: string;
+}
+
+export interface Ancestor {
+  kind: string;
+  namespace: string;
+  name: string;
+  section_name?: string;
+  controller: string;
+  conditions: Condition[];
 }
 
 export interface Gateway {
   policy: string;
+  found: boolean;
   accepted: boolean;
+  attached: boolean;
+  selector_matches: boolean;
   message?: string | null;
   gateway: string;
   listener: string;
@@ -147,6 +184,7 @@ export interface Gateway {
   budget_descriptor?: string | null;
   checked_at: string;
   base_url?: string | null;
+  ancestors: Ancestor[];
 }
 
 export type CallerKind = "person" | "agent" | "virtual_key" | "machine";

@@ -111,7 +111,7 @@ test("an edit sends only the changes with If-Match", async ({ page, api }) => {
   expect(write.headers["if-match"]).toBe('"demo-1"');
   expect(write.body).toEqual({
     monthly_budget: "2.00",
-    models: ["low", "medium", "high"],
+    models: ["high", "low", "medium"],
     limits: { requests_per_minute: 30, tokens_per_minute: null },
     reason: "More demos in December",
   });

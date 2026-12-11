@@ -1,10 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { defaultExpiry, expiryHint, formOf, type KeyForm, toNewKey, toPatch, validate } from "./keyform";
+import {
+  budgetHint,
+  defaultExpiry,
+  emptyForm,
+  expiryHint,
+  formOf,
+  type KeyForm,
+  toNewKey,
+  toPatch,
+  validate,
+} from "./keyform";
 import type { Key, KeyLimits } from "./types";
 
 const NOW = new Date("2026-12-11T14:10:00Z");
 const LIMITS: KeyLimits = {
   max_monthly_budget: "50.00",
+  default_monthly_budget: "20.00",
   max_lifetime_days: 365,
   remove_after_days: 30,
   rotation_overlaps: [0, 1, 7, 14],
@@ -31,8 +42,10 @@ const KEY: Key = {
   expires: "2027-11-11T00:00:00Z",
   generations: [],
   spend_month: "0",
+  used_percent: 0,
   managed: true,
   purpose: "Demo",
+  resource_version: "41",
 };
 
 describe("expiry", () => {
@@ -41,6 +54,18 @@ describe("expiry", () => {
     expect(defaultExpiry(NOW, { ...LIMITS, max_lifetime_days: 30 })).toBe("2027-01-10");
     expect(expiryHint(NOW, LIMITS)).toBe("At most one year: 11 Dec 2027");
     expect(expiryHint(NOW, { ...LIMITS, max_lifetime_days: 90 })).toBe("At most 90 days: 11 Mar 2027");
+  });
+});
+
+describe("budget", () => {
+  it("suggests the default budget and names the limit only when there is one", () => {
+    expect(emptyForm(NOW, LIMITS).budget).toBe("20.00");
+    expect(budgetHint(LIMITS)).toBe("At most €50.00 per key");
+    expect(budgetHint({ ...LIMITS, max_monthly_budget: null })).toBe("");
+  });
+
+  it("accepts any budget without a limit", () => {
+    expect(validate({ ...FORM, budget: "100000" }, NOW, { ...LIMITS, max_monthly_budget: null }, true)).toEqual({});
   });
 });
 

@@ -1,6 +1,19 @@
 import { completeLines, type FocusQuery, focusPath, parseCsv } from "./focus";
 import { type Params, withQuery } from "./links";
-import type { CostSummary, Gateway, Issued, KeyDetail, KeyList, KeyPatch, Me, Model, NewKey, Revision } from "./types";
+import type {
+  CostSummary,
+  Gateway,
+  Issued,
+  KeyDetail,
+  KeyList,
+  KeyPatch,
+  Me,
+  Model,
+  NewKey,
+  Revision,
+  Revoked,
+  Updated,
+} from "./types";
 
 const BASE = "/api/v1";
 export const LOGIN_PATH = "/auth/login";
@@ -74,11 +87,11 @@ export const api = {
   },
   createKey: (input: NewKey) => call<Issued>("POST", "/keys", input),
   updateKey: (name: string, etag: string, patch: KeyPatch) =>
-    call<unknown>("PATCH", keyUrl(name), patch, { "If-Match": etag }),
+    call<Updated>("PATCH", keyUrl(name), patch, { "If-Match": etag }),
   rotateKey: (name: string, overlapDays: number, reason: string) =>
     call<Issued>("POST", `${keyUrl(name)}/rotate`, { overlap_days: overlapDays, reason }),
   revokeKey: (name: string, reason: string, confirmName: string) =>
-    call<unknown>("POST", `${keyUrl(name)}/revoke`, { reason, confirm_name: confirmName }),
+    call<Revoked>("POST", `${keyUrl(name)}/revoke`, { reason, confirm_name: confirmName }),
   audit: (filter: AuditFilter) => call<Revision[]>("GET", withQuery("/audit", filter)),
   auditCsvUrl: (filter: AuditFilter) => withQuery(`${BASE}/audit.csv`, filter),
   models: () => call<Model[]>("GET", "/models"),
