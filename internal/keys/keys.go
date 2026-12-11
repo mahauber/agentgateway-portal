@@ -67,8 +67,8 @@ func (e *ValidationError) Error() string {
 	return fmt.Sprintf("keys: invalid request: %v", e.Problems)
 }
 
-// Options configures the service. Zero fields take their defaults, except Namespace and
-// MaxMonthlyBudget, which must be set.
+// Options configures the service. Zero fields take their defaults, except Namespace, which must
+// be set. A MaxMonthlyBudget of zero sets no upper limit on a key's monthly budget.
 type Options struct {
 	Namespace            string
 	SelectorKey          string
@@ -125,11 +125,7 @@ func (o Options) validate() error {
 		errs = append(errs, errors.New("selector value is required"))
 	}
 
-	if o.MaxMonthlyBudget <= 0 {
-		errs = append(errs, errors.New("max monthly budget must be positive"))
-	}
-
-	if o.MaxLifetime < 0 || o.RemoveAfter < 0 || o.AuditRetentionMonths < 0 || o.UnitsPerEuro < 0 || o.CleanupInterval < 0 {
+	if o.MaxMonthlyBudget < 0 || o.MaxLifetime < 0 || o.RemoveAfter < 0 || o.AuditRetentionMonths < 0 || o.UnitsPerEuro < 0 || o.CleanupInterval < 0 {
 		errs = append(errs, errors.New("limits must not be negative"))
 	}
 

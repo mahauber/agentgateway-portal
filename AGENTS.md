@@ -16,7 +16,14 @@ FOCUS 1.5 or 1.4. One Go binary with an embedded Svelte 5 frontend.
 
 | Folder | Content |
 |---|---|
-| `cmd/agentgateway-portal/` | `main.go`: reads the config, wires the packages and serves; `dist/` holds the built frontend, embedded with `//go:embed all:dist` |
+| `cmd/agentgateway-portal/` | `main.go`: reads the config, opens and migrates Postgres, discovers the OIDC provider, starts the controller-runtime manager (cache restricted to the keys namespace, leader election by a Lease there, `keys.Cleaner` and the journal maintenance as leader-only runnables) and serves the three listeners until SIGTERM; `dist/` holds the built frontend, embedded with `//go:embed all:dist` |
+| `internal/config/` | every setting from the environment, secrets from the files `DATABASE_URL_FILE` and `OIDC_CLIENT_SECRET_FILE` name; `Load` reports every problem at once |
+| `internal/auth/` | OIDC sign-in (code flow with PKCE, `/auth/login`, `/auth/callback`, `POST /auth/logout` with `id_token_hint`), sessions in the table `auth_session` under the SHA-256 of an opaque cookie (migrations in `migrations/`, app `auth` in `schema_migration`), bearer JWTs of tools, and the middleware that puts the `identity.Actor` into the context |
+| `internal/oidctest/` | an OpenID provider for tests (users admin1, admin2, employee1; a chooser page without `login_hint`); never imported by the binary |
+| `internal/redact/` | the `slog` `ReplaceAttr` that masks key values (`vk-` + 43 base64url characters) anywhere and the values of `Authorization`, `Cookie` and `Set-Cookie` |
+| `internal/server/` | the handler of `:8080` (middleware, `/api/v1/me`, the SPA), of `:4318` (`/v1/logs`) and of `:9090` (`/metrics`, `/healthz`, `/readyz`), the HTTP metrics and `Serve` with graceful shutdown |
+| `test/e2e-real/` | the driver of `mise run test:e2e-real`: envtest, the test provider, the binary, the seeded journal and Playwright; not in the image |
+| `charts/agentgateway-portal/` | the Helm chart; `ci/*-values.yaml` are the values the chart check renders; `README.md` describes the optional AgentgatewayPolicies and what they own |
 | `internal/` | the packages of the binary, one per component of the design; `identity` (the signed-in actor), `money` (euro as units of €0.00001) and `usage` (what the journal reports per caller) are shared by the others |
 | `internal/keys/` | virtual keys as labelled Secrets `vk-<name>-<generation>` and their revision ConfigMaps `vk-<name>.v<N>` (ADR-001): validation, create, edit, rotate, revoke, status, and the leader-elected `Cleaner` that marks expiry, removes long-expired generations and trims revisions |
 | `internal/gateway/` | reads the AgentgatewayPolicy status and the AgentgatewayModels on the configured listener (unstructured, no generated types); `testdata/crds/` holds the agentgateway 1.8.0 CRDs for envtest |
@@ -25,8 +32,8 @@ FOCUS 1.5 or 1.4. One Go binary with an embedded Svelte 5 frontend.
 | `internal/journal/` | the journal, ported from the platform this portal was extracted from: OTLP/HTTP intake `Ingest` for `/v1/logs`, the mapping of access log attributes (`DefaultMapping`), `Store` with the write statement, partitions, retention, migrations in `migrations/` and `usage.Source` (`Totals`, `Detail`), and the counters `Metrics` |
 | `internal/focus/` | FOCUS 1.4 and 1.5: the views `focus_v1_4` and `focus_v1_5` on `focus_token_charge` over `journal_daily` (migrations 004, 006 and 007 in `migrations/`), and the `Exporter` that streams a range of either as CSV or Parquet; `testdata/` holds the golden view rows and CSV of each version |
 | `internal/costsapi/` | the admin-only routes `GET /api/v1/focus` (`version` 1.4 or 1.5, default 1.5) and `GET /api/v1/costs/summary`; `New(journal, exporter, metrics, log).Register(mux)` |
-| `hack/` | scripts behind mise tasks, hooks and workflows: `test-db.sh` runs a command against a throwaway Postgres container, `test-focus.sh` writes sample FOCUS exports of both versions and `focus-validate.ts` validates them, `test-offline.sh` runs the Go tests in a container without network, `fuzz.sh` runs every fuzz target, `licenses.sh` holds the licence allowlist and its exceptions, `ci-changes.sh` tells CI whether Go or frontend files changed, `security-diff.ts` compares the weekly scan with the previous one, `release-notes.sh` checks a version and prints its section of `CHANGELOG.md` |
-| `frontend/` | Svelte 5 + Vite + TypeScript; `npm run build` writes into `cmd/agentgateway-portal/dist`. `src/lib/api.ts` is the client of every `/api/v1` route with the types of `src/lib/types.ts`, `src/lib/router.svelte.ts` routes `/`, `/keys/:name`, `/audit` and `/costs` with the History API, `src/pages/` holds one component per screen, `src/components/` the dialogs and parts; `e2e/` the Playwright tests, with the API answered by `e2e/fixtures/api.ts` from the data in `e2e/fixtures/data.ts`; `scripts/shoot.ts` takes the screenshots named like the mock's |
+| `hack/` | scripts behind mise tasks, hooks and workflows: `test-db.sh` runs a command against a throwaway Postgres container, `test-focus.sh` writes sample FOCUS exports of both versions and `focus-validate.ts` validates them, `test-offline.sh` runs the Go tests in a container without network, `fuzz.sh` runs every fuzz target, `licenses.sh` holds the licence allowlist and its exceptions, `ci-changes.sh` tells CI whether Go or frontend files changed, `security-diff.ts` compares the weekly scan with the previous one, `release-notes.sh` checks a version and prints its section of `CHANGELOG.md`, `test-e2e-real.sh` runs `test/e2e-real`, `validate-chart.sh` lints and validates the chart with the schemas `crd-schemas.ts` builds from `internal/gateway/testdata/crds` |
+| `frontend/` | Svelte 5 + Vite + TypeScript; `npm run build` writes into `cmd/agentgateway-portal/dist`. `src/lib/api.ts` is the client of every `/api/v1` route with the types of `src/lib/types.ts`, `src/lib/router.svelte.ts` routes `/`, `/keys/:name`, `/audit` and `/costs` with the History API, `src/pages/` holds one component per screen, `src/components/` the dialogs and parts; `e2e/` the Playwright tests, with the API answered by `e2e/fixtures/api.ts` from the data in `e2e/fixtures/data.ts`; `e2e-real/` the Playwright tests against the real binary (`playwright.real.config.ts`); `scripts/shoot.ts` takes the screenshots named like the mock's |
 | `docs/` | `design.md`, `gateway.md` (the access log attributes the gateway exports for the journal, with their CEL expressions), the ADRs in `decisions/`, `compatibility.md` (what stays stable, semver rules) and `supported-versions.md` (agentgateway, Kubernetes, Gateway API, PostgreSQL and what tests them) |
 | `.github/` | Dependabot, the workflows `ci.yml`, `fuzz.yml`, `security-scan-weekly.yml`, `scorecard.yml`, `release.yml` and `mise-upgrade.yml`, the pull request template and the issue forms; no CODEOWNERS |
 
@@ -81,7 +88,9 @@ It runs the prek hooks: betterleaks, codespell (`.codespellrc`), markdownlint-cl
 binary's Go dependencies on linux/amd64, `license-checker-rseidelsohn` for every package in
 `frontend/node_modules`), hadolint, actionlint (with shellcheck), biome for the frontend's
 TypeScript and JSON, `golangci-lint fmt` and `golangci-lint run`, `go mod tidy -diff`,
-`go test -race ./...`, `govulncheck ./...`, and `svelte-check` and `vitest` for `frontend/`. The
+`go test -race ./...`, `govulncheck ./...`, `svelte-check` and `vitest` for `frontend/`, and
+`hack/validate-chart.sh` for the chart (`helm lint --strict` and `kubeconform -strict` per
+`ci/*-values.yaml`; kubeconform fetches the Kubernetes schemas, so it needs network access). The
 frontend hooks and the npm licence check run `npm ci` when `node_modules` is older than
 `package-lock.json`.
 
@@ -102,6 +111,14 @@ answered by route interception from the fixtures; no backend, no cluster. Run it
 under `frontend/`. `mise run frontend:shots -- <folder> d-keys d-keys:dark m-keys …` takes the
 screenshots of the real UI under the names of the approved mock (desktop 1440x900 at 1.5, phone
 412x892 at 2) with the same fixtures.
+
+`mise run test:e2e-real` is not part of it: it builds the binary and runs `frontend/e2e-real`
+against it (`hack/test-e2e-real.sh`, `test/e2e-real`): envtest with the agentgateway CRDs, a
+Postgres container through `hack/test-db.sh`, the provider of `internal/oidctest` and the binary,
+each on a free port of `127.0.0.1`. The driver seeds a policy, three models and, over the real OTLP
+port, four journal records (three in the previous month, one of the key `e2e-alpha` now), passes
+the bearer tokens of admin1 and employee1 to the tests, and removes everything at the end; the
+portal's log is printed when a test fails. It needs Docker.
 
 `mise run test:db` is not part of it: it runs the Go tests with the build tag `integration` against a
 throwaway Postgres 19 container `agp-db-<pid>` (`hack/test-db.sh`) with a memory limit, bound to
@@ -319,3 +336,29 @@ package cannot be made private again.
   `GITHUB_TOKEN` (GitHub's Container registry docs); give the repository write access on the package's settings page, or delete it.
 - The weekly scan compares with the artifact `security-findings` of the newest completed run on
   `main` that still has it (90 days). Without one every finding counts as new.
+- The UI and API listener refuses every request but GET, HEAD and OPTIONS whose `Origin` is not
+  exactly `PORTAL_URL`, the sign-out form included. `Referrer-Policy` is `same-origin` because with
+  `no-referrer` browsers send `Origin: null` on same-origin form posts, and the sign-out failed
+  with 403 (seen in `test:e2e-real`).
+- The session migrations are numbered on their own under the app `auth` in `schema_migration` and
+  create `auth_session`, not the platform's `portal_session`. `main.go` runs `journal.Migrate` with
+  `focus.Migrations()` first; it creates `schema_migration`.
+- The admin claim (`OIDC_ADMIN_CLAIM`) is read from the ID token at sign-in and stored with the
+  session; a role change reaches the portal at the next sign-in. Keycloak puts realm roles into the
+  access token only unless a mapper adds them to the ID token.
+- A session ends with the provider's session (`refresh_expires_in` of the code exchange) or at
+  `SESSION_MAX_AGE`, whichever comes first, and is never extended. A provider that sends no
+  `refresh_expires_in` ends it when the ID token expires, often after five minutes.
+- Bearer tokens are accepted on GET and HEAD only, with the audience `OIDC_BEARER_AUDIENCE`; a
+  bearer that fails its checks answers 401 and is not tried as a session. An ID token of the portal
+  passes when that audience is the portal's client id.
+- The binary discovers the provider and migrates the database before it listens; an unreachable
+  provider or database makes it exit, and the pod restarts. `/readyz` waits for Postgres and the
+  Kubernetes cache.
+- After `/auth/callback` the browser always lands on `/`, not on the page that sent it to sign in.
+- An AgentgatewayPolicy targets a Gateway of its own namespace and reads key Secrets of that
+  namespace only, so the chart's policy template needs `gateway.namespace` equal to the keys
+  namespace. The config does not check that, since the portal only reads the policy.
+- A commit stashes unstaged changes, also `.golangci.yml`, but not untracked files, and the
+  `golangci-lint` hook lints `test/` too: an untracked `test/` package that needs an unstaged
+  linter setting fails every commit until both are committed.

@@ -9,6 +9,7 @@ import {
   maskSecret,
   nameError,
   oldGeneration,
+  spendKnown,
   statusLabel,
   statusTone,
 } from "./keys";
@@ -30,6 +31,8 @@ function key(over: Partial<Key>): Key {
     last_call: null,
     managed: true,
     purpose: "Demo for the sales team",
+    created_by: "admin1",
+    resource_version: "41",
     ...over,
   };
 }
@@ -128,7 +131,14 @@ describe("attention", () => {
 describe("filterKeys", () => {
   const keys = [
     key({ name: "alpha", status: "active", cost_center: "CC-1", models: ["low", "high"] }),
-    key({ name: "beta", status: "budget_used", cost_center: "CC-2", models: ["low"], purpose: "Jira summaries" }),
+    key({
+      name: "beta",
+      status: "budget_used",
+      cost_center: "CC-2",
+      models: ["low"],
+      purpose: "Jira summaries",
+      created_by: "admin2",
+    }),
   ];
   const none = { status: "", costCenter: "", model: "", search: "" };
 
@@ -139,6 +149,15 @@ describe("filterKeys", () => {
     expect(filterKeys(keys, { ...none, model: "high" }).map((k) => k.name)).toEqual(["alpha"]);
     expect(filterKeys(keys, { ...none, search: "JIRA" }).map((k) => k.name)).toEqual(["beta"]);
     expect(filterKeys(keys, { ...none, search: "alp" }).map((k) => k.name)).toEqual(["alpha"]);
+    expect(filterKeys(keys, { ...none, search: "Admin2" }).map((k) => k.name)).toEqual(["beta"]);
+  });
+});
+
+describe("spendKnown", () => {
+  it("is false only for a key of the portal whose spend the journal could not report", () => {
+    expect(spendKnown(key({}))).toBe(true);
+    expect(spendKnown(key({ spend_month: null, used_percent: null }))).toBe(false);
+    expect(spendKnown(key({ spend_month: null, used_percent: null, managed: false, status: "foreign" }))).toBe(true);
   });
 });
 
@@ -194,9 +213,29 @@ describe("revision descriptions", () => {
 
   it("describes rotation, removal and the rest", () => {
     const rotated = describeRevision(
-      rev({ action: "rotated", change: { after: { generation: 3, old_key_expires: "2026-11-19T10:31:00Z" } } }),
+      rev({
+        action: "rotated",
+        time: "2026-11-12T10:31:00Z",
+        change: { before: { generation: 2 }, after: { generation: 3, old_key_expires: "2026-11-19T10:31:00Z" } },
+      }),
     );
     expect([rotated.title, text(rotated.detail)]).toEqual(["Rotated", "old key valid until 19 Nov 2026"]);
+    const offAtOnce = describeRevision(
+      rev({
+        action: "rotated",
+        time: "2026-11-12T10:31:00Z",
+        change: { before: { generation: 2 }, after: { generation: 3, old_key_expires: "2026-11-12T10:31:00Z" } },
+      }),
+    );
+    expect(text(offAtOnce.detail)).toBe("old key off at once");
+    const expired = describeRevision(
+      rev({
+        action: "expired",
+        actor: "system",
+        change: { after: { generation: 1, expires: "2026-12-01T00:00:00Z" } },
+      }),
+    );
+    expect(expired.title).toBe("Expired");
     const removed = describeRevision(
       rev({ action: "removed", actor: "system", change: { before: { generation: 2 } } }),
     );

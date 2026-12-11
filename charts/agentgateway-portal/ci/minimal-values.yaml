@@ -1,0 +1,10 @@
+publicURL: https://portal.example.org
+database:
+  existingSecret: agentgateway-portal-database
+oidc:
+  issuer: https://id.example.org/realms/example
+  clientId: agentgateway-portal
+  existingSecret: agentgateway-portal-oidc
+gateway:
+  namespace: ai-gateway
+  name: agentgateway

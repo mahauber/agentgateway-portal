@@ -3,8 +3,8 @@ import { completeLines, focusFileName, focusPath, parseCsv, previewRows } from "
 
 const CSV = [
   "ChargePeriodStart,ServiceName,ResourceName,ConsumedQuantity,ConsumedUnit,BilledCost,SkuPriceDetails,Tags",
-  '2026-11-30T00:00:00Z,agentgateway,medium,1204880,Tokens,1.2049,"{""TokenDirection"":""Input"",""ModelId"":""spark-base""}","{""cost_center"":""CC-1001"",""caller_kind"":""virtual_key"",""caller"":""opencode-team-alpha""}"',
-  '2026-11-30T00:00:00Z,agentgateway,medium,402112,Tokens,0.0402,"{""TokenDirection"":""Input"",""TokenCacheAction"":""Read""}","{""cost_center"":""CC-1001"",""caller_kind"":""virtual_key"",""caller"":""opencode-team-alpha""}"',
+  '2026-11-30T00:00:00Z,agentgateway,medium,1204880,Tokens,1.2049,"{""TokenDirection"":""Input"",""ModelId"":""spark-base""}","{""agentgateway/cost_center"":""CC-1001"",""agentgateway/caller_kind"":""virtual_key"",""agentgateway/caller"":""opencode-team-alpha""}"',
+  '2026-11-30T00:00:00Z,agentgateway,medium,402112,Tokens,0.0402,"{""x_TokenDirection"":""Input"",""x_TokenCacheAction"":""Read""}","{""agentgateway/cost_center"":""CC-1001"",""agentgateway/caller_kind"":""virtual_key"",""agentgateway/caller"":""opencode-team-alpha""}"',
   "",
 ].join("\r\n");
 
@@ -27,7 +27,7 @@ describe("completeLines", () => {
 });
 
 describe("previewRows", () => {
-  it("takes the token direction and tags out of their JSON columns", () => {
+  it("takes the token direction of FOCUS 1.5 and 1.4 and the tags out of their JSON columns", () => {
     expect(previewRows(parseCsv(CSV))).toEqual([
       {
         chargePeriodStart: "2026-11-30",

@@ -69,6 +69,10 @@ test("the filters narrow the list and stay in the address", async ({ page }) => 
 
   await page.reload();
   await expect(page.getByLabel("Search")).toHaveValue("nothing-like-this");
+
+  await page.getByLabel("Search").fill("admin2");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(1)).toContainText("jira-summaries");
 });
 
 test("a new key is shown once and is gone after Done", async ({ page, api, context }) => {
@@ -186,8 +190,47 @@ test.describe("without keys", () => {
     await expect(check).toContainText(
       "Rate limit descriptor virtual_key with a budget from apiKey.monthly_budget_units",
     );
-    await expect(check).toHaveText(/4\s+models offered:\s*low\s*medium\s*high\s*bge-m3/);
+    await expect(check).toHaveText(/4\s+models offered:\s*bge-m3\s*high\s*low\s*medium/);
     await page.getByRole("region", { name: "Issue the first key" }).getByRole("button", { name: "+ New key" }).click();
     await expect(page.getByRole("dialog", { name: "New virtual key" })).toBeVisible();
+  });
+});
+
+test.describe("without a budget limit", () => {
+  test.use({ scenario: { noBudgetLimit: true } });
+
+  test("the new key dialog suggests the default budget and names no limit", async ({ page, api }) => {
+    await openKeys(page);
+    await page.getByRole("button", { name: "+ New key" }).click();
+    const dialog = page.getByRole("dialog", { name: "New virtual key" });
+    await expect(dialog.getByLabel("Monthly budget (EUR)")).toHaveValue("500.00");
+    await expect(dialog.getByText(/At most €/)).toHaveCount(0);
+
+    await dialog.getByLabel("Name").fill("big-batch");
+    await dialog.getByLabel("Cost centre").fill("CC-2001");
+    await dialog.getByLabel("Monthly budget (EUR)").fill("2500");
+    await dialog.getByRole("checkbox", { name: "low" }).check();
+    await dialog.getByRole("button", { name: "Create key" }).click();
+    await expect(page.getByRole("dialog", { name: "Key created: big-batch" })).toBeVisible();
+    expect((api.writes()[0].body as { monthly_budget: string }).monthly_budget).toBe("2500.00");
+  });
+});
+
+test.describe("when the journal cannot be read", () => {
+  test.use({ scenario: { journalDown: true } });
+
+  test("the list and the key say the spend is not available", async ({ page }) => {
+    await openKeys(page);
+    await expect(page.getByText("7 keys in ai-gateway-keys · December 2026 · spend not available")).toBeVisible();
+    const alpha = page.getByRole("region", { name: "Keys" }).getByRole("row", { name: /opencode-team-alpha/ });
+    await expect(alpha).toContainText("not available");
+    await expect(alpha.getByRole("img")).toHaveCount(0);
+
+    await alpha.getByRole("link", { name: "opencode-team-alpha" }).click();
+    await expect(page.getByRole("region", { name: "Spend in December" })).toContainText(
+      "not available: the journal cannot be read",
+    );
+    await expect(page.getByRole("region", { name: "Spend by model" })).toContainText("Not available");
+    await expect(page.getByRole("region", { name: "Details" })).toContainText("€20.00");
   });
 });

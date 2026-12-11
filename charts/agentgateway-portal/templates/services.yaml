@@ -1,0 +1,19 @@
+{{- range $name, $port := dict "http" .Values.service.httpPort "otlp" .Values.service.otlpPort "metrics" .Values.service.metricsPort }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "agp.fullname" $ }}{{ if ne $name "http" }}-{{ $name }}{{ end }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "agp.labels" $ | nindent 4 }}
+spec:
+  type: {{ if eq $name "http" }}{{ $.Values.service.type }}{{ else }}ClusterIP{{ end }}
+  selector:
+    {{- include "agp.selectorLabels" $ | nindent 4 }}
+  ports:
+    - name: {{ $name }}
+      port: {{ $port }}
+      targetPort: {{ $name }}
+      protocol: TCP
+{{- end }}

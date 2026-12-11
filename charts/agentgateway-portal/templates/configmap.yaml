@@ -1,0 +1,62 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "agp.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agp.labels" . | nindent 4 }}
+data:
+  LISTEN_ADDR: {{ printf ":%d" (int .Values.service.httpPort) | quote }}
+  OTLP_LISTEN_ADDR: {{ printf ":%d" (int .Values.service.otlpPort) | quote }}
+  METRICS_LISTEN_ADDR: {{ printf ":%d" (int .Values.service.metricsPort) | quote }}
+  LOG_FORMAT: {{ .Values.logFormat | quote }}
+  DATABASE_URL_FILE: /etc/agentgateway-portal/database/url
+  PORTAL_URL: {{ required "publicURL is required" .Values.publicURL | quote }}
+  {{- with .Values.hstsMaxAge }}
+  HSTS_MAX_AGE: {{ . | quote }}
+  {{- end }}
+  SESSION_MAX_AGE: {{ .Values.sessionMaxAge | quote }}
+  OIDC_ISSUER: {{ required "oidc.issuer is required" .Values.oidc.issuer | quote }}
+  OIDC_CLIENT_ID: {{ required "oidc.clientId is required" .Values.oidc.clientId | quote }}
+  OIDC_CLIENT_SECRET_FILE: /etc/agentgateway-portal/oidc/client-secret
+  {{- with .Values.oidc.redirectURL }}
+  OIDC_REDIRECT_URL: {{ . | quote }}
+  {{- end }}
+  OIDC_SCOPES: {{ join " " .Values.oidc.scopes | quote }}
+  OIDC_ADMIN_CLAIM: {{ .Values.oidc.adminClaim | quote }}
+  OIDC_ADMIN_VALUE: {{ .Values.oidc.adminValue | quote }}
+  OIDC_NAME_CLAIM: {{ .Values.oidc.nameClaim | quote }}
+  {{- with .Values.oidc.bearerAudience }}
+  OIDC_BEARER_AUDIENCE: {{ . | quote }}
+  {{- end }}
+  KEYS_NAMESPACE: {{ include "agp.keysNamespace" . | quote }}
+  KEYS_SELECTOR: {{ printf "%s=%s" .Values.keys.selector.key .Values.keys.selector.value | quote }}
+  KEYS_MAX_LIFETIME: {{ .Values.keys.maxLifetime | quote }}
+  KEYS_DEFAULT_MONTHLY_BUDGET: {{ .Values.keys.defaultMonthlyBudget | quote }}
+  {{- with .Values.keys.maxMonthlyBudget }}
+  KEYS_MAX_MONTHLY_BUDGET: {{ . | quote }}
+  {{- end }}
+  KEYS_ROTATION_OVERLAP_DAYS: {{ join "," .Values.keys.rotationOverlapDays | quote }}
+  KEYS_REMOVE_AFTER: {{ .Values.keys.removeAfter | quote }}
+  AUDIT_RETENTION_MONTHS: {{ .Values.keys.auditRetentionMonths | quote }}
+  BUDGET_UNITS_PER_EURO: {{ int64 .Values.keys.unitsPerEuro | quote }}
+  GATEWAY_POLICY_NAME: {{ required "gateway.policyName is required" .Values.gateway.policyName | quote }}
+  GATEWAY_NAMESPACE: {{ required "gateway.namespace is required" .Values.gateway.namespace | quote }}
+  GATEWAY_NAME: {{ required "gateway.name is required" .Values.gateway.name | quote }}
+  {{- with .Values.gateway.listener }}
+  GATEWAY_LISTENER: {{ . | quote }}
+  {{- end }}
+  {{- with .Values.gateway.modelNamespace }}
+  GATEWAY_MODEL_NAMESPACE: {{ . | quote }}
+  {{- end }}
+  {{- with .Values.gateway.baseURL }}
+  GATEWAY_BASE_URL: {{ . | quote }}
+  {{- end }}
+  JOURNAL_EVENT_RETENTION_MONTHS: {{ .Values.journal.eventRetentionMonths | quote }}
+  JOURNAL_DAILY_RETENTION_MONTHS: {{ .Values.journal.dailyRetentionMonths | quote }}
+  FOCUS_BILLING_CURRENCY: {{ .Values.focus.billingCurrency | quote }}
+  FOCUS_BILLING_ACCOUNT_ID: {{ .Values.focus.billingAccountId | quote }}
+  FOCUS_BILLING_ACCOUNT_NAME: {{ .Values.focus.billingAccountName | quote }}
+  FOCUS_PROVIDER_NAME: {{ .Values.focus.providerName | quote }}
+  FOCUS_MAX_RANGE_DAYS: {{ .Values.focus.maxRangeDays | quote }}
+  LEADER_ELECTION_ID: {{ .Values.leaderElectionId | quote }}

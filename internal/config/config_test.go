@@ -1,62 +1,254 @@
 package config
 
 import (
+	"errors"
+	"io/fs"
+	"maps"
+	"slices"
+	"strings"
 	"testing"
+	"time"
+
+	"github.com/mahauber/agentgateway-portal/internal/money"
 )
 
-func env(values map[string]string) func(string) string {
-	return func(key string) string { return values[key] }
+func minimal() map[string]string {
+	return map[string]string{
+		"DATABASE_URL_FILE":       "/run/db/url",
+		"PORTAL_URL":              "https://portal.example.org",
+		"OIDC_ISSUER":             "https://id.example.org/realms/a",
+		"OIDC_CLIENT_ID":          "portal",
+		"OIDC_CLIENT_SECRET_FILE": "/run/oidc/secret",
+		"OIDC_ADMIN_CLAIM":        "realm_access.roles",
+		"OIDC_ADMIN_VALUE":        "platform-admin",
+		"KEYS_NAMESPACE":          "ai-keys",
+		"GATEWAY_POLICY_NAME":     "virtual-keys",
+		"GATEWAY_NAMESPACE":       "ai-gateway",
+		"GATEWAY_NAME":            "agentgateway",
+	}
 }
 
-func TestLoadDefaults(t *testing.T) {
+var files = map[string]string{
+	"/run/db/url":      "postgres://portal@db/portal\n",
+	"/run/oidc/secret": "s3cr3t-value\n",
+	"/run/empty":       "\n",
+}
+
+func load(t *testing.T, values map[string]string) (Config, error) {
+	t.Helper()
+
+	return Load(func(k string) string { return values[k] }, func(p string) ([]byte, error) {
+		v, ok := files[p]
+		if !ok {
+			return nil, fs.ErrNotExist
+		}
+
+		return []byte(v), nil
+	})
+}
+
+func with(changes map[string]string) map[string]string {
+	v := minimal()
+	maps.Copy(v, changes)
+
+	for k, val := range changes {
+		if val == "" {
+			delete(v, k)
+		}
+	}
+
+	return v
+}
+
+func TestLoad_defaults(t *testing.T) {
 	t.Parallel()
 
-	cfg, err := Load(env(nil))
+	cfg, err := load(t, minimal())
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
 
-	want := Config{ListenAddr: ":8080", LogFormat: "json"}
-	if cfg != want {
-		t.Errorf("Load = %+v, want %+v", cfg, want)
+	checks := []struct {
+		name          string
+		got, expected any
+	}{
+		{"listen", []string{cfg.HTTPAddr, cfg.OTLPAddr, cfg.MetricsAddr}, []string{":8080", ":4318", ":9090"}},
+		{"log format", cfg.LogFormat, "json"},
+		{"database url", cfg.DatabaseURL, "postgres://portal@db/portal"},
+		{"public url", cfg.PublicURL.String(), "https://portal.example.org"},
+		{"secure cookie", cfg.CookieSecure, true},
+		{"hsts", cfg.HSTSMaxAge, time.Duration(0)},
+		{"client secret", cfg.OIDC.ClientSecret, "s3cr3t-value"},
+		{"redirect", cfg.OIDC.RedirectURL, "https://portal.example.org/auth/callback"},
+		{"scopes", cfg.OIDC.Scopes, []string{"openid", "profile", "email"}},
+		{"name claim", cfg.OIDC.NameClaim, "preferred_username"},
+		{"bearer audience", cfg.OIDC.BearerAudience, ""},
+		{"session", cfg.SessionMaxAge, 10 * time.Hour},
+		{"selector", []string{cfg.Keys.SelectorKey, cfg.Keys.SelectorValue}, []string{"agentgateway-portal.dev/key", "true"}},
+		{"max budget", cfg.Keys.MaxMonthlyBudget, money.Units(0)},
+		{"default budget", cfg.DefaultMonthlyBudget, 500 * money.PerEuro},
+		{"lifetime", cfg.Keys.MaxLifetime, 8760 * time.Hour},
+		{"overlaps", cfg.Keys.RotationOverlaps, []time.Duration{0, day, 7 * day, 14 * day}},
+		{"remove after", cfg.Keys.RemoveAfter, 720 * time.Hour},
+		{"audit retention", cfg.Keys.AuditRetentionMonths, 13},
+		{"units", cfg.Keys.UnitsPerEuro, int64(100_000)},
+		{"policy namespace", cfg.Gateway.PolicyNamespace, "ai-keys"},
+		{"gateway selector", cfg.Gateway.SelectorKey, "agentgateway-portal.dev/key"},
+		{"journal", []int{cfg.JournalRetention.EventMonths, cfg.JournalRetention.DailyMonths}, []int{13, 13}},
+		{"focus", []any{cfg.FOCUS.Currency, cfg.FOCUS.MaxRangeDays}, []any{"EUR", 92}},
+		{"lease", cfg.LeaderElectionID, "agentgateway-portal"},
+	}
+
+	for _, c := range checks {
+		if !equal(c.got, c.expected) {
+			t.Errorf("%s = %v, want %v", c.name, c.got, c.expected)
+		}
 	}
 }
 
-func TestLoadValues(t *testing.T) {
+func equal(a, b any) bool {
+	switch x := a.(type) {
+	case []string:
+		y, ok := b.([]string)
+
+		return ok && slices.Equal(x, y)
+	case []time.Duration:
+		y, ok := b.([]time.Duration)
+
+		return ok && slices.Equal(x, y)
+	case []int:
+		y, ok := b.([]int)
+
+		return ok && slices.Equal(x, y)
+	case []any:
+		y, ok := b.([]any)
+
+		return ok && slices.Equal(x, y)
+	default:
+		return a == b
+	}
+}
+
+func TestLoad_values(t *testing.T) {
 	t.Parallel()
 
-	cfg, err := Load(env(map[string]string{"LISTEN_ADDR": "127.0.0.1:9000", "LOG_FORMAT": "text"}))
+	cfg, err := load(t, with(map[string]string{
+		"PORTAL_URL":                  "http://127.0.0.1:8080/",
+		"LOG_FORMAT":                  "text",
+		"HSTS_MAX_AGE":                "8760h",
+		"OIDC_REDIRECT_URL":           "http://localhost:8080/auth/callback",
+		"OIDC_SCOPES":                 "openid groups",
+		"OIDC_BEARER_AUDIENCE":        "agentgateway-portal",
+		"KEYS_SELECTOR":               "team.example/key=yes",
+		"KEYS_MAX_MONTHLY_BUDGET":     "1000",
+		"KEYS_DEFAULT_MONTHLY_BUDGET": "12.50",
+		"KEYS_ROTATION_OVERLAP_DAYS":  "0, 3, 3",
+		"GATEWAY_BASE_URL":            "https://ai.example.org/v1",
+		"GATEWAY_LISTENER":            "direct",
+	}))
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
 
-	want := Config{ListenAddr: "127.0.0.1:9000", LogFormat: "text"}
-	if cfg != want {
-		t.Errorf("Load = %+v, want %+v", cfg, want)
+	checks := []struct {
+		name          string
+		got, expected any
+	}{
+		{"public url", cfg.PublicURL.String(), "http://127.0.0.1:8080"},
+		{"secure cookie", cfg.CookieSecure, false},
+		{"log format", cfg.LogFormat, "text"},
+		{"hsts", cfg.HSTSMaxAge, 8760 * time.Hour},
+		{"redirect", cfg.OIDC.RedirectURL, "http://localhost:8080/auth/callback"},
+		{"scopes", cfg.OIDC.Scopes, []string{"openid", "groups"}},
+		{"bearer audience", cfg.OIDC.BearerAudience, "agentgateway-portal"},
+		{"selector", []string{cfg.Keys.SelectorKey, cfg.Keys.SelectorValue, cfg.Gateway.SelectorValue}, []string{"team.example/key", "yes", "yes"}},
+		{"max budget", cfg.Keys.MaxMonthlyBudget, 1000 * money.PerEuro},
+		{"default budget", cfg.DefaultMonthlyBudget, money.Units(1_250_000)},
+		{"overlaps", cfg.Keys.RotationOverlaps, []time.Duration{0, 3 * day}},
+		{"base url", cfg.Gateway.BaseURL, "https://ai.example.org/v1"},
+		{"listener", cfg.Gateway.ListenerName, "direct"},
+	}
+
+	for _, c := range checks {
+		if !equal(c.got, c.expected) {
+			t.Errorf("%s = %v, want %v", c.name, c.got, c.expected)
+		}
 	}
 }
 
-func TestLoadRejects(t *testing.T) {
+func TestLoad_rejects(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name   string
-		values map[string]string
+		name     string
+		changes  map[string]string
+		expected string
 	}{
-		{"address without port", map[string]string{"LISTEN_ADDR": "localhost"}},
-		{"port not a number", map[string]string{"LISTEN_ADDR": ":http"}},
-		{"port zero", map[string]string{"LISTEN_ADDR": ":0"}},
-		{"port too high", map[string]string{"LISTEN_ADDR": ":65536"}},
-		{"unknown log format", map[string]string{"LOG_FORMAT": "xml"}},
+		{"no database", map[string]string{"DATABASE_URL_FILE": ""}, "DATABASE_URL_FILE: must be set"},
+		{"database file missing", map[string]string{"DATABASE_URL_FILE": "/nope"}, "DATABASE_URL_FILE: cannot read"},
+		{"empty secret", map[string]string{"OIDC_CLIENT_SECRET_FILE": "/run/empty"}, "OIDC_CLIENT_SECRET_FILE: the file it names is empty"},
+		{"address", map[string]string{"LISTEN_ADDR": "localhost"}, "LISTEN_ADDR: must be host:port"},
+		{"port", map[string]string{"OTLP_LISTEN_ADDR": ":0"}, "OTLP_LISTEN_ADDR: port"},
+		{"log format", map[string]string{"LOG_FORMAT": "xml"}, "LOG_FORMAT"},
+		{"portal url with path", map[string]string{"PORTAL_URL": "https://example.org/portal"}, "PORTAL_URL: must be an http or https origin"},
+		{"portal url scheme", map[string]string{"PORTAL_URL": "ftp://example.org"}, "PORTAL_URL"},
+		{"issuer", map[string]string{"OIDC_ISSUER": "id.example.org"}, "OIDC_ISSUER: must be an absolute"},
+		{"scopes without openid", map[string]string{"OIDC_SCOPES": "profile"}, "OIDC_SCOPES: must contain openid"},
+		{"admin claim", map[string]string{"OIDC_ADMIN_CLAIM": "realm_access..roles"}, "OIDC_ADMIN_CLAIM: must be a dotted path"},
+		{"admin value", map[string]string{"OIDC_ADMIN_VALUE": ""}, "OIDC_ADMIN_VALUE: must be set"},
+		{"cookie", map[string]string{"SESSION_COOKIE_SECURE": "maybe"}, "SESSION_COOKIE_SECURE"},
+		{"session", map[string]string{"SESSION_MAX_AGE": "10s"}, "SESSION_MAX_AGE: must be at least 1m"},
+		{"hsts", map[string]string{"HSTS_MAX_AGE": "-1h"}, "HSTS_MAX_AGE"},
+		{"namespace", map[string]string{"KEYS_NAMESPACE": ""}, "KEYS_NAMESPACE: must be set"},
+		{"selector", map[string]string{"KEYS_SELECTOR": "key"}, "KEYS_SELECTOR: must be label=value"},
+		{"lifetime", map[string]string{"KEYS_MAX_LIFETIME": "1h"}, "KEYS_MAX_LIFETIME: must be at least 24h"},
+		{"lifetime unit", map[string]string{"KEYS_MAX_LIFETIME": "365d"}, "KEYS_MAX_LIFETIME: must be a duration"},
+		{"budget", map[string]string{"KEYS_MAX_MONTHLY_BUDGET": "1e3"}, "KEYS_MAX_MONTHLY_BUDGET"},
+		{"default budget zero", map[string]string{"KEYS_DEFAULT_MONTHLY_BUDGET": "0"}, "KEYS_DEFAULT_MONTHLY_BUDGET: must be positive"},
+		{"default over max", map[string]string{"KEYS_MAX_MONTHLY_BUDGET": "100"}, "must not exceed KEYS_MAX_MONTHLY_BUDGET"},
+		{"overlaps", map[string]string{"KEYS_ROTATION_OVERLAP_DAYS": "1,x"}, "KEYS_ROTATION_OVERLAP_DAYS"},
+		{"remove after", map[string]string{"KEYS_REMOVE_AFTER": "-1h"}, "KEYS_REMOVE_AFTER"},
+		{"retention", map[string]string{"AUDIT_RETENTION_MONTHS": "0"}, "AUDIT_RETENTION_MONTHS"},
+		{"units", map[string]string{"BUDGET_UNITS_PER_EURO": "0"}, "BUDGET_UNITS_PER_EURO"},
+		{"policy namespace", map[string]string{"GATEWAY_POLICY_NAMESPACE": "other"}, "GATEWAY_POLICY_NAMESPACE: must be KEYS_NAMESPACE"},
+		{"policy", map[string]string{"GATEWAY_POLICY_NAME": ""}, "GATEWAY_POLICY_NAME"},
+		{"base url", map[string]string{"GATEWAY_BASE_URL": "/v1"}, "GATEWAY_BASE_URL"},
+		{"journal", map[string]string{"JOURNAL_EVENT_RETENTION_MONTHS": "x"}, "JOURNAL_EVENT_RETENTION_MONTHS"},
+		{"focus range", map[string]string{"FOCUS_MAX_RANGE_DAYS": "0"}, "FOCUS_MAX_RANGE_DAYS"},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			if _, err := Load(env(tt.values)); err == nil {
-				t.Error("Load returned no error")
+			_, err := load(t, with(tt.changes))
+			if err == nil || !strings.Contains(err.Error(), tt.expected) {
+				t.Errorf("Load() = %v, want an error with %q", err, tt.expected)
 			}
 		})
+	}
+}
+
+func TestLoad_reportsEveryProblem(t *testing.T) {
+	t.Parallel()
+
+	_, err := load(t, map[string]string{})
+	if err == nil {
+		t.Fatal("Load accepted an empty environment")
+	}
+
+	for _, name := range []string{"DATABASE_URL_FILE", "PORTAL_URL", "OIDC_ISSUER", "OIDC_CLIENT_ID", "KEYS_NAMESPACE", "GATEWAY_NAME"} {
+		if !strings.Contains(err.Error(), name) {
+			t.Errorf("error does not name %s: %v", name, err)
+		}
+	}
+
+	if strings.Contains(err.Error(), "s3cr3t") {
+		t.Error("the error holds a secret")
+	}
+
+	var joined interface{ Unwrap() []error }
+	if !errors.As(err, &joined) || len(joined.Unwrap()) < 6 {
+		t.Errorf("error is not a joined list: %v", err)
 	}
 }

@@ -86,3 +86,9 @@ repos:
         entry: bash -c 'cd frontend && { [ node_modules/.package-lock.json -nt package-lock.json ] || npm ci --no-audit --no-fund; } && npm run --silent test'
         files: ^frontend/
         pass_filenames: false
+      - id: helm-chart
+        name: helm lint and kubeconform
+        language: system
+        entry: hack/validate-chart.sh
+        files: ^(charts/|internal/gateway/testdata/crds/|hack/(validate-chart\.sh|crd-schemas\.ts)$)
+        pass_filenames: false

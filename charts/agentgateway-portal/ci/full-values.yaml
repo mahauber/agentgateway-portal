@@ -1,0 +1,64 @@
+publicURL: https://portal.example.org
+hstsMaxAge: 8760h
+database:
+  existingSecret: agentgateway-portal-database
+oidc:
+  issuer: https://id.example.org/realms/example
+  clientId: agentgateway-portal
+  existingSecret: agentgateway-portal-oidc
+  bearerAudience: agentgateway-portal-api
+keys:
+  namespace: ai-gateway
+  maxMonthlyBudget: "1000"
+gateway:
+  namespace: ai-gateway
+  name: agentgateway
+  listener: direct
+  modelNamespace: ai-gateway
+  baseURL: https://ai.example.org/v1
+image:
+  tag: 0.1.0
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+serviceMonitor:
+  enabled: true
+networkPolicy:
+  ingress:
+    http:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: envoy-gateway-system
+    otlp:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: ai-gateway
+        podSelector:
+          matchLabels:
+            app.kubernetes.io/name: agentgateway
+    metrics:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: monitoring
+  egress:
+    apiServer:
+      cidrs: [10.96.0.1/32, 172.18.0.2/32]
+    postgres:
+      to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: postgres
+    oidc:
+      to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16]
+gatewayPolicy:
+  enabled: true
+  rateLimit:
+    backendRef:
+      name: ratelimit
+      port: 8081
+    domain: ai
+    requestsPerMinute:
+      enabled: true
+    tokensPerMinute:
+      enabled: true

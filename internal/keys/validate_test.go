@@ -128,6 +128,26 @@ func TestService_checkSettings(t *testing.T) {
 	}
 }
 
+func TestService_checkSettings_noBudgetLimit(t *testing.T) {
+	t.Parallel()
+
+	s, err := New(nil, nil, Options{Namespace: "keys", Now: func() time.Time { return testNow }})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	v := validSettings()
+	v.MonthlyBudget = 1_000_000 * money.PerEuro
+
+	if problems := s.checkSettings(v); len(problems) > 0 {
+		t.Errorf("checkSettings() = %v, want no problems without a budget limit", problems)
+	}
+
+	if b := s.Bounds(); b.MaxMonthlyBudget != 0 {
+		t.Errorf("Bounds().MaxMonthlyBudget = %v, want 0", b.MaxMonthlyBudget)
+	}
+}
+
 func TestService_checkExpires(t *testing.T) {
 	t.Parallel()
 
@@ -209,8 +229,12 @@ func TestOptions_withDefaults(t *testing.T) {
 		t.Error("options without a namespace were accepted")
 	}
 
-	if _, err := (Options{Namespace: "keys"}).withDefaults(); err == nil {
-		t.Error("options without a budget limit were accepted")
+	if _, err := (Options{Namespace: "keys"}).withDefaults(); err != nil {
+		t.Errorf("options without a budget limit were refused: %v", err)
+	}
+
+	if _, err := (Options{Namespace: "keys", MaxMonthlyBudget: -1}).withDefaults(); err == nil {
+		t.Error("a negative budget limit was accepted")
 	}
 
 	if _, err := (Options{Namespace: "keys", MaxMonthlyBudget: 1, RotationOverlaps: []time.Duration{-day}}).withDefaults(); err == nil {

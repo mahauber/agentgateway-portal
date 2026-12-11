@@ -1,0 +1,9 @@
+apiVersion: v2
+name: agentgateway-portal
+description: Virtual keys and cost data for agentgateway in Kubernetes mode
+type: application
+version: 0.1.0
+appVersion: 0.1.0
+home: https://github.com/mahauber/agentgateway-portal
+sources:
+  - https://github.com/mahauber/agentgateway-portal

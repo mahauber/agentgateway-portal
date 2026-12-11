@@ -1,11 +1,13 @@
 import type { Page, Request, Route } from "@playwright/test";
-import type { Issued, Key, KeyDetail, KeyPatch, Me, NewKey, Revision } from "../../src/lib/types.ts";
+import type { Issued, Key, KeyDetail, KeyPatch, Me, NewKey, Revision, Revoked, Updated } from "../../src/lib/types.ts";
 import * as f from "./data.ts";
 
 export interface Scenario {
   me?: Me | "signed-out";
   empty?: boolean;
   changedByOthers?: boolean;
+  journalDown?: boolean;
+  noBudgetLimit?: boolean;
 }
 
 export interface Recorded {
@@ -31,6 +33,9 @@ export class MockApi {
   constructor(scenario: Scenario = {}) {
     this.scenario = scenario;
     this.keys = scenario.empty ? [] : f.keys();
+    if (scenario.journalDown) {
+      for (const k of this.keys) Object.assign(k, { spend_month: null, used_percent: null, last_call: null });
+    }
     this.revisions = scenario.empty ? [] : f.revisions();
     for (const k of this.keys) this.versions.set(k.name, 1);
   }
@@ -63,9 +68,10 @@ export class MockApi {
   }
 
   private detail(key: Key): KeyDetail {
+    const usage = key.name === "opencode-team-alpha" ? f.ALPHA_USAGE : f.emptyUsage(key.spend_month ?? "0");
     return {
       key,
-      usage: key.name === "opencode-team-alpha" ? f.ALPHA_USAGE : f.emptyUsage(key.spend_month),
+      usage: this.scenario.journalDown ? null : usage,
       revisions: this.revisions.filter((r) => r.name === key.name),
     };
   }
@@ -90,7 +96,10 @@ export class MockApi {
     const key = this.keys.find((k) => k.name === name);
 
     if (path === "/keys" && method === "GET") {
-      return route.fulfill({ json: { namespace: f.NAMESPACE, limits: f.LIMITS, keys: this.keys } });
+      const limits = this.scenario.noBudgetLimit
+        ? { ...f.LIMITS, max_monthly_budget: null, default_monthly_budget: "500.00" }
+        : f.LIMITS;
+      return route.fulfill({ json: { namespace: f.NAMESPACE, limits, keys: this.keys } });
     }
     if (path === "/keys" && method === "POST") return this.create(route, body as NewKey);
     if (path === "/models") return route.fulfill({ json: f.MODELS });
@@ -133,11 +142,14 @@ export class MockApi {
       tokens_per_minute: input.tokens_per_minute ?? null,
       expires: `${input.expires}T00:00:00Z`,
       generations: [{ generation: 1, expires: `${input.expires}T00:00:00Z`, secret: `vk-${input.name}-1` }],
-      spend_month: "0",
+      spend_month: "0.00",
       used_percent: 0,
       last_call: null,
       managed: true,
       purpose: input.purpose,
+      issued: f.NOW,
+      created_by: "admin1",
+      resource_version: "5001",
     };
     this.keys.push(key);
     this.versions.set(key.name, 1);
@@ -177,7 +189,8 @@ export class MockApi {
       change: { before, after: { monthly_budget: key.monthly_budget, models: key.models } },
       reason: patch.reason,
     });
-    return route.fulfill({ json: this.detail(key) });
+    const updated: Updated = { key };
+    return route.fulfill({ json: updated, headers: { ETag: this.etag(key.name) } });
   }
 
   private rotate(route: Route, key: Key, body: unknown) {
@@ -193,7 +206,7 @@ export class MockApi {
     this.revise(key.name, {
       action: "rotated",
       result: "done",
-      change: { after: { generation: current + 1, old_key_expires: overlap_days ? oldExpires : null } },
+      change: { before: { generation: current }, after: { generation: current + 1, old_key_expires: oldExpires } },
       reason: (body as { reason: string }).reason,
     });
     const issued: Issued = { key, secret: f.ROTATED_KEY };
@@ -202,14 +215,18 @@ export class MockApi {
 
   private revoke(route: Route, key: Key, body: unknown) {
     const { confirm_name, reason } = body as { confirm_name: string; reason: string };
-    if (confirm_name !== key.name) return error(route, 400, "confirm_name", "The name does not match.");
+    if (confirm_name !== key.name) {
+      return error(route, 400, "invalid", "confirm_name must repeat the name of the key");
+    }
+    const current = Math.max(...key.generations.map((g) => g.generation));
     this.keys = this.keys.filter((k) => k !== key);
-    this.revise(key.name, { action: "revoked", result: "done", change: null, reason });
-    return route.fulfill({ json: {} });
+    this.revise(key.name, { action: "revoked", result: "done", change: { before: { generation: current } }, reason });
+    const revoked: Revoked = { name: key.name, revoked: true };
+    return route.fulfill({ json: revoked });
   }
 
   private audit(q: URLSearchParams): Revision[] {
-    const month = q.get("month") ?? f.NOW.slice(0, 7);
+    const month = q.get("month") ?? "";
     return this.revisions
       .filter(
         (r) =>

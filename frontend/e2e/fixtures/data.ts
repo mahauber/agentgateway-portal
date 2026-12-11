@@ -10,16 +10,25 @@ export const EMPLOYEE: Me = { name: "employee1", admin: false };
 
 export const LIMITS: KeyLimits = {
   max_monthly_budget: "50.00",
+  default_monthly_budget: "20.00",
   max_lifetime_days: 365,
   remove_after_days: 30,
   rotation_overlaps: [0, 1, 7, 14],
 };
 
-export const MODELS: Model[] = [{ name: "low" }, { name: "medium" }, { name: "high" }, { name: "bge-m3" }];
+export const MODELS: Model[] = [
+  { name: "bge-m3", resource: "ai-gateway/bge-m3", virtual: false, accepted: true },
+  { name: "high", resource: "ai-gateway/high", virtual: true, accepted: true },
+  { name: "low", resource: "ai-gateway/low", virtual: true, accepted: true },
+  { name: "medium", resource: "ai-gateway/medium", virtual: true, accepted: true },
+];
 
 export const GATEWAY: Gateway = {
   policy: "portal-keys",
+  found: true,
   accepted: true,
+  attached: true,
+  selector_matches: true,
   message: "",
   gateway: "ai-gateway/agentgateway",
   listener: "direct",
@@ -28,14 +37,50 @@ export const GATEWAY: Gateway = {
   budget_descriptor: "virtual_key",
   checked_at: "2026-12-11T14:05:00Z",
   base_url: "https://ai.example.com/v1",
+  ancestors: [
+    {
+      kind: "Gateway",
+      namespace: "ai-gateway",
+      name: "agentgateway",
+      section_name: "direct",
+      controller: "agentgateway.dev/agentgateway",
+      conditions: [
+        {
+          type: "Accepted",
+          status: "True",
+          reason: "Accepted",
+          message: "",
+          last_transition_time: "2026-12-01T08:00:00Z",
+        },
+        {
+          type: "Attached",
+          status: "True",
+          reason: "Attached",
+          message: "",
+          last_transition_time: "2026-12-01T08:00:00Z",
+        },
+      ],
+    },
+  ],
 };
 
 function generation(name: string, n: number, expires: string) {
   return { generation: n, expires, secret: `vk-${name}-${n}` };
 }
 
+type KeyData = Omit<Key, "resource_version" | "issued" | "created_by"> & Partial<Key>;
+
+function withMeta(key: KeyData, i: number): Key {
+  return {
+    issued: key.managed ? "2026-09-01T11:20:00Z" : null,
+    created_by: key.managed ? "admin1" : null,
+    resource_version: String(4100 + i),
+    ...key,
+  };
+}
+
 export function keys(): Key[] {
-  return [
+  const list: KeyData[] = [
     {
       name: "opencode-team-alpha",
       status: "active",
@@ -49,6 +94,7 @@ export function keys(): Key[] {
       last_call: "2026-12-11T14:02:00Z",
       managed: true,
       purpose: "opencode for the developers of team Alpha on the shared build machines.",
+      issued: "2026-11-12T10:31:00Z",
     },
     {
       name: "jira-summaries",
@@ -63,6 +109,7 @@ export function keys(): Key[] {
       last_call: "2026-12-10T17:45:00Z",
       managed: true,
       purpose: "Summaries of Jira tickets for the service desk.",
+      created_by: "admin2",
     },
     {
       name: "ci-report-generator",
@@ -114,16 +161,16 @@ export function keys(): Key[] {
     {
       name: "manual-test",
       status: "foreign",
-      cost_center: null,
+      cost_center: "",
       models: ["*"],
       monthly_budget: null,
       expires: "2026-12-31T00:00:00Z",
-      generations: [generation("manual-test", 1, "2026-12-31T00:00:00Z")],
-      spend_month: "0",
+      generations: [{ generation: 0, expires: "2026-12-31T00:00:00Z", secret: "manual-test" }],
+      spend_month: null,
       used_percent: null,
       last_call: null,
       managed: false,
-      purpose: null,
+      purpose: "",
     },
     {
       name: "legacy-batch",
@@ -140,6 +187,7 @@ export function keys(): Key[] {
       purpose: "The old nightly batch.",
     },
   ];
+  return list.map(withMeta);
 }
 
 export const ALPHA_USAGE: Usage = {
@@ -211,7 +259,7 @@ export function revisions(): Revision[] {
       actor: "system",
       action: "removed",
       result: "done",
-      change: { before: { generation: 1 } },
+      change: { before: { generation: 1, expires: "2026-11-19T10:31:00Z" } },
       reason: "",
     },
     {
@@ -231,7 +279,7 @@ export function revisions(): Revision[] {
       actor: "system",
       action: "expired",
       result: "done",
-      change: null,
+      change: { after: { generation: 1, expires: "2026-12-01T00:00:00Z" } },
       reason: "",
     },
     {
@@ -252,7 +300,7 @@ export function revisions(): Revision[] {
       actor: "admin2",
       action: "revoked",
       result: "done",
-      change: null,
+      change: { before: { generation: 1 } },
       reason: "Demo over",
     },
     {
@@ -363,10 +411,10 @@ function focusRow(
 }
 
 const ALPHA_TAGS = {
-  cost_center: "CC-1001",
-  caller_kind: "virtual_key",
-  caller: "opencode-team-alpha",
-  client: "opencode",
+  "agentgateway/cost_center": "CC-1001",
+  "agentgateway/caller_kind": "virtual_key",
+  "agentgateway/caller": "opencode-team-alpha",
+  "agentgateway/client": "opencode",
 };
 
 export const FOCUS_CSV = `${[
@@ -379,7 +427,12 @@ export const FOCUS_CSV = `${[
     88_310,
     "0.0442",
     { TokenDirection: "Input" },
-    { cost_center: "CC-1002", caller_kind: "person", caller: "employee2", client: "curl" },
+    {
+      "agentgateway/cost_center": "CC-1002",
+      "agentgateway/caller_kind": "person",
+      "agentgateway/caller": "employee2",
+      "agentgateway/client": "curl",
+    },
   ),
   focusRow("low", 9_120, "0.0091", { TokenDirection: "Output" }, ALPHA_TAGS),
 ].join("\r\n")}\r\n`;

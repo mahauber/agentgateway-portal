@@ -101,7 +101,7 @@
     <strong>There is no key named {name}.</strong>
     <span>It may have been revoked. <a href={withQuery("/audit", { key: name })}>Its revisions are in the audit log.</a></span>
   </div>
-{:else if key && usage}
+{:else if key}
   <div class="titlerow">
     <div>
       <h1>{key.name}</h1>
@@ -132,8 +132,10 @@
   <div class="grid3">
     <section class="card" aria-label="Spend in {month}">
       <span class="label">Spend in {month}</span>
-      <span class="big">{formatEuro(usage.spend)}</span>
-      {#if key.monthly_budget}
+      <span class="big">{usage ? formatEuro(usage.spend) : "–"}</span>
+      {#if !usage}
+        <span class="small">not available: the journal cannot be read</span>
+      {:else if key.monthly_budget}
         <Bar percent={key.used_percent} />
         <span class="small">
           of {formatEuro(key.monthly_budget)} · resets {formatDayTime(nextMonthStart(now).toISOString())} UTC
@@ -144,15 +146,19 @@
     </section>
     <section class="card" aria-label="Calls in {month}">
       <span class="label">Calls in {month}</span>
-      <span class="big">{formatCount(usage.calls)}</span>
+      <span class="big">{usage ? formatCount(usage.calls) : "–"}</span>
       <span class="small">
-        last call {formatRecent(key.last_call, now)}{#if usage.last_client}&nbsp;· {usage.last_client}{/if}
+        {#if usage}
+          last call {formatRecent(key.last_call, now)}{#if usage.last_client}&nbsp;· {usage.last_client}{/if}
+        {:else}
+          not available
+        {/if}
       </span>
     </section>
     <section class="card" aria-label="Tokens in {month}">
       <span class="label">Tokens in {month}</span>
-      <span class="big">{formatTokens(tokens)}</span>
-      <span class="small">{tokenParts || "no tokens yet"}</span>
+      <span class="big">{usage ? formatTokens(tokens) : "–"}</span>
+      <span class="small">{usage ? tokenParts || "no tokens yet" : "not available"}</span>
     </section>
   </div>
 
@@ -204,7 +210,9 @@
     </section>
     <section class="card" aria-labelledby="by-model">
       <h2 id="by-model">Spend by model</h2>
-      {#if usage.by_model.length}
+      {#if !usage}
+        <p class="muted none">Not available: the journal cannot be read right now.</p>
+      {:else if usage.by_model.length}
         <div class="scroll">
           <table>
             <thead>

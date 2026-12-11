@@ -1,31 +1,47 @@
 package main
 
 import (
-	"net/http"
-	"net/http/httptest"
+	"bytes"
+	"crypto/rand"
+	"encoding/base64"
+	"io/fs"
+	"strings"
 	"testing"
-	"testing/fstest"
 )
 
-func TestHealthz(t *testing.T) {
+func TestRun_invalidConfig(t *testing.T) {
 	t.Parallel()
 
-	rec := httptest.NewRecorder()
-	routes(fstest.MapFS{}).ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/healthz", nil))
+	var stderr bytes.Buffer
 
-	if rec.Code != http.StatusNoContent {
-		t.Errorf("GET /healthz = %d, want %d", rec.Code, http.StatusNoContent)
+	env := map[string]string{"LISTEN_ADDR": "nope", "OIDC_CLIENT_SECRET_FILE": "/secret"}
+	code := run(t.Context(), func(k string) string { return env[k] }, func(string) ([]byte, error) { return nil, fs.ErrNotExist }, &stderr)
+
+	if code != 2 {
+		t.Errorf("run() = %d, want 2", code)
+	}
+
+	for _, want := range []string{"LISTEN_ADDR", "DATABASE_URL_FILE", "OIDC_ISSUER", "KEYS_NAMESPACE"} {
+		if !strings.Contains(stderr.String(), want) {
+			t.Errorf("stderr does not name %s: %s", want, stderr.String())
+		}
 	}
 }
 
-func TestFrontend(t *testing.T) {
+func TestNewLogger(t *testing.T) {
 	t.Parallel()
 
-	files := fstest.MapFS{"index.html": {Data: []byte("<!doctype html>")}}
-	rec := httptest.NewRecorder()
-	routes(files).ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil))
+	b := make([]byte, 32)
+	_, _ = rand.Read(b)
+	value := "vk-" + base64.RawURLEncoding.EncodeToString(b)
 
-	if rec.Code != http.StatusOK || rec.Body.String() != "<!doctype html>" {
-		t.Errorf("GET / = %d %q, want 200 with index.html", rec.Code, rec.Body.String())
+	for _, format := range []string{"json", "text"} {
+		var out bytes.Buffer
+
+		newLogger(format, &out).Info("issued "+value, "secret", value, "Authorization", "Bearer abc")
+
+		if strings.Contains(out.String(), value) || strings.Contains(out.String(), "Bearer abc") || !strings.Contains(out.String(), "[redacted]") {
+			t.Errorf("%s log = %s", format, out.String())
+		}
 	}
 }
