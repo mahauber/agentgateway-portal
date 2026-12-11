@@ -377,7 +377,7 @@
                 "cidrs": {
                   "type": "array",
                   "items": { "type": "string" },
-                  "description": "Addresses of the API server endpoints; empty allows the ports to any address."
+                  "description": "Addresses of the API server endpoints, at least one while the NetworkPolicy is enabled."
                 },
                 "ports": { "$ref": "#/definitions/ports", "description": "Ports of the API server endpoints." }
               }
@@ -389,7 +389,7 @@
               "properties": {
                 "to": {
                   "$ref": "#/definitions/peers",
-                  "description": "Peers of Postgres; empty allows the port to any address."
+                  "description": "Peers of Postgres, at least one while the NetworkPolicy is enabled; 0.0.0.0/0 only if given here."
                 },
                 "port": { "type": "integer", "minimum": 1, "maximum": 65535, "description": "Postgres port." }
               }
@@ -401,10 +401,24 @@
               "properties": {
                 "to": {
                   "$ref": "#/definitions/peers",
-                  "description": "Peers of the identity provider; empty allows the ports to any address."
+                  "description": "Peers of the identity provider, at least one while the NetworkPolicy is enabled; 0.0.0.0/0 only if given here."
                 },
                 "ports": { "$ref": "#/definitions/ports", "description": "Ports of the identity provider." }
               }
+            }
+          }
+        }
+      },
+      "if": { "properties": { "enabled": { "const": true } } },
+      "then": {
+        "required": ["egress"],
+        "properties": {
+          "egress": {
+            "required": ["apiServer", "postgres", "oidc"],
+            "properties": {
+              "apiServer": { "required": ["cidrs"], "properties": { "cidrs": { "minItems": 1 } } },
+              "postgres": { "required": ["to"], "properties": { "to": { "minItems": 1 } } },
+              "oidc": { "required": ["to"], "properties": { "to": { "minItems": 1 } } }
             }
           }
         }

@@ -108,11 +108,28 @@ portal and cluster admins.
            podSelector:
              matchLabels:
                app.kubernetes.io/name: agentgateway
+     egress:
+       apiServer:
+         cidrs: [10.0.0.1/32]
+       postgres:
+         to:
+           - namespaceSelector:
+               matchLabels:
+                 kubernetes.io/metadata.name: postgres
+       oidc:
+         to:
+           - ipBlock:
+               cidr: 0.0.0.0/0
+               except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16]
    ```
 
    `networkPolicy.ingress.otlp` must name the gateway's proxy pods, or the collector that
-   forwards their access log: with the list empty, no one reaches the OTLP port. Narrow the
-   egress to the API server, Postgres and the identity provider with `networkPolicy.egress`.
+   forwards their access log: with the list empty, no one reaches the OTLP port. The egress to the
+   API server, Postgres and the identity provider has no default: name each with
+   `networkPolicy.egress` (the API server by the addresses of `kubectl get endpointslices -n
+   default -l kubernetes.io/service-name=kubernetes`), or the chart refuses to render. The
+   example allows the identity provider on any public address; narrow it where its addresses are
+   known.
    `oidc.bearerAudience` lets tools read the API, such as the FOCUS export, with a bearer token
    of that audience; leave it empty to refuse bearer tokens.
 

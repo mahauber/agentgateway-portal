@@ -27,9 +27,17 @@ Every key of the values is described in `values.schema.json`.
 The NetworkPolicy admits the OTLP port only from `networkPolicy.ingress.otlp` (the agentgateway
 proxy or the collector) and the metrics port only from `networkPolicy.ingress.metrics`; with
 either list empty, no one reaches that port. Egress is DNS, the API server, Postgres and the
-identity provider; an empty peer list there allows the port to any address. Give the API server
-by the addresses of its endpoints (`kubectl get endpointslices -n default -l
-kubernetes.io/service-name=kubernetes`): a policy sees the address behind the Service.
+identity provider. While `networkPolicy.enabled` is true, the schema requires at least one peer
+each in `networkPolicy.egress.apiServer.cidrs`, `.postgres.to` and `.oidc.to`; the chart has no
+default for them and never allows a port to any address unless a peer says so, such as an
+`ipBlock` of `0.0.0.0/0` for an identity provider on the internet. Give the API server by the
+addresses of its endpoints (`kubectl get endpointslices -n default -l
+kubernetes.io/service-name=kubernetes`): a policy sees the address behind the Service. Name an
+in-cluster Postgres or identity provider by `namespaceSelector` and `podSelector`, not by an
+`ipBlock` of the pod network: whether an `ipBlock` matches pod addresses depends on the network
+plugin. Cilium, for one, matches neither pods nor nodes by CIDR unless its
+`policy-cidr-match-mode` says so, which also affects an API server on the cluster's own nodes
+(Cilium's documentation, not tried).
 
 ## RBAC
 
@@ -77,4 +85,7 @@ server-side dry run against envtest); they were not tried against a running gate
 
 `hack/validate-chart.sh` runs `helm lint --strict` and `kubeconform -strict` on the output of each
 `ci/*-values.yaml`, the agentgateway resources against schemas built from
-`internal/gateway/testdata/crds` by `hack/crd-schemas.ts`.
+`internal/gateway/testdata/crds` by `hack/crd-schemas.ts`. It also checks that the NetworkPolicy of
+`ci/minimal-values.yaml` has no `0.0.0.0/0`, and that the schema refuses an empty
+`apiServer.cidrs`, `postgres.to` or `oidc.to` while the NetworkPolicy is enabled and accepts them
+while it is disabled.
