@@ -78,3 +78,27 @@ func (e *Env) Client(t *testing.T) (client.Client, string) {
 
 	return c, ns.Name
 }
+
+// ClientAs returns a client that acts as the ServiceAccount name of namespace ns, impersonated by
+// the API server's admin, so that RBAC and admission apply to it as to a pod of that account. It
+// skips the test when the envtest binaries are missing.
+func (e *Env) ClientAs(t *testing.T, ns, name string) client.Client {
+	t.Helper()
+
+	if e == nil {
+		t.Skipf("envtest binaries missing: set %s", AssetsVariable)
+	}
+
+	cfg := rest.CopyConfig(e.config)
+	cfg.Impersonate = rest.ImpersonationConfig{
+		UserName: "system:serviceaccount:" + ns + ":" + name,
+		Groups:   []string{"system:serviceaccounts", "system:serviceaccounts:" + ns, "system:authenticated"},
+	}
+
+	c, err := client.New(cfg, client.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return c
+}

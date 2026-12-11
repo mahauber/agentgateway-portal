@@ -119,6 +119,12 @@ func (c *Cleaner) markExpired(ctx context.Context, g generation) error {
 		Generation: g.number,
 	}
 
+	ctx, cancel, err := s.detach(ctx)
+	if err != nil {
+		return err
+	}
+	defer cancel()
+
 	if err := s.writeRevision(ctx, rev); err != nil {
 		return err
 	}
@@ -139,6 +145,12 @@ func (c *Cleaner) remove(ctx context.Context, g generation) error {
 	s := c.s
 	rev := s.newRevision(SystemActor, g.meta.Name, ActionRemoved, "")
 	rev.Change.Before = &State{Generation: g.number, Expires: g.meta.Expires.UTC()}
+
+	ctx, cancel, err := s.detach(ctx)
+	if err != nil {
+		return err
+	}
+	defer cancel()
 
 	if err := s.writeRevision(ctx, rev); err != nil {
 		return err
@@ -184,10 +196,24 @@ func (c *Cleaner) trim(ctx context.Context, revs []Revision, now time.Time) erro
 			continue
 		}
 
-		if err := c.s.c.Delete(ctx, r.obj); err != nil && !apierrors.IsNotFound(err) {
-			errs = append(errs, fmt.Errorf("keys: trim %s: %w", r.obj.Name, err))
+		if err := c.trimOne(ctx, r); err != nil {
+			errs = append(errs, err)
 		}
 	}
 
 	return errors.Join(errs...)
+}
+
+func (c *Cleaner) trimOne(ctx context.Context, r *Revision) error {
+	ctx, cancel, err := c.s.detach(ctx)
+	if err != nil {
+		return err
+	}
+	defer cancel()
+
+	if err := c.s.c.Delete(ctx, r.obj); err != nil && !apierrors.IsNotFound(err) {
+		return fmt.Errorf("keys: trim %s: %w", r.obj.Name, err)
+	}
+
+	return nil
 }

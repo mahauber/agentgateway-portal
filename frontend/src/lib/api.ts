@@ -1,5 +1,5 @@
 import { completeLines, type FocusQuery, focusPath, parseCsv } from "./focus";
-import { type Params, withQuery } from "./links";
+import { loginPath, type Params, withQuery } from "./links";
 import type {
   CostSummary,
   Gateway,
@@ -16,7 +16,6 @@ import type {
 } from "./types";
 
 const BASE = "/api/v1";
-export const LOGIN_PATH = "/auth/login";
 
 export class ApiError extends Error {
   constructor(
@@ -52,7 +51,7 @@ async function send(method: string, path: string, body?: unknown, headers: Recor
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (res.status === 401) {
-    location.assign(LOGIN_PATH);
+    location.assign(loginPath(location));
     throw new ApiError(401, "unauthenticated", "Your session has ended. Signing in again.");
   }
   if (!res.ok) throw await failure(res);
