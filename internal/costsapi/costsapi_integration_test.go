@@ -120,6 +120,40 @@ func TestRoutes_endToEnd(t *testing.T) {
 	} {
 		checkExport(t, mux, tt.query, tt.expectedLast)
 	}
+
+	checkPreview(t, mux)
+}
+
+func checkPreview(t *testing.T, mux *http.ServeMux) {
+	t.Helper()
+
+	w := get(t, mux, "/api/v1/focus/preview?from=2026-11-01&to=2026-11-30&limit=3", admin)
+
+	var out struct {
+		Version string `json:"version"`
+		Rows    []struct {
+			BilledCost      string            `json:"BilledCost"`
+			BillingCurrency string            `json:"BillingCurrency"`
+			PrincipalID     string            `json:"PrincipalId"`
+			Tags            map[string]string `json:"Tags"`
+		} `json:"rows"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || w.Code != http.StatusOK {
+		t.Fatalf("preview = %d %s: %v", w.Code, w.Body.String(), err)
+	}
+
+	var costs []string
+	for _, r := range out.Rows {
+		costs = append(costs, r.BilledCost)
+
+		if r.BillingCurrency != "EUR" || r.PrincipalID != "virtual_key:team-a" || r.Tags["agentgateway/caller"] != "team-a" {
+			t.Errorf("preview row %+v", r)
+		}
+	}
+
+	if expected := []string{"0.0135", "0.003", "0.0017"}; out.Version != "1.5" || !slices.Equal(costs, expected) {
+		t.Errorf("preview %s: BilledCost %q, want %q", out.Version, costs, expected)
+	}
 }
 
 func checkExport(t *testing.T, mux *http.ServeMux, query, expectedLast string) {

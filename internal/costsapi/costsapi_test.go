@@ -2,6 +2,7 @@ package costsapi
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"io"
@@ -44,6 +45,7 @@ type fakeExporter struct {
 	filter     focus.Filter
 	version    focus.Version
 	format     focus.Format
+	limit      int
 }
 
 func newFakeExporter() *fakeExporter {
@@ -69,6 +71,18 @@ func (f *fakeExporter) Export(_ context.Context, filter focus.Filter, v focus.Ve
 	_, _ = io.WriteString(w, "BilledCost,Tags\n0.5,{}\n")
 
 	return f.failAfter
+}
+
+func (f *fakeExporter) Preview(_ context.Context, filter focus.Filter, v focus.Version, limit int) ([]focus.Row, error) {
+	f.filter, f.version, f.limit = filter, v, limit
+	if f.failBefore != nil {
+		return nil, f.failBefore
+	}
+
+	tags := `{"agentgateway/caller": "team-a"}`
+	start := time.Date(2026, time.November, 30, 0, 0, 0, 0, time.FixedZone("CET", 3600))
+
+	return []focus.Row{{BilledCost: "1.2049", ChargePeriodStart: start, Tags: tags, SkuPriceDetails: "{}"}}, nil
 }
 
 type fakeCounter struct{}
@@ -125,6 +139,7 @@ func TestRoutes_authorization(t *testing.T) {
 		"/api/v1/focus?from=2026-11-01&to=2026-11-30",
 		"/api/v1/focus?from=2026-11-01&to=2026-11-30&format=parquet",
 		"/api/v1/focus?from=2026-11-01&to=2026-11-30&version=1.4",
+		"/api/v1/focus/preview?from=2026-11-01&to=2026-11-30",
 		"/api/v1/costs/summary?from=2026-11-01&to=2026-11-30",
 	}
 
@@ -333,5 +348,105 @@ func TestFocus_cutShort(t *testing.T) {
 
 	if _, err := io.ReadAll(resp.Body); err == nil {
 		t.Error("a cut short export read as complete")
+	}
+}
+
+func TestPreview(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name            string
+		query           string
+		expectedVersion focus.Version
+		expectedLimit   int
+	}{
+		{name: "defaults", query: "", expectedVersion: focus.Version15, expectedLimit: 10},
+		{name: "four rows of 1.4", query: "&limit=4&version=1.4", expectedVersion: focus.Version14, expectedLimit: 4},
+		{name: "the most rows", query: "&limit=100", expectedVersion: focus.Version15, expectedLimit: focus.MaxPreviewRows},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			e := newFakeExporter()
+			w := get(t, newMux(&fakeJournal{}, e), "/api/v1/focus/preview?from=2026-11-01&to=2026-11-30&caller_kind=virtual_key&cost_center=CC-1"+tt.query, admin)
+
+			if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "application/json" || w.Header().Get("Cache-Control") != "no-store" {
+				t.Fatalf("preview = %d %q %q", w.Code, w.Header().Get("Content-Type"), w.Header().Get("Cache-Control"))
+			}
+
+			if e.version != tt.expectedVersion || e.limit != tt.expectedLimit || e.filter.CallerKind != usage.VirtualKey || e.filter.CostCenter != "CC-1" {
+				t.Errorf("preview of %+v as %s, %d rows", e.filter, e.version, e.limit)
+			}
+
+			checkPreviewBody(t, w.Body.Bytes(), tt.expectedVersion)
+		})
+	}
+}
+
+func checkPreviewBody(t *testing.T, body []byte, version focus.Version) {
+	t.Helper()
+
+	var out struct {
+		Version string                      `json:"version"`
+		Rows    []map[string]jsontext.Value `json:"rows"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil || out.Version != string(version) || len(out.Rows) != 1 {
+		t.Fatalf("body %s: %v", body, err)
+	}
+
+	for column, expected := range map[string]string{
+		"BilledCost":        `"1.2049"`,
+		"ChargePeriodStart": `"2026-11-29T23:00:00Z"`,
+		"ChargeClass":       `null`,
+		"Tags":              `{"agentgateway/caller":"team-a"}`,
+	} {
+		if got := string(out.Rows[0][column]); got != expected {
+			t.Errorf("%s = %s, want %s", column, got, expected)
+		}
+	}
+
+	if _, ok := out.Rows[0]["PrincipalId"]; ok != (version == focus.Version15) {
+		t.Errorf("PrincipalId in version %s: %t", version, ok)
+	}
+}
+
+func TestPreview_errors(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		query        string
+		failBefore   error
+		expected     int
+		expectedCode string
+	}{
+		{name: "limit 0", query: "from=2026-11-01&to=2026-11-30&limit=0", expected: http.StatusBadRequest, expectedCode: "invalid_request"},
+		{name: "limit over the most", query: "from=2026-11-01&to=2026-11-30&limit=101", expected: http.StatusBadRequest, expectedCode: "invalid_request"},
+		{name: "limit not a number", query: "from=2026-11-01&to=2026-11-30&limit=4x", expected: http.StatusBadRequest, expectedCode: "invalid_request"},
+		{name: "93 days", query: "from=2026-09-01&to=2026-12-02", expected: http.StatusBadRequest, expectedCode: "range_too_long"},
+		{name: "unknown caller kind", query: "from=2026-11-01&to=2026-11-30&caller_kind=robot", expected: http.StatusBadRequest, expectedCode: "invalid_request"},
+		{name: "version 1.3", query: "from=2026-11-01&to=2026-11-30&version=1.3", expected: http.StatusBadRequest, expectedCode: "invalid_request"},
+		{name: "missing from", query: "to=2026-11-30", expected: http.StatusBadRequest, expectedCode: "invalid_request"},
+		{name: "database down", query: "from=2026-11-01&to=2026-11-30", failBefore: errors.New("connection refused"), expected: http.StatusServiceUnavailable, expectedCode: "unavailable"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			e := newFakeExporter()
+			e.failBefore = tt.failBefore
+
+			w := get(t, newMux(&fakeJournal{}, e), "/api/v1/focus/preview?"+tt.query, admin)
+			if w.Code != tt.expected || errorCode(t, w) != tt.expectedCode {
+				t.Errorf("= %d %s, want %d %s", w.Code, w.Body.String(), tt.expected, tt.expectedCode)
+			}
+
+			if strings.Contains(w.Body.String(), "refused") {
+				t.Error("the database error reached the client")
+			}
+		})
 	}
 }

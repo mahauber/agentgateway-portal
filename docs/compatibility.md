@@ -88,6 +88,12 @@ with the same columns in the same order:
 The parameter `version` takes `1.5` or `1.4`; without it the export serves 1.5. Any other value
 answers 400 `invalid_request`.
 
+The preview `/api/v1/focus/preview` takes the same parameters and `limit` and returns the first
+rows of the same export as JSON objects keyed by the column names of that version, with the
+values the CSV carries (JSON columns as objects, empty columns as null, no leading `'` on text).
+Its columns and values follow the view version as the export's do; its default and largest
+`limit` (10 and 100) may grow in a minor release.
+
 Both views return the same rows in the same order. Stable within a view version:
 
 - `focus_v1_4`: the 33 columns of `export_v1_4.csv.golden`, from `BilledCost` to `Tags`;
