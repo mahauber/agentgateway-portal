@@ -14,7 +14,9 @@ go = "1.27.5"
 golangci-lint = "2.16.0"
 hadolint = "2.16.1"
 helm = "4.3.3"
+kind = "0.33.0"
 kubeconform = "0.8.0"
+kubectl = "1.37.4"
 node = "26.15.0"
 "npm:license-checker-rseidelsohn" = "5.0.1"
 "npm:markdownlint-cli2" = "0.24.2"
@@ -101,3 +103,7 @@ run = "hack/test-offline.sh"
 description = "Run every Fuzz* target of the module for a fixed time each, one after the other: mise run test:fuzz [<time per target>], default 1m; failing inputs land in testdata/fuzz of their package"
 usage = 'arg "[fuzztime]" default="1m" help="time per target, a Go duration"'
 run = 'hack/fuzz.sh "${usage_fuzztime}"'
+
+[tasks."test:kind"]
+description = "Create the kind cluster agp-e2e with a kubeconfig of its own, install agentgateway (CRDs and controller), Postgres, Valkey with the rate limit service, the stub model upstream and test OpenID provider of test/kind and the portal from the chart with its gateway policy, check keys, budget, revocation, journal and FOCUS export through the gateway, and delete the cluster: mise run test:kind -- [--agentgateway-version <1.8.0|1.8.1>] [--keep] [--logs <dir>]; needs Docker; not part of test"
+run = "bun run hack/test-kind.ts"

@@ -71,7 +71,9 @@ Rules that come with them:
   `limitOverride`.
 
 The rendered policies pass the CRDs' schemas and CEL rules of agentgateway 1.8.0 (checked with a
-server-side dry run against envtest); they were not tried against a running gateway.
+server-side dry run against envtest). `mise run test:kind` installs them on a running agentgateway
+1.8.0 and 1.8.1 on kind and checks keys, models, expiry, budget, revocation and the access log
+through the gateway.
 
 ## Checks
 

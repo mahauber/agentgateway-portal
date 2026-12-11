@@ -23,6 +23,7 @@ FOCUS 1.5 or 1.4. One Go binary with an embedded Svelte 5 frontend.
 | `internal/redact/` | the `slog` `ReplaceAttr` that masks key values (`vk-` + 43 base64url characters) anywhere and the values of `Authorization`, `Cookie` and `Set-Cookie` |
 | `internal/server/` | the handler of `:8080` (middleware, `/api/v1/me`, the SPA), of `:4318` (`/v1/logs`) and of `:9090` (`/metrics`, `/healthz`, `/readyz`), the HTTP metrics and `Serve` with graceful shutdown |
 | `test/e2e-real/` | the driver of `mise run test:e2e-real`: envtest, the test provider, the binary, the seeded journal and Playwright; not in the image |
+| `test/kind/` | the fixtures of `mise run test:kind`: `main.go`, the stub model upstream (fixed usage, never a real model) and the provider of `internal/oidctest` under the in-cluster issuer URL, built with its own `Dockerfile`; `cluster.yaml` (one node), `stack.yaml` (namespaces, Postgres, Valkey, the rate limit service, the price catalog, the Gateway and its models) and `portal-values.yaml`, with `${…}` filled in by the script; not in the image |
 | `charts/agentgateway-portal/` | the Helm chart; `ci/*-values.yaml` are the values the chart check renders; `README.md` describes the optional AgentgatewayPolicies and what they own |
 | `internal/` | the packages of the binary, one per component of the design; `identity` (the signed-in actor), `money` (euro as units of €0.00001) and `usage` (what the journal reports per caller) are shared by the others |
 | `internal/keys/` | virtual keys as labelled Secrets `vk-<name>-<generation>` and their revision ConfigMaps `vk-<name>.v<N>` (ADR-001): validation, create, edit, rotate, revoke, status, and the leader-elected `Cleaner` that marks expiry, removes long-expired generations and trims revisions |
@@ -32,7 +33,7 @@ FOCUS 1.5 or 1.4. One Go binary with an embedded Svelte 5 frontend.
 | `internal/journal/` | the journal, ported from the platform this portal was extracted from: OTLP/HTTP intake `Ingest` for `/v1/logs`, the mapping of access log attributes (`DefaultMapping`), `Store` with the write statement, partitions, retention, migrations in `migrations/` and `usage.Source` (`Totals`, `Detail`), and the counters `Metrics` |
 | `internal/focus/` | FOCUS 1.4 and 1.5: the views `focus_v1_4` and `focus_v1_5` on `focus_token_charge` over `journal_daily` (migrations 004, 006 and 007 in `migrations/`), and the `Exporter` that streams a range of either as CSV or Parquet; `testdata/` holds the golden view rows and CSV of each version |
 | `internal/costsapi/` | the admin-only routes `GET /api/v1/focus` (`version` 1.4 or 1.5, default 1.5) and `GET /api/v1/costs/summary`; `New(journal, exporter, metrics, log).Register(mux)` |
-| `hack/` | scripts behind mise tasks, hooks and workflows: `test-db.sh` runs a command against a throwaway Postgres container, `test-focus.sh` writes sample FOCUS exports of both versions and `focus-validate.ts` validates them, `test-offline.sh` runs the Go tests in a container without network, `fuzz.sh` runs every fuzz target, `licenses.sh` holds the licence allowlist and its exceptions, `ci-changes.sh` tells CI whether Go or frontend files changed, `security-diff.ts` compares the weekly scan with the previous one, `release-notes.sh` checks a version and prints its section of `CHANGELOG.md`, `test-e2e-real.sh` runs `test/e2e-real`, `validate-chart.sh` lints and validates the chart with the schemas `crd-schemas.ts` builds from `internal/gateway/testdata/crds` |
+| `hack/` | scripts behind mise tasks, hooks and workflows: `test-db.sh` runs a command against a throwaway Postgres container, `test-focus.sh` writes sample FOCUS exports of both versions and `focus-validate.ts` validates them, `test-offline.sh` runs the Go tests in a container without network, `fuzz.sh` runs every fuzz target, `licenses.sh` holds the licence allowlist and its exceptions, `ci-changes.sh` tells CI whether Go or frontend files changed, `security-diff.ts` compares the weekly scan with the previous one, `release-notes.sh` checks a version and prints its section of `CHANGELOG.md`, `test-e2e-real.sh` runs `test/e2e-real`, `test-kind.ts` runs the end-to-end test on kind, `validate-chart.sh` lints and validates the chart with the schemas `crd-schemas.ts` builds from `internal/gateway/testdata/crds` |
 | `frontend/` | Svelte 5 + Vite + TypeScript; `npm run build` writes into `cmd/agentgateway-portal/dist`. `src/lib/api.ts` is the client of every `/api/v1` route with the types of `src/lib/types.ts`, `src/lib/router.svelte.ts` routes `/`, `/keys/:name`, `/audit` and `/costs` with the History API, `src/pages/` holds one component per screen, `src/components/` the dialogs and parts; `e2e/` the Playwright tests, with the API answered by `e2e/fixtures/api.ts` from the data in `e2e/fixtures/data.ts`; `e2e-real/` the Playwright tests against the real binary (`playwright.real.config.ts`); `scripts/shoot.ts` takes the screenshots named like the mock's |
 | `docs/` | `design.md`, `gateway.md` (the access log attributes the gateway exports for the journal, with their CEL expressions), the ADRs in `decisions/`, `compatibility.md` (what stays stable, semver rules) and `supported-versions.md` (agentgateway, Kubernetes, Gateway API, PostgreSQL and what tests them) |
 | `.github/` | Dependabot, the workflows `ci.yml`, `fuzz.yml`, `security-scan-weekly.yml`, `scorecard.yml`, `release.yml` and `mise-upgrade.yml`, the pull request template and the issue forms; no CODEOWNERS |
@@ -132,6 +133,26 @@ reaches the network fails there. It needs Docker.
 
 `mise run test:fuzz [<time per target>]` (default `1m`) runs every `Fuzz*` target of the module one
 after the other; a failing input lands in `testdata/fuzz/<target>/` of its package.
+
+`mise run test:kind -- [--agentgateway-version 1.8.0|1.8.1] [--keep] [--logs <dir>]` is not part of
+it: `hack/test-kind.ts` creates the kind cluster `agp-e2e` (one node, Kubernetes 1.37.0, the node
+container capped at 6 GiB) with a kubeconfig file of its own under the system's temporary folder
+and passes it to every `kind`, `kubectl` and `helm` call; it never reads or changes another
+kubeconfig or cluster, and reuses `agp-e2e` when it exists. It installs the Gateway API v1.7.0 CRDs
+(checked against a SHA-256), agentgateway's CRD and controller charts from
+`oci://cr.agentgateway.dev/charts` with the controller and proxy images pinned by digest per
+version, and `test/kind/stack.yaml`; builds the portal image and the fixtures image of `test/kind`
+from the working tree, loads them into kind, and installs the chart with its gateway policy and
+NetworkPolicy. Through port-forwards it signs in as admin1 with the code flow of the test provider,
+issues keys through `/api/v1/keys` and checks through the gateway: a call with a new key (200), a
+model the key does not name (403), the old generation after a rotation with overlap 0 (403), the
+budget `limitOverride` (429 after the third call of €0.0098 on a budget of €0.02), the journal row
+of a call with its cost per direction (read with `psql` in the Postgres pod), the FOCUS 1.5 export
+rows of that key, and a revoked key (401 within 10 seconds). It prints `PASS` or `FAIL` per check,
+writes pods, events, the agentgateway resources and the logs to `--logs` (default under the
+temporary folder) when one fails, and deletes the cluster and its kubeconfig at the end unless
+`--keep`. Key names carry the run's time, so a kept cluster can run it again. It needs Docker and
+network access to the registries; a run on a cluster with cached images took about two minutes.
 
 `mise run test:focus` is not part of it either: it writes sample exports of FOCUS 1.4 and 1.5 (CSV and
 Parquet) from the fixture rows of `internal/focus` through such a container and validates them with
@@ -362,3 +383,14 @@ package cannot be made private again.
 - A commit stashes unstaged changes, also `.golangci.yml`, but not untracked files, and the
   `golangci-lint` hook lints `test/` too: an untracked `test/` package that needs an unstaged
   linter setting fails every commit until both are committed.
+- kind nodes on Colima stop at boot with `Failed to create control group inotify object: Too many
+  open files` (kind: `could not find a log line that matches "Reached target"`) when other kind
+  clusters use up the VM's `fs.inotify.max_user_instances` (128 by default; seen 2026-12-11 next
+  to a two-node cluster). `colima ssh -- sudo sysctl -w fs.inotify.max_user_instances=512` raises
+  it until the VM restarts.
+- `mise run test:kind` passes its arguments only after `--`; without it mise says the task takes
+  none.
+- The gateway checks a budget before the call with a cost of 0 and debits the call's cost after the
+  response (`hits_addend` in `crates/agentgateway/src/http/remoteratelimit.rs` at v1.8.1), so a
+  call passes while the counter is at or below the limit: a key overspends by up to one call. On
+  kind, a budget of €0.02 let three calls of €0.0098 through.
