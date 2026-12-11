@@ -203,11 +203,15 @@ exits. The chart sets every variable from its values, each described in
 | `GATEWAY_BASE_URL` | `gateway.baseURL` | none | public OpenAI base URL of the gateway, shown with a new key |
 | `JOURNAL_EVENT_RETENTION_MONTHS` | `journal.eventRetentionMonths` | `13` | months single calls are kept |
 | `JOURNAL_DAILY_RETENTION_MONTHS` | `journal.dailyRetentionMonths` | `13` | months the daily sums are kept |
+| `OTLP_MAX_BODY_MIB` | `journal.intake.maxBodyMiB` | `4` | largest body of one OTLP request in MiB, compressed and decoded; larger ones get 413 |
+| `OTLP_MAX_RECORDS` | `journal.intake.maxRecords` | `2048` | most log records in one OTLP request, with at most 128 protobuf messages per record; more get 413 |
+| `OTLP_MAX_CONCURRENT_REQUESTS` | `journal.intake.maxConcurrentRequests` | `4` | OTLP requests handled at once per pod; more get 503, which the sender retries |
 | `FOCUS_BILLING_CURRENCY` | `focus.billingCurrency` | `EUR` | `BillingCurrency` of the export |
 | `FOCUS_BILLING_ACCOUNT_ID` | `focus.billingAccountId` | `agentgateway` | `BillingAccountId` |
 | `FOCUS_BILLING_ACCOUNT_NAME` | `focus.billingAccountName` | `agentgateway` | `BillingAccountName` |
 | `FOCUS_PROVIDER_NAME` | `focus.providerName` | `agentgateway` | provider and invoice issuer names |
 | `FOCUS_MAX_RANGE_DAYS` | `focus.maxRangeDays` | `92` | longest range of days of one export |
+| `FOCUS_MAX_CONCURRENT_EXPORTS` | `focus.maxConcurrentExports` | `2` | exports, previews included, running at once per pod; more get 429; keep it below the database pool size |
 | `LEADER_ELECTION_ID` | `leaderElectionId` | `agentgateway-portal` | name of the Lease in the keys namespace |
 | `LISTEN_ADDR` | `service.httpPort` | `:8080` | UI, API and sign-in |
 | `OTLP_LISTEN_ADDR` | `service.otlpPort` | `:4318` | OTLP/HTTP `/v1/logs` |

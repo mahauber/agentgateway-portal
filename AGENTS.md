@@ -30,8 +30,8 @@ FOCUS 1.5 or 1.4. One Go binary with an embedded Svelte 5 frontend.
 | `internal/gateway/` | reads the AgentgatewayPolicy status, the AgentgatewayModels on the configured listener and the AgentgatewayPolicies on the listener's HTTPRoutes that override the key policy (unstructured, no generated types); `testdata/crds/` holds the agentgateway 1.8.0 CRDs and the Gateway API v1.7.0 `HTTPRoute` CRD for envtest |
 | `internal/keysapi/` | `net/http` handlers of `/api/v1/keys…`, `/audit`, `/audit.csv`, `/models` and `/gateway`; `Register(mux, Deps)` |
 | `internal/kubetest/` | starts envtest for the tests of the packages above; `ClientAs` impersonates a ServiceAccount, so RBAC and admission policies apply |
-| `internal/journal/` | the journal, ported from the platform this portal was extracted from: OTLP/HTTP intake `Ingest` for `/v1/logs`, the mapping of access log attributes (`DefaultMapping`), `Store` with the write statement, partitions, retention, migrations in `migrations/` and `usage.Source` (`Totals`, `Detail`), and the counters `Metrics` |
-| `internal/focus/` | FOCUS 1.4 and 1.5: the views `focus_v1_4` and `focus_v1_5` on `focus_token_charge` over `journal_daily` (migrations 004, 006 and 007 in `migrations/`), and the `Exporter` that streams a range of either as CSV or Parquet; `testdata/` holds the golden view rows and CSV of each version |
+| `internal/journal/` | the journal, ported from the platform this portal was extracted from: OTLP/HTTP intake `Ingest` for `/v1/logs` with its `Limits`, the mapping of access log attributes (`DefaultMapping`), `Store` with the write statement, partitions, retention, migrations in `migrations/` and `usage.Source` (`Totals`, `Detail`), and the counters `Metrics` |
+| `internal/focus/` | FOCUS 1.4 and 1.5: the views `focus_v1_4` and `focus_v1_5` on `focus_token_charge` over `journal_daily` (migrations 004, 006 and 007 in `migrations/`), and the `Exporter` that streams a range of either as CSV or Parquet, `Options.MaxConcurrent` exports at once; `testdata/` holds the golden view rows and CSV of each version |
 | `internal/costsapi/` | the admin-only routes `GET /api/v1/focus` (`version` 1.4 or 1.5, default 1.5) and `GET /api/v1/costs/summary`; `New(journal, exporter, metrics, log).Register(mux)` |
 | `hack/` | scripts behind mise tasks, hooks and workflows: `test-db.sh` runs a command against a throwaway Postgres container, `test-focus.sh` writes sample FOCUS exports of both versions and `focus-validate.ts` validates them, `test-offline.sh` runs the Go tests in a container without network, `fuzz.sh` runs every fuzz target, `licenses.sh` holds the licence allowlist and its exceptions, `ci-changes.sh` tells CI whether Go or frontend files changed, `security-diff.ts` compares the weekly scan with the previous one, `release-notes.sh` checks a version and prints its section of `CHANGELOG.md`, `test-e2e-real.sh` runs `test/e2e-real`, `validate-chart.sh` lints and validates the chart with the schemas `crd-schemas.ts` builds from `internal/gateway/testdata/crds` |
 | `frontend/` | Svelte 5 + Vite + TypeScript; `npm run build` writes into `cmd/agentgateway-portal/dist`. `src/lib/api.ts` is the client of every `/api/v1` route with the types of `src/lib/types.ts`, `src/lib/router.svelte.ts` routes `/`, `/keys/:name`, `/audit` and `/costs` with the History API, `src/pages/` holds one component per screen, `src/components/` the dialogs and parts; `e2e/` the Playwright tests, with the API answered by `e2e/fixtures/api.ts` from the data in `e2e/fixtures/data.ts`; `e2e-real/` the Playwright tests against the real binary (`playwright.real.config.ts`); `scripts/shoot.ts` takes the screenshots named like the mock's |
@@ -221,6 +221,12 @@ package cannot be made private again.
   revision; a revoke writes that revision before it deletes. Both read through the uncached
   reader given to `keys.New`; with a cached reader a rotation during a revoke can leave a live
   generation behind.
+- A create, edit, rotate or revoke follows the request's context only until its first write; from
+  there it runs under `context.WithoutCancel` and `keys.Options.WriteTimeout` (30 s) to the end,
+  undo, finish and reload included. Pass that context, not the caller's, to every step after the
+  revision is written, or a client that goes away leaves the revision `pending` and, in a rotation
+  with overlap 0, a new generation nobody received. Only when the 30 s run out does it still stay
+  `pending`. `TestService_writesOutliveTheRequest` cancels the request after every client call.
 - The service writes `expires` as given and the gateway compares `request.startTime <
   timestamp(apiKey.expires)`: a key whose expiry date is `2027-03-01` stops working at
   `2027-03-01T00:00:00Z`, not at the end of that day.
@@ -276,6 +282,30 @@ package cannot be made private again.
 - `unpriced` in `/api/v1/costs/summary` is the counter of this process since it started
   (`journal.Metrics`), not a stored number: it starts at 0 after every restart, and each replica
   counts only the records it received.
+- The OTLP intake answers 413 to a request whose body is larger than `OTLP_MAX_BODY_MIB`
+  compressed or decoded, or that holds more than `OTLP_MAX_RECORDS` log records or more than 128
+  protobuf messages (records, attributes, values) per allowed record, and 400 to values nested more
+  than 32 messages deep. It counts with `protowire` before it unmarshals, so a gzip bomb costs no
+  more than reading the body. Senders do not retry 400 or 413: the batch is lost. agentgateway
+  1.8.0 sends at most 512 records per request (`max_export_batch_size` of the batch log processor
+  of `opentelemetry_sdk` 0.33.1, `OTEL_BLRP_MAX_EXPORT_BATCH_SIZE`); a collector in between needs
+  its batch size capped at `OTLP_MAX_RECORDS`.
+- Beyond `OTLP_MAX_CONCURRENT_REQUESTS` requests in flight per pod the intake answers 503 at once.
+  The HTTP exporter of `opentelemetry-otlp` 0.33.1, which agentgateway 1.8.0 uses, retries 429,
+  502, 503 and 504 with backoff within its export timeout (`retry_classification.rs`, read, not
+  tried). The largest request the defaults accept allocated about 40 MiB in
+  `TestIngestServeHTTP_largestAccepted`; four at once fit the chart's memory limit of 512Mi.
+- `TestIngestServeHTTP_gzipBomb` and `TestIngestServeHTTP_largestAccepted` read
+  `runtime.MemStats.TotalAlloc`, which counts every goroutine, so they do not run in parallel.
+  Under `-race` reading the body allocates about twice as much (20 MiB instead of 10 MiB for a
+  body at the 4 MiB limit, measured); the bounds leave room for that.
+- Every FOCUS export, the preview of the costs screen included, holds a database connection and
+  one of `FOCUS_MAX_CONCURRENT_EXPORTS` slots until its response ends; beyond that the route
+  answers 429 with the code `busy` and `Retry-After: 60`. The preview cancels its request after
+  the first rows, and the slot is free once the server notices; a quick change of the filters may
+  meet 429 in the preview (not tried). Keep the limit below the pool size (`pool_max_conns` in the
+  database URL, by default the larger of 4 and the number of CPUs), or sign-ins and journal writes
+  wait for a connection.
 - An export that fails after its first byte ends the response with `panic(http.ErrAbortHandler)`,
   so the client sees a broken download instead of a file that looks complete. An error before
   that answers 503 as JSON.
@@ -302,7 +332,8 @@ package cannot be made private again.
 - `TokenDirection`, `TokenCacheAction` and `ModelId` in `SkuPriceDetails` are FOCUS-defined only
   from FOCUS 1.5; FOCUS 1.4 asks for an `x_` prefix on keys it does not define, so `focus_v1_4`
   writes `x_ModelId`, `x_TokenDirection` and `x_TokenCacheAction` (the owner's decision of
-  2026-12-11; the design names them without the prefix). The validator does not check the keys.
+  2026-12-11). Migration 006 replaced the view of 004, which wrote them without the prefix. The
+  validator does not check the keys.
 - The tags are provider-defined, and FOCUS asks for a prefix on those: `Tags` holds
   `agentgateway/caller`, `agentgateway/caller_kind`, `agentgateway/client` and
   `agentgateway/cost_center`. The exporter's filters and order read these keys; so must anything
@@ -366,8 +397,11 @@ package cannot be made private again.
   `SESSION_MAX_AGE`, whichever comes first, and is never extended. A provider that sends no
   `refresh_expires_in` ends it when the ID token expires, often after five minutes.
 - Bearer tokens are accepted on GET and HEAD only, with the audience `OIDC_BEARER_AUDIENCE`; a
-  bearer that fails its checks answers 401 and is not tried as a session. An ID token of the portal
-  passes when that audience is the portal's client id.
+  bearer that fails its checks answers 401 and is not tried as a session. A bearer whose `aud`
+  holds `OIDC_CLIENT_ID` is refused, and the config refuses `OIDC_BEARER_AUDIENCE` equal to
+  `OIDC_CLIENT_ID`: the portal's ID token travels as `id_token_hint` and sits in `auth_session`, so
+  it must never work as a bearer. A tool's token therefore needs an audience mapper for its own
+  audience that leaves the portal's client out.
 - The binary discovers the provider and migrates the database before it listens; an unreachable
   provider or database makes it exit, and the pod restarts. `/readyz` waits for Postgres and the
   Kubernetes cache.

@@ -624,7 +624,7 @@ func TestIngest_endToEnd(t *testing.T) {
 	t.Parallel()
 
 	j, pool := openJournal(t, Retention{EventMonths: 13, DailyMonths: 13}, time.Now())
-	h := &Ingest{Writer: j, Mapping: DefaultMapping(), Metrics: NewMetrics(), Log: slog.New(slog.DiscardHandler), Now: time.Now}
+	h := NewIngest(j, DefaultMapping(), NewMetrics(), slog.New(slog.DiscardHandler), Limits{})
 
 	rec := agentCall()
 	rec.ObservedTimeUnixNano = uint64(time.Now().Add(-time.Minute).UnixNano())
@@ -654,7 +654,7 @@ func TestIngest_databaseDown(t *testing.T) {
 	t.Parallel()
 
 	j, pool := openJournal(t, Retention{EventMonths: 13, DailyMonths: 13}, time.Now())
-	h := &Ingest{Writer: j, Mapping: DefaultMapping(), Metrics: NewMetrics(), Log: slog.New(slog.DiscardHandler), Now: time.Now}
+	h := NewIngest(j, DefaultMapping(), NewMetrics(), slog.New(slog.DiscardHandler), Limits{})
 
 	pool.Close()
 
