@@ -94,9 +94,9 @@ run = [
 ]
 
 [tasks."test:db"]
-description = "Run the Postgres tests (build tag integration) against a throwaway Postgres container agp-db-<pid> of the given major with a memory limit on a random port of 127.0.0.1, removed with its volumes afterwards: mise run test:db [<major>], 18 or 19, default 19; needs Docker"
-usage = 'arg "[major]" default="19" help="PostgreSQL major, 18 or 19"'
-run = 'hack/test-db.sh --postgres "${usage_major}" go test -tags integration -count=1 -race ./...'
+description = "Run the Postgres tests (build tag integration) against a throwaway Postgres container agp-db-<pid> of the given major with a memory limit on a random port of 127.0.0.1, removed with its volumes afterwards: mise run test:db [<major>], a major of test/versions, default the newest; needs Docker"
+usage = 'arg "[major]" help="PostgreSQL major of test/versions (hack/versions.sh tags postgres); default the newest"'
+run = 'hack/test-db.sh ${usage_major:+--postgres "$usage_major"} go test -tags integration -count=1 -race ./...'
 
 [tasks."test:focus"]
 description = "Write a sample FOCUS export (CSV and Parquet) from fixture rows through a throwaway Postgres container and validate it with the FinOps Foundation's focus-validator 2.3.0 against FOCUS 1.4 through uvx; fails on any failed rule beyond the known failures of that validator version; needs Docker and network access"

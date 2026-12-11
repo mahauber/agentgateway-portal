@@ -63,7 +63,7 @@ func (e *Env) Client(t *testing.T) (client.Client, string) {
 
 	if e == nil {
 		t.Skipf("envtest binaries missing: set %s, for example with `mise run test` or "+
-			"`%s=$(setup-envtest use -p path 1.37.0) go test ./...`", AssetsVariable, AssetsVariable)
+			"`%s=$(setup-envtest use -p path $(hack/versions.sh envtest)) go test ./...`", AssetsVariable, AssetsVariable)
 	}
 
 	c, err := client.New(e.config, client.Options{})

@@ -2,9 +2,8 @@
 set -euo pipefail
 
 readonly name="agp-db-$$"
-
-readonly image_18="postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328"
-readonly image_19="postgres:19.0-trixie@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e"
+versions="$(dirname "${BASH_SOURCE[0]}")/versions.sh"
+readonly versions
 
 usage() {
   cat >&2 <<USAGE
@@ -14,14 +13,14 @@ Starts a throwaway Postgres container agp-db-<pid> with a memory limit on a rand
 127.0.0.1, runs the command with TEST_DATABASE_URL pointing at its database postgres, and
 removes the container with its volumes afterwards. Needs Docker.
 
-  --postgres <major>  PostgreSQL major, 18 (${image_18%%@*}) or 19 (${image_19%%@*});
-                      default 19
+  --postgres <major>  PostgreSQL major, one of the images of postgres in test/versions
+                      (hack/versions.sh refs postgres); default the newest
 USAGE
   exit "${1:-2}"
 }
 
 main() {
-  local major=19
+  local major=""
   case "${1:-}" in
     -h | --help) usage 0 ;;
     --postgres)
@@ -32,15 +31,19 @@ main() {
   case "${1:-}" in
     "" | -*) usage ;;
   esac
-  local image
-  case "$major" in
-    18) image="$image_18" ;;
-    19) image="$image_19" ;;
-    *)
-      echo "unknown PostgreSQL major: $major (want 18 or 19)" >&2
-      exit 2
-      ;;
-  esac
+  local refs ref image=""
+  refs="$("$versions" refs postgres)"
+  while IFS= read -r ref; do
+    if [[ -z $major ]] || [[ ${ref#*:} == "$major".* ]]; then
+      image="$ref"
+      break
+    fi
+  done <<<"$refs"
+  if [[ -z $image ]]; then
+    echo "no image of PostgreSQL $major in test/versions; supported:" >&2
+    printf '%s\n' "$refs" >&2
+    exit 2
+  fi
 
   docker run --detach --name "$name" --memory 512m --env POSTGRES_HOST_AUTH_METHOD=trust \
     --publish 127.0.0.1::5432 "$image" >/dev/null

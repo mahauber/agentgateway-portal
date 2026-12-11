@@ -1,4 +1,4 @@
-import { type ChildProcess, execFile, spawn } from "node:child_process";
+import { type ChildProcess, execFile, execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
@@ -6,17 +6,35 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-const VERSIONS: Record<string, { controller: string; proxy: string }> = {
-  "1.8.0": {
-    controller: "sha256:6253ccd8d8cd6f5aa3eef119b801fa183137d0e434e77520c28fcb18d6673e99",
-    proxy: "sha256:705a90611fced7546c14a15fcfbf36b705cf04fb37d1d2f0020c2b14896ceeb7",
-  },
-  "1.8.1": {
-    controller: "sha256:3020537a8a54041b7fdfe011e1510d24956056ca82788beb72e9e2643f465813",
-    proxy: "sha256:d6298255637ec9712b02287d7eb097dc419dd2093b0946567714b51838b9b695",
-  },
-};
-const NEWEST = "1.8.1";
+const root = resolve(import.meta.dir, "..");
+
+function imageRefs(stage: string): { ref: string; tag: string; digest: string }[] {
+  const out = execFileSync(join(root, "hack/versions.sh"), ["refs", stage], { encoding: "utf8" });
+  return out
+    .split("\n")
+    .filter((line) => line !== "")
+    .map((ref) => {
+      const at = ref.lastIndexOf("@");
+      const name = ref.slice(0, at);
+      return { ref, tag: name.slice(name.lastIndexOf(":") + 1), digest: ref.slice(at + 1) };
+    });
+}
+
+function agentgatewayVersions(): Record<string, { controller: string; proxy: string }> {
+  const proxies = new Map(imageRefs("agentgateway-proxy").map((image) => [image.tag, image.digest]));
+  const versions: Record<string, { controller: string; proxy: string }> = {};
+  for (const controller of imageRefs("agentgateway-controller")) {
+    const proxy = proxies.get(controller.tag);
+    if (!proxy) throw new Error(`test/versions: no agentgateway-proxy for controller ${controller.tag}`);
+    versions[controller.tag.replace(/^v/, "")] = { controller: controller.digest, proxy };
+  }
+  return versions;
+}
+
+const VERSIONS = agentgatewayVersions();
+const NEWEST = Object.keys(VERSIONS)[0];
+const NODE_IMAGE = imageRefs("kind-node")[0].ref;
+const POSTGRES_IMAGE = imageRefs("postgres")[0].ref;
 const CHARTS = "oci://cr.agentgateway.dev/charts";
 const GATEWAY_API = {
   url: "https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.0/standard-install.yaml",
@@ -34,7 +52,8 @@ Runs the portal end to end against a real agentgateway on a kind cluster of its 
 cluster <name> (default agp-e2e) with a kubeconfig file of its own under the system's temporary
 folder, or reuses it when it exists, and never reads or changes any other kubeconfig or cluster.
 Installs the Gateway API CRDs, agentgateway's CRDs and controller at the given version (default
-${NEWEST}; supported: ${Object.keys(VERSIONS).join(", ")}), Postgres, Valkey with Envoy's rate limit
+${NEWEST}; supported: ${Object.keys(VERSIONS).join(", ")}; the node image, the agentgateway images and Postgres
+come from test/versions through hack/versions.sh), Postgres, Valkey with Envoy's rate limit
 service, a price catalog, the stub model upstream and OpenID provider of test/kind, and the portal from
 charts/agentgateway-portal with its gateway policy, built from the working tree and loaded into kind.
 Then checks through the gateway, with a key issued through the portal's API, that a call succeeds, a
@@ -59,7 +78,6 @@ const { values } = parseArgs({
   strict: true,
 });
 
-const root = resolve(import.meta.dir, "..");
 const version = values["agentgateway-version"];
 const cluster = values.cluster;
 const work = join(tmpdir(), `agp-kind-${cluster}`);
@@ -117,6 +135,8 @@ async function clusterUp() {
     return;
   }
   say(`creating the kind cluster ${cluster}`);
+  const config = render(await readFile(join(root, "test/kind/cluster.yaml"), "utf8"), { NODE_IMAGE });
+  await writeFile(join(work, "cluster.yaml"), config);
   await must([
     "kind",
     "create",
@@ -124,7 +144,7 @@ async function clusterUp() {
     "--name",
     cluster,
     "--config",
-    join(root, "test/kind/cluster.yaml"),
+    join(work, "cluster.yaml"),
     "--kubeconfig",
     kubeconfig,
     "--wait",
@@ -177,6 +197,7 @@ async function install(fixturesTag: string, portalTag: string, portalPort: numbe
     FIXTURES_IMAGE: `agentgateway-portal-kind-fixtures:${fixturesTag}`,
     PROXY_TAG: `v${version}`,
     PROXY_DIGEST: digests.proxy,
+    POSTGRES_IMAGE,
   });
   await writeFile(join(work, "stack.yaml"), stack);
   await kubectl("apply", "--server-side", "--force-conflicts", "-f", join(work, "stack.yaml"));

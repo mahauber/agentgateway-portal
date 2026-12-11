@@ -71,13 +71,13 @@ repos:
       - id: go-test
         name: go test
         language: system
-        entry: bash -c 'assets="$(setup-envtest use -p path 1.37.0)" && KUBEBUILDER_ASSETS="$assets" exec go test -race ./...'
+        entry: bash -c 'assets="$(setup-envtest use -p path "$(hack/versions.sh envtest)")" && KUBEBUILDER_ASSETS="$assets" exec go test -race ./...'
         files: ^(cmd/|internal/|test/|go\.(mod|sum)$)
         pass_filenames: false
       - id: chart-test
         name: go test chart
         language: system
-        entry: bash -c 'assets="$(setup-envtest use -p path 1.37.0)" && KUBEBUILDER_ASSETS="$assets" exec go test -race ./test/chart/...'
+        entry: bash -c 'assets="$(setup-envtest use -p path "$(hack/versions.sh envtest)")" && KUBEBUILDER_ASSETS="$assets" exec go test -race ./test/chart/...'
         files: ^(charts/|internal/gateway/testdata/crds/)
         pass_filenames: false
       - id: govulncheck
