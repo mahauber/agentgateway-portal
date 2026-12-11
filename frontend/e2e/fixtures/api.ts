@@ -11,7 +11,7 @@ import type {
   Revoked,
   Updated,
 } from "../../src/lib/types.ts";
-import * as f from "./data.ts";
+import { FIXTURES, type Fixtures } from "./data.ts";
 
 export interface Scenario {
   me?: Me | "signed-out";
@@ -45,14 +45,16 @@ export class MockApi {
   private versions = new Map<string, number>();
 
   readonly scenario: Scenario;
+  readonly data: Fixtures;
 
-  constructor(scenario: Scenario = {}) {
+  constructor(scenario: Scenario = {}, data: Fixtures = FIXTURES) {
     this.scenario = scenario;
-    this.keys = scenario.empty ? [] : f.keys();
+    this.data = data;
+    this.keys = scenario.empty ? [] : data.keys();
     if (scenario.journalDown) {
       for (const k of this.keys) Object.assign(k, { spend_month: null, used_percent: null, last_call: null });
     }
-    this.revisions = scenario.empty ? [] : f.revisions();
+    this.revisions = scenario.empty ? [] : data.revisions();
     for (const k of this.keys) this.versions.set(k.name, 1);
   }
 
@@ -88,14 +90,13 @@ export class MockApi {
 
   private revise(name: string, rev: Omit<Revision, "name" | "revision" | "time" | "actor">) {
     const revision = Math.max(0, ...this.revisions.filter((r) => r.name === name).map((r) => r.revision)) + 1;
-    this.revisions.push({ name, revision, time: f.NOW, actor: "admin1", ...rev });
+    this.revisions.push({ name, revision, time: this.data.now, actor: this.data.admin.name, ...rev });
   }
 
   private detail(key: Key): KeyDetail {
-    const usage = key.name === "opencode-team-alpha" ? f.ALPHA_USAGE : f.emptyUsage(key.spend_month ?? "0");
     return {
       key,
-      usage: this.scenario.journalDown ? null : usage,
+      usage: this.scenario.journalDown ? null : this.data.usage(key),
       revisions: this.revisions.filter((r) => r.name === key.name),
     };
   }
@@ -107,7 +108,7 @@ export class MockApi {
     const body = request.postData() ? (request.postDataJSON() as unknown) : undefined;
     this.calls.push({ method, path, query: url.searchParams, headers: request.headers(), body });
 
-    const me = this.scenario.me ?? f.ADMIN;
+    const me = this.scenario.me ?? this.data.admin;
     if (me === "signed-out") return error(route, 401, "unauthenticated", "Sign in first.");
     if (path === "/me" && method === "GET") return route.fulfill({ json: me });
     if (!me.admin) return error(route, 403, "forbidden", "Admins only.");
@@ -121,15 +122,17 @@ export class MockApi {
 
     if (path === "/keys" && method === "GET") {
       const limits = this.scenario.noBudgetLimit
-        ? { ...f.LIMITS, max_monthly_budget: null, default_monthly_budget: "500.00" }
-        : f.LIMITS;
-      return route.fulfill({ json: { namespace: f.NAMESPACE, limits, keys: this.keys } });
+        ? { ...this.data.limits, max_monthly_budget: null, default_monthly_budget: "500.00" }
+        : this.data.limits;
+      return route.fulfill({ json: { namespace: this.data.namespace, limits, keys: this.keys } });
     }
     if (path === "/keys" && method === "POST") return this.create(route, body as NewKey);
-    if (path === "/models") return route.fulfill({ json: f.MODELS });
+    if (path === "/models") return route.fulfill({ json: this.data.models });
     if (path === "/gateway") {
       return route.fulfill({
-        json: this.scenario.routeOverride ? { ...f.GATEWAY, warnings: [f.ROUTE_OVERRIDE] } : f.GATEWAY,
+        json: this.scenario.routeOverride
+          ? { ...this.data.gateway, warnings: [this.data.routeOverride] }
+          : this.data.gateway,
       });
     }
     if (path === "/audit") return route.fulfill({ json: this.audit(url.searchParams) });
@@ -138,7 +141,7 @@ export class MockApi {
     }
     if (path === "/costs/summary") {
       return route.fulfill({
-        json: { ...f.SUMMARY, from: url.searchParams.get("from"), to: url.searchParams.get("to") },
+        json: { ...this.data.summary, from: url.searchParams.get("from"), to: url.searchParams.get("to") },
       });
     }
     if (path === "/focus") return this.export(route);
@@ -166,7 +169,7 @@ export class MockApi {
     this.exportsRunning++;
     try {
       await this.exportGate;
-      return await route.fulfill({ contentType: "text/csv; charset=utf-8", body: f.FOCUS_CSV });
+      return await route.fulfill({ contentType: "text/csv; charset=utf-8", body: this.data.focusCsv });
     } finally {
       this.exportsRunning--;
     }
@@ -174,11 +177,13 @@ export class MockApi {
 
   private preview(route: Route, q: URLSearchParams) {
     const tag = (row: FocusRecord, key: string) => (row.Tags as Record<string, string>)[`agentgateway/${key}`];
-    const rows = f.FOCUS_ROWS.filter(
-      (row) =>
-        (!q.get("caller_kind") || tag(row, "caller_kind") === q.get("caller_kind")) &&
-        (!q.get("cost_center") || tag(row, "cost_center") === q.get("cost_center")),
-    ).slice(0, Number(q.get("limit") ?? 10));
+    const rows = this.data.focusRows
+      .filter(
+        (row) =>
+          (!q.get("caller_kind") || tag(row, "caller_kind") === q.get("caller_kind")) &&
+          (!q.get("cost_center") || tag(row, "cost_center") === q.get("cost_center")),
+      )
+      .slice(0, Number(q.get("limit") ?? 10));
     return route.fulfill({ json: { version: q.get("version") ?? "1.5", rows } });
   }
 
@@ -201,8 +206,8 @@ export class MockApi {
       last_call: null,
       managed: true,
       purpose: input.purpose,
-      issued: f.NOW,
-      created_by: "admin1",
+      issued: this.data.now,
+      created_by: this.data.admin.name,
       resource_version: "5001",
     };
     this.keys.push(key);
@@ -213,7 +218,7 @@ export class MockApi {
       change: { after: { models: key.models, monthly_budget: key.monthly_budget, expires: key.expires } },
       reason: "",
     });
-    const issued: Issued = { key, secret: f.NEW_KEY };
+    const issued: Issued = { key, secret: this.data.newKey };
     return route.fulfill({ status: 201, json: issued, headers: { "Cache-Control": "no-store" } });
   }
 
@@ -250,7 +255,7 @@ export class MockApi {
   private rotate(route: Route, key: Key, body: unknown) {
     const { overlap_days } = body as { overlap_days: number; reason: string };
     const current = Math.max(...key.generations.map((g) => g.generation));
-    const oldExpires = new Date(Date.parse(f.NOW) + overlap_days * 86_400_000).toISOString();
+    const oldExpires = new Date(Date.parse(this.data.now) + overlap_days * 86_400_000).toISOString();
     key.generations = [
       ...(overlap_days ? [{ generation: current, expires: oldExpires, secret: `vk-${key.name}-${current}` }] : []),
       { generation: current + 1, expires: key.expires ?? oldExpires, secret: `vk-${key.name}-${current + 1}` },
@@ -263,7 +268,7 @@ export class MockApi {
       change: { before: { generation: current }, after: { generation: current + 1, old_key_expires: oldExpires } },
       reason: (body as { reason: string }).reason,
     });
-    const issued: Issued = { key, secret: f.ROTATED_KEY };
+    const issued: Issued = { key, secret: this.data.rotatedKey };
     return route.fulfill({ json: issued, headers: { "Cache-Control": "no-store" } });
   }
 

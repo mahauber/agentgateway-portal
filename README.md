@@ -1,31 +1,100 @@
 # agentgateway-portal
 
-Virtual key management and FOCUS cost data for [agentgateway](https://agentgateway.dev) in
-Kubernetes mode, for the admins who run it: one Go binary with an embedded web UI, deployed with a
-Helm chart.
+[![Licence](https://img.shields.io/github/license/mahauber/agentgateway-portal)](LICENSE)
+[![Latest release](https://img.shields.io/github/v/release/mahauber/agentgateway-portal)](https://github.com/mahauber/agentgateway-portal/releases/latest)
+[![ci](https://github.com/mahauber/agentgateway-portal/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mahauber/agentgateway-portal/actions/workflows/ci.yml)
+[![OpenSSF Scorecard](https://github.com/mahauber/agentgateway-portal/actions/workflows/scorecard.yml/badge.svg?branch=main)](https://github.com/mahauber/agentgateway-portal/actions/workflows/scorecard.yml)
+
+Virtual keys and FOCUS cost data for [agentgateway](https://agentgateway.dev) in Kubernetes mode:
+a web portal for the admins who run the gateway, one Go binary with an embedded UI, installed with
+a Helm chart.
+
+![The key list: seven virtual keys with status, cost centre, models, budget used this month, expiry and last call, a notice for keys that need attention, and the gateway check below](docs/images/keys.png)
 
 ## What it does
 
-- **Virtual keys.** Admins issue, edit, rotate, revoke and expire consumer keys for the gateway.
-  Each key is a labelled Secret that the gateway's AgentgatewayPolicy reads through its
-  `secretSelector` ([ADR-001](docs/decisions/ADR-001-keys-as-labelled-secrets-without-a-crd.md));
-  only the SHA-256 hash of the key value is stored, and the value is shown once. A key carries
-  its models, expiry, cost centre, monthly budget in euro and optional requests and tokens per
-  minute. Every write action, refused and failed ones included, leaves a revision, which the
-  audit log shows.
-- **Cost data.** The portal takes the gateway's OTLP access log, records every priced model call
-  in Postgres with its exact cost per token direction (input, output, cache read, cache write),
-  shows spend per key, and exports the daily sums as FOCUS 1.5 (the default) or FOCUS 1.4, as CSV
-  or Parquet, in the UI or for tools with a bearer token.
+- **Virtual keys as Secrets the gateway reads.** Admins issue, edit, rotate, revoke and expire
+  consumer keys. Each key is a labelled Secret that the gateway's AgentgatewayPolicy selects
+  through its `secretSelector`: the gateway's own API key check reads them, and the portal adds
+  no CRD ([ADR-001](docs/decisions/ADR-001-keys-as-labelled-secrets-without-a-crd.md)). Only the SHA-256
+  hash of a key is stored; the value is shown once. A rotation can keep the old key working for a
+  few days, and both count on one budget.
+- **Budgets and limits per key.** A key names its models, expiry and cost centre, a monthly budget
+  in euro and optional requests and tokens per minute. The gateway enforces them with its rate
+  limit service; the portal shows each key's spend against its budget.
+- **A journal from the access log.** The portal receives the gateway's access log over OTLP/HTTP
+  and records every priced model call in PostgreSQL with its exact cost per token direction
+  (input, output, cache read, cache write), for virtual keys, people, machines and agents.
+- **FOCUS export.** The daily sums of the journal export as FOCUS 1.5 (the default) or FOCUS 1.4,
+  as CSV or Parquet, in the UI with a preview of the first rows, or for tools with a bearer token.
+- **Audit log.** Every write to a key, refused and failed ones included, leaves a revision; the
+  audit log lists them by month and downloads as CSV.
 - **Gateway check.** The UI shows whether the AgentgatewayPolicy that reads the keys is accepted
-  and attached, and offers the models attached to the configured listener.
+  and attached, which models the configured listener offers, and policies on the listener's
+  HTTPRoutes that override the key check or the limits.
 
 Sign-in is OpenID Connect; only people with the configured admin claim may use the portal. The
 design is in [docs/design.md](docs/design.md).
 
-## Prerequisites
+## How it fits next to agentgateway
 
-To run the portal:
+```mermaid
+flowchart LR
+  admin([Admin]) -- "sign-in, UI" --> portal[agentgateway-portal]
+  portal -- "writes" --> secrets[(Key Secrets)]
+  secrets -- "secretSelector" --> agw[agentgateway]
+  tool([Tool with a virtual key]) --> agw
+  agw -- "budgets, limits" --> rls[Rate limit service]
+  agw -- "access log, OTLP/HTTP" --> portal
+  portal -- "journal" --> pg[(PostgreSQL)]
+  pg -- "FOCUS 1.5 or 1.4" --> export[CSV, Parquet]
+```
+
+The portal never sits in the path of a model call. It writes the key Secrets, the gateway reads
+them and checks every call, and the gateway's access log comes back to the portal, which keeps it
+as the journal. [docs/gateway.md](docs/gateway.md) lists the access log attributes the journal
+reads.
+
+## Screenshots
+
+The screenshots show invented sample data. `mise run screenshots` renders them again.
+
+<details>
+<summary>New key, key detail, rotation, cost data, audit log, gateway check</summary>
+
+### New key
+
+![The dialog for a new virtual key with name, purpose, cost centre, monthly budget, expiry, models and an optional limit of requests per minute](docs/images/new-key.png)
+
+### The key value, shown once
+
+![The created key with its value, a warning that it is shown only once, and the environment variables for an OpenAI-compatible client](docs/images/key-created.png)
+
+### Key detail with revisions
+
+![The detail of the key team-search: spend, calls and tokens this month, its details, spend by model, and its revisions with a rotation and a refused budget raise](docs/images/key-detail.png)
+
+### Rotation
+
+![The rotate dialog with the choice of how long the old key keeps working and a reason](docs/images/rotate-key.png)
+
+### Cost data and FOCUS export
+
+![The cost data page with the range, caller and format filters, the total of the month by caller kind, a preview of the first FOCUS rows and the curl command for tools](docs/images/costs.png)
+
+### Audit log
+
+![The audit log of the month with created, updated, rotated, revoked, expired and refused revisions](docs/images/audit.png)
+
+### Gateway check
+
+![The empty key list with the gateway check: the policy is accepted, the budget descriptor is found and three models are offered](docs/images/gateway-check.png)
+
+</details>
+
+## Quick start
+
+You need:
 
 - agentgateway 1.8 or later in Kubernetes mode, with its CRDs; the supported versions are in
   [docs/supported-versions.md](docs/supported-versions.md).
@@ -34,8 +103,16 @@ To run the portal:
 - An OpenID Connect provider with a confidential client for the portal.
 - For budgets and per-minute limits: a global rate limit service that the gateway calls.
 
-To work on the code: [mise](https://mise.jdx.dev), which installs every tool in the versions of
-`mise.lock`, and Docker for the image and the tasks that start containers.
+Create the Secrets with the database URL and the client secret, write the values (see
+[Install](#install) for both), and install the chart:
+
+```bash
+helm install agentgateway-portal oci://ghcr.io/mahauber/charts/agentgateway-portal \
+  --version 0.1.0 -n agentgateway-portal -f values.yaml
+```
+
+The chart's [README](charts/agentgateway-portal/README.md) describes every value and has example
+values for a listener of the portal's own and for the portal alone.
 
 ## Install
 
@@ -261,6 +338,9 @@ curl -H "Authorization: Bearer $TOKEN" -o focus.parquet \
 
 ## Development
 
+You need [mise](https://mise.jdx.dev), which installs every tool in the versions of `mise.lock`,
+and Docker for the image and the tasks that start containers.
+
 ```bash
 mise trust && mise bootstrap
 mise run test
@@ -281,10 +361,12 @@ task:
 | `mise run test:offline` | the Go tests in a container without network; needs Docker |
 | `mise run test:fuzz` | every fuzz target for a fixed time |
 | `mise run test:kind` | the portal, agentgateway 1.8.0 or 1.8.1 and Postgres together on a kind cluster of its own, checked through the gateway; needs Docker |
+| `mise run screenshots` | renders the screenshots in `docs/images/` from the built frontend with invented sample data; run it after a change to a screen they show |
 
 Every pull request closes an issue. A change to a contract of
 [docs/compatibility.md](docs/compatibility.md) or a new subsystem starts as an RFC (issue form
-"RFC"). `main` takes changes through reviewed pull requests with signed commits only.
+"RFC", [`03-rfc.yml`](.github/ISSUE_TEMPLATE/03-rfc.yml)); bugs and small features use the other
+[issue forms](https://github.com/mahauber/agentgateway-portal/issues/new/choose). `main` takes changes through reviewed pull requests with signed commits only.
 [AGENTS.md](AGENTS.md) holds the conventions and known traps.
 
 ## Documentation
@@ -297,6 +379,7 @@ Every pull request closes an issue. A change to a contract of
 - [docs/decisions/](docs/decisions/): architecture decisions
 - [charts/agentgateway-portal/README.md](charts/agentgateway-portal/README.md): the chart
 - [CHANGELOG.md](CHANGELOG.md)
+- [SECURITY.md](SECURITY.md): reporting a vulnerability and verifying the signatures of a release
 
 ## Licence
 
