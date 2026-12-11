@@ -181,11 +181,11 @@ access to PyPI and GitHub.
 | Workflow | When | Does | Permissions |
 |---|---|---|---|
 | `ci.yml` | pull requests, pushes to `main`, Mondays, by hand | see below | `contents: read`; none in `ci-ok` |
-| `fuzz.yml` | nightly, by hand | `mise run test:fuzz 5m` with the corpus cached; on failure uploads `testdata/fuzz` and opens or comments on the one issue "Nightly fuzzing failed" | `contents: read`; `issues: write` only in the job `report` |
-| `security-scan-weekly.yml` | Mondays, by hand | builds the image, runs Trivy (image, and vulnerabilities and misconfigurations in the tree, with `.trivyignore.yaml`) and govulncheck, writes the findings that are new since the previous run's artifact to the step summary and fails when there is one; uploads SARIF to code scanning when the repository has it | `contents: read`, `actions: read`, `security-events: write` |
-| `scorecard.yml` | Mondays, pushes to `main`, by hand | OpenSSF Scorecard, results not published, SARIF to code scanning when available | read only, `security-events: write` |
-| `release.yml` | by hand on `main`, input `version` | see below | per job; `id-token: write` only in the jobs that sign |
-| `mise-upgrade.yml` | Mondays, by hand | `upgrade` runs `mise upgrade --bump` and `mise lock` without any token and hands `mise.toml` and `mise.lock` on as an artifact; `pull-request`, on a fresh runner, commits them and pushes and opens the pull request with a GitHub App token narrowed to `contents: write` and `pull-requests: write` | `contents: read` |
+| `fuzz.yml` | nightly, by hand | `mise run test:fuzz 5m` with the corpus cached; on failure uploads `testdata/fuzz` and opens or comments on the one issue "Nightly fuzzing failed" | `contents: read`; `issues: write` only in the job `report`, which uses no Actions cache |
+| `security-scan-weekly.yml` | Mondays, by hand | builds the image, runs Trivy (image, and vulnerabilities and misconfigurations in the tree, with `.trivyignore.yaml`) and govulncheck, writes the findings that are new since the previous run's artifact to the step summary and fails when there is one; uploads SARIF to code scanning when the repository has it | `contents: read`, `actions: read`, `security-events: write`; no Actions cache |
+| `scorecard.yml` | Mondays, pushes to `main`, by hand | OpenSSF Scorecard, results not published, SARIF to code scanning when available | read only, `security-events: write`; no Actions cache |
+| `release.yml` | by hand on `main`, input `version` | see below | per job; `id-token: write` only in the jobs that sign; no Actions cache (`cache-mode: none`) |
+| `mise-upgrade.yml` | Mondays, by hand | `upgrade` runs `mise upgrade --bump` and `mise lock` without any token and hands `mise.toml` and `mise.lock` on as an artifact; `pull-request`, on a fresh runner, commits them and pushes and opens the pull request with a GitHub App token narrowed to `contents: write` and `pull-requests: write`, without the Actions cache | `contents: read` |
 
 `ci.yml` sorts the changed files with `hack/ci-changes.sh` (its usage text has the rules) into
 the classes `go`, `frontend` and `chart`:
@@ -206,6 +206,10 @@ else that is not documentation or `frontend/`. Superseded runs on a branch are c
 `main` never. A push to `main` checks nothing; the pull request's run covers the merged tree
 because the ruleset `main` requires branches to be up to date. The caches are keyed on the Go version and `go.sum`, and on `frontend/package-lock.json`;
 pull requests restore those of `main` and save their own only when the key is missing.
+A job that signs, publishes or holds a token that can write anything but the cache (`release.yml`,
+`security-scan-weekly.yml`, `scorecard.yml`, the job `pull-request` of `mise-upgrade.yml`, the job
+`report` of `fuzz.yml`) sets `cache-mode: none` and `cache: false` on mise-action, so it never
+restores what another run saved; do the same in a new one.
 
 `ci-ok` is the one check the ruleset `main` requires; add a new job to its `needs`. Never run a
 workflow on GitHub, push or merge without the owner's word.
@@ -266,9 +270,10 @@ package cannot be made private again.
 - actionlint runs shellcheck from the `PATH`. On a machine where mise has a shellcheck shim but no
   version for this folder, actionlint stops with a fatal error; `shellcheck` is pinned in
   `mise.toml` for that reason.
-- actionlint 1.7.12 rejects the self-repository syntax `uses: $/…` (rhysd/actionlint#780), so
-  `.github/zizmor.yml` disables zizmor's audit `self-repository`; enable it once actionlint accepts
-  the syntax. zizmor cannot ignore a finding in a composite action through its config, only with an
+- actionlint 1.7.12 rejects the key `cache-mode` (rhysd/actionlint#762), which `.github/actionlint.yaml`
+  therefore ignores, and the self-repository syntax `uses: $/…` (rhysd/actionlint#780), so
+  `.github/zizmor.yml` disables zizmor's audit `self-repository`; drop both once actionlint knows
+  them. zizmor cannot ignore a finding in a composite action through its config, only with an
   `ignore` comment on the line.
 - prek stashes unstaged changes to tracked files before the hooks run, but leaves untracked files
   in place, and the Go hooks build the whole module. A commit of part of the work fails when an

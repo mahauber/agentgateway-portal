@@ -47,6 +47,7 @@ jobs:
     needs: fuzz
     if: failure()
     runs-on: ubuntu-24.04
+    cache-mode: none
     permissions:
       contents: read
       issues: write
@@ -56,6 +57,7 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
+          cache: false
           install_args: gh
       - run: |
           body="The fuzz run ${RUN_URL} failed. A failing input is in the artifact fuzz-failures of that run: put it into testdata/fuzz/<target>/ of its package and reproduce it with go test -run '<target>/<file>' ./<package>."
