@@ -52,27 +52,21 @@ spec:
         - port: {{ . }}
           protocol: TCP
         {{- end }}
-      {{- with $np.egress.apiServer.cidrs }}
       to:
-        {{- range . }}
+        {{- range $np.egress.apiServer.cidrs }}
         - ipBlock:
             cidr: {{ . }}
         {{- end }}
-      {{- end }}
     - ports:
         - port: {{ $np.egress.postgres.port }}
           protocol: TCP
-      {{- with $np.egress.postgres.to }}
       to:
-        {{- include "agp.peers" . | nindent 8 }}
-      {{- end }}
+        {{- include "agp.peers" $np.egress.postgres.to | nindent 8 }}
     - ports:
         {{- range $np.egress.oidc.ports }}
         - port: {{ . }}
           protocol: TCP
         {{- end }}
-      {{- with $np.egress.oidc.to }}
       to:
-        {{- include "agp.peers" . | nindent 8 }}
-      {{- end }}
+        {{- include "agp.peers" $np.egress.oidc.to | nindent 8 }}
 {{- end }}

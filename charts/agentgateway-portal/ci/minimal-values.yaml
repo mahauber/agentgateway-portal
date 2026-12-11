@@ -8,3 +8,16 @@ oidc:
 gateway:
   namespace: ai-gateway
   name: agentgateway
+networkPolicy:
+  egress:
+    apiServer:
+      cidrs: [172.18.0.2/32]
+    postgres:
+      to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: postgres
+    oidc:
+      to:
+        - ipBlock:
+            cidr: 203.0.113.10/32

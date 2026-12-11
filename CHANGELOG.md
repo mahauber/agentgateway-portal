@@ -40,8 +40,8 @@ Not yet released. Everything below is the first version of the portal.
   sign-out at the provider, and bearer JWTs of a configured audience for tools on GET and HEAD.
 - Request protection: an `Origin` check on every write, the header `X-Portal-Request: 1` on API
   writes, `SameSite=Lax` cookies, a Content Security Policy without `'unsafe-inline'`,
-  `Referrer-Policy: same-origin`, optional HSTS, body and time limits, and logs that mask key
-  values, `Authorization` and cookies.
+  `Referrer-Policy: same-origin`, HSTS for one year by default when `publicURL` is https, body
+  and time limits, and logs that mask key values, `Authorization` and cookies.
 - The journal: OTLP/HTTP intake of the gateway's access log at `/v1/logs`, deduplicated by trace
   and span id, with cache read and cache write tokens (migration 003), usage per caller, and
   retention of single calls and daily sums (13 months each by default). Its migrations 001 and 002
@@ -63,9 +63,11 @@ Not yet released. Everything below is the first version of the portal.
   dialogs, audit log and cost data screens, with a dark mode; tested with Playwright against API
   fixtures (`mise run test:e2e`) and against the real binary (`mise run test:e2e-real`).
 - The Helm chart `agentgateway-portal`: a Deployment with two replicas and leader election, three
-  Services, RBAC limited to the keys namespace, a NetworkPolicy per port, a PodDisruptionBudget, an
-  optional ServiceMonitor, a values schema, and optional AgentgatewayPolicies for key
-  authentication, budgets and per-minute limits and the access log export.
+  Services, RBAC limited to the keys namespace, a NetworkPolicy per port whose egress to the API
+  server, Postgres and the identity provider goes only to the peers the values name (there is no
+  default), a PodDisruptionBudget, an optional ServiceMonitor, a values schema, and optional
+  AgentgatewayPolicies for key authentication, budgets and per-minute limits and the access log
+  export.
 - Checks: spelling (codespell), Markdown (markdownlint-cli2) and a licence allowlist for Go and
   npm dependencies in `mise run test`; Go tests without network in a container
   (`mise run test:offline`); nightly fuzzing; a weekly scan of the image, the tree and the Go code;

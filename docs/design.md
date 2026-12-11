@@ -264,7 +264,8 @@ Response headers of the UI and API listener: `Content-Security-Policy: default-s
 form-action 'self' <provider>; frame-ancestors 'none'; base-uri 'none'`,
 `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin` (with `no-referrer`, browsers
 send `Origin: null` on same-origin form posts, and the `Origin` check refuses them), and
-`Strict-Transport-Security` when `hstsMaxAge` is set.
+`Strict-Transport-Security: max-age=<hstsMaxAge>`, by default one year when `publicURL` is https
+and none over http; `hstsMaxAge: 0s` turns it off.
 
 ## UI
 

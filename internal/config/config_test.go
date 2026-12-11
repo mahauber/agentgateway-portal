@@ -77,7 +77,7 @@ func TestLoad_defaults(t *testing.T) {
 		{"database url", cfg.DatabaseURL, "postgres://portal@db/portal"},
 		{"public url", cfg.PublicURL.String(), "https://portal.example.org"},
 		{"secure cookie", cfg.CookieSecure, true},
-		{"hsts", cfg.HSTSMaxAge, time.Duration(0)},
+		{"hsts", cfg.HSTSMaxAge, 8760 * time.Hour},
 		{"client secret", cfg.OIDC.ClientSecret, "s3cr3t-value"},
 		{"redirect", cfg.OIDC.RedirectURL, "https://portal.example.org/auth/callback"},
 		{"scopes", cfg.OIDC.Scopes, []string{"openid", "profile", "email"}},
@@ -180,6 +180,36 @@ func TestLoad_values(t *testing.T) {
 		if !equal(c.got, c.expected) {
 			t.Errorf("%s = %v, want %v", c.name, c.got, c.expected)
 		}
+	}
+}
+
+func TestLoad_hsts(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		changes  map[string]string
+		expected time.Duration
+	}{
+		{"https default", nil, 8760 * time.Hour},
+		{"https off", map[string]string{"HSTS_MAX_AGE": "0s"}, 0},
+		{"https set", map[string]string{"HSTS_MAX_AGE": "720h"}, 720 * time.Hour},
+		{"http default", map[string]string{"PORTAL_URL": "http://127.0.0.1:8080"}, 0},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg, err := load(t, with(tt.changes))
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+
+			if cfg.HSTSMaxAge != tt.expected {
+				t.Errorf("HSTSMaxAge = %v, want %v", cfg.HSTSMaxAge, tt.expected)
+			}
+		})
 	}
 }
 
