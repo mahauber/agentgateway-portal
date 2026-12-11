@@ -144,13 +144,17 @@ Off by default. When on, the chart renders two AgentgatewayPolicies in the keys 
 target `gateway.name`, listener `gateway.listener`:
 
 - `<gateway.policyName>`: `apiKeyAuthentication` with the key selector (mode
-  `gatewayPolicy.apiKeyMode`, default `Strict`), the authorization rule
+  `gatewayPolicy.apiKeyMode`, default `Strict`), the authorization rule with the action `Require`
   `("*" in apiKey.models || llm.requestModel in apiKey.models) && request.startTime < timestamp(apiKey.expires)`,
   and a global rate limit with the descriptor `virtual_key = apiKey.name`, unit `Tokens`, cost
   `int(math.round(llm.cost.total * <keys.unitsPerEuro>.0))` and the `limitOverride`
   `{"unit": "month", "requestsPerUnit": int(apiKey.monthly_budget_units)}`. Optional
   descriptors count requests and tokens per minute with the key's `requests_per_minute` and
-  `tokens_per_minute`; a key without them gets `unlimited`.
+  `tokens_per_minute`; a key without them gets `unlimited`. A response transformation refuses a
+  virtual-key call to a model the gateway cannot price: when the response of a call that is not
+  streamed has no `llm.costRates` (the model has no entry with rates in the price catalog), it
+  answers 403 with the JSON error `model_not_priced` in place of the model's answer. A model meant
+  to be free needs an entry with the price 0; its calls pass and are recorded with 0 €.
 - `<gateway.policyName>-access-log`: the access log of the listener as OTLP/HTTP to
   `<fullname>-otlp` on `/v1/logs`, with the attributes of `gatewayPolicy.accessLog.attributes`,
   by default the caller attributes and the cost per direction of `docs/gateway.md`.
@@ -160,25 +164,44 @@ Rules that come with them:
 - A policy targets a Gateway of its own namespace, and `secretSelector` reads Secrets of the
   policy's namespace only. `gateway.namespace` must therefore be the keys namespace; the chart
   refuses to render otherwise.
-- AgentgatewayPolicies merge field by field, and `traffic.rateLimit.global`,
+- AgentgatewayPolicies merge field by field, and `traffic.rateLimit.global`, `traffic.transformation`,
   `frontend.accessLog` and `frontend.http` are one field each. These policies own
-  `traffic.apiKeyAuthentication`, `traffic.rateLimit` and `frontend.accessLog` of the listener:
-  another policy on the same listener that sets one of them replaces or is replaced by this one.
-  Put every rate limit and every access log attribute of that listener here, or leave the
-  template off and add the snippets to your own policies. `traffic.authorization` is collected
-  from every policy instead: another `Allow` rule on the listener or the Gateway admits what it
-  matches, past the models and expiry rule (see below).
+  `traffic.apiKeyAuthentication`, `traffic.authorization`, `traffic.transformation`,
+  `traffic.rateLimit` and `frontend.accessLog` of the listener: another policy on the same
+  listener that sets one of them replaces or is replaced by this one. Put every rate limit,
+  transformation and access log attribute of that listener here, or leave the template off and
+  add the snippets to your own policies.
+  `traffic.authorization` is collected from every policy instead; the key policy's rule is a
+  `Require` rule, so another `Allow` rule on the listener or the Gateway cannot admit past it.
+- The key policy sets `strategy.inheritance: Override`, so a traffic policy on an HTTPRoute of the
+  listener cannot replace the fields it sets (key check, authorization, transformation, rate
+  limit), and its rule is a `Require` rule, which must hold whatever `Allow` rules other policies
+  add. Tried on kind with 1.8.1: a route policy with the Allow rule `true` and a global rate limit
+  of its own let an expired generation, a model the key does not name and a key over its budget
+  through without both settings (200 each); `Require` alone refused the first two (403) but not
+  the third; with both, the budget held as well (429). The access log policy is a frontend policy,
+  which targets only a Gateway and takes no inheritance strategy; routes cannot change it.
 - `accessLog.otlp.attributes` stays unset: once set, it replaces the attributes for the export.
+- The refusal of models without a price runs on the response: agentgateway 1.8 looks the model
+  up in the price catalog only after the upstream answered (`LLMContext::from_llm_info` in
+  `crates/agentgateway/src/cel/types.rs`), and no request-phase CEL variable holds the catalog.
+  The upstream has served, and may have billed, the refused call. A streamed call is not refused:
+  its response starts before the usage is known, and its CEL context has no catalog (read in
+  `process_streaming`, `crates/agentgateway/src/llm/mod.rs`, at v1.8.1, not tried). A key with
+  `*` or with a model missing from the catalog can still stream from it unpriced.
 - The rate limit service must know the domain and the descriptors; the per-key limits come from
   `limitOverride`.
 
 The rendered policies pass the CRDs' schemas and CEL rules of agentgateway 1.8.0 (checked with a
-server-side dry run against envtest); they were not tried against a running gateway.
+server-side dry run against envtest). `mise run test:kind` installs them on a running agentgateway
+1.8.0 and 1.8.1 on kind and checks keys, models, expiry, budget, prices, revocation and the access
+log through the gateway.
 
 ### Policies on the listener's routes
 
-Whether the policies above come from this chart or from your own, a policy on an HTTPRoute of the
-listener can undo them for that route. How agentgateway 1.8.0 combines traffic policies, read in
+The key policy of this chart sets `strategy.inheritance: Override` and a `Require` rule, which close
+what follows (tried on kind, see above). Policies of your own that carry the key check can be undone
+by a policy on an HTTPRoute of the listener for that route unless they do the same. How agentgateway 1.8.0 combines traffic policies, read in
 its source at tag v1.8.0 and not tried against a running gateway:
 
 - The proxy visits the policies on the Gateway, its ListenerSet, the listener and the Service, then

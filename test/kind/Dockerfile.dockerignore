@@ -1,0 +1,6 @@
+*
+!go.mod
+!go.sum
+!internal/oidctest/
+!test/kind/
+**/*_test.go

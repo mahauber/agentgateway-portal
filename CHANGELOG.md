@@ -97,3 +97,11 @@ Not yet released. Everything below is the first version of the portal.
 - The FOCUS export runs at most 2 exports at once per pod (`FOCUS_MAX_CONCURRENT_EXPORTS`, chart
   value `focus.maxConcurrentExports`) and answers 429 with the code `busy` beyond that, so slow
   downloads cannot take every database connection.
+- The chart's optional gateway policy refuses a virtual-key call to a model that has no price in
+  the gateway's price catalog with 403 and the error `model_not_priced`, so such calls no longer
+  spend without a budget debit and without a journal row. A model meant to be free needs a
+  catalog entry with the price 0. Streamed calls are not refused (see the chart's README).
+- The chart's key policy is authoritative for its listener (`strategy.inheritance: Override`) and its
+  models and expiry rule is a `Require` rule, so a policy on an HTTPRoute of that listener can no
+  longer widen the models, expiry or budget of a key. A route policy that set the key check,
+  authorization, transformation or rate limit there no longer takes effect.
