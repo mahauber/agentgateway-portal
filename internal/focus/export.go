@@ -60,8 +60,12 @@ var (
 	ErrVersion      = errors.New("focus: version must be 1.4 or 1.5")
 )
 
+// ErrBusy is returned by Export while Options.MaxConcurrent other exports run.
+var ErrBusy = errors.New("focus: too many exports are running")
+
 const (
 	defaultMaxRangeDays = 92
+	defaultConcurrent   = 2
 	defaultName         = "agentgateway"
 	maxText             = 255
 	flushEvery          = 256
@@ -83,6 +87,9 @@ type Options struct {
 	ProviderName string
 	// MaxRangeDays is the longest range of days one export covers, 92 by default.
 	MaxRangeDays int
+	// MaxConcurrent is the most exports that run at once, each holding a database connection, 2 by
+	// default.
+	MaxConcurrent int
 }
 
 func (o Options) withDefaults() Options {
@@ -106,6 +113,10 @@ func (o Options) withDefaults() Options {
 		o.MaxRangeDays = defaultMaxRangeDays
 	}
 
+	if o.MaxConcurrent == 0 {
+		o.MaxConcurrent = defaultConcurrent
+	}
+
 	return o
 }
 
@@ -126,6 +137,10 @@ func (o Options) check() error {
 		errs = append(errs, errors.New("the longest range must be at least one day"))
 	}
 
+	if o.MaxConcurrent < 1 {
+		errs = append(errs, errors.New("at least one export must be allowed at once"))
+	}
+
 	if err := errors.Join(errs...); err != nil {
 		return fmt.Errorf("focus: options: %w", err)
 	}
@@ -144,8 +159,9 @@ type Filter struct {
 
 // Exporter streams the view focus_v1_4 or focus_v1_5 as CSV or Parquet.
 type Exporter struct {
-	pool *pgxpool.Pool
-	opts Options
+	pool  *pgxpool.Pool
+	opts  Options
+	slots chan struct{}
 }
 
 // New returns an exporter that reads from pool with opts, or an error when opts are invalid.
@@ -155,7 +171,7 @@ func New(pool *pgxpool.Pool, opts Options) (*Exporter, error) {
 		return nil, err
 	}
 
-	return &Exporter{pool: pool, opts: opts}, nil
+	return &Exporter{pool: pool, opts: opts, slots: make(chan struct{}, opts.MaxConcurrent)}, nil
 }
 
 // Currency returns the billing currency of the export.
@@ -195,7 +211,8 @@ func (f Filter) check(maxDays int) error {
 // Export writes the rows of f as FOCUS version v in format to the writer that begin returns. It
 // calls begin only once the query has started, so an error returned before that leaves the caller
 // free to answer otherwise; an error after it means the output is cut short. Memory stays bounded
-// by the rows of one Parquet row group.
+// by the rows of one Parquet row group. While Options.MaxConcurrent exports run, it returns ErrBusy
+// at once.
 func (e *Exporter) Export(ctx context.Context, f Filter, v Version, format Format, begin func() io.Writer) error {
 	if err := e.Check(f); err != nil {
 		return err
@@ -207,6 +224,13 @@ func (e *Exporter) Export(ctx context.Context, f Filter, v Version, format Forma
 
 	if format != CSV && format != Parquet {
 		return ErrFormat
+	}
+
+	select {
+	case e.slots <- struct{}{}:
+		defer func() { <-e.slots }()
+	default:
+		return ErrBusy
 	}
 
 	tx, err := e.pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})

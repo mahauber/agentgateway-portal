@@ -17,8 +17,6 @@ import (
 )
 
 const (
-	maxBody             = 16 << 20
-	maxDecodedBody      = 64 << 20
 	protobufType        = "application/x-protobuf"
 	codeInvalidArgument = 3
 	codeUnavailable     = 14
@@ -30,25 +28,45 @@ type Writer interface {
 }
 
 // Ingest receives OTLP/HTTP log export requests in protobuf, as the OpenTelemetry Collector's
-// otlphttp exporter sends them, and writes the priced model calls among their records.
+// otlphttp exporter sends them, and writes the priced model calls among their records. Create it
+// with NewIngest.
 type Ingest struct {
 	Writer  Writer
 	Mapping Mapping
 	Metrics *Metrics
 	Log     *slog.Logger
 	Now     func() time.Time
+
+	limits Limits
+	slots  chan struct{}
 }
 
 // NewIngest returns an Ingest that maps records with mapping, writes them to w, counts them in
-// metrics and logs to log. All arguments must be non-nil.
-func NewIngest(w Writer, mapping Mapping, metrics *Metrics, log *slog.Logger) *Ingest {
-	return &Ingest{Writer: w, Mapping: mapping, Metrics: metrics, Log: log, Now: time.Now}
+// metrics, logs to log and takes requests within limits. All arguments but limits must be non-nil.
+func NewIngest(w Writer, mapping Mapping, metrics *Metrics, log *slog.Logger, limits Limits) *Ingest {
+	limits = limits.withDefaults()
+
+	return &Ingest{
+		Writer: w, Mapping: mapping, Metrics: metrics, Log: log, Now: time.Now,
+		limits: limits, slots: make(chan struct{}, limits.MaxConcurrent),
+	}
 }
 
 // ServeHTTP answers 200 when every priced model call of the request is recorded, 400 for a
-// request that cannot be read and 503, which the collector retries, when the write failed.
+// request that cannot be read, 413 for one above the limits, and 503, which the sender retries,
+// when the write failed or the intake is busy with other requests.
 func (h *Ingest) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	req, status, err := read(w, r)
+	select {
+	case h.slots <- struct{}{}:
+		defer func() { <-h.slots }()
+	default:
+		h.Log.WarnContext(r.Context(), "export request refused", "reason", "busy", "limit", h.limits.MaxConcurrent)
+		reply(w, http.StatusServiceUnavailable, codeUnavailable, "journal busy")
+
+		return
+	}
+
+	req, status, err := h.read(w, r)
 	if err != nil {
 		reply(w, status, codeInvalidArgument, err.Error())
 
@@ -108,12 +126,13 @@ func (h *Ingest) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
-func read(w http.ResponseWriter, r *http.Request) (*logspb.LogsData, int, error) {
+func (h *Ingest) read(w http.ResponseWriter, r *http.Request) (*logspb.LogsData, int, error) {
 	if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != protobufType {
 		return nil, http.StatusUnsupportedMediaType, errors.New("content type must be " + protobufType)
 	}
 
-	body := io.Reader(http.MaxBytesReader(w, r.Body, maxBody))
+	limit := h.limits.MaxBodyBytes
+	body := io.Reader(http.MaxBytesReader(w, r.Body, int64(limit)))
 
 	switch r.Header.Get("Content-Encoding") {
 	case "", "identity":
@@ -129,22 +148,30 @@ func read(w http.ResponseWriter, r *http.Request) (*logspb.LogsData, int, error)
 		return nil, http.StatusUnsupportedMediaType, errors.New("content encoding must be gzip or none")
 	}
 
-	raw, err := io.ReadAll(io.LimitReader(body, maxDecodedBody+1))
+	raw, err := io.ReadAll(io.LimitReader(body, int64(limit)+1))
 	if err != nil {
 		if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
-			return nil, http.StatusRequestEntityTooLarge, fmt.Errorf("body is larger than %d bytes", maxBody)
+			return nil, http.StatusRequestEntityTooLarge, fmt.Errorf("body is larger than %d bytes", limit)
 		}
 
 		return nil, http.StatusBadRequest, errors.New("body cannot be read")
 	}
 
-	if len(raw) > maxDecodedBody {
-		return nil, http.StatusRequestEntityTooLarge, fmt.Errorf("body is larger than %d bytes decoded", maxDecodedBody)
+	if len(raw) > limit {
+		return nil, http.StatusRequestEntityTooLarge, fmt.Errorf("body is larger than %d bytes decoded", limit)
+	}
+
+	if err := h.limits.count(raw); err != nil {
+		if errors.Is(err, errTooMany) {
+			return nil, http.StatusRequestEntityTooLarge, err
+		}
+
+		return nil, http.StatusBadRequest, err
 	}
 
 	req := &logspb.LogsData{}
 	if err := proto.Unmarshal(raw, req); err != nil {
-		return nil, http.StatusBadRequest, errors.New("body is not an OTLP logs export request")
+		return nil, http.StatusBadRequest, errMalformed
 	}
 
 	return req, http.StatusOK, nil

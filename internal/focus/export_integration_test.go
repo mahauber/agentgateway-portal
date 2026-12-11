@@ -190,11 +190,6 @@ func roundTo18(r *big.Rat) *big.Rat {
 func TestExport_filters(t *testing.T) {
 	t.Parallel()
 
-	e, err := New(openFocus(t), Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	tests := []struct {
 		name     string
 		filter   Filter
@@ -206,6 +201,11 @@ func TestExport_filters(t *testing.T) {
 		{name: "one day", filter: Filter{From: date("2026-11-03"), To: date("2026-11-03")}, expected: 2},
 		{name: "last day", filter: Filter{From: date("2026-11-30"), To: date("2026-11-30")}, expected: 3},
 		{name: "nothing", filter: Filter{From: date("2026-10-01"), To: date("2026-10-31")}, expected: 0},
+	}
+
+	e, err := New(openFocus(t), Options{MaxConcurrent: 2 * len(tests)})
+	if err != nil {
+		t.Fatal(err)
 	}
 
 	for _, v := range []Version{Version14, Version15} {
@@ -278,6 +278,64 @@ func TestExport_failsBeforeBegin(t *testing.T) {
 	if err := e.Export(t.Context(), Filter{From: date("2026-11-01"), To: date("2026-11-02")}, DefaultVersion, CSV, begin); err == nil {
 		t.Error("an export from a closed pool succeeded")
 	}
+}
+
+type blockingWriter struct {
+	started chan struct{}
+	release chan struct{}
+}
+
+func (b *blockingWriter) Write(p []byte) (int, error) {
+	select {
+	case b.started <- struct{}{}:
+		<-b.release
+	case <-b.release:
+	}
+
+	return len(p), nil
+}
+
+func TestExport_busy(t *testing.T) {
+	t.Parallel()
+
+	const limit = 2
+
+	e, err := New(openFocus(t), Options{MaxConcurrent: limit})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	bw := &blockingWriter{started: make(chan struct{}), release: make(chan struct{})}
+	errs := make(chan error, limit)
+
+	for range limit {
+		go func() {
+			errs <- e.Export(t.Context(), november(), DefaultVersion, CSV, func() io.Writer { return bw })
+		}()
+	}
+
+	for range limit {
+		<-bw.started
+	}
+
+	began := false
+	if err := e.Export(t.Context(), november(), DefaultVersion, CSV, func() io.Writer {
+		began = true
+
+		return io.Discard
+	}); !errors.Is(err, ErrBusy) || began {
+		t.Errorf("export beyond the limit = %v, began %t; want ErrBusy before it begins", err, began)
+	}
+
+	close(bw.release)
+
+	for range limit {
+		if err := <-errs; err != nil {
+			t.Errorf("export within the limit: %v", err)
+		}
+	}
+
+	export(t, e, november(), DefaultVersion, CSV)
 }
 
 func TestExport_sample(t *testing.T) {

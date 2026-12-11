@@ -241,3 +241,16 @@ func TestOptions_withDefaults(t *testing.T) {
 		t.Error("a negative overlap was accepted")
 	}
 }
+
+func TestOptions_writeTimeout(t *testing.T) {
+	t.Parallel()
+
+	o, err := Options{Namespace: "keys"}.withDefaults()
+	if err != nil || o.WriteTimeout != 30*time.Second {
+		t.Errorf("default write timeout = %v (%v), want 30s", o.WriteTimeout, err)
+	}
+
+	if _, err := (Options{Namespace: "keys", WriteTimeout: -time.Second}).withDefaults(); err == nil {
+		t.Error("a negative write timeout was accepted")
+	}
+}

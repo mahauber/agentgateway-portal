@@ -71,6 +71,17 @@ Not yet released. Everything below is the first version of the portal.
 - Documentation: the README with installation and configuration, the design, the gateway
   configuration, compatibility rules, supported versions, and an RFC process for contract changes
   and new subsystems.
+
+### Security
+
+- The OTLP intake refuses bodies above 4 MiB, compressed or decoded (`OTLP_MAX_BODY_MIB`), more than
+  2048 log records per request (`OTLP_MAX_RECORDS`) and more than 128 protobuf messages per allowed
+  record, counted before the body is unmarshalled, with 413; beyond 4 requests at once per pod
+  (`OTLP_MAX_CONCURRENT_REQUESTS`) it answers 503. A gzip bomb of 64 KiB that decodes to 63 MiB of
+  empty records no longer allocates gigabytes. The chart sets them under `journal.intake`.
+- The FOCUS export runs at most 2 exports at once per pod (`FOCUS_MAX_CONCURRENT_EXPORTS`, chart
+  value `focus.maxConcurrentExports`) and answers 429 with the code `busy` beyond that, so slow
+  downloads cannot take every database connection.
 - The chart's optional gateway policy refuses a virtual-key call to a model that has no price in
   the gateway's price catalog with 403 and the error `model_not_priced`, so such calls no longer
   spend without a budget debit and without a journal row. A model meant to be free needs a

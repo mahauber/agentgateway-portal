@@ -45,6 +45,7 @@ type Config struct {
 	Gateway gateway.Options
 
 	JournalRetention journal.Retention
+	JournalIntake    journal.Limits
 	FOCUS            focus.Options
 
 	LeaderElectionID string
@@ -62,7 +63,8 @@ type OIDC struct {
 	AdminClaim string
 	AdminValue string
 	NameClaim  string
-	// BearerAudience is the audience a bearer token must carry; empty refuses bearer tokens.
+	// BearerAudience is the audience a bearer token must carry; empty refuses bearer tokens. It
+	// must differ from ClientID.
 	BearerAudience string
 }
 
@@ -84,12 +86,18 @@ func Load(getenv func(string) string, readFile func(string) ([]byte, error)) (Co
 			EventMonths: r.integer("JOURNAL_EVENT_RETENTION_MONTHS", 13, 1, 1200),
 			DailyMonths: r.integer("JOURNAL_DAILY_RETENTION_MONTHS", 13, 1, 1200),
 		},
+		JournalIntake: journal.Limits{
+			MaxBodyBytes:  r.integer("OTLP_MAX_BODY_MIB", 4, 1, 64) << 20,
+			MaxRecords:    r.integer("OTLP_MAX_RECORDS", 2048, 1, 100_000),
+			MaxConcurrent: r.integer("OTLP_MAX_CONCURRENT_REQUESTS", 4, 1, 64),
+		},
 		FOCUS: focus.Options{
 			Currency:           r.text("FOCUS_BILLING_CURRENCY", "EUR"),
 			BillingAccountID:   r.text("FOCUS_BILLING_ACCOUNT_ID", "agentgateway"),
 			BillingAccountName: r.text("FOCUS_BILLING_ACCOUNT_NAME", "agentgateway"),
 			ProviderName:       r.text("FOCUS_PROVIDER_NAME", "agentgateway"),
 			MaxRangeDays:       r.integer("FOCUS_MAX_RANGE_DAYS", 92, 1, 3660),
+			MaxConcurrent:      r.integer("FOCUS_MAX_CONCURRENT_EXPORTS", 2, 1, 16),
 		},
 	}
 
@@ -139,6 +147,10 @@ func (r *reader) oidc(public *url.URL) OIDC {
 
 	if o.AdminClaim != "" && slices.Contains(strings.Split(o.AdminClaim, "."), "") {
 		r.fail("OIDC_ADMIN_CLAIM", errors.New("must be a dotted path such as realm_access.roles"))
+	}
+
+	if o.BearerAudience != "" && o.BearerAudience == o.ClientID {
+		r.fail("OIDC_BEARER_AUDIENCE", errors.New("must differ from OIDC_CLIENT_ID: the portal's own ID tokens would pass as bearer tokens"))
 	}
 
 	return o
