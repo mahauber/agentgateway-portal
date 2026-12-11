@@ -29,7 +29,7 @@
         "digest": {
           "type": "string",
           "pattern": "^(sha256:[a-f0-9]{64})?$",
-          "description": "Image digest (sha256: and 64 hex digits), appended to the tag to run exactly that image; empty pulls by tag alone."
+          "description": "Image digest (sha256: and 64 hex digits), appended to the tag to run exactly that image; empty pulls by tag alone. A released chart sets it to the digest of the image signed in the same release; to run another tag, set it to that image's digest or to empty."
         },
         "pullPolicy": {
           "type": "string",
