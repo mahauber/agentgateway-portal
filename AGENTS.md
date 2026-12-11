@@ -374,7 +374,10 @@ package cannot be made private again.
 - The binary discovers the provider and migrates the database before it listens; an unreachable
   provider or database makes it exit, and the pod restarts. `/readyz` waits for Postgres and the
   Kubernetes cache.
-- After `/auth/callback` the browser always lands on `/`, not on the page that sent it to sign in.
+- `/auth/login?return=<path>` keeps the page to return to in the flow cookie, and `/auth/callback`
+  sends the browser there. Only `/`, `/audit`, `/costs` and `/keys/<name>` with an optional query
+  pass (`returnPathPattern` in `internal/auth`); anything else lands on `/`. A new route of the
+  frontend's router returns to `/` until that pattern admits it.
 - An AgentgatewayPolicy targets a Gateway of its own namespace and reads key Secrets of that
   namespace only, so the chart's policy template needs `gateway.namespace` equal to the keys
   namespace. The config does not check that, since the portal only reads the policy.
