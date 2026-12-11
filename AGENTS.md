@@ -18,7 +18,7 @@ FOCUS 1.4. One Go binary with an embedded Svelte 5 frontend.
 |---|---|
 | `cmd/agentgateway-portal/` | `main.go`: reads the config, wires the packages and serves; `dist/` holds the built frontend, embedded with `//go:embed all:dist` |
 | `internal/` | the packages of the binary, one per component of the design; `identity` (the signed-in actor), `money` (euro as units of €0.00001) and `usage` (what the journal reports per caller) are shared by the others |
-| `frontend/` | Svelte 5 + Vite + TypeScript; `npm run build` writes into `cmd/agentgateway-portal/dist` |
+| `frontend/` | Svelte 5 + Vite + TypeScript; `npm run build` writes into `cmd/agentgateway-portal/dist`. `src/lib/api.ts` is the client of every `/api/v1` route with the types of `src/lib/types.ts`, `src/lib/router.svelte.ts` routes `/`, `/keys/:name`, `/audit` and `/costs` with the History API, `src/pages/` holds one component per screen, `src/components/` the dialogs and parts; `e2e/` the Playwright tests, with the API answered by `e2e/fixtures/api.ts` from the data in `e2e/fixtures/data.ts`; `scripts/shoot.ts` takes the screenshots named like the mock's |
 | `docs/` | `design.md` and the ADRs in `decisions/` |
 | `.github/` | Dependabot, CI (`ci.yml`, checks only) and the weekly mise upgrade |
 
@@ -58,6 +58,14 @@ frontend's TypeScript and JSON, `golangci-lint fmt` and `golangci-lint run`, `go
 `go test -race ./...`, `govulncheck ./...`, and `svelte-check` and `vitest` for `frontend/`. The
 frontend hooks run `npm ci` when `node_modules` is older than `package-lock.json`.
 
+`mise run test:e2e` is not part of `mise run test`: it installs Playwright's Chromium headless shell
+when it is missing, builds the frontend and runs the Playwright tests in `frontend/e2e` against
+`vite preview`, which sends the Content Security Policy the portal serves. Every `/api/v1` call is
+answered by route interception from the fixtures; no backend, no cluster. Run it after every change
+under `frontend/`. `mise run frontend:shots -- <folder> d-keys d-keys:dark m-keys …` takes the
+screenshots of the real UI under the names of the approved mock (desktop 1440x900 at 1.5, phone
+412x892 at 2) with the same fixtures.
+
 ## Traps
 
 - `//go:embed all:dist` fails to compile without a file in `cmd/agentgateway-portal/dist`. Keep
@@ -66,6 +74,22 @@ frontend hooks run `npm ci` when `node_modules` is older than `package-lock.json
   (its `peerDependencies`), although 7.x is the npm `latest`.
 - The Dockerfile copies `go.mod` alone, because the module has no dependencies yet. Add `go.sum`
   to that `COPY` with the first dependency.
+- `frontend/src/lib/types.ts` and the fixtures are the frontend's reading of the API in
+  `docs/design.md`. Where the design leaves a shape open (the key list's `namespace` and `limits`,
+  the detail's `key`/`usage`/`revisions`, the revision's `change` and `message`, the `ETag` of a
+  key, `/gateway`, `/models`, `/costs/summary`), the backend's shape holds: change the types and
+  `e2e/fixtures` to match it, then run `mise run test:e2e`.
+- The UI must work under `default-src 'self'` without `'unsafe-inline'`: no `style=` attribute and
+  no `style:` directive. Bars are SVG `rect`s with a width in percent. A violation shows as a
+  console error, which fails every Playwright test.
+- The key value lives only in the state of the dialog that shows it and is dropped on Done or
+  close; never put it into storage, the URL or a log. The tests check that it is gone from the DOM
+  and from local and session storage.
+- betterleaks blocks a commit with a quoted literal that looks like a key next to a word such as
+  `secret`. The fixture keys in `e2e/fixtures/data.ts` are joined from pieces for that reason.
+- A commit runs the frontend hooks with the unstaged changes stashed. When `package.json` and
+  `package-lock.json` are changed but not staged, their `npm ci` installs the committed lockfile;
+  run `npm ci` in `frontend/` again afterwards.
 - actionlint runs shellcheck from the `PATH`. On a machine where mise has a shellcheck shim but no
   version for this folder, actionlint stops with a fatal error; `shellcheck` is pinned in
   `mise.toml` for that reason.
