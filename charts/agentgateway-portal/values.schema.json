@@ -17,7 +17,7 @@
     "replicaCount": {
       "type": "integer",
       "minimum": 1,
-      "description": "Pods of the portal. One holds the leader lease and runs the cleanup loop; all serve."
+      "description": "Pods of the portal. One holds the leader Lease and runs the cleanup loop; all serve. Above 1, the chart renders a PodDisruptionBudget."
     },
     "image": {
       "type": "object",
@@ -29,29 +29,29 @@
         "digest": {
           "type": "string",
           "pattern": "^(sha256:[a-f0-9]{64})?$",
-          "description": "Image digest (sha256:…); set it to run exactly that image."
+          "description": "Image digest (sha256: and 64 hex digits), appended to the tag to run exactly that image; empty pulls by tag alone."
         },
         "pullPolicy": {
           "type": "string",
           "enum": ["Always", "IfNotPresent", "Never"],
-          "description": "Image pull policy."
+          "description": "Image pull policy: Always, IfNotPresent or Never."
         }
       }
     },
-    "imagePullSecrets": { "type": "array", "items": { "type": "object" }, "description": "Pull secrets of the pod." },
+    "imagePullSecrets": { "type": "array", "items": { "type": "object" }, "description": "Pull secrets of the pod, as name references to Secrets in the release namespace." },
     "publicURL": {
       "type": "string",
       "pattern": "^https?://[^/?#]+$",
-      "description": "Origin under which browsers reach the portal (PORTAL_URL), such as https://portal.example.org. Writes must come from it; cookies are Secure when it is https."
+      "description": "Origin under which browsers reach the portal (PORTAL_URL), scheme and host without a path, such as https://portal.example.org. Writes must come from it; cookies are Secure when it is https."
     },
-    "logFormat": { "type": "string", "enum": ["json", "text"], "description": "Log format (LOG_FORMAT)." },
+    "logFormat": { "type": "string", "enum": ["json", "text"], "description": "Log format (LOG_FORMAT): json or text." },
     "hstsMaxAge": {
       "anyOf": [{ "const": "" }, { "$ref": "#/definitions/duration" }],
       "description": "Strict-Transport-Security max-age as a duration, such as 8760h; 0s sends none; empty sends one year when publicURL is https and none otherwise (HSTS_MAX_AGE)."
     },
     "sessionMaxAge": {
       "$ref": "#/definitions/duration",
-      "description": "Longest session; a session also ends with the identity provider's session and is never extended (SESSION_MAX_AGE)."
+      "description": "Longest session as a duration, at least 1m; a session also ends with the identity provider's session and is never extended (SESSION_MAX_AGE)."
     },
     "database": {
       "type": "object",
@@ -76,7 +76,7 @@
         "issuer": {
           "type": "string",
           "pattern": "^https?://",
-          "description": "Issuer URL of the identity provider (OIDC_ISSUER)."
+          "description": "Issuer URL of the identity provider, an absolute http or https URL (OIDC_ISSUER)."
         },
         "clientId": { "type": "string", "minLength": 1, "description": "Client id of the portal (OIDC_CLIENT_ID)." },
         "existingSecret": {
@@ -108,11 +108,11 @@
         "nameClaim": {
           "type": "string",
           "minLength": 1,
-          "description": "Claim shown as the actor in revisions; the subject when missing (OIDC_NAME_CLAIM)."
+          "description": "Claim, or dotted path, shown as the actor in the UI and in revisions; the subject when missing (OIDC_NAME_CLAIM)."
         },
         "bearerAudience": {
           "type": "string",
-          "description": "Audience a bearer token of a tool must carry for the read-only API, such as the FOCUS export; empty refuses bearer tokens (OIDC_BEARER_AUDIENCE). Must differ from clientId: the portal refuses to start when both are equal, and refuses every bearer whose audience holds clientId."
+          "description": "Audience a bearer token of a tool must carry for the read-only API (GET and HEAD), such as the FOCUS export; empty refuses bearer tokens (OIDC_BEARER_AUDIENCE). Must differ from clientId: the portal refuses to start when both are equal, and refuses every bearer whose audience holds clientId."
         }
       }
     },
@@ -123,7 +123,7 @@
       "properties": {
         "namespace": {
           "type": "string",
-          "description": "Namespace of the key Secrets, revisions and the leader lease; must be the AgentgatewayPolicy's. Empty takes the release namespace (KEYS_NAMESPACE)."
+          "description": "Namespace of the key Secrets, revisions and the leader Lease; must be the AgentgatewayPolicy's. Empty takes the release namespace (KEYS_NAMESPACE)."
         },
         "selector": {
           "type": "object",
@@ -136,37 +136,37 @@
         },
         "maxLifetime": {
           "$ref": "#/definitions/duration",
-          "description": "Latest expiry of a key from now, at least 24h (KEYS_MAX_LIFETIME)."
+          "description": "Latest expiry of a key from now, a duration of at least 24h (KEYS_MAX_LIFETIME)."
         },
         "defaultMonthlyBudget": {
           "$ref": "#/definitions/euro",
-          "description": "Monthly budget in euro that the new-key dialog suggests (KEYS_DEFAULT_MONTHLY_BUDGET)."
+          "description": "Monthly budget in euro that the new-key dialog suggests, a decimal string; positive and not above maxMonthlyBudget (KEYS_DEFAULT_MONTHLY_BUDGET)."
         },
         "maxMonthlyBudget": {
           "anyOf": [{ "const": "" }, { "$ref": "#/definitions/euro" }],
-          "description": "Highest monthly budget of a key in euro; empty sets no limit (KEYS_MAX_MONTHLY_BUDGET)."
+          "description": "Highest monthly budget of a key in euro, a decimal string; empty sets no limit (KEYS_MAX_MONTHLY_BUDGET)."
         },
         "rotationOverlapDays": {
           "type": "array",
           "items": { "type": "integer", "minimum": 0, "maximum": 3650 },
           "minItems": 1,
-          "description": "Days the old key keeps working after a rotation, offered in the rotate dialog (KEYS_ROTATION_OVERLAP_DAYS)."
+          "description": "Days the old key keeps working after a rotation, offered in the rotate dialog, which preselects 7 when listed and the first entry otherwise (KEYS_ROTATION_OVERLAP_DAYS)."
         },
         "removeAfter": {
           "$ref": "#/definitions/duration",
-          "description": "How long after its expiry a key generation is deleted (KEYS_REMOVE_AFTER)."
+          "description": "How long after its expiry a key generation is deleted, a duration (KEYS_REMOVE_AFTER)."
         },
         "auditRetentionMonths": {
           "type": "integer",
           "minimum": 1,
           "maximum": 1200,
-          "description": "Months revisions are kept; the newest revision of each name stays (AUDIT_RETENTION_MONTHS)."
+          "description": "Months revisions are kept; the newest revision of each key name and its newest successful one stay (AUDIT_RETENTION_MONTHS)."
         },
         "unitsPerEuro": {
           "type": "integer",
           "minimum": 1,
           "maximum": 1000000000,
-          "description": "Budget units per euro in the key metadata and the rate limit cost expression (BUDGET_UNITS_PER_EURO)."
+          "description": "Budget units per euro in the key metadata and the rate limit cost expression (BUDGET_UNITS_PER_EURO). A key stores its budget in units, so a change rescales the euro budgets of existing keys."
         }
       }
     },
@@ -179,7 +179,7 @@
         "policyName": {
           "type": "string",
           "minLength": 1,
-          "description": "Name of the AgentgatewayPolicy with apiKeyAuthentication in the keys namespace (GATEWAY_POLICY_NAME)."
+          "description": "Name of the AgentgatewayPolicy with apiKeyAuthentication in the keys namespace (GATEWAY_POLICY_NAME); with gatewayPolicy.enabled, the chart renders it under this name."
         },
         "namespace": {
           "type": "string",
@@ -197,7 +197,7 @@
         },
         "baseURL": {
           "type": "string",
-          "description": "Public OpenAI base URL of the gateway, shown with a new key (GATEWAY_BASE_URL)."
+          "description": "Public OpenAI base URL of the gateway, shown with the keys; empty shows a placeholder (GATEWAY_BASE_URL)."
         }
       }
     },
@@ -294,7 +294,10 @@
       "additionalProperties": false,
       "description": "ServiceAccount of the pods.",
       "properties": {
-        "create": { "type": "boolean", "description": "Create the ServiceAccount." },
+        "create": {
+          "type": "boolean",
+          "description": "Create the ServiceAccount; when false, name must name an existing one."
+        },
         "name": { "type": "string", "description": "Name; empty takes the release's full name." },
         "annotations": { "type": "object", "description": "Annotations of the ServiceAccount." }
       }
@@ -307,7 +310,7 @@
         "type": {
           "type": "string",
           "enum": ["ClusterIP", "NodePort", "LoadBalancer"],
-          "description": "Type of the UI and API Service; the others are ClusterIP."
+          "description": "Type of the UI and API Service: ClusterIP, NodePort or LoadBalancer; the others are ClusterIP."
         },
         "httpPort": { "type": "integer", "minimum": 1, "maximum": 65535, "description": "UI and API port." },
         "otlpPort": { "type": "integer", "minimum": 1, "maximum": 65535, "description": "OTLP/HTTP port of /v1/logs." },
@@ -328,11 +331,11 @@
     "nodeSelector": { "type": "object", "description": "Node selector of the pods." },
     "tolerations": { "type": "array", "description": "Tolerations of the pods." },
     "affinity": { "type": "object", "description": "Affinity of the pods." },
-    "priorityClassName": { "type": "string", "description": "Priority class of the pods." },
+    "priorityClassName": { "type": "string", "description": "Priority class of the pods; empty sets none." },
     "terminationGracePeriodSeconds": {
       "type": "integer",
       "minimum": 30,
-      "description": "Grace period; covers the preStop sleep, 20 seconds of draining and the manager's stop."
+      "description": "Grace period in seconds, at least 30; covers the preStop sleep, 20 seconds of draining and the manager's stop."
     },
     "preStopSleepSeconds": {
       "type": "integer",
@@ -361,7 +364,7 @@
       "description": "PodDisruptionBudget, rendered when replicaCount is above 1.",
       "properties": {
         "enabled": { "type": "boolean", "description": "Render the PodDisruptionBudget." },
-        "minAvailable": { "type": ["integer", "string"], "description": "Pods that must stay available." }
+        "minAvailable": { "type": ["integer", "string"], "description": "Pods that must stay available, a number or a percentage." }
       }
     },
     "serviceMonitor": {
@@ -379,10 +382,14 @@
       "additionalProperties": false,
       "description": "One NetworkPolicy for the pods with a rule per port.",
       "properties": {
-        "enabled": { "type": "boolean", "description": "Render the NetworkPolicy." },
+        "enabled": {
+          "type": "boolean",
+          "description": "Render the NetworkPolicy; while true, egress.apiServer.cidrs, egress.postgres.to and egress.oidc.to need at least one entry each."
+        },
         "ingress": {
           "type": "object",
           "additionalProperties": false,
+          "description": "Who reaches each port, as NetworkPolicyPeer objects (podSelector, namespaceSelector, ipBlock).",
           "properties": {
             "http": {
               "$ref": "#/definitions/peers",
@@ -401,6 +408,7 @@
         "egress": {
           "type": "object",
           "additionalProperties": false,
+          "description": "Where the pods may connect: DNS, the API server, Postgres and the identity provider.",
           "properties": {
             "dns": {
               "type": "object",
@@ -419,7 +427,7 @@
                 "cidrs": {
                   "type": "array",
                   "items": { "type": "string" },
-                  "description": "Addresses of the API server endpoints, at least one while the NetworkPolicy is enabled."
+                  "description": "Addresses of the API server endpoints as CIDRs, at least one while the NetworkPolicy is enabled."
                 },
                 "ports": { "$ref": "#/definitions/ports", "description": "Ports of the API server endpoints." }
               }
@@ -431,7 +439,7 @@
               "properties": {
                 "to": {
                   "$ref": "#/definitions/peers",
-                  "description": "Peers of Postgres, at least one while the NetworkPolicy is enabled; 0.0.0.0/0 only if given here."
+                  "description": "Peers of Postgres as NetworkPolicyPeer objects, at least one while the NetworkPolicy is enabled; 0.0.0.0/0 only if given here."
                 },
                 "port": { "type": "integer", "minimum": 1, "maximum": 65535, "description": "Postgres port." }
               }
@@ -443,7 +451,7 @@
               "properties": {
                 "to": {
                   "$ref": "#/definitions/peers",
-                  "description": "Peers of the identity provider, at least one while the NetworkPolicy is enabled; 0.0.0.0/0 only if given here."
+                  "description": "Peers of the identity provider as NetworkPolicyPeer objects, at least one while the NetworkPolicy is enabled; 0.0.0.0/0 only if given here."
                 },
                 "ports": { "$ref": "#/definitions/ports", "description": "Ports of the identity provider." }
               }
@@ -469,7 +477,7 @@
     "gatewayPolicy": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Optional AgentgatewayPolicies for the listener: one with apiKeyAuthentication, authorization and the global rate limit, one with the OTLP access log to the portal. They own traffic.rateLimit and frontend.accessLog of that listener; see the chart README.",
+      "description": "Optional AgentgatewayPolicies for the listener: one with apiKeyAuthentication, authorization, the refusal of unpriced models and the global rate limit, one with the OTLP access log to the portal. They own traffic.apiKeyAuthentication, traffic.transformation, traffic.rateLimit and frontend.accessLog of that listener; see the chart README.",
       "properties": {
         "enabled": {
           "type": "boolean",
@@ -478,7 +486,7 @@
         "apiKeyMode": {
           "type": "string",
           "enum": ["Strict", "Optional", "Permissive"],
-          "description": "Mode of apiKeyAuthentication."
+          "description": "Mode of apiKeyAuthentication: Strict, Optional or Permissive."
         },
         "rateLimit": {
           "type": "object",
@@ -488,17 +496,24 @@
             "backendRef": {
               "type": "object",
               "additionalProperties": false,
+              "description": "Service of the rate limit service.",
               "properties": {
-                "name": { "type": "string", "description": "Service of the rate limit service." },
+                "name": {
+                  "type": "string",
+                  "description": "Name of the Service; required while gatewayPolicy.enabled is true."
+                },
                 "namespace": { "type": "string", "description": "Its namespace; empty is the keys namespace." },
                 "port": { "type": "integer", "minimum": 1, "maximum": 65535, "description": "Its gRPC port." }
               }
             },
-            "domain": { "type": "string", "description": "Rate limit domain." },
+            "domain": {
+              "type": "string",
+              "description": "Rate limit domain, which the rate limit service must know; required while gatewayPolicy.enabled is true."
+            },
             "failureMode": {
               "type": "string",
               "enum": ["FailClosed", "FailOpen"],
-              "description": "What happens to calls while the rate limit service cannot be reached."
+              "description": "What happens to calls while the rate limit service cannot be reached: FailClosed refuses them, FailOpen lets them through uncounted."
             },
             "budgetDescriptor": {
               "type": "string",
@@ -556,10 +571,13 @@
           "additionalProperties": false,
           "description": "The access log export to the portal's OTLP Service.",
           "properties": {
-            "filter": { "type": "string", "description": "CEL filter of the exported records." },
+            "filter": {
+              "type": "string",
+              "description": "CEL filter of the exported records; empty exports every record."
+            },
             "attributes": {
               "type": "array",
-              "description": "Attributes added to every record: the caller attributes and the cost per direction that the journal reads (docs/gateway.md).",
+              "description": "Attributes added to every record, each a name and a CEL expression: the caller attributes and the cost per direction that the journal reads (docs/gateway.md).",
               "items": {
                 "type": "object",
                 "additionalProperties": false,

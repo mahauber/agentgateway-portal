@@ -6,6 +6,12 @@ repos:
         language: system
         entry: betterleaks git --pre-commit --redact --staged --verbose
         pass_filenames: false
+      - id: helm-docs
+        name: helm-docs chart README
+        language: system
+        entry: helm-docs --chart-search-root charts --sort-values-order file --log-level warning
+        files: ^charts/[^/]+/(Chart\.yaml|values\.yaml|README\.md(\.gotmpl)?)$
+        pass_filenames: false
       - id: codespell
         name: codespell
         language: system

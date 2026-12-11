@@ -11,6 +11,10 @@ without it.
 
 ## [Unreleased]
 
+### Added
+
+- The chart's `values.yaml` describes every key; its README lists them in a table from helm-docs.
+
 ## [0.1.0] - 2026-12-11
 
 The first release of the portal. The image is `ghcr.io/mahauber/agentgateway-portal:0.1.0`, the

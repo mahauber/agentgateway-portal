@@ -25,7 +25,7 @@ FOCUS 1.5 or 1.4. One Go binary with an embedded Svelte 5 frontend.
 | `test/e2e-real/` | the driver of `mise run test:e2e-real`: envtest, the test provider, the binary, the seeded journal and Playwright; not in the image |
 | `test/chart/` | tests only: renders the chart's RBAC and admission policy with `helm template`, applies them to envtest and checks what they refuse and that the keys service, the gateway checker and the Lease writes pass as the portal's service account |
 | `test/kind/` | the fixtures of `mise run test:kind`: `main.go`, the stub model upstream (fixed usage, never a real model) and the provider of `internal/oidctest` under the in-cluster issuer URL, built with its own `Dockerfile`; `cluster.yaml` (one node), `stack.yaml` (namespaces, Postgres, Valkey, the rate limit service, the price catalog, the Gateway and its models, and the HTTPRoute `widening` with a route policy that tries to widen the key policy) and `portal-values.yaml`, with `${…}` filled in by the script; not in the image |
-| `charts/agentgateway-portal/` | the Helm chart; `ci/*-values.yaml` are the values the chart check renders; `README.md` describes the optional AgentgatewayPolicies and what they own |
+| `charts/agentgateway-portal/` | the Helm chart; `ci/*-values.yaml` are the values the chart check renders; `README.md` describes the optional AgentgatewayPolicies and what they own; helm-docs generates it from `README.md.gotmpl`, so edit the template, and its values table from the `# --` comment that every key of `values.yaml` needs, kept in step with the `description` in `values.schema.json` |
 | `internal/` | the packages of the binary, one per component of the design; `identity` (the signed-in actor), `money` (euro as units of €0.00001) and `usage` (what the journal reports per caller) are shared by the others |
 | `internal/keys/` | virtual keys as labelled Secrets `vk-<name>-<generation>` and their revision ConfigMaps `vk-<name>.v<N>` (ADR-001): validation, create, edit, rotate, revoke, status, and the leader-elected `Cleaner` that marks expiry, removes long-expired generations and trims revisions |
 | `internal/gateway/` | reads the AgentgatewayPolicy status, the AgentgatewayModels on the configured listener and the AgentgatewayPolicies on the listener's HTTPRoutes that override the key policy (unstructured, no generated types); `testdata/crds/` holds the agentgateway 1.8.0 CRDs and the Gateway API v1.7.0 `HTTPRoute` CRD for envtest |
@@ -86,7 +86,8 @@ Run before every commit; CI's weekly run does the same:
 mise run test
 ```
 
-It runs the prek hooks: betterleaks, codespell (`.codespellrc`), markdownlint-cli2
+It runs the prek hooks: betterleaks, helm-docs (regenerates the chart README and fails when that
+changes it), codespell (`.codespellrc`), markdownlint-cli2
 (`.markdownlint-cli2.yaml`), the licence checks of `hack/licenses.sh` (`go-licenses` for the
 binary's Go dependencies on linux/amd64, `license-checker-rseidelsohn` for every package in
 `frontend/node_modules`), hadolint, actionlint (with shellcheck), biome for the frontend's
@@ -509,3 +510,8 @@ package cannot be made private again.
   stopped the first two, not the budget (tried on kind with 1.8.1, the HTTPRoute `widening` of
   `test/kind/stack.yaml`). Inheritance is valid on traffic-only policies; the access log policy is
   a frontend policy and cannot carry it.
+- helm-docs 1.15.1 lists a key without a `# --` comment with an empty description and does not
+  fail; its strict mode (`-x`) does not recognise `# --` comments and reports every key as
+  undocumented (tried). Check a new key's row in the chart README by eye. A `|` in a comment
+  breaks the table, also inside backticks (GitHub Flavored Markdown), and a commented example goes
+  below the key, not between the comment and the key, or it becomes part of the description.
