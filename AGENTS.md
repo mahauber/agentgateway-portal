@@ -7,6 +7,8 @@ FOCUS 1.5 or 1.4. One Go binary with an embedded Svelte 5 frontend.
 - Tool versions are pinned in `mise.toml` and `mise.lock`. Run tools through mise from inside the
   repository (`mise exec -- <tool> …`); outside of it another version may be picked up. Add a tool
   with `mise use --pin <tool>@<version>` and run `mise lock` afterwards.
+  No workflow raises the pins: do it by hand in a pull request of its own with
+  `mise upgrade --bump --minimum-release-age 7d`, then `mise lock` and `mise run test`.
 - The approved design is [docs/design.md](docs/design.md): storage formats, API, screens and
   quality bar. A change to it needs the owner's word; report a conflict instead of deciding.
 - Architecture decisions live in [docs/decisions/](docs/decisions/). Read the ADRs before changing
@@ -37,7 +39,7 @@ FOCUS 1.5 or 1.4. One Go binary with an embedded Svelte 5 frontend.
 | `hack/` | scripts behind mise tasks, hooks and workflows: `test-db.sh` runs a command against a throwaway Postgres container, `test-focus.sh` writes sample FOCUS exports of both versions and `focus-validate.ts` validates them, `test-offline.sh` runs the Go tests in a container without network, `fuzz.sh` runs every fuzz target, `licenses.sh` holds the licence allowlist and its exceptions, `ci-changes.sh` tells CI which classes of files changed (Go, frontend, chart) and whether the hooks may run on the changed files alone, `security-diff.ts` compares the weekly scan with the previous one, `release-notes.sh` checks a version and prints its section of `CHANGELOG.md`, `test-e2e-real.sh` runs `test/e2e-real`, `test-kind.ts` runs the end-to-end test on kind, `validate-chart.sh` lints and validates the chart with the schemas `crd-schemas.ts` builds from `internal/gateway/testdata/crds` |
 | `frontend/` | Svelte 5 + Vite + TypeScript; `npm run build` writes into `cmd/agentgateway-portal/dist`. `src/lib/api.ts` is the client of every `/api/v1` route with the types of `src/lib/types.ts`, `src/lib/router.svelte.ts` routes `/`, `/keys/:name`, `/audit` and `/costs` with the History API, `src/pages/` holds one component per screen, `src/components/` the dialogs and parts; `e2e/` the Playwright tests, with the API answered by `e2e/fixtures/api.ts` from the data in `e2e/fixtures/data.ts`; `e2e-real/` the Playwright tests against the real binary (`playwright.real.config.ts`); `scripts/shoot.ts` takes the screenshots named like the mock's |
 | `docs/` | `design.md`, `gateway.md` (the access log attributes the gateway exports for the journal, with their CEL expressions), the ADRs in `decisions/`, `compatibility.md` (what stays stable, semver rules) and `supported-versions.md` (agentgateway, Kubernetes, Gateway API, PostgreSQL and what tests them) |
-| `.github/` | Dependabot, the composite action `actions/go-cache`, the workflows `ci.yml`, `fuzz.yml`, `security-scan-weekly.yml`, `scorecard.yml`, `release.yml` and `mise-upgrade.yml`, the pull request template and the issue forms; no CODEOWNERS |
+| `.github/` | Dependabot, the composite action `actions/go-cache`, the workflows `ci.yml`, `fuzz.yml`, `security-scan-weekly.yml`, `scorecard.yml` and `release.yml`, the pull request template and the issue forms; no CODEOWNERS |
 
 ## Rules
 
@@ -192,7 +194,6 @@ access to PyPI and GitHub.
 | `security-scan-weekly.yml` | Mondays, by hand | builds the image, runs Trivy (image, and vulnerabilities and misconfigurations in the tree, with `.trivyignore.yaml`) and govulncheck, writes the findings that are new since the previous run's artifact to the step summary and fails when there is one; uploads SARIF to code scanning when the repository has it | `contents: read`, `actions: read`, `security-events: write`; no Actions cache |
 | `scorecard.yml` | Mondays, pushes to `main`, by hand | OpenSSF Scorecard, results not published, SARIF to code scanning when available | read only, `security-events: write`; no Actions cache |
 | `release.yml` | by hand on `main`, input `version` | see below | per job; `id-token: write` only in the jobs that sign; no Actions cache (`cache-mode: none`) |
-| `mise-upgrade.yml` | Mondays, by hand | `upgrade` runs `mise upgrade --bump` and `mise lock` without any token and hands `mise.toml` and `mise.lock` on as an artifact; `pull-request`, on a fresh runner, commits them and pushes and opens the pull request with a GitHub App token narrowed to `contents: write` and `pull-requests: write`, without the Actions cache | `contents: read` |
 
 `ci.yml` sorts the changed files with `hack/ci-changes.sh` (its usage text has the rules) into
 the classes `go`, `frontend` and `chart`:
@@ -214,9 +215,9 @@ else that is not documentation or `frontend/`. Superseded runs on a branch are c
 because the ruleset `main` requires branches to be up to date. The caches are keyed on the Go version and `go.sum`, and on `frontend/package-lock.json`;
 pull requests restore those of `main` and save their own only when the key is missing.
 A job that signs, publishes or holds a token that can write anything but the cache (`release.yml`,
-`security-scan-weekly.yml`, `scorecard.yml`, the job `pull-request` of `mise-upgrade.yml`, the job
-`report` of `fuzz.yml`) sets `cache-mode: none` and `cache: false` on mise-action, so it never
-restores what another run saved; do the same in a new one.
+`security-scan-weekly.yml`, `scorecard.yml`, the job `report` of `fuzz.yml`) sets `cache-mode: none`
+and `cache: false` on mise-action, so it never restores what another run saved; do the same in a
+new one.
 
 `ci-ok` is the one check the ruleset `main` requires; add a new job to its `needs`. Never run a
 workflow on GitHub, push or merge without the owner's word.
@@ -473,11 +474,6 @@ package cannot be made private again.
   chart's `values.yaml` and the line `image: ghcr.io/mahauber/agentgateway-portal:<tag>` in
   `Chart.yaml` by their exact form. Reword, indent or quote either differently and the job fails
   at its check before it pushes the chart, when the image is already tagged and signed.
-- In `mise-upgrade.yml` the job `pull-request` copies the upgraded `mise.toml` in while the App
-  token is in its environment. After that copy nothing may call `mise exec`, `mise run` or a mise
-  shim, which would install the new versions with that token at hand; the step calls `gh` by the
-  path `mise which gh` gave before the copy, and `gh auth setup-git` writes that path into the
-  credential helper.
 - The weekly scan compares with the artifact `security-findings` of the newest completed run on
   `main` that still has it (90 days). Without one every finding counts as new.
 - The UI and API listener refuses every request but GET, HEAD and OPTIONS whose `Origin` is not
