@@ -6,6 +6,12 @@ repos:
         language: system
         entry: betterleaks git --pre-commit --redact --staged --verbose
         pass_filenames: false
+      - id: helm-docs
+        name: helm-docs chart README
+        language: system
+        entry: helm-docs --chart-search-root charts --sort-values-order file --log-level warning
+        files: ^charts/[^/]+/(Chart\.yaml|values\.yaml|README\.md(\.gotmpl)?)$
+        pass_filenames: false
       - id: codespell
         name: codespell
         language: system
@@ -66,7 +72,7 @@ repos:
         name: go test
         language: system
         entry: bash -c 'assets="$(setup-envtest use -p path 1.37.0)" && KUBEBUILDER_ASSETS="$assets" exec go test -race ./...'
-        files: (\.go|^go\.(mod|sum)|^cmd/agentgateway-portal/dist/|/testdata/)
+        files: (\.go$|^go\.(mod|sum)$|^cmd/agentgateway-portal/dist/|/testdata/)
         pass_filenames: false
       - id: govulncheck
         name: govulncheck
