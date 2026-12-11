@@ -357,8 +357,8 @@ its source at tag v1.8.0 and not tried against a running gateway:
   only narrow. An `Allow` rule on the whole Gateway widens the same way.
 - `strategy.inheritance: Override` on a policy locks each field it sets against more specific
   policies and stops collecting authorization rules after it (`merge_with_inheritance`,
-  `translatePolicyInheritance` in `traffic_plugin.go`). The key policy of this chart does not set
-  it; on your own key policy it keeps route policies from changing the three fields.
+  `translatePolicyInheritance` in `traffic_plugin.go`). The key policy of this chart sets it; on
+  your own key policy it keeps route policies from changing the three fields as well.
 - An `authorization` in the `policies` of an AgentgatewayModel is checked by the model router on
   its own, besides the route's rules (`model_authorized` in
   `crates/agentgateway/src/llm/model_router.rs`), so it only narrows. AgentgatewayModel policies
