@@ -70,6 +70,7 @@ focus:
   billingAccountName: agentgateway
   providerName: agentgateway
   maxRangeDays: 92
+  maxConcurrentExports: 2
 
 leaderElectionId: agentgateway-portal
 

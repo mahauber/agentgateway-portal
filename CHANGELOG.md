@@ -79,3 +79,6 @@ Not yet released. Everything below is the first version of the portal.
   record, counted before the body is unmarshalled, with 413; beyond 4 requests at once per pod
   (`OTLP_MAX_CONCURRENT_REQUESTS`) it answers 503. A gzip bomb of 64 KiB that decodes to 63 MiB of
   empty records no longer allocates gigabytes. The chart sets them under `journal.intake`.
+- The FOCUS export runs at most 2 exports at once per pod (`FOCUS_MAX_CONCURRENT_EXPORTS`, chart
+  value `focus.maxConcurrentExports`) and answers 429 with the code `busy` beyond that, so slow
+  downloads cannot take every database connection.

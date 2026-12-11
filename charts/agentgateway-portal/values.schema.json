@@ -275,6 +275,12 @@
           "minimum": 1,
           "maximum": 3660,
           "description": "Longest range of days of one export (FOCUS_MAX_RANGE_DAYS)."
+        },
+        "maxConcurrentExports": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16,
+          "description": "Most exports, previews included, running at once per pod, each holding a database connection; more get 429 (FOCUS_MAX_CONCURRENT_EXPORTS). Keep it below the pool size of the database URL (pool_max_conns)."
         }
       }
     },

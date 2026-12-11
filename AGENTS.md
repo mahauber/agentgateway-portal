@@ -30,7 +30,7 @@ FOCUS 1.5 or 1.4. One Go binary with an embedded Svelte 5 frontend.
 | `internal/keysapi/` | `net/http` handlers of `/api/v1/keys…`, `/audit`, `/audit.csv`, `/models` and `/gateway`; `Register(mux, Deps)` |
 | `internal/kubetest/` | starts envtest for the tests of the packages above |
 | `internal/journal/` | the journal, ported from the platform this portal was extracted from: OTLP/HTTP intake `Ingest` for `/v1/logs` with its `Limits`, the mapping of access log attributes (`DefaultMapping`), `Store` with the write statement, partitions, retention, migrations in `migrations/` and `usage.Source` (`Totals`, `Detail`), and the counters `Metrics` |
-| `internal/focus/` | FOCUS 1.4 and 1.5: the views `focus_v1_4` and `focus_v1_5` on `focus_token_charge` over `journal_daily` (migrations 004, 006 and 007 in `migrations/`), and the `Exporter` that streams a range of either as CSV or Parquet; `testdata/` holds the golden view rows and CSV of each version |
+| `internal/focus/` | FOCUS 1.4 and 1.5: the views `focus_v1_4` and `focus_v1_5` on `focus_token_charge` over `journal_daily` (migrations 004, 006 and 007 in `migrations/`), and the `Exporter` that streams a range of either as CSV or Parquet, `Options.MaxConcurrent` exports at once; `testdata/` holds the golden view rows and CSV of each version |
 | `internal/costsapi/` | the admin-only routes `GET /api/v1/focus` (`version` 1.4 or 1.5, default 1.5) and `GET /api/v1/costs/summary`; `New(journal, exporter, metrics, log).Register(mux)` |
 | `hack/` | scripts behind mise tasks, hooks and workflows: `test-db.sh` runs a command against a throwaway Postgres container, `test-focus.sh` writes sample FOCUS exports of both versions and `focus-validate.ts` validates them, `test-offline.sh` runs the Go tests in a container without network, `fuzz.sh` runs every fuzz target, `licenses.sh` holds the licence allowlist and its exceptions, `ci-changes.sh` tells CI whether Go or frontend files changed, `security-diff.ts` compares the weekly scan with the previous one, `release-notes.sh` checks a version and prints its section of `CHANGELOG.md`, `test-e2e-real.sh` runs `test/e2e-real`, `validate-chart.sh` lints and validates the chart with the schemas `crd-schemas.ts` builds from `internal/gateway/testdata/crds` |
 | `frontend/` | Svelte 5 + Vite + TypeScript; `npm run build` writes into `cmd/agentgateway-portal/dist`. `src/lib/api.ts` is the client of every `/api/v1` route with the types of `src/lib/types.ts`, `src/lib/router.svelte.ts` routes `/`, `/keys/:name`, `/audit` and `/costs` with the History API, `src/pages/` holds one component per screen, `src/components/` the dialogs and parts; `e2e/` the Playwright tests, with the API answered by `e2e/fixtures/api.ts` from the data in `e2e/fixtures/data.ts`; `e2e-real/` the Playwright tests against the real binary (`playwright.real.config.ts`); `scripts/shoot.ts` takes the screenshots named like the mock's |
@@ -290,6 +290,13 @@ package cannot be made private again.
   `runtime.MemStats.TotalAlloc`, which counts every goroutine, so they do not run in parallel.
   Under `-race` reading the body allocates about twice as much (20 MiB instead of 10 MiB for a
   body at the 4 MiB limit, measured); the bounds leave room for that.
+- Every FOCUS export, the preview of the costs screen included, holds a database connection and
+  one of `FOCUS_MAX_CONCURRENT_EXPORTS` slots until its response ends; beyond that the route
+  answers 429 with the code `busy` and `Retry-After: 60`. The preview cancels its request after
+  the first rows, and the slot is free once the server notices; a quick change of the filters may
+  meet 429 in the preview (not tried). Keep the limit below the pool size (`pool_max_conns` in the
+  database URL, by default the larger of 4 and the number of CPUs), or sign-ins and journal writes
+  wait for a connection.
 - An export that fails after its first byte ends the response with `panic(http.ErrAbortHandler)`,
   so the client sees a broken download instead of a file that looks complete. An error before
   that answers 503 as JSON.

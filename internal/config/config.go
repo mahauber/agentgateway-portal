@@ -96,6 +96,7 @@ func Load(getenv func(string) string, readFile func(string) ([]byte, error)) (Co
 			BillingAccountName: r.text("FOCUS_BILLING_ACCOUNT_NAME", "agentgateway"),
 			ProviderName:       r.text("FOCUS_PROVIDER_NAME", "agentgateway"),
 			MaxRangeDays:       r.integer("FOCUS_MAX_RANGE_DAYS", 92, 1, 3660),
+			MaxConcurrent:      r.integer("FOCUS_MAX_CONCURRENT_EXPORTS", 2, 1, 16),
 		},
 	}
 

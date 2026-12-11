@@ -51,7 +51,8 @@ func New(j Journal, e Exporter, c Counter, log *slog.Logger) *API {
 }
 
 // Register adds GET /api/v1/focus and GET /api/v1/costs/summary to mux; the export takes the
-// FOCUS version 1.4 or 1.5, 1.5 when none is given. Both answer 401 without an actor in the request
+// FOCUS version 1.4 or 1.5, 1.5 when none is given, and answers 429 with the code busy while the
+// exporter runs as many exports as it allows. Both answer 401 without an actor in the request
 // context and 403 for an actor who is not an admin; they expect the session or bearer middleware to
 // have put the actor there.
 func (a *API) Register(mux *http.ServeMux) {
@@ -187,6 +188,9 @@ func (a *API) focus(w http.ResponseWriter, r *http.Request) {
 
 	switch {
 	case err == nil:
+	case errors.Is(err, focus.ErrBusy):
+		w.Header().Set("Retry-After", "60")
+		writeError(w, http.StatusTooManyRequests, "busy", "Other exports are running. Try again in a minute.")
 	case !began:
 		a.unavailable(w, r, "export", err)
 	default:

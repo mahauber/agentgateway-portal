@@ -96,7 +96,7 @@ func TestLoad_defaults(t *testing.T) {
 		{"gateway selector", cfg.Gateway.SelectorKey, "agentgateway-portal.dev/key"},
 		{"journal", []int{cfg.JournalRetention.EventMonths, cfg.JournalRetention.DailyMonths}, []int{13, 13}},
 		{"intake", []int{cfg.JournalIntake.MaxBodyBytes, cfg.JournalIntake.MaxRecords, cfg.JournalIntake.MaxConcurrent}, []int{4 << 20, 2048, 4}},
-		{"focus", []any{cfg.FOCUS.Currency, cfg.FOCUS.MaxRangeDays}, []any{"EUR", 92}},
+		{"focus", []any{cfg.FOCUS.Currency, cfg.FOCUS.MaxRangeDays, cfg.FOCUS.MaxConcurrent}, []any{"EUR", 92, 2}},
 		{"lease", cfg.LeaderElectionID, "agentgateway-portal"},
 	}
 
@@ -149,6 +149,7 @@ func TestLoad_values(t *testing.T) {
 		"OTLP_MAX_BODY_MIB":            "8",
 		"OTLP_MAX_RECORDS":             "512",
 		"OTLP_MAX_CONCURRENT_REQUESTS": "2",
+		"FOCUS_MAX_CONCURRENT_EXPORTS": "1",
 	}))
 	if err != nil {
 		t.Fatalf("Load: %v", err)
@@ -172,6 +173,7 @@ func TestLoad_values(t *testing.T) {
 		{"base url", cfg.Gateway.BaseURL, "https://ai.example.org/v1"},
 		{"listener", cfg.Gateway.ListenerName, "direct"},
 		{"intake", []int{cfg.JournalIntake.MaxBodyBytes, cfg.JournalIntake.MaxRecords, cfg.JournalIntake.MaxConcurrent}, []int{8 << 20, 512, 2}},
+		{"exports", cfg.FOCUS.MaxConcurrent, 1},
 	}
 
 	for _, c := range checks {
@@ -220,6 +222,7 @@ func TestLoad_rejects(t *testing.T) {
 		{"base url", map[string]string{"GATEWAY_BASE_URL": "/v1"}, "GATEWAY_BASE_URL"},
 		{"journal", map[string]string{"JOURNAL_EVENT_RETENTION_MONTHS": "x"}, "JOURNAL_EVENT_RETENTION_MONTHS"},
 		{"focus range", map[string]string{"FOCUS_MAX_RANGE_DAYS": "0"}, "FOCUS_MAX_RANGE_DAYS"},
+		{"focus exports", map[string]string{"FOCUS_MAX_CONCURRENT_EXPORTS": "0"}, "FOCUS_MAX_CONCURRENT_EXPORTS"},
 		{"intake body", map[string]string{"OTLP_MAX_BODY_MIB": "65"}, "OTLP_MAX_BODY_MIB"},
 		{"intake records", map[string]string{"OTLP_MAX_RECORDS": "0"}, "OTLP_MAX_RECORDS"},
 		{"intake requests", map[string]string{"OTLP_MAX_CONCURRENT_REQUESTS": "many"}, "OTLP_MAX_CONCURRENT_REQUESTS"},
