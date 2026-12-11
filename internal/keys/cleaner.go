@@ -1,0 +1,195 @@
+package keys
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"maps"
+	"slices"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/manager"
+)
+
+// Cleaner is the background loop: it records the expiry of keys, removes generations long
+// expired and trims old revisions. It runs on the elected leader only.
+type Cleaner struct {
+	s   *Service
+	log *slog.Logger
+}
+
+var _ manager.LeaderElectionRunnable = (*Cleaner)(nil)
+
+var _ manager.Runnable = (*Cleaner)(nil)
+
+// NewCleaner returns the background loop of s.
+func NewCleaner(s *Service, log *slog.Logger) *Cleaner {
+	return &Cleaner{s: s, log: log}
+}
+
+// NeedLeaderElection reports that the loop runs on the leader only.
+func (*Cleaner) NeedLeaderElection() bool {
+	return true
+}
+
+// Start runs the loop every CleanupInterval until ctx ends.
+func (c *Cleaner) Start(ctx context.Context) error {
+	t := time.NewTicker(c.s.opts.CleanupInterval)
+	defer t.Stop()
+
+	for {
+		if err := c.RunOnce(ctx); err != nil && ctx.Err() == nil {
+			c.log.ErrorContext(ctx, "key cleanup", "error", err)
+		}
+
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-t.C:
+		}
+	}
+}
+
+// RunOnce runs one pass of the loop. Running it again, or twice at once, changes nothing more.
+func (c *Cleaner) RunOnce(ctx context.Context) error {
+	s := c.s
+	now := s.now()
+
+	var list corev1.SecretList
+	if err := s.r.List(ctx, &list, client.InNamespace(s.opts.Namespace), client.MatchingLabels{LabelManagedBy: ManagedByValue}, client.HasLabels{LabelName}); err != nil {
+		return fmt.Errorf("keys: list secrets: %w", err)
+	}
+
+	revs, err := s.listRevisions(ctx, "")
+	if err != nil {
+		return err
+	}
+
+	byName := map[string][]generation{}
+
+	for i := range list.Items {
+		if g, err := parseManaged(&list.Items[i]); err == nil {
+			byName[g.meta.Name] = append(byName[g.meta.Name], g)
+		}
+	}
+
+	var errs []error
+
+	for _, name := range slices.Sorted(maps.Keys(byName)) {
+		gens := byName[name]
+		slices.SortFunc(gens, func(a, b generation) int { return a.number - b.number })
+
+		newest := gens[len(gens)-1]
+		if !newest.meta.Expires.After(now) && !slices.ContainsFunc(revs, expiredMark(name, newest)) {
+			errs = append(errs, c.markExpired(ctx, newest))
+		}
+
+		for _, g := range gens {
+			if g.meta.Expires.Before(now.Add(-s.opts.RemoveAfter)) {
+				errs = append(errs, c.remove(ctx, g))
+			}
+		}
+	}
+
+	errs = append(errs, c.trim(ctx, revs, now))
+
+	return errors.Join(errs...)
+}
+
+func expiredMark(name string, g generation) func(Revision) bool {
+	return func(r Revision) bool {
+		return r.Key == name && r.Action == ActionExpired &&
+			(r.Result == ResultDone || r.Result == ResultPending) &&
+			r.Change.After != nil && len(r.Change.After.Generations) == 1 &&
+			r.Change.After.Generations[0].Generation == g.number &&
+			r.Change.After.Generations[0].Expires.Equal(g.meta.Expires)
+	}
+}
+
+func (c *Cleaner) markExpired(ctx context.Context, g generation) error {
+	s := c.s
+	name := g.meta.Name
+	rev := s.newRevision(SystemActor, name, ActionExpired, "")
+	rev.Result = ResultDone
+	rev.Change.After = &State{
+		Expires:     g.meta.Expires.UTC(),
+		Generations: []GenerationState{{Generation: g.number, Expires: g.meta.Expires.UTC()}},
+	}
+
+	if err := s.writeRevision(ctx, rev); err != nil {
+		return err
+	}
+
+	revs, err := s.listRevisions(ctx, name)
+	if err != nil {
+		return err
+	}
+
+	if first := slices.IndexFunc(revs, expiredMark(name, g)); first >= 0 && revs[first].Number != rev.Number {
+		return c.drop(ctx, rev)
+	}
+
+	return nil
+}
+
+func (c *Cleaner) remove(ctx context.Context, g generation) error {
+	s := c.s
+	rev := s.newRevision(SystemActor, g.meta.Name, ActionRemoved, "")
+	rev.Change.Before = &State{Generations: []GenerationState{{Generation: g.number, Expires: g.meta.Expires.UTC()}}}
+	rev.Change.After = &State{}
+
+	if err := s.writeRevision(ctx, rev); err != nil {
+		return err
+	}
+
+	pre := preconditions(g.obj)
+	if err := s.c.Delete(ctx, g.obj, pre); err != nil {
+		if apierrors.IsNotFound(err) || apierrors.IsConflict(err) {
+			return c.drop(ctx, rev)
+		}
+
+		return s.fail(ctx, rev, ResultFailed, fmt.Errorf("keys: delete %s: %w", g.obj.Name, err))
+	}
+
+	return s.finish(ctx, rev, ResultDone, nil)
+}
+
+func (c *Cleaner) drop(ctx context.Context, r *Revision) error {
+	if err := c.s.c.Delete(ctx, r.obj); err != nil && !apierrors.IsNotFound(err) {
+		return fmt.Errorf("keys: drop revision %s: %w", r.obj.Name, err)
+	}
+
+	return nil
+}
+
+func (c *Cleaner) trim(ctx context.Context, revs []Revision, now time.Time) error {
+	cutoff := now.AddDate(0, -c.s.opts.AuditRetentionMonths, 0)
+	keep := map[string]int{}
+	keepDone := map[string]int{}
+
+	for _, r := range revs {
+		keep[r.Key] = max(keep[r.Key], r.Number)
+		if r.Result == ResultDone {
+			keepDone[r.Key] = max(keepDone[r.Key], r.Number)
+		}
+	}
+
+	var errs []error
+
+	for i := range revs {
+		r := &revs[i]
+		if r.Number == keep[r.Key] || r.Number == keepDone[r.Key] || !r.Time.Before(cutoff) {
+			continue
+		}
+
+		if err := c.s.c.Delete(ctx, r.obj); err != nil && !apierrors.IsNotFound(err) {
+			errs = append(errs, fmt.Errorf("keys: trim %s: %w", r.obj.Name, err))
+		}
+	}
+
+	return errors.Join(errs...)
+}
