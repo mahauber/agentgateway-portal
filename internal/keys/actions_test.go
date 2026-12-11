@@ -134,7 +134,7 @@ func writeCases() []writeCase {
 			name:   "create",
 			action: ActionCreated,
 			run: func(ctx context.Context, s *Service, name string, _ existing) (Value, error) {
-				_, v, err := s.Create(ctx, "admin1", CreateInput{Name: name, Settings: validSettings()})
+				_, v, err := s.Create(ctx, admin1, CreateInput{Name: name, Settings: validSettings()})
 
 				return v, err
 			},
@@ -152,7 +152,7 @@ func writeCases() []writeCase {
 			action:   ActionUpdated,
 			existing: true,
 			run: func(ctx context.Context, s *Service, name string, old existing) (Value, error) {
-				_, err := s.Edit(ctx, "admin1", name, old.key.ResourceVersion, EditInput{CostCenter: &moved, Reason: "move"})
+				_, err := s.Edit(ctx, admin1, name, old.key.ResourceVersion, EditInput{CostCenter: &moved, Reason: "move"})
 
 				return Value{}, err
 			},
@@ -170,7 +170,7 @@ func writeCases() []writeCase {
 			action:   ActionRotated,
 			existing: true,
 			run: func(ctx context.Context, s *Service, name string, _ existing) (Value, error) {
-				_, v, err := s.Rotate(ctx, "admin1", name, RotateInput{Overlap: 0, Reason: "leak"})
+				_, v, err := s.Rotate(ctx, admin1, name, RotateInput{Overlap: 0, Reason: "leak"})
 
 				return v, err
 			},
@@ -188,7 +188,7 @@ func writeCases() []writeCase {
 			action:   ActionRevoked,
 			existing: true,
 			run: func(ctx context.Context, s *Service, name string, _ existing) (Value, error) {
-				return Value{}, s.Revoke(ctx, "admin1", name, RevokeInput{Reason: "leak", ConfirmName: name})
+				return Value{}, s.Revoke(ctx, admin1, name, RevokeInput{Reason: "leak", ConfirmName: name})
 			},
 			done: func(t *testing.T, s *Service, _ *clock, name string, _ existing, _ Value) {
 				t.Helper()
@@ -300,7 +300,7 @@ func TestService_Rotate_undo(t *testing.T) {
 			values := []Value{v1}
 
 			for _, overlap := range []time.Duration{7 * day, 14 * day} {
-				_, v, err := s.Rotate(t.Context(), "admin1", name, RotateInput{Overlap: overlap, Reason: "planned"})
+				_, v, err := s.Rotate(t.Context(), admin1, name, RotateInput{Overlap: overlap, Reason: "planned"})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -319,7 +319,7 @@ func TestService_Rotate_undo(t *testing.T) {
 			st.arm(-1, cancel)
 			st.failUpdate = fmt.Sprintf("vk-%s-%d", name, failing)
 
-			_, v, err := s.Rotate(ctx, "admin1", name, RotateInput{Overlap: 0, Reason: "leak"})
+			_, v, err := s.Rotate(ctx, admin1, name, RotateInput{Overlap: 0, Reason: "leak"})
 
 			st.disarm()
 

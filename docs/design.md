@@ -119,15 +119,27 @@ Name `vk-<name>.v<N>`; no selector label, no hash.
 - data `revision.json`:
 
   ```json
-  {"revision":N,"time":"…","actor":"admin1","action":"created|updated|rotated|revoked|expired|removed","result":"pending|done|refused|failed","change":{"before":{…},"after":{…}},"reason":"…","message":"…"}
+  {"revision":N,"time":"…","actor":"admin1","actor_subject":"…","actor_issuer":"https://…","action":"created|updated|rotated|revoked|expired|removed","result":"pending|done|refused|failed","change":{"before":{…},"after":{…}},"reason":"…","message":"…","count":N,"last_time":"…"}
   ```
 
-  `message` says why an action was refused or failed.
+  `message` says why an action was refused or failed. `actor` is the name shown for the person
+  (the claim `oidc.nameClaim`, the subject without it); `actor_subject` and `actor_issuer` are the
+  ID token's `sub` and `iss` and identify the person, also when the name changes or is not unique.
+  Both are missing in revisions of the background loop (actor `system`) and in revisions written
+  before they were recorded; such a revision shows its `actor` alone. `count` and `last_time` are
+  set on refused revisions only, see below.
 - Order of writes: the revision first (result `pending`), then the Secret, then the revision
   updated to `done` or `failed`. The key value is returned only when all of them succeeded.
   From the first write on, the sequence no longer follows the request: a client that goes away
   does not stop it, and it runs to the end within 30 seconds.
 - Every write action gets a revision; a refused one is written directly with result `refused`.
+  Refusals are bounded: a refusal of the same action on the same key by the same person (subject
+  and issuer, or `actor` for revisions without them) with the same `message` within 24 hours of
+  an existing refused revision does not write a new one but raises its `count` (absent means 1)
+  and sets `last_time` to the time of the latest refusal; `time`, `change` and `reason` stay those
+  of the first. A person gets at most 50 new refused revisions within 24 hours across all keys;
+  a refusal beyond that is still answered as a refusal and logged with the person's name and
+  subject (`api request refused`), but leaves no revision.
 
 ### Background loop
 

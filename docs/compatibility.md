@@ -57,10 +57,14 @@ metadata; the older portal must read them too, so it may not refuse unknown meta
 
 The revisions `vk-<name>.v<N>`, labelled `agentgateway-portal.dev/revision: "true"` and
 `agentgateway-portal.dev/name`, with the data key `revision.json` holding `revision`, `time`,
-`actor`, `action`, `result`, `change` (`before` and `after`), `reason` and `message`, are the audit
-trail. A release reads every revision an earlier release wrote. New fields and new values of
-`action` or `result` are minor changes; a release must show a revision with an unknown value as it
-is, not fail on it, so that a downgrade keeps the audit log readable.
+`actor`, `actor_subject`, `actor_issuer`, `action`, `result`, `change` (`before` and `after`),
+`reason`, `message`, `count` and `last_time`, are the audit trail. A revision without
+`actor_subject`, `actor_issuer`, `count` or `last_time`, as releases before them wrote it, stays
+valid: it names its actor by `actor` alone and stands for one action. A release reads every
+revision an earlier release wrote. New fields and new values of `action` or `result` are minor
+changes; a release must show a revision with an unknown value as it is, not fail on it, so that a
+downgrade keeps the audit log readable. A release before `count` shows a refused revision that
+stands for several refusals as one.
 
 ### HTTP API
 

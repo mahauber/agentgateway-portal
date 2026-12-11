@@ -13,6 +13,8 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
+
+	"github.com/mahauber/agentgateway-portal/internal/identity"
 )
 
 // Cleaner is the background loop: it records the expiry of keys, removes generations long
@@ -25,6 +27,8 @@ type Cleaner struct {
 var _ manager.LeaderElectionRunnable = (*Cleaner)(nil)
 
 var _ manager.Runnable = (*Cleaner)(nil)
+
+var systemActor = identity.Actor{Name: SystemActor}
 
 // NewCleaner returns the background loop of s.
 func NewCleaner(s *Service, log *slog.Logger) *Cleaner {
@@ -112,7 +116,7 @@ func expiredMark(name string, g generation) func(Revision) bool {
 func (c *Cleaner) markExpired(ctx context.Context, g generation) error {
 	s := c.s
 	name := g.meta.Name
-	rev := s.newRevision(SystemActor, name, ActionExpired, "")
+	rev := s.newRevision(systemActor, name, ActionExpired, "")
 	rev.Result = ResultDone
 	rev.Change.After = &State{
 		Expires:    g.meta.Expires.UTC(),
@@ -143,7 +147,7 @@ func (c *Cleaner) markExpired(ctx context.Context, g generation) error {
 
 func (c *Cleaner) remove(ctx context.Context, g generation) error {
 	s := c.s
-	rev := s.newRevision(SystemActor, g.meta.Name, ActionRemoved, "")
+	rev := s.newRevision(systemActor, g.meta.Name, ActionRemoved, "")
 	rev.Change.Before = &State{Generation: g.number, Expires: g.meta.Expires.UTC()}
 
 	ctx, cancel, err := s.detach(ctx)

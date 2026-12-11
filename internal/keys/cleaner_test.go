@@ -126,7 +126,7 @@ func TestCleaner_RunOnce_rotated(t *testing.T) {
 	c := NewCleaner(s, slog.New(slog.DiscardHandler))
 	createKey(t, s, "team-c")
 
-	if _, _, err := s.Rotate(t.Context(), "admin1", "team-c", RotateInput{Overlap: 0, Reason: "leak"}); err != nil {
+	if _, _, err := s.Rotate(t.Context(), admin1, "team-c", RotateInput{Overlap: 0, Reason: "leak"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -151,11 +151,11 @@ func TestCleaner_trim(t *testing.T) {
 	ctx := t.Context()
 	createKey(t, s, "team-d")
 
-	if err := s.Revoke(ctx, "admin1", "team-d", RevokeInput{Reason: "done", ConfirmName: "team-d"}); err != nil {
+	if err := s.Revoke(ctx, admin1, "team-d", RevokeInput{Reason: "done", ConfirmName: "team-d"}); err != nil {
 		t.Fatal(err)
 	}
 
-	if _, _, err := s.Create(ctx, "admin1", CreateInput{Name: "team-d", Settings: validSettings()}); err == nil {
+	if _, _, err := s.Create(ctx, admin1, CreateInput{Name: "team-d", Settings: validSettings()}); err == nil {
 		t.Fatal("a revoked name was reused")
 	}
 
@@ -178,7 +178,7 @@ func TestCleaner_trim(t *testing.T) {
 		t.Errorf("revisions of team-d after trimming = %+v; want the newest and the newest done", revs)
 	}
 
-	if _, _, err := s.Create(ctx, "admin1", CreateInput{Name: "team-d", Settings: validSettings()}); err == nil {
+	if _, _, err := s.Create(ctx, admin1, CreateInput{Name: "team-d", Settings: validSettings()}); err == nil {
 		t.Error("trimming freed a revoked name")
 	}
 }
@@ -194,7 +194,7 @@ func TestCleaner_Start(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	k, _, err := s.Create(t.Context(), "admin1", CreateInput{Name: "team-f", Settings: validSettings()})
+	k, _, err := s.Create(t.Context(), admin1, CreateInput{Name: "team-f", Settings: validSettings()})
 	if err != nil {
 		t.Fatal(err)
 	}

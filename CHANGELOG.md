@@ -24,6 +24,10 @@ Not yet released. Everything below is the first version of the portal.
   `keys.rotationOverlapDays` (default 0, 1, 7 or 14 days), revoke, and a leader-elected loop that
   marks expiry, removes long-expired generations and trims revisions. Every write action, refused
   and failed ones included, leaves a revision. Only a successful create reserves a key name.
+  Revisions record the actor's subject and issuer beside the display name. Repeated refusals of
+  the same action, key, actor and message within 24 hours are counted in one revision (`count`,
+  `last_time`), and an actor gets at most 50 new refused revisions within 24 hours; refusals
+  beyond that are logged, not recorded.
 - Key budgets in euro: no upper limit unless `keys.maxMonthlyBudget` is set; the new-key dialog
   suggests `keys.defaultMonthlyBudget` (default 500 EUR).
 - The gateway check: the status of the AgentgatewayPolicy on the configured listener, what it
