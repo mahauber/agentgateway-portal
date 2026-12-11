@@ -177,7 +177,7 @@ exits. The chart sets every variable from its values, each described in
 | `OIDC_BEARER_AUDIENCE` | `oidc.bearerAudience` | empty, refuses bearer tokens | audience of bearer tokens, accepted on GET and HEAD |
 | `SESSION_MAX_AGE` | `sessionMaxAge` | `10h` | longest session; it also ends with the provider's session |
 | `SESSION_COOKIE_SECURE` | none | `true` when `PORTAL_URL` is https | `Secure` on the cookies |
-| `HSTS_MAX_AGE` | `hstsMaxAge` | none | `Strict-Transport-Security` max-age as a duration |
+| `HSTS_MAX_AGE` | `hstsMaxAge` | `8760h` when `PORTAL_URL` is https, else none | `Strict-Transport-Security` max-age as a duration, without `includeSubDomains` or `preload`; `0s` sends none |
 | `KEYS_NAMESPACE` | `keys.namespace` | required (chart: release namespace) | namespace of the key Secrets, revisions and the leader Lease |
 | `KEYS_SELECTOR` | `keys.selector` | `agentgateway-portal.dev/key=true` | label the policy's `secretSelector` matches |
 | `KEYS_MAX_LIFETIME` | `keys.maxLifetime` | `8760h` | latest expiry of a key from now, at least `24h` |

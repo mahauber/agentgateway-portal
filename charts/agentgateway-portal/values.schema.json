@@ -47,7 +47,7 @@
     "logFormat": { "type": "string", "enum": ["json", "text"], "description": "Log format (LOG_FORMAT)." },
     "hstsMaxAge": {
       "anyOf": [{ "const": "" }, { "$ref": "#/definitions/duration" }],
-      "description": "Strict-Transport-Security max-age as a duration, such as 8760h; empty sends none (HSTS_MAX_AGE)."
+      "description": "Strict-Transport-Security max-age as a duration, such as 8760h; 0s sends none; empty sends one year when publicURL is https and none otherwise (HSTS_MAX_AGE)."
     },
     "sessionMaxAge": {
       "$ref": "#/definitions/duration",

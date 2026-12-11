@@ -36,8 +36,8 @@ Not yet released. Everything below is the first version of the portal.
   sign-out at the provider, and bearer JWTs of a configured audience for tools on GET and HEAD.
 - Request protection: an `Origin` check on every write, the header `X-Portal-Request: 1` on API
   writes, `SameSite=Lax` cookies, a Content Security Policy without `'unsafe-inline'`,
-  `Referrer-Policy: same-origin`, optional HSTS, body and time limits, and logs that mask key
-  values, `Authorization` and cookies.
+  `Referrer-Policy: same-origin`, HSTS for one year by default when `publicURL` is https, body
+  and time limits, and logs that mask key values, `Authorization` and cookies.
 - The journal: OTLP/HTTP intake of the gateway's access log at `/v1/logs`, deduplicated by trace
   and span id, with cache read and cache write tokens (migration 003), usage per caller, and
   retention of single calls and daily sums (13 months each by default). Its migrations 001 and 002

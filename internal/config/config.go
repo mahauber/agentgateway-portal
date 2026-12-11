@@ -19,7 +19,10 @@ import (
 	"github.com/mahauber/agentgateway-portal/internal/money"
 )
 
-const day = 24 * time.Hour
+const (
+	day         = 24 * time.Hour
+	hstsDefault = 365 * day
+)
 
 // Config is the configuration of agentgateway-portal.
 type Config struct {
@@ -78,7 +81,6 @@ func Load(getenv func(string) string, readFile func(string) ([]byte, error)) (Co
 		MetricsAddr:      r.addr("METRICS_LISTEN_ADDR", ":9090"),
 		LogFormat:        r.oneOf("LOG_FORMAT", "json", "json", "text"),
 		DatabaseURL:      r.secret("DATABASE_URL_FILE"),
-		HSTSMaxAge:       r.duration("HSTS_MAX_AGE", 0),
 		SessionMaxAge:    r.duration("SESSION_MAX_AGE", 10*time.Hour),
 		LeaderElectionID: r.text("LEADER_ELECTION_ID", "agentgateway-portal"),
 		JournalRetention: journal.Retention{
@@ -95,7 +97,15 @@ func Load(getenv func(string) string, readFile func(string) ([]byte, error)) (Co
 	}
 
 	cfg.PublicURL = r.origin("PORTAL_URL")
-	cfg.CookieSecure = r.boolean("SESSION_COOKIE_SECURE", cfg.PublicURL != nil && cfg.PublicURL.Scheme == "https")
+	https := cfg.PublicURL != nil && cfg.PublicURL.Scheme == "https"
+	cfg.CookieSecure = r.boolean("SESSION_COOKIE_SECURE", https)
+
+	hsts := time.Duration(0)
+	if https {
+		hsts = hstsDefault
+	}
+
+	cfg.HSTSMaxAge = r.duration("HSTS_MAX_AGE", hsts)
 	cfg.OIDC = r.oidc(cfg.PublicURL)
 	cfg.Keys, cfg.DefaultMonthlyBudget = r.keys()
 	cfg.Gateway = r.gateway(cfg.Keys)
