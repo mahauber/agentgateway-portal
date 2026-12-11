@@ -164,9 +164,10 @@ To release a version:
 3. The job `draft` checks the version (`hack/release-notes.sh`) and creates the draft release
    `v<version>` on the commit with the notes of that section, or updates a draft that exists; it
    fails on a published release or a tag without one. `image` builds `linux/amd64` and
-   `linux/arm64` with buildx, pushes `ghcr.io/mahauber/agentgateway-portal:<version>`, fails on a
-   fixed HIGH or CRITICAL Trivy finding, signs the index and its platform images with cosign
-   (keyless), attests an SPDX SBOM per platform (syft) with cosign and the build provenance with
+   `linux/arm64` with buildx, pushes the index to `ghcr.io/mahauber/agentgateway-portal` by digest
+   without a tag, fails on a fixed HIGH or CRITICAL Trivy finding in that digest, only then tags it
+   `<version>`, signs the index and its platform images by digest with cosign (keyless), attests
+   an SPDX SBOM per platform (syft) with cosign and the build provenance with
    `actions/attest-build-provenance`. `chart` packages `charts/agentgateway-portal` with that
    version, pushes it to `oci://ghcr.io/mahauber/charts` and signs it. `publish` attaches the
    chart, the SBOMs and the two digest files, writes `SHA256SUMS` with its Sigstore bundle, and
@@ -334,6 +335,9 @@ package cannot be made private again.
   at that step.
 - A package that was pushed to GHCR by hand before is not writable by the workflow's
   `GITHUB_TOKEN` (GitHub's Container registry docs); give the repository write access on the package's settings page, or delete it.
+- A release whose Trivy gate fails leaves its index and platform images in the package
+  `agentgateway-portal` untagged and unsigned. No tag points to them; delete them on the package
+  page if they are in the way.
 - The weekly scan compares with the artifact `security-findings` of the newest completed run on
   `main` that still has it (90 days). Without one every finding counts as new.
 - The UI and API listener refuses every request but GET, HEAD and OPTIONS whose `Origin` is not
