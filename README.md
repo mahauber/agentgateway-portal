@@ -272,6 +272,7 @@ task:
 | Task | Does |
 |---|---|
 | `mise run test` | every check CI runs: linters, spelling, Markdown, licences, Go tests with envtest, govulncheck, frontend checks, the chart |
+| `mise run test:changed` | the same checks on the files changed since `origin/main`, as CI runs them for a pull request |
 | `mise run build` | builds the frontend and `bin/agentgateway-portal` |
 | `mise run test:e2e` | Playwright against the built frontend with API fixtures |
 | `mise run test:e2e-real` | Playwright against the real binary with envtest, Postgres and a test OpenID provider; needs Docker |
