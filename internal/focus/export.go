@@ -151,7 +151,7 @@ func (f Filter) check(maxDays int) error {
 	switch {
 	case f.From.IsZero() || f.To.IsZero() || to.Before(from):
 		return ErrInvalidRange
-	case to.Sub(from) >= time.Duration(maxDays)*24*time.Hour:
+	case maxDays > 0 && int64(to.Sub(from)/(24*time.Hour)) >= int64(maxDays):
 		return fmt.Errorf("%w: at most %d days", ErrRangeTooLong, maxDays)
 	}
 
@@ -264,4 +264,18 @@ func flush(w io.Writer) {
 	if f, ok := w.(http.Flusher); ok {
 		f.Flush()
 	}
+}
+
+// Count returns how many rows an export of f holds. Unlike an export, it takes a range of any length.
+func (e *Exporter) Count(ctx context.Context, f Filter) (int64, error) {
+	if err := f.check(0); err != nil {
+		return 0, err
+	}
+
+	var n int64
+	if err := e.pool.QueryRow(ctx, countSQL, day(f.From), day(f.To).AddDate(0, 0, 1), string(f.CallerKind), f.CostCenter).Scan(&n); err != nil {
+		return 0, fmt.Errorf("focus: count: %w", err)
+	}
+
+	return n, nil
 }

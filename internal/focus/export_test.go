@@ -29,6 +29,7 @@ func TestFilterCheck(t *testing.T) {
 		{name: "92 days", filter: Filter{From: date("2026-09-01"), To: date("2026-12-01")}},
 		{name: "93 days", filter: Filter{From: date("2026-09-01"), To: date("2026-12-02")}, expected: ErrRangeTooLong},
 		{name: "to before from", filter: Filter{From: date("2026-11-02"), To: date("2026-11-01")}, expected: ErrInvalidRange},
+		{name: "a millennium", filter: Filter{From: date("1000-01-01"), To: date("2999-12-31")}, expected: ErrRangeTooLong},
 		{name: "no from", filter: Filter{To: date("2026-11-01")}, expected: ErrInvalidRange},
 		{name: "caller kind", filter: Filter{From: date("2026-11-01"), To: date("2026-11-30"), CallerKind: usage.VirtualKey, CostCenter: "CC-1"}},
 		{name: "unknown caller kind", filter: Filter{From: date("2026-11-01"), To: date("2026-11-30"), CallerKind: "robot"}, expected: ErrInvalidKind},

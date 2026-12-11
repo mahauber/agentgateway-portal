@@ -59,6 +59,13 @@ var textColumns = map[string]bool{
 	"ListCost": true, "PricingQuantity": true, "SkuPriceDetails": true, "Tags": true,
 }
 
+const whereSQL = `
+WHERE "ChargePeriodStart" >= $1 AND "ChargePeriodStart" < $2
+    AND ($3 = '' OR "Tags"->>'caller_kind' = $3)
+    AND ($4 = '' OR "Tags"->>'cost_center' = $4)`
+
+const countSQL = `SELECT count(*) FROM focus_v1_4` + whereSQL
+
 const settingsSQL = `SELECT set_config('agentgateway_portal.billing_currency', $1, true),
     set_config('agentgateway_portal.billing_account_id', $2, true),
     set_config('agentgateway_portal.billing_account_name', $3, true),
@@ -73,10 +80,7 @@ var selectSQL = func() string {
 		}
 	}
 
-	return `SELECT ` + strings.Join(cols, ", ") + ` FROM focus_v1_4
-WHERE "ChargePeriodStart" >= $1 AND "ChargePeriodStart" < $2
-    AND ($3 = '' OR "Tags"->>'caller_kind' = $3)
-    AND ($4 = '' OR "Tags"->>'cost_center' = $4)
+	return `SELECT ` + strings.Join(cols, ", ") + ` FROM focus_v1_4` + whereSQL + `
 ORDER BY "ChargePeriodStart", "Tags"->>'caller_kind', "Tags"->>'caller', "Tags"->>'cost_center',
     "ResourceId", "Tags"->>'client', "SkuPriceId"`
 }()

@@ -20,6 +20,7 @@ FOCUS 1.4. One Go binary with an embedded Svelte 5 frontend.
 | `internal/` | the packages of the binary, one per component of the design; `identity` (the signed-in actor), `money` (euro as units of €0.00001) and `usage` (what the journal reports per caller) are shared by the others |
 | `internal/journal/` | the journal, ported from `sovereign-agentic-platform` (`apps/portal/internal/journal`): OTLP/HTTP intake `Ingest` for `/v1/logs`, the mapping of access log attributes (`DefaultMapping`), `Store` with the write statement, partitions, retention, migrations in `migrations/` and `usage.Source` (`Totals`, `Detail`), and the counters `Metrics` |
 | `internal/focus/` | FOCUS 1.4: the view `focus_v1_4` over `journal_daily` (migration 004 in `migrations/`), and the `Exporter` that streams a range of it as CSV or Parquet; `testdata/` holds the golden view rows and CSV |
+| `internal/costsapi/` | the admin-only routes `GET /api/v1/focus` and `GET /api/v1/costs/summary`; `New(journal, exporter, metrics, log).Register(mux)` |
 | `hack/` | scripts behind mise tasks; `test-db.sh` runs a command against a throwaway Postgres container |
 | `frontend/` | Svelte 5 + Vite + TypeScript; `npm run build` writes into `cmd/agentgateway-portal/dist` |
 | `docs/` | `design.md` and the ADRs in `decisions/` |
@@ -108,3 +109,9 @@ A Postgres test without `TEST_DATABASE_URL` skips.
   carries the exact `numeric` text. A cost of 10^20 or more fails the Parquet export. CSV text
   cells that start with `=`, `+`, `-`, `@`, a tab or a carriage return get a leading `'`; decimals
   and times never do.
+- `unpriced` in `/api/v1/costs/summary` is the counter of this process since it started
+  (`journal.Metrics`), not a stored number: it starts at 0 after every restart, and each replica
+  counts only the records it received.
+- An export that fails after its first byte ends the response with `panic(http.ErrAbortHandler)`,
+  so the client sees a broken download instead of a file that looks complete. An error before
+  that answers 503 as JSON.

@@ -190,6 +190,23 @@ func TestExport_filters(t *testing.T) {
 	}
 }
 
+func TestExporterCount(t *testing.T) {
+	t.Parallel()
+
+	e, err := New(openFocus(t), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if n, err := e.Count(t.Context(), november()); err != nil || n != 11 {
+		t.Errorf("Count() = %d, %v; want 11", n, err)
+	}
+
+	if n, err := e.Count(t.Context(), Filter{From: date("2000-01-01"), To: date("2999-12-31")}); err != nil || n != 11 {
+		t.Errorf("Count() of a millennium = %d, %v; want 11", n, err)
+	}
+}
+
 func TestExport_failsBeforeBegin(t *testing.T) {
 	t.Parallel()
 

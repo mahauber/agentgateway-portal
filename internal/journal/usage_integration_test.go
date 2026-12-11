@@ -105,3 +105,42 @@ func TestStoreDetail(t *testing.T) {
 		t.Errorf("Detail(unknown) = %+v, %v; want a zero detail", empty, err)
 	}
 }
+
+func TestStoreSummary_empty(t *testing.T) {
+	t.Parallel()
+
+	j, _ := openJournal(t, Retention{EventMonths: 13, DailyMonths: 13}, testNow)
+
+	empty, err := j.Summary(t.Context(), time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, time.November, 30, 0, 0, 0, 0, time.UTC))
+	if err != nil || empty.Calls != 0 || empty.JournalStart != nil || len(empty.ByCallerKind) != 0 {
+		t.Fatalf("Summary() of an empty journal = %+v, %v", empty, err)
+	}
+}
+
+func TestStoreSummary(t *testing.T) {
+	t.Parallel()
+
+	j, _ := openJournal(t, Retention{EventMonths: 13, DailyMonths: 13}, testNow)
+
+	if _, err := j.Write(t.Context(), usageEntries()); err != nil {
+		t.Fatal(err)
+	}
+
+	s, err := j.Summary(t.Context(), time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, time.November, 30, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if s.Cost != 170_001 || s.Calls != 4 || s.Tokens != 3366 {
+		t.Errorf("summary = %d units, %d calls, %d tokens; want 170001, 4, 3366", s.Cost, s.Calls, s.Tokens)
+	}
+
+	expected := []KindSummary{{Kind: usage.VirtualKey, Cost: 120_001, Calls: 3}, {Kind: usage.Person, Cost: 50_000, Calls: 1}}
+	if len(s.ByCallerKind) != 2 || s.ByCallerKind[0] != expected[0] || s.ByCallerKind[1] != expected[1] {
+		t.Errorf("by caller kind = %+v, want %+v", s.ByCallerKind, expected)
+	}
+
+	if s.JournalStart == nil || !s.JournalStart.Equal(time.Date(2026, time.October, 31, 0, 0, 0, 0, time.UTC)) {
+		t.Errorf("journal start = %v, want 2026-10-31", s.JournalStart)
+	}
+}

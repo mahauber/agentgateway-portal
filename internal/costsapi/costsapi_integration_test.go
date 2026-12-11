@@ -1,0 +1,117 @@
+//go:build integration
+
+package costsapi
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/csv"
+	"encoding/json/v2"
+	"errors"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/mahauber/agentgateway-portal/internal/focus"
+	"github.com/mahauber/agentgateway-portal/internal/journal"
+	"github.com/mahauber/agentgateway-portal/internal/usage"
+)
+
+func adminExec(ctx context.Context, t *testing.T, database, sql string) {
+	t.Helper()
+
+	conn, err := pgx.Connect(ctx, database)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = conn.Exec(ctx, sql)
+	if err = errors.Join(err, conn.Close(ctx)); err != nil {
+		t.Fatalf("%s: %v", sql, err)
+	}
+}
+
+func seededStore(t *testing.T) (*journal.Store, *pgxpool.Pool) {
+	t.Helper()
+
+	database := os.Getenv("TEST_DATABASE_URL")
+	if database == "" {
+		t.Skip("TEST_DATABASE_URL is not set; run mise run test:db")
+	}
+
+	name := "costsapi_test_" + strings.ToLower(rand.Text())
+	adminExec(t.Context(), t, database, "CREATE DATABASE "+name)
+	t.Cleanup(func() { adminExec(context.Background(), t, database, "DROP DATABASE "+name+" WITH (FORCE)") })
+
+	u, err := url.Parse(database)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	u.Path = "/" + name
+
+	pool, err := journal.Open(t.Context(), u.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(pool.Close)
+
+	if err := journal.Migrate(t.Context(), pool, focus.Migrations()); err != nil {
+		t.Fatal(err)
+	}
+
+	store := journal.New(pool, journal.Retention{EventMonths: 13, DailyMonths: 13})
+	if _, err := store.Maintain(t.Context(), time.Date(2026, time.November, 20, 0, 0, 0, 0, time.UTC)); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := store.Write(t.Context(), []journal.Entry{{
+		OccurredAt: time.Date(2026, time.November, 2, 10, 0, 0, 0, time.UTC), RequestID: "k1", CallerKind: usage.VirtualKey,
+		CallerID: "team-a", CostCenter: "CC-1001", Model: "medium", RealModel: "claude-sonnet", InputTokens: 12000,
+		OutputTokens: 800, CacheRead: 10000, CacheWrite: 1500, CostEUR: "0.0342", HTTPStatus: 200, Client: "openai",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+
+	return store, pool
+}
+
+func TestRoutes_endToEnd(t *testing.T) {
+	t.Parallel()
+
+	store, pool := seededStore(t)
+
+	exporter, err := focus.New(pool, focus.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	mux := http.NewServeMux()
+	New(store, exporter, journal.NewMetrics(), slog.New(slog.DiscardHandler)).Register(mux)
+
+	w := get(t, mux, "/api/v1/costs/summary?from=2026-11-01&to=2026-11-30", admin)
+
+	var s map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &s); err != nil || w.Code != http.StatusOK {
+		t.Fatalf("summary = %d %s", w.Code, w.Body.String())
+	}
+
+	if s["cost"] != "0.0342" || s["rows"] != float64(4) || s["journal_start"] != "2026-11-02T00:00:00Z" {
+		t.Errorf("summary = %v", s)
+	}
+
+	w = get(t, mux, "/api/v1/focus?from=2026-11-01&to=2026-11-30", admin)
+
+	records, err := csv.NewReader(w.Body).ReadAll()
+	if err != nil || w.Code != http.StatusOK || len(records) != 5 {
+		t.Fatalf("focus = %d, %d records, %v", w.Code, len(records), err)
+	}
+}

@@ -1,0 +1,302 @@
+package costsapi
+
+import (
+	"context"
+	"encoding/json/v2"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mahauber/agentgateway-portal/internal/focus"
+	"github.com/mahauber/agentgateway-portal/internal/identity"
+	"github.com/mahauber/agentgateway-portal/internal/journal"
+	"github.com/mahauber/agentgateway-portal/internal/usage"
+)
+
+type fakeJournal struct {
+	err      error
+	from, to time.Time
+}
+
+func (f *fakeJournal) Summary(_ context.Context, from, to time.Time) (journal.Summary, error) {
+	f.from, f.to = from, to
+	start := time.Date(2026, time.November, 11, 0, 0, 0, 0, time.UTC)
+
+	return journal.Summary{
+		Cost: 41_236_000, Calls: 31904, Tokens: 248_000_000, JournalStart: &start,
+		ByCallerKind: []journal.KindSummary{
+			{Kind: usage.Person, Cost: 24_410_000, Calls: 20410},
+			{Kind: usage.Machine, Cost: 764_000, Calls: 364},
+		},
+	}, f.err
+}
+
+type fakeExporter struct {
+	focus.Exporter
+
+	failBefore error
+	failAfter  error
+	filter     focus.Filter
+	format     focus.Format
+}
+
+func newFakeExporter() *fakeExporter {
+	e, err := focus.New(nil, focus.Options{})
+	if err != nil {
+		panic(err)
+	}
+
+	return &fakeExporter{Exporter: *e}
+}
+
+func (f *fakeExporter) Count(context.Context, focus.Filter) (int64, error) {
+	return 4812, nil
+}
+
+func (f *fakeExporter) Export(_ context.Context, filter focus.Filter, format focus.Format, begin func() io.Writer) error {
+	f.filter, f.format = filter, format
+	if f.failBefore != nil {
+		return f.failBefore
+	}
+
+	w := begin()
+	_, _ = io.WriteString(w, "BilledCost,Tags\n0.5,{}\n")
+
+	return f.failAfter
+}
+
+type fakeCounter struct{}
+
+func (fakeCounter) Ignored(r journal.Reason) uint64 {
+	if r == journal.ReasonUnpriced {
+		return 17
+	}
+
+	return 99
+}
+
+func newMux(j *fakeJournal, e *fakeExporter) *http.ServeMux {
+	mux := http.NewServeMux()
+	New(j, e, fakeCounter{}, slog.New(slog.DiscardHandler)).Register(mux)
+
+	return mux
+}
+
+func get(t *testing.T, h http.Handler, path string, actor *identity.Actor) *httptest.ResponseRecorder {
+	t.Helper()
+
+	ctx := t.Context()
+	if actor != nil {
+		ctx = identity.WithActor(ctx, *actor)
+	}
+
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil))
+
+	return w
+}
+
+func errorCode(t *testing.T, w *httptest.ResponseRecorder) string {
+	t.Helper()
+
+	var e errorJSON
+	if err := json.Unmarshal(w.Body.Bytes(), &e); err != nil {
+		t.Fatalf("body %q is not an error: %v", w.Body.String(), err)
+	}
+
+	return e.Error.Code
+}
+
+var (
+	admin    = &identity.Actor{Name: "admin1", Admin: true}
+	employee = &identity.Actor{Name: "employee1"}
+)
+
+func TestRoutes_authorization(t *testing.T) {
+	t.Parallel()
+
+	paths := []string{
+		"/api/v1/focus?from=2026-11-01&to=2026-11-30",
+		"/api/v1/focus?from=2026-11-01&to=2026-11-30&format=parquet",
+		"/api/v1/costs/summary?from=2026-11-01&to=2026-11-30",
+	}
+
+	tests := []struct {
+		name         string
+		actor        *identity.Actor
+		expected     int
+		expectedCode string
+	}{
+		{name: "anonymous", expected: http.StatusUnauthorized, expectedCode: "unauthenticated"},
+		{name: "non-admin", actor: employee, expected: http.StatusForbidden, expectedCode: "forbidden"},
+		{name: "admin", actor: admin, expected: http.StatusOK},
+	}
+
+	for _, path := range paths {
+		for _, tt := range tests {
+			t.Run(tt.name+" "+path, func(t *testing.T) {
+				t.Parallel()
+
+				w := get(t, newMux(&fakeJournal{}, newFakeExporter()), path, tt.actor)
+				if w.Code != tt.expected {
+					t.Fatalf("status = %d, want %d", w.Code, tt.expected)
+				}
+
+				if tt.expectedCode != "" && errorCode(t, w) != tt.expectedCode {
+					t.Errorf("code = %q, want %q", errorCode(t, w), tt.expectedCode)
+				}
+
+				if tt.expectedCode != "" && strings.Contains(w.Body.String(), "BilledCost") {
+					t.Error("cost data in a refused answer")
+				}
+			})
+		}
+	}
+}
+
+func TestSummary(t *testing.T) {
+	t.Parallel()
+
+	j := &fakeJournal{}
+	w := get(t, newMux(j, newFakeExporter()), "/api/v1/costs/summary?from=2026-11-01&to=2026-11-30", admin)
+
+	expected := `{"from":"2026-11-01","to":"2026-11-30","currency":"EUR","cost":"412.36","calls":31904,"tokens":248000000,` +
+		`"rows":4812,"by_caller_kind":[{"caller_kind":"person","cost":"244.10","calls":20410},` +
+		`{"caller_kind":"machine","cost":"7.64","calls":364}],"unpriced":17,"journal_start":"2026-11-11T00:00:00Z"}`
+
+	if w.Code != http.StatusOK || w.Body.String() != expected {
+		t.Errorf("summary = %d %s\nwant %s", w.Code, w.Body.String(), expected)
+	}
+
+	if !j.from.Equal(time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC)) || !j.to.Equal(time.Date(2026, time.November, 30, 0, 0, 0, 0, time.UTC)) {
+		t.Errorf("summary range %v to %v", j.from, j.to)
+	}
+}
+
+func TestSummary_errors(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		path         string
+		journal      *fakeJournal
+		expected     int
+		expectedCode string
+	}{
+		{name: "no range", path: "/api/v1/costs/summary", journal: &fakeJournal{}, expected: http.StatusBadRequest, expectedCode: "invalid_request"},
+		{name: "to before from", path: "/api/v1/costs/summary?from=2026-11-02&to=2026-11-01", journal: &fakeJournal{}, expected: http.StatusBadRequest, expectedCode: "invalid_request"},
+		{name: "not a day", path: "/api/v1/costs/summary?from=2026-11-01T00:00:00Z&to=2026-11-30", journal: &fakeJournal{}, expected: http.StatusBadRequest, expectedCode: "invalid_request"},
+		{name: "database down", path: "/api/v1/costs/summary?from=2026-11-01&to=2026-11-30", journal: &fakeJournal{err: errors.New("connection refused")}, expected: http.StatusServiceUnavailable, expectedCode: "unavailable"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			w := get(t, newMux(tt.journal, newFakeExporter()), tt.path, admin)
+			if w.Code != tt.expected || errorCode(t, w) != tt.expectedCode {
+				t.Errorf("= %d %s, want %d %s", w.Code, w.Body.String(), tt.expected, tt.expectedCode)
+			}
+
+			if strings.Contains(w.Body.String(), "refused") {
+				t.Error("the database error reached the client")
+			}
+		})
+	}
+}
+
+func TestFocus(t *testing.T) {
+	t.Parallel()
+
+	e := newFakeExporter()
+	w := get(t, newMux(&fakeJournal{}, e), "/api/v1/focus?from=2026-11-01&to=2026-11-30&caller_kind=virtual_key&cost_center=CC-1", admin)
+
+	if w.Code != http.StatusOK || w.Body.String() != "BilledCost,Tags\n0.5,{}\n" {
+		t.Fatalf("focus = %d %q", w.Code, w.Body.String())
+	}
+
+	for header, value := range map[string]string{
+		"Content-Type":        "text/csv; charset=utf-8",
+		"Content-Disposition": `attachment; filename="focus-2026-11-01-2026-11-30.csv"`,
+		"Cache-Control":       "no-store",
+	} {
+		if got := w.Header().Get(header); got != value {
+			t.Errorf("%s = %q, want %q", header, got, value)
+		}
+	}
+
+	if e.format != focus.CSV || e.filter.CallerKind != usage.VirtualKey || e.filter.CostCenter != "CC-1" {
+		t.Errorf("export of %+v as %s", e.filter, e.format)
+	}
+
+	w = get(t, newMux(&fakeJournal{}, e), "/api/v1/focus?from=2026-11-01&to=2026-11-30&format=parquet", admin)
+	if w.Header().Get("Content-Type") != "application/vnd.apache.parquet" || e.format != focus.Parquet {
+		t.Errorf("parquet export answered %q", w.Header().Get("Content-Type"))
+	}
+}
+
+func TestFocus_errors(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		path         string
+		failBefore   error
+		expected     int
+		expectedCode string
+	}{
+		{name: "93 days", path: "/api/v1/focus?from=2026-09-01&to=2026-12-02", expected: http.StatusBadRequest, expectedCode: "range_too_long"},
+		{name: "unknown format", path: "/api/v1/focus?from=2026-11-01&to=2026-11-30&format=xlsx", expected: http.StatusBadRequest, expectedCode: "invalid_request"},
+		{name: "unknown caller kind", path: "/api/v1/focus?from=2026-11-01&to=2026-11-30&caller_kind=robot", expected: http.StatusBadRequest, expectedCode: "invalid_request"},
+		{name: "missing to", path: "/api/v1/focus?from=2026-11-01", expected: http.StatusBadRequest, expectedCode: "invalid_request"},
+		{name: "database down", path: "/api/v1/focus?from=2026-11-01&to=2026-11-30", failBefore: errors.New("connection refused"), expected: http.StatusServiceUnavailable, expectedCode: "unavailable"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			e := newFakeExporter()
+			e.failBefore = tt.failBefore
+
+			w := get(t, newMux(&fakeJournal{}, e), tt.path, admin)
+			if w.Code != tt.expected || errorCode(t, w) != tt.expectedCode {
+				t.Errorf("= %d %s, want %d %s", w.Code, w.Body.String(), tt.expected, tt.expectedCode)
+			}
+		})
+	}
+}
+
+func TestFocus_cutShort(t *testing.T) {
+	t.Parallel()
+
+	e := newFakeExporter()
+	e.failAfter = errors.New("connection reset")
+
+	mux := newMux(&fakeJournal{}, e)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mux.ServeHTTP(w, r.WithContext(identity.WithActor(r.Context(), *admin)))
+	}))
+	defer srv.Close()
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+"/api/v1/focus?from=2026-11-01&to=2026-11-30", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	resp, err := srv.Client().Do(req)
+	if err != nil {
+		return
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if _, err := io.ReadAll(resp.Body); err == nil {
+		t.Error("a cut short export read as complete")
+	}
+}
