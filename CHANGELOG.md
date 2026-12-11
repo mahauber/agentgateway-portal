@@ -88,6 +88,7 @@ Not yet released. Everything below is the first version of the portal.
 - Documentation: the README with installation and configuration, the design, the gateway
   configuration, compatibility rules, supported versions, and an RFC process for contract changes
   and new subsystems.
+- The chart's `values.yaml` describes every key; its README lists them in a table from helm-docs.
 
 ### Security
 

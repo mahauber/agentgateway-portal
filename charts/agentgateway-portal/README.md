@@ -5,7 +5,139 @@ leader Lease for the cleanup loop), three Services, RBAC, a NetworkPolicy, a Pod
 optionally a ServiceMonitor, a ValidatingAdmissionPolicy for the portal's own writes, and optionally
 the AgentgatewayPolicies of a Gateway listener.
 
-Every key of the values is described in `values.schema.json`.
+## Values
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| replicaCount | int | `2` | Pods of the portal. One holds the leader Lease and runs the cleanup loop; all serve. Above 1, the chart renders a PodDisruptionBudget. |
+| image | object | see below | The portal's image, pinned by tag and digest. |
+| image.repository | string | `"ghcr.io/mahauber/agentgateway-portal"` | Image repository. |
+| image.tag | string | the chart's `appVersion` | Image tag; empty takes the chart's `appVersion`. |
+| image.digest | string | `""` | Image digest (`sha256:` and 64 hex digits), appended to the tag to run exactly that image; empty pulls by tag alone. |
+| image.pullPolicy | string | `"IfNotPresent"` | Image pull policy: `Always`, `IfNotPresent` or `Never`. |
+| imagePullSecrets | list | `[]` | Pull secrets of the pod, as `name` references to Secrets in the release namespace. |
+| publicURL | string | `""` | Origin under which browsers reach the portal (`PORTAL_URL`), scheme and host without a path. Required. Writes must come from it; cookies are Secure when it is https. |
+| logFormat | string | `"json"` | Log format (`LOG_FORMAT`): `json` or `text`. |
+| hstsMaxAge | string | `""` | `Strict-Transport-Security` max-age as a duration, such as `8760h`; `0s` sends none; empty sends one year when `publicURL` is https and none otherwise (`HSTS_MAX_AGE`). |
+| sessionMaxAge | string | `"10h"` | Longest session as a duration, at least `1m`; a session also ends with the identity provider's session and is never extended (`SESSION_MAX_AGE`). |
+| database | object | see below | Postgres of the journal and the sessions. |
+| database.existingSecret | string | `""` | Secret in the release namespace that holds the connection string. Required. |
+| database.key | string | `"url"` | Key of the connection string in that Secret. |
+| oidc | object | see below | OpenID Connect sign-in (authorization code flow with PKCE) and bearer tokens of tools. |
+| oidc.issuer | string | `""` | Issuer URL of the identity provider, an absolute http or https URL (`OIDC_ISSUER`). Required. |
+| oidc.clientId | string | `""` | Client id of the portal (`OIDC_CLIENT_ID`). Required. |
+| oidc.existingSecret | string | `""` | Secret in the release namespace that holds the client secret. Required. |
+| oidc.key | string | `"client-secret"` | Key of the client secret in that Secret. |
+| oidc.redirectURL | string | `publicURL` + `/auth/callback` | Redirect URL registered at the provider; empty takes `publicURL` + `/auth/callback` (`OIDC_REDIRECT_URL`). |
+| oidc.scopes | list | `["openid","profile","email"]` | Scopes of the sign-in; must contain `openid` (`OIDC_SCOPES`). |
+| oidc.adminClaim | string | `"realm_access.roles"` | Dotted path into the ID token's claims, or a bearer token's, whose value (a string or a list of strings) must hold `adminValue` (`OIDC_ADMIN_CLAIM`). |
+| oidc.adminValue | string | `"platform-admin"` | Value of `adminClaim` that makes an admin (`OIDC_ADMIN_VALUE`). |
+| oidc.nameClaim | string | `"preferred_username"` | Claim, or dotted path, shown as the actor in the UI and in revisions; the subject when missing (`OIDC_NAME_CLAIM`). |
+| oidc.bearerAudience | string | `""` | Audience a bearer token of a tool must carry for the read-only API (GET and HEAD), such as the FOCUS export; empty refuses bearer tokens (`OIDC_BEARER_AUDIENCE`). Must differ from `clientId`: the portal refuses to start when both are equal, and refuses every bearer whose audience holds `clientId`. |
+| keys | object | see below | Virtual keys as labelled Secrets. |
+| keys.namespace | string | the release namespace | Namespace of the key Secrets, revisions and the leader Lease; must be the AgentgatewayPolicy's. Empty takes the release namespace (`KEYS_NAMESPACE`). |
+| keys.selector | object | see below | Label the policy's `secretSelector` matches (`KEYS_SELECTOR`). |
+| keys.selector.key | string | `"agentgateway-portal.dev/key"` | Label key. |
+| keys.selector.value | string | `"true"` | Label value. |
+| keys.maxLifetime | string | `"8760h"` | Latest expiry of a key from now, a duration of at least `24h` (`KEYS_MAX_LIFETIME`). |
+| keys.defaultMonthlyBudget | string | `"500"` | Monthly budget in euro that the new-key dialog suggests, a decimal string; positive and not above `maxMonthlyBudget` (`KEYS_DEFAULT_MONTHLY_BUDGET`). |
+| keys.maxMonthlyBudget | string | `""` | Highest monthly budget of a key in euro, a decimal string; empty sets no limit (`KEYS_MAX_MONTHLY_BUDGET`). |
+| keys.rotationOverlapDays | list | `[0,1,7,14]` | Days the old key keeps working after a rotation, offered in the rotate dialog, which preselects 7 when listed and the first entry otherwise (`KEYS_ROTATION_OVERLAP_DAYS`). |
+| keys.removeAfter | string | `"720h"` | How long after its expiry a key generation is deleted, a duration (`KEYS_REMOVE_AFTER`). |
+| keys.auditRetentionMonths | int | `13` | Months revisions are kept; the newest revision of each key name and its newest successful one stay (`AUDIT_RETENTION_MONTHS`). |
+| keys.unitsPerEuro | int | `100000` | Budget units per euro in the key metadata and the rate limit cost expression (`BUDGET_UNITS_PER_EURO`). A key stores its budget in units, so a change rescales the euro budgets of existing keys. |
+| gateway | object | see below | The Gateway, listener and AgentgatewayPolicy whose keys the portal manages. |
+| gateway.policyName | string | `"agentgateway-portal-keys"` | Name of the AgentgatewayPolicy with `apiKeyAuthentication` in the keys namespace (`GATEWAY_POLICY_NAME`); with `gatewayPolicy.enabled`, the chart renders it under this name. |
+| gateway.namespace | string | `""` | Namespace of the Gateway (`GATEWAY_NAMESPACE`). Required. |
+| gateway.name | string | `""` | Name of the Gateway (`GATEWAY_NAME`). Required. |
+| gateway.listener | string | `""` | Listener (`sectionName`) of the Gateway; empty means the whole Gateway (`GATEWAY_LISTENER`). |
+| gateway.modelNamespace | string | `""` | Namespace of the AgentgatewayModels offered to keys; empty lists every namespace (`GATEWAY_MODEL_NAMESPACE`). |
+| gateway.baseURL | string | `""` | Public OpenAI base URL of the gateway, shown with the keys; empty shows a placeholder (`GATEWAY_BASE_URL`). |
+| journal | object | see below | Retention of the journal and limits of its OTLP intake. |
+| journal.eventRetentionMonths | int | `13` | Months the single calls are kept (`JOURNAL_EVENT_RETENTION_MONTHS`). |
+| journal.dailyRetentionMonths | int | `13` | Months the daily sums are kept (`JOURNAL_DAILY_RETENTION_MONTHS`). |
+| journal.intake | object | see below | Limits of the OTLP intake `/v1/logs`. |
+| journal.intake.maxBodyMiB | int | `4` | Largest body of one export request in MiB, compressed and decoded; larger ones get 413 (`OTLP_MAX_BODY_MIB`). |
+| journal.intake.maxRecords | int | `2048` | Most log records in one export request, with at most 128 protobuf messages per record allowed; more get 413. Keep the sender's batch size below it (`OTLP_MAX_RECORDS`). |
+| journal.intake.maxConcurrentRequests | int | `4` | Most export requests read and written at once per pod; more get 503, which the sender retries (`OTLP_MAX_CONCURRENT_REQUESTS`). |
+| focus | object | see below | Columns and limits of the FOCUS export. |
+| focus.billingCurrency | string | `"EUR"` | ISO 4217 code of `BillingCurrency` (`FOCUS_BILLING_CURRENCY`). |
+| focus.billingAccountId | string | `"agentgateway"` | `BillingAccountId` (`FOCUS_BILLING_ACCOUNT_ID`). |
+| focus.billingAccountName | string | `"agentgateway"` | `BillingAccountName` (`FOCUS_BILLING_ACCOUNT_NAME`). |
+| focus.providerName | string | `"agentgateway"` | Provider and invoice issuer names (`FOCUS_PROVIDER_NAME`). |
+| focus.maxRangeDays | int | `92` | Longest range of days of one export (`FOCUS_MAX_RANGE_DAYS`). |
+| focus.maxConcurrentExports | int | `2` | Most exports running at once per pod, not counting previews, each holding a database connection; more get 429 (`FOCUS_MAX_CONCURRENT_EXPORTS`). Keep it below the pool size of the database URL (`pool_max_conns`). |
+| leaderElectionId | string | `"agentgateway-portal"` | Name of the Lease in the keys namespace (`LEADER_ELECTION_ID`). |
+| serviceAccount | object | see below | ServiceAccount of the pods. |
+| serviceAccount.create | bool | `true` | Create the ServiceAccount; when false, `name` must name an existing one. |
+| serviceAccount.name | string | the release's full name | Name; empty takes the release's full name. |
+| serviceAccount.annotations | object | `{}` | Annotations of the ServiceAccount. |
+| service | object | see below | Ports and Services: `<fullname>` for UI and API, `<fullname>-otlp` for the journal intake, `<fullname>-metrics` for metrics and probes. |
+| service.type | string | `"ClusterIP"` | Type of the UI and API Service: `ClusterIP`, `NodePort` or `LoadBalancer`; the others are ClusterIP. |
+| service.httpPort | int | `8080` | UI and API port. |
+| service.otlpPort | int | `4318` | OTLP/HTTP port of `/v1/logs`. |
+| service.metricsPort | int | `9090` | Port of `/metrics`, `/healthz` and `/readyz`. |
+| resources | object | `{"limits":{"memory":"512Mi"},"requests":{"cpu":"50m","memory":"128Mi"}}` | Resources of the container; a CPU request and no CPU limit, a memory request and limit. `GOMEMLIMIT` follows the memory limit. |
+| podAnnotations | object | `{}` | Extra annotations of the pods. |
+| podLabels | object | `{}` | Extra labels of the pods. |
+| nodeSelector | object | `{}` | Node selector of the pods. |
+| tolerations | list | `[]` | Tolerations of the pods. |
+| affinity | object | `{}` | Affinity of the pods. |
+| priorityClassName | string | `""` | Priority class of the pods; empty sets none. |
+| terminationGracePeriodSeconds | int | `40` | Grace period in seconds, at least 30; covers the preStop sleep, 20 seconds of draining and the manager's stop. |
+| preStopSleepSeconds | int | `5` | Seconds the pod waits in preStop while the endpoints drop it. |
+| topologySpreadConstraints | list | `[{"maxSkew":1,"topologyKey":"topology.kubernetes.io/zone","whenUnsatisfiable":"ScheduleAnyway"},{"maxSkew":1,"topologyKey":"kubernetes.io/hostname","whenUnsatisfiable":"ScheduleAnyway"}]` | Topology spread constraints; the chart adds the pods' `labelSelector` to each. |
+| admissionPolicy | object | see below | A ValidatingAdmissionPolicy with its binding that lets the portal's ServiceAccount create, update and delete only Opaque Secrets named `vk-<name>-<generation>` with the label `app.kubernetes.io/managed-by=agentgateway-portal`, and ConfigMaps named `vk-<name>.v<revision>`. Needs Kubernetes 1.30 or later and the right to create cluster-scoped admission objects. |
+| admissionPolicy.enabled | bool | `true` | Render the ValidatingAdmissionPolicy and its binding. |
+| podDisruptionBudget | object | see below | PodDisruptionBudget, rendered when `replicaCount` is above 1. |
+| podDisruptionBudget.enabled | bool | `true` | Render the PodDisruptionBudget. |
+| podDisruptionBudget.minAvailable | int | `1` | Pods that must stay available, a number or a percentage. |
+| serviceMonitor | object | see below | ServiceMonitor of the Prometheus Operator for the metrics Service. |
+| serviceMonitor.enabled | bool | `false` | Render the ServiceMonitor. |
+| serviceMonitor.interval | string | `"30s"` | Scrape interval. |
+| serviceMonitor.labels | object | `{}` | Extra labels, such as the one the Prometheus selects. |
+| networkPolicy | object | see below | One NetworkPolicy for the pods with a rule per port. |
+| networkPolicy.enabled | bool | `true` | Render the NetworkPolicy; while true, `egress.apiServer.cidrs`, `egress.postgres.to` and `egress.oidc.to` need at least one entry each. |
+| networkPolicy.ingress | object | see below | Who reaches each port, as NetworkPolicyPeer objects (`podSelector`, `namespaceSelector`, `ipBlock`). |
+| networkPolicy.ingress.http | list | `[]` | Who reaches the UI and API port, such as the ingress or gateway proxy; empty admits everyone. |
+| networkPolicy.ingress.otlp | list | `[]` | Who reaches the OTLP port: the agentgateway proxy or the collector; empty admits no one. |
+| networkPolicy.ingress.metrics | list | `[]` | Who reaches the metrics port, such as Prometheus; empty admits no one. The kubelet's probes are not affected. |
+| networkPolicy.egress | object | see below | Where the pods may connect: DNS, the API server, Postgres and the identity provider. |
+| networkPolicy.egress.dns | object | see below | The cluster DNS on port 53. |
+| networkPolicy.egress.dns.namespace | string | `"kube-system"` | Namespace of the DNS pods. |
+| networkPolicy.egress.dns.podLabels | object | `{"k8s-app":"kube-dns"}` | Labels of the DNS pods. |
+| networkPolicy.egress.apiServer | object | see below | The Kubernetes API server. Policies see the addresses behind the `kubernetes` Service, not the Service address. |
+| networkPolicy.egress.apiServer.cidrs | list | `[]` | Addresses of the API server endpoints as CIDRs, at least one while the NetworkPolicy is enabled. |
+| networkPolicy.egress.apiServer.ports | list | `[443,6443]` | Ports of the API server endpoints. |
+| networkPolicy.egress.postgres | object | see below | Postgres. |
+| networkPolicy.egress.postgres.to | list | `[]` | Peers of Postgres as NetworkPolicyPeer objects, at least one while the NetworkPolicy is enabled; `0.0.0.0/0` only if given here. |
+| networkPolicy.egress.postgres.port | int | `5432` | Postgres port. |
+| networkPolicy.egress.oidc | object | see below | The identity provider: discovery, keys and the token endpoint. |
+| networkPolicy.egress.oidc.to | list | `[]` | Peers of the identity provider as NetworkPolicyPeer objects, at least one while the NetworkPolicy is enabled; `0.0.0.0/0` only if given here. |
+| networkPolicy.egress.oidc.ports | list | `[443]` | Ports of the identity provider. |
+| gatewayPolicy | object | see below | Optional AgentgatewayPolicies for the listener: one with `apiKeyAuthentication`, authorization, the refusal of unpriced models and the global rate limit, one with the OTLP access log to the portal. They own `traffic.apiKeyAuthentication`, `traffic.transformation`, `traffic.rateLimit` and `frontend.accessLog` of that listener; see the chart README. |
+| gatewayPolicy.enabled | bool | `false` | Render the policies; needs `gateway.namespace` to be the keys namespace. |
+| gatewayPolicy.apiKeyMode | string | `"Strict"` | Mode of `apiKeyAuthentication`: `Strict`, `Optional` or `Permissive`. |
+| gatewayPolicy.rateLimit | object | see below | The global rate limit service that counts budgets and per-minute limits. |
+| gatewayPolicy.rateLimit.backendRef | object | see below | Service of the rate limit service. |
+| gatewayPolicy.rateLimit.backendRef.name | string | `""` | Name of the Service; required while `gatewayPolicy.enabled` is true. |
+| gatewayPolicy.rateLimit.backendRef.namespace | string | `""` | Its namespace; empty is the keys namespace. |
+| gatewayPolicy.rateLimit.backendRef.port | int | `8081` | Its gRPC port. |
+| gatewayPolicy.rateLimit.domain | string | `""` | Rate limit domain, which the rate limit service must know; required while `gatewayPolicy.enabled` is true. |
+| gatewayPolicy.rateLimit.failureMode | string | `"FailClosed"` | What happens to calls while the rate limit service cannot be reached: `FailClosed` refuses them, `FailOpen` lets them through uncounted. |
+| gatewayPolicy.rateLimit.budgetDescriptor | string | `"virtual_key"` | Descriptor entry name of the monthly budget per key; the portal's gateway check looks for it. |
+| gatewayPolicy.rateLimit.costExpression | string | `"llm.cost.total"` | CEL expression of a call's cost in euro; the chart multiplies it by `keys.unitsPerEuro` and rounds. |
+| gatewayPolicy.rateLimit.requestsPerMinute | object | see below | Descriptor for a key's `requests_per_minute`. |
+| gatewayPolicy.rateLimit.requestsPerMinute.enabled | bool | `false` | Render the descriptor. |
+| gatewayPolicy.rateLimit.requestsPerMinute.descriptor | string | `"virtual_key_requests"` | Descriptor entry name. |
+| gatewayPolicy.rateLimit.requestsPerMinute.unlimited | int | `1000000000` | Limit of a key without `requests_per_minute`. |
+| gatewayPolicy.rateLimit.tokensPerMinute | object | see below | Descriptor for a key's `tokens_per_minute`. |
+| gatewayPolicy.rateLimit.tokensPerMinute.enabled | bool | `false` | Render the descriptor. |
+| gatewayPolicy.rateLimit.tokensPerMinute.descriptor | string | `"virtual_key_tokens"` | Descriptor entry name. |
+| gatewayPolicy.rateLimit.tokensPerMinute.unlimited | int | `1000000000000` | Limit of a key without `tokens_per_minute`. |
+| gatewayPolicy.accessLog | object | see below | The access log export to the portal's OTLP Service. |
+| gatewayPolicy.accessLog.filter | string | `"has(llm.requestModel)"` | CEL filter of the exported records; empty exports every record. |
+| gatewayPolicy.accessLog.attributes | list | the caller and cost attributes of docs/gateway.md, listed in values.yaml | Attributes added to every record, each a `name` and a CEL `expression`: the caller attributes and the cost per direction that the journal reads (docs/gateway.md). |
 
 ## Before installing
 

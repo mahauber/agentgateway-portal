@@ -450,6 +450,7 @@ gatewayPolicy:
     filter: has(llm.requestModel)
     # -- Attributes added to every record, each a `name` and a CEL `expression`: the caller
     # attributes and the cost per direction that the journal reads (docs/gateway.md).
+    # @default -- the caller and cost attributes of docs/gateway.md, listed in values.yaml
     attributes:
       - name: caller_kind
         expression: 'default(apiKey.name, "") != "" ? "virtual_key" : "person"'
