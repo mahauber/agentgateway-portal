@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        An RFC is needed for a change to a contract of [docs/compatibility.md](https://github.com/mahauber/agentgateway-portal/blob/main/docs/compatibility.md) (key Secrets, revision ConfigMaps, `/api/v1`, FOCUS views, journal migrations, Helm values, configuration) and for a new subsystem, such as self-service for keys, an OpenCost plugin or ListenerSet support. Smaller changes use the bug report, bad error message or feature request forms.
+        An RFC is needed for a change to a contract of [docs/compatibility.md](https://github.com/mahauber/agentgateway-portal/blob/main/docs/compatibility.md) (key Secrets, revision ConfigMaps, `/api/v1`, FOCUS views, journal migrations, Helm values, configuration) and for a new subsystem, such as self-service for keys, an OpenCost plugin or ListenerSet support. Smaller changes use the bug report or feature request forms.
 
         The RFC starts with the labels `rfc` and `pending-decision`. Discuss it in the comments and edit it as it changes. The owner then replaces `pending-decision` with `accepted`, or with `rejected` and the reason. Implementation starts only after `accepted`; the implementing pull request says `Closes #<RFC number>` and adds an ADR in `docs/decisions/` that records the decision and links this RFC.
 

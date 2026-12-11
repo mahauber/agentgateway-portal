@@ -68,12 +68,13 @@ FOCUS 1.5 or 1.4. One Go binary with an embedded Svelte 5 frontend.
   `Fixes #` works the same).
 - A change to a contract of [docs/compatibility.md](docs/compatibility.md) and a new subsystem
   (self-service, an OpenCost plugin, ListenerSet support) need an RFC first, the issue form
-  `04-rfc.yml`. It starts with the labels `rfc` and `pending-decision`; the owner replaces
+  `03-rfc.yml`. It starts with the labels `rfc` and `pending-decision`; the owner replaces
   `pending-decision` with `accepted`, or with `rejected` and the reason.
 - Implementation of an RFC starts only after the label `accepted`. The implementing pull request
   closes the RFC and adds an ADR in [docs/decisions/](docs/decisions/) (`ADR-<NNN>-<slug>.md`, the
   next free number) that records the decision and links the RFC.
-- Small changes use the light forms: bug report, bad error message, feature request.
+- Small changes use the light forms: bug report (also for an unclear or unhelpful error message),
+  feature request.
 
 ## Checks
 
@@ -150,7 +151,7 @@ access to PyPI and GitHub.
 | `security-scan-weekly.yml` | Mondays, by hand | builds the image, runs Trivy (image, and vulnerabilities and misconfigurations in the tree, with `.trivyignore.yaml`) and govulncheck, writes the findings that are new since the previous run's artifact to the step summary and fails when there is one; uploads SARIF to code scanning when the repository has it | `contents: read`, `actions: read`, `security-events: write` |
 | `scorecard.yml` | Mondays, pushes to `main`, by hand | OpenSSF Scorecard, results not published, SARIF to code scanning when available | read only, `security-events: write` |
 | `release.yml` | by hand on `main`, input `version` | see below | per job; `id-token: write` only in the jobs that sign |
-| `mise-upgrade.yml` | Mondays, by hand | `mise upgrade --bump` with a pull request through a GitHub App token | `contents: read` |
+| `mise-upgrade.yml` | Mondays, by hand | `upgrade` runs `mise upgrade --bump` and `mise lock` without any token and hands `mise.toml` and `mise.lock` on as an artifact; `pull-request`, on a fresh runner, commits them and pushes and opens the pull request with a GitHub App token narrowed to `contents: write` and `pull-requests: write` | `contents: read` |
 
 `test` is the job name branch protection requires; keep it. Never run a workflow on GitHub, push
 or merge without the owner's word.
@@ -164,9 +165,10 @@ To release a version:
 3. The job `draft` checks the version (`hack/release-notes.sh`) and creates the draft release
    `v<version>` on the commit with the notes of that section, or updates a draft that exists; it
    fails on a published release or a tag without one. `image` builds `linux/amd64` and
-   `linux/arm64` with buildx, pushes `ghcr.io/mahauber/agentgateway-portal:<version>`, fails on a
-   fixed HIGH or CRITICAL Trivy finding, signs the index and its platform images with cosign
-   (keyless), attests an SPDX SBOM per platform (syft) with cosign and the build provenance with
+   `linux/arm64` with buildx, pushes the index to `ghcr.io/mahauber/agentgateway-portal` by digest
+   without a tag, fails on a fixed HIGH or CRITICAL Trivy finding in that digest, only then tags it
+   `<version>`, signs the index and its platform images by digest with cosign (keyless), attests
+   an SPDX SBOM per platform (syft) with cosign and the build provenance with
    `actions/attest-build-provenance`. `chart` packages `charts/agentgateway-portal` with that
    version, pushes it to `oci://ghcr.io/mahauber/charts` and signs it. `publish` attaches the
    chart, the SBOMs and the two digest files, writes `SHA256SUMS` with its Sigstore bundle, and
@@ -340,6 +342,14 @@ package cannot be made private again.
   at that step.
 - A package that was pushed to GHCR by hand before is not writable by the workflow's
   `GITHUB_TOKEN` (GitHub's Container registry docs); give the repository write access on the package's settings page, or delete it.
+- A release whose Trivy gate fails leaves its index and platform images in the package
+  `agentgateway-portal` untagged and unsigned. No tag points to them; delete them on the package
+  page if they are in the way.
+- In `mise-upgrade.yml` the job `pull-request` copies the upgraded `mise.toml` in while the App
+  token is in its environment. After that copy nothing may call `mise exec`, `mise run` or a mise
+  shim, which would install the new versions with that token at hand; the step calls `gh` by the
+  path `mise which gh` gave before the copy, and `gh auth setup-git` writes that path into the
+  credential helper.
 - The weekly scan compares with the artifact `security-findings` of the newest completed run on
   `main` that still has it (90 days). Without one every finding counts as new.
 - The UI and API listener refuses every request but GET, HEAD and OPTIONS whose `Origin` is not
