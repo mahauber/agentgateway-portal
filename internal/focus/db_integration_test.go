@@ -95,7 +95,12 @@ func fixtureEntries() []journal.Entry {
 		}
 	}
 
+	free := entry(at(3, 12), "k3", usage.VirtualKey, "team-a", "CC-1001", "free", "free-model", "openai", "0", 40, 4, 0, 0,
+		journal.Split{Input: "0", Output: "0", CacheRead: "0", CacheWrite: "0"})
+	free.Unpriced = true
+
 	return []journal.Entry{
+		free,
 		entry(at(2, 8), "a1", usage.Agent, "it-helpdesk", "", "spark-base", "spark-base", "agent", "0.0020460", 1834, 212, 0, 0,
 			journal.Split{Input: "0.0005460", Output: "0.0015000", CacheRead: "0", CacheWrite: "0"}),
 		entry(at(2, 9), "a2", usage.Agent, "it-helpdesk", "", "spark-base", "spark-base", "agent", "0.0011", 900, 100, 0, 0, journal.Split{}),
