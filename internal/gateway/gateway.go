@@ -34,7 +34,8 @@ var (
 )
 
 // Options names the policy, the listener and the key selector. ModelNamespace empty lists
-// AgentgatewayModels in every namespace.
+// AgentgatewayModels in every namespace. BaseURL is the public OpenAI base URL of the gateway,
+// shown to admins as it is.
 type Options struct {
 	PolicyNamespace  string
 	PolicyName       string
@@ -44,6 +45,7 @@ type Options struct {
 	ModelNamespace   string
 	SelectorKey      string
 	SelectorValue    string
+	BaseURL          string
 	Now              func() time.Time
 }
 
@@ -100,18 +102,24 @@ type Ancestor struct {
 }
 
 // Status is what the gateway reports about the policy and how many key entries its selector
-// finds. Accepted and Attached hold when every ancestor reports the condition as true.
+// finds. Accepted and Attached hold when every ancestor reports the condition as true; Message
+// says what is missing when they do not, or when the policy selects other Secrets.
+// BudgetDescriptor names the rate limit descriptor entry that counts budgets per key.
 type Status struct {
-	Policy          string            `json:"policy"`
-	Found           bool              `json:"found"`
-	Accepted        bool              `json:"accepted"`
-	Attached        bool              `json:"attached"`
-	Ancestors       []Ancestor        `json:"ancestors"`
-	Selector        map[string]string `json:"selector"`
-	PolicySelector  map[string]string `json:"policy_selector"`
-	SelectorMatches bool              `json:"selector_matches"`
-	KeyEntries      int               `json:"key_entries"`
-	CheckedAt       time.Time         `json:"checked_at"`
+	Policy           string     `json:"policy"`
+	Found            bool       `json:"found"`
+	Accepted         bool       `json:"accepted"`
+	Attached         bool       `json:"attached"`
+	Message          string     `json:"message"`
+	Gateway          string     `json:"gateway"`
+	Listener         string     `json:"listener"`
+	Selector         string     `json:"selector"`
+	SelectorMatches  bool       `json:"selector_matches"`
+	KeyEntries       int        `json:"key_entries"`
+	BudgetDescriptor string     `json:"budget_descriptor"`
+	CheckedAt        time.Time  `json:"checked_at"`
+	BaseURL          string     `json:"base_url,omitempty"`
+	Ancestors        []Ancestor `json:"ancestors"`
 }
 
 type parentRef struct {
@@ -122,6 +130,14 @@ type parentRef struct {
 	SectionName string  `json:"sectionName,omitempty"`
 }
 
+type descriptor struct {
+	Entries []struct {
+		Name       string `json:"name"`
+		Expression string `json:"expression"`
+	} `json:"entries"`
+	LimitOverride string `json:"limitOverride"`
+}
+
 type policy struct {
 	Spec struct {
 		Traffic struct {
@@ -130,6 +146,11 @@ type policy struct {
 					MatchLabels map[string]string `json:"matchLabels"`
 				} `json:"secretSelector"`
 			} `json:"apiKeyAuthentication"`
+			RateLimit struct {
+				Global struct {
+					Descriptors []descriptor `json:"descriptors"`
+				} `json:"global"`
+			} `json:"rateLimit"`
 		} `json:"traffic"`
 	} `json:"spec"`
 	Status struct {
@@ -145,8 +166,11 @@ type policy struct {
 func (c *Checker) Status(ctx context.Context) (Status, error) {
 	selector := map[string]string{c.opts.SelectorKey: c.opts.SelectorValue}
 	st := Status{
-		Policy:    c.opts.PolicyNamespace + "/" + c.opts.PolicyName,
-		Selector:  selector,
+		Policy:    c.opts.PolicyName,
+		Gateway:   c.opts.GatewayNamespace + "/" + c.opts.GatewayName,
+		Listener:  c.opts.ListenerName,
+		Selector:  c.opts.SelectorKey + "=" + c.opts.SelectorValue,
+		BaseURL:   c.opts.BaseURL,
 		Ancestors: []Ancestor{},
 		CheckedAt: c.opts.Now().UTC(),
 	}
@@ -165,6 +189,8 @@ func (c *Checker) Status(ctx context.Context) (Status, error) {
 
 	err := c.r.Get(ctx, client.ObjectKey{Namespace: c.opts.PolicyNamespace, Name: c.opts.PolicyName}, u)
 	if apierrors.IsNotFound(err) || meta.IsNoMatchError(err) {
+		st.Message = fmt.Sprintf("the AgentgatewayPolicy %s/%s does not exist", c.opts.PolicyNamespace, c.opts.PolicyName)
+
 		return st, nil
 	}
 
@@ -178,13 +204,20 @@ func (c *Checker) Status(ctx context.Context) (Status, error) {
 	}
 
 	st.Found = true
-	st.PolicySelector = p.Spec.Traffic.APIKeyAuthentication.SecretSelector.MatchLabels
-	st.SelectorMatches = maps.Equal(st.PolicySelector, selector)
+	st.SelectorMatches = maps.Equal(p.Spec.Traffic.APIKeyAuthentication.SecretSelector.MatchLabels, selector)
+	st.BudgetDescriptor = budgetDescriptor(p.Spec.Traffic.RateLimit.Global.Descriptors)
 	st.Accepted, st.Attached = len(p.Status.Ancestors) > 0, len(p.Status.Ancestors) > 0
+
+	var problems []string
+
+	if len(p.Status.Ancestors) == 0 {
+		problems = append(problems, "the gateway has not reported a status for the policy")
+	}
 
 	for _, a := range p.Status.Ancestors {
 		st.Accepted = st.Accepted && meta.IsStatusConditionTrue(a.Conditions, "Accepted")
 		st.Attached = st.Attached && meta.IsStatusConditionTrue(a.Conditions, "Attached")
+		problems = append(problems, notTrue(a.Conditions, "Accepted", "Attached")...)
 		st.Ancestors = append(st.Ancestors, Ancestor{
 			Kind:        deref(a.AncestorRef.Kind, gatewayKind),
 			Namespace:   a.AncestorRef.Namespace,
@@ -195,7 +228,44 @@ func (c *Checker) Status(ctx context.Context) (Status, error) {
 		})
 	}
 
+	if !st.SelectorMatches {
+		problems = append(problems, "the policy's secretSelector does not select "+st.Selector)
+	}
+
+	st.Message = strings.Join(problems, "; ")
+
 	return st, nil
+}
+
+func notTrue(conds []metav1.Condition, types ...string) []string {
+	var out []string
+
+	for _, t := range types {
+		c := meta.FindStatusCondition(conds, t)
+		if c == nil {
+			out = append(out, t+": not reported")
+		} else if c.Status != metav1.ConditionTrue {
+			out = append(out, strings.TrimSpace(fmt.Sprintf("%s: %s %s", t, c.Reason, c.Message)))
+		}
+	}
+
+	return out
+}
+
+func budgetDescriptor(ds []descriptor) string {
+	for _, d := range ds {
+		if !strings.Contains(d.LimitOverride, "monthly_budget_units") {
+			continue
+		}
+
+		for _, e := range d.Entries {
+			if strings.Contains(e.Expression, "apiKey.name") {
+				return e.Name
+			}
+		}
+	}
+
+	return ""
 }
 
 func conditions(in []metav1.Condition) []Condition {

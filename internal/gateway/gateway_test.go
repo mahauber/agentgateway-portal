@@ -55,6 +55,7 @@ func checker(t *testing.T, c client.Client, ns string) *Checker {
 		ModelNamespace:   ns,
 		SelectorKey:      "agentgateway-portal.dev/key",
 		SelectorValue:    "true",
+		BaseURL:          "https://ai.example.com/v1",
 		Now:              func() time.Time { return testNow },
 	})
 	if err != nil {
@@ -115,7 +116,9 @@ func TestChecker_Status_withoutPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	expect(t, "status", []any{st.Found, st.Accepted, st.KeyEntries, st.Policy, st.CheckedAt}, []any{false, false, 3, ns + "/virtual-keys", testNow})
+	expect(t, "status", []any{st.Found, st.Accepted, st.KeyEntries, st.Policy, st.CheckedAt, st.Gateway, st.Listener, st.Selector, st.BaseURL},
+		[]any{false, false, 3, "virtual-keys", testNow, "gw/ai", "direct", "agentgateway-portal.dev/key=true", "https://ai.example.com/v1"})
+	expect(t, "message", st.Message, "the AgentgatewayPolicy "+ns+"/virtual-keys does not exist")
 }
 
 func TestChecker_Status(t *testing.T) {
@@ -126,10 +129,21 @@ func TestChecker_Status(t *testing.T) {
 
 	p := object(t, "AgentgatewayPolicy", ns, "virtual-keys", map[string]any{
 		"targetRefs": []any{map[string]any{"group": gatewayGroup, "kind": "Gateway", "name": "ai", "sectionName": "direct"}},
-		"traffic": map[string]any{"apiKeyAuthentication": map[string]any{
-			"mode":           "Strict",
-			"secretSelector": map[string]any{"matchLabels": map[string]any{"agentgateway-portal.dev/key": "true"}},
-		}},
+		"traffic": map[string]any{
+			"apiKeyAuthentication": map[string]any{
+				"mode":           "Strict",
+				"secretSelector": map[string]any{"matchLabels": map[string]any{"agentgateway-portal.dev/key": "true"}},
+			},
+			"rateLimit": map[string]any{"global": map[string]any{
+				"backendRef": map[string]any{"name": "ratelimit", "port": int64(8081)},
+				"domain":     "ai",
+				"descriptors": []any{map[string]any{
+					"entries":       []any{map[string]any{"name": "virtual_key", "expression": "apiKey.name"}},
+					"unit":          "Tokens",
+					"limitOverride": `{"unit":"month","requestsPerUnit": int(apiKey.monthly_budget_units)}`,
+				}},
+			}},
+		},
 	})
 	create(t, c, p)
 
@@ -153,7 +167,8 @@ func TestChecker_Status(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	expect(t, "status", []any{st.Found, st.Accepted, st.Attached, st.SelectorMatches, len(st.Ancestors)}, []any{true, true, true, true, 1})
+	expect(t, "status", []any{st.Found, st.Accepted, st.Attached, st.SelectorMatches, len(st.Ancestors), st.BudgetDescriptor, st.Message},
+		[]any{true, true, true, true, 1, "virtual_key", ""})
 	expect(t, "ancestor", []any{st.Ancestors[0].Kind, st.Ancestors[0].SectionName, st.Ancestors[0].Conditions[0].Type}, []any{"Gateway", "direct", "Accepted"})
 
 	p.Object["status"] = map[string]any{"ancestors": []any{
@@ -169,7 +184,7 @@ func TestChecker_Status(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	expect(t, "status with a refusing ancestor", []any{st.Accepted, st.Attached}, []any{false, true})
+	expect(t, "status with a refusing ancestor", []any{st.Accepted, st.Attached, st.Message}, []any{false, true, "Accepted: Test"})
 }
 
 func TestChecker_Models(t *testing.T) {
