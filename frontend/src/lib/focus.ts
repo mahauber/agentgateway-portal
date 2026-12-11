@@ -97,6 +97,12 @@ export interface PreviewRow {
   tags: string;
 }
 
+const TAG = {
+  costCenter: "agentgateway/cost_center",
+  callerKind: "agentgateway/caller_kind",
+  caller: "agentgateway/caller",
+};
+
 function json(text: string): Record<string, unknown> {
   try {
     const value = JSON.parse(text) as unknown;
@@ -126,9 +132,9 @@ export function previewRows(rows: string[][]): PreviewRow[] {
         consumedQuantity: at(row, "ConsumedQuantity"),
         consumedUnit: at(row, "ConsumedUnit"),
         billedCost: at(row, "BilledCost"),
-        tokenDirection: text(sku.TokenDirection),
-        tokenCacheAction: text(sku.TokenCacheAction),
-        tags: [tags.cost_center, tags.caller_kind, tags.caller].map(text).join(" · "),
+        tokenDirection: text(sku.TokenDirection ?? sku.x_TokenDirection),
+        tokenCacheAction: text(sku.TokenCacheAction ?? sku.x_TokenCacheAction),
+        tags: [tags[TAG.costCenter], tags[TAG.callerKind], tags[TAG.caller]].map(text).join(" · "),
       };
     });
 }

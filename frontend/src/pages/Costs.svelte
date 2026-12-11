@@ -62,7 +62,7 @@
 <div class="titlerow">
   <div>
     <h1>Cost data</h1>
-    <div class="sub">Every priced model call at the gateway, from the journal · FOCUS 1.4 with the FOCUS for AI conventions</div>
+    <div class="sub">Every priced model call at the gateway, from the journal · FOCUS 1.5 with the FOCUS for AI conventions</div>
   </div>
 </div>
 
@@ -191,8 +191,8 @@
     TokenDirection, TokenCacheAction and ModelId are keys of <code>SkuPriceDetails</code>; shown as columns here. Also:
     <code>BillingCurrency</code>
     {summary.data?.currency ?? "EUR"}, <code>ChargeCategory</code> Usage, <code>ServiceCategory</code> AI and Machine
-    Learning, <code>ListCost</code> = <code>EffectiveCost</code> = <code>BilledCost</code>. Columns follow FOCUS 1.4;
-    native token columns come with FOCUS 1.5.
+    Learning, <code>ListCost</code> = <code>EffectiveCost</code> = <code>BilledCost</code>. Columns follow FOCUS 1.5;
+    add <code>version=1.4</code> to the address for FOCUS 1.4.
   </div>
 </section>
 

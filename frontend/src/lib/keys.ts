@@ -128,8 +128,15 @@ export function filterKeys(keys: Key[], f: KeyFilter): Key[] {
       (!f.status || k.status === f.status) &&
       (!f.costCenter || k.cost_center === f.costCenter) &&
       (!f.model || k.models.includes(f.model)) &&
-      (!search || k.name.includes(search) || (k.purpose ?? "").toLowerCase().includes(search)),
+      (!search ||
+        k.name.includes(search) ||
+        (k.purpose ?? "").toLowerCase().includes(search) ||
+        (k.created_by ?? "").toLowerCase().includes(search)),
   );
+}
+
+export function spendKnown(key: Key): boolean {
+  return key.spend_month !== null || !key.managed;
 }
 
 export function distinct(values: (string | null | undefined)[]): string[] {
@@ -284,9 +291,10 @@ export function describe(rev: Revision): Described {
     }
     case "rotated": {
       const until = after.old_key_expires;
+      const overlap = until && Date.parse(until) > Date.parse(rev.time);
       return {
         title: "Rotated",
-        detail: [until ? `old key valid until ${formatDate(until)}` : "old key off at once"],
+        detail: [overlap ? `old key valid until ${formatDate(until)}` : "old key off at once"],
       };
     }
     case "removed":

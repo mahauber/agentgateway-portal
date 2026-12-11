@@ -33,7 +33,8 @@ func New(c client.Client, r client.Reader, opts Options) (*Service, error) {
 	return &Service{c: c, r: r, opts: o}, nil
 }
 
-// Bounds are the namespace and the limits within which an admin issues and rotates keys.
+// Bounds are the namespace and the limits within which an admin issues and rotates keys. A
+// MaxMonthlyBudget of zero is no limit.
 type Bounds struct {
 	Namespace        string
 	MaxMonthlyBudget money.Units

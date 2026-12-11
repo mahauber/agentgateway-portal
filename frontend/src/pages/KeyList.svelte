@@ -13,6 +13,7 @@
     oldGeneration,
     removalDate,
     STATUSES,
+    spendKnown,
     statusLabel,
     statusTone,
   } from "../lib/keys";
@@ -43,7 +44,9 @@
   const notes = $derived(attention(keys, now));
   const costCenters = $derived(distinct(keys.map((k) => k.cost_center)));
   const modelNames = $derived(distinct(keys.flatMap((k) => k.models)));
-  const spend = $derived(sumAmounts(keys.map((k) => k.spend_month)));
+  const spend = $derived(
+    keys.every(spendKnown) ? formatEuro(sumAmounts(keys.map((k) => k.spend_month ?? "0"))) : "not available",
+  );
   const baseUrl = $derived(gateway.data?.base_url || "https://<your gateway>/v1");
 
   $effect(() => {
@@ -89,7 +92,7 @@
         {:else}
           {keys.length} {keys.length === 1 ? "key" : "keys"} in <code>{list.data.namespace}</code> · {monthLabel(
             monthOf(now),
-          )} · spend {formatEuro(spend)}
+          )} · spend {spend}
         {/if}
       </div>
     {/if}
@@ -230,7 +233,9 @@
                     {#each key.models as m (m)}<span class="chip model">{m}</span>{/each}
                   </span>
                 </td>
-                <td><Bar percent={key.used_percent} /></td>
+                <td>
+                  {#if spendKnown(key)}<Bar percent={key.used_percent} />{:else}<span class="muted">not available</span>{/if}
+                </td>
                 <td class="num">{formatEuro(key.monthly_budget)}</td>
                 <td class="nowrap">
                   {exp.main}{#if exp.extra}<br /><span class="small">{exp.extra}</span>{/if}
@@ -254,7 +259,7 @@
             <a href={keyPath(key.name)}>{key.name}</a>
             <Tone tone={statusTone(key.status)} label={statusLabel(key.status)} />
           </div>
-          <Bar percent={key.used_percent} />
+          {#if spendKnown(key)}<Bar percent={key.used_percent} />{:else}<span class="muted small">spend not available</span>{/if}
           <div class="small">{cardLine(key)}</div>
         </li>
       {/each}

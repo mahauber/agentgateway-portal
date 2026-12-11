@@ -10,6 +10,9 @@ import (
 	"testing"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
+
+	"github.com/mahauber/agentgateway-portal/internal/keys"
 	"github.com/mahauber/agentgateway-portal/internal/money"
 	"github.com/mahauber/agentgateway-portal/internal/usage"
 )
@@ -64,10 +67,11 @@ func TestListKeys(t *testing.T) {
 	type list struct {
 		Namespace string `json:"namespace"`
 		Limits    struct {
-			MaxMonthlyBudget string `json:"max_monthly_budget"`
-			MaxLifetimeDays  int    `json:"max_lifetime_days"`
-			RemoveAfterDays  int    `json:"remove_after_days"`
-			RotationOverlaps []int  `json:"rotation_overlaps"`
+			MaxMonthlyBudget     *string `json:"max_monthly_budget"`
+			DefaultMonthlyBudget string  `json:"default_monthly_budget"`
+			MaxLifetimeDays      int     `json:"max_lifetime_days"`
+			RemoveAfterDays      int     `json:"remove_after_days"`
+			RotationOverlaps     []int   `json:"rotation_overlaps"`
 		} `json:"limits"`
 		Keys []struct {
 			Name        string  `json:"name"`
@@ -79,8 +83,8 @@ func TestListKeys(t *testing.T) {
 	}
 
 	l := decodeBody[list](t, s.admin(t, http.MethodGet, "/api/v1/keys", "", nil))
-	expect(t, "limits", []any{l.Namespace != "", l.Limits.MaxMonthlyBudget, l.Limits.MaxLifetimeDays, l.Limits.RemoveAfterDays, l.Limits.RotationOverlaps},
-		[]any{true, "500.00", 365, 30, []int{0, 1, 7, 14}})
+	expect(t, "limits", []any{l.Namespace != "", *l.Limits.MaxMonthlyBudget, l.Limits.DefaultMonthlyBudget, l.Limits.MaxLifetimeDays, l.Limits.RemoveAfterDays, l.Limits.RotationOverlaps},
+		[]any{true, "500.00", "250.00", 365, 30, []int{0, 1, 7, 14}})
 
 	if len(l.Keys) != 2 {
 		t.Fatalf("keys = %+v", l.Keys)
@@ -97,6 +101,53 @@ func TestListKeys(t *testing.T) {
 	w := s.admin(t, http.MethodGet, "/api/v1/keys", "", nil)
 	l = decodeBody[list](t, w)
 	expect(t, "without usage", []any{w.Code, len(l.Keys), l.Keys[0].SpendMonth == nil, l.Keys[0].Status}, []any{http.StatusOK, 2, true, "active"})
+}
+
+func TestListKeys_noBudgetLimit(t *testing.T) {
+	t.Parallel()
+
+	s := newServerWithLimit(t, 0)
+
+	type list struct {
+		Limits map[string]any `json:"limits"`
+	}
+
+	l := decodeBody[list](t, s.admin(t, http.MethodGet, "/api/v1/keys", "", nil))
+	if v, ok := l.Limits["max_monthly_budget"]; !ok || v != nil {
+		t.Errorf("max_monthly_budget = %v (present %v), want null", v, ok)
+	}
+
+	body := `{"name":"big","purpose":"p","cost_center":"CC-1","models":["low"],"monthly_budget":"100000.00","expires":"2027-01-01"}`
+	if w := s.admin(t, http.MethodPost, "/api/v1/keys", body, nil); w.Code != http.StatusCreated {
+		t.Errorf("create above any limit = %d %s, want 201", w.Code, w.Body.String())
+	}
+}
+
+func TestListKeys_foreign(t *testing.T) {
+	t.Parallel()
+
+	s := newServer(t)
+
+	secret := &corev1.Secret{
+		Name: "manual", Namespace: s.ns, Labels: map[string]string{keys.DefaultSelectorKey: keys.DefaultSelectorValue},
+		Data: map[string][]byte{"manual-test": []byte(`{"keyHash":"sha256:00","metadata":{"models":["*"]}}`)},
+	}
+	if err := s.c.Create(t.Context(), secret); err != nil {
+		t.Fatal(err)
+	}
+
+	type list struct {
+		Keys []map[string]any `json:"keys"`
+	}
+
+	l := decodeBody[list](t, s.admin(t, http.MethodGet, "/api/v1/keys", "", nil))
+	if len(l.Keys) != 1 {
+		t.Fatalf("keys = %v", l.Keys)
+	}
+
+	k := l.Keys[0]
+	expect(t, "foreign key", []any{k["name"], k["status"], k["managed"], k["monthly_budget"], k["expires"], k["spend_month"]},
+		[]any{"manual-test", "foreign", false, nil, nil, nil})
 }
 
 func TestGetKey(t *testing.T) {

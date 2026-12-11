@@ -62,7 +62,7 @@ func (s *Service) checkSettings(v Settings) []string {
 	switch {
 	case v.MonthlyBudget <= 0:
 		p = append(p, "monthly_budget must be positive")
-	case v.MonthlyBudget > s.opts.MaxMonthlyBudget:
+	case s.opts.MaxMonthlyBudget > 0 && v.MonthlyBudget > s.opts.MaxMonthlyBudget:
 		p = append(p, fmt.Sprintf("monthly_budget must be at most %s", s.opts.MaxMonthlyBudget))
 	default:
 		if _, ok := s.budgetUnits(v.MonthlyBudget); !ok {
