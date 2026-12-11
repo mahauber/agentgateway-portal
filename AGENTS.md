@@ -186,8 +186,14 @@ or merge without the owner's word.
 
 To release a version:
 
-1. Rename `## [Unreleased]` in `CHANGELOG.md` to `## [<version>] - <date>`, start a new empty
-   `Unreleased` above it, and merge that to `main`.
+1. Rename `## [Unreleased]` in `CHANGELOG.md` to `## [<version>] - <date>` and start a new empty
+   `Unreleased` above it. In `charts/agentgateway-portal/Chart.yaml` set `version` and
+   `appVersion` to `<version>`, the image in the annotation `artifacthub.io/images` to
+   `ghcr.io/mahauber/agentgateway-portal:<version>`, and replace the list in
+   `artifacthub.io/changes` with this release's changes only, a short entry per user-visible
+   change of its section (`kind`: `added`, `changed`, `deprecated`, `removed`, `fixed` or
+   `security`). `release.yml` sets `version` and `appVersion` when it packages the chart, but
+   takes the annotations as committed. Merge that to `main`.
 2. Run `release.yml` on `main` with `version` set to `<version>` without `v` (`1.2.0`,
    `1.2.0-rc.1`; build metadata is refused).
 3. The job `draft` checks the version (`hack/release-notes.sh`) and creates the draft release
