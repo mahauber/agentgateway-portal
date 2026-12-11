@@ -61,8 +61,8 @@ var textColumns = map[string]bool{
 
 const whereSQL = `
 WHERE "ChargePeriodStart" >= $1 AND "ChargePeriodStart" < $2
-    AND ($3 = '' OR "Tags"->>'caller_kind' = $3)
-    AND ($4 = '' OR "Tags"->>'cost_center' = $4)`
+    AND ($3 = '' OR "Tags"->>'agentgateway/caller_kind' = $3)
+    AND ($4 = '' OR "Tags"->>'agentgateway/cost_center' = $4)`
 
 const countSQL = `SELECT count(*) FROM focus_v1_4` + whereSQL
 
@@ -81,8 +81,8 @@ var selectSQL = func() string {
 	}
 
 	return `SELECT ` + strings.Join(cols, ", ") + ` FROM focus_v1_4` + whereSQL + `
-ORDER BY "ChargePeriodStart", "Tags"->>'caller_kind', "Tags"->>'caller', "Tags"->>'cost_center',
-    "ResourceId", "Tags"->>'client', "SkuPriceId"`
+ORDER BY "ChargePeriodStart", "Tags"->>'agentgateway/caller_kind', "Tags"->>'agentgateway/caller',
+    "Tags"->>'agentgateway/cost_center', "ResourceId", "Tags"->>'agentgateway/client', "SkuPriceId"`
 }()
 
 func scan(rows pgx.Rows) (Row, error) {

@@ -45,12 +45,12 @@ func TestWriteCSV(t *testing.T) {
 		{row: 1, column: "BilledCost", expected: "0.0031460"},
 		{row: 1, column: "ChargePeriodStart", expected: "2026-11-02T00:00:00Z"},
 		{row: 1, column: "ChargeClass", expected: ""},
-		{row: 1, column: "SkuPriceDetails", expected: `{"ModelId": "spark-base", "TokenDirection": "Input", "TokenCacheAction": "Uncached"}`},
+		{row: 1, column: "SkuPriceDetails", expected: `{"x_ModelId": "spark-base", "x_TokenDirection": "Input", "x_TokenCacheAction": "Uncached"}`},
 		{row: 1, column: "ConsumedQuantity", expected: "2734"},
 		{row: 3, column: "BilledCost", expected: "0.000000000000000000000000000001"},
 		{row: 3, column: "ResourceName", expected: "'@model"},
 		{row: 3, column: "SkuId", expected: "'=x/input"},
-		{row: 3, column: "Tags", expected: `{"caller": "=cmd", "client": "openai", "caller_kind": "virtual_key", "cost_center": "+CC"}`},
+		{row: 3, column: "Tags", expected: `{"agentgateway/caller": "=cmd", "agentgateway/client": "openai", "agentgateway/caller_kind": "virtual_key", "agentgateway/cost_center": "+CC"}`},
 	}
 
 	for _, tt := range tests {

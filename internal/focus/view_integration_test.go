@@ -108,6 +108,35 @@ func TestView_settings(t *testing.T) {
 	}
 }
 
+func TestView_costPerDirection(t *testing.T) {
+	t.Parallel()
+
+	pool := openFocus(t)
+
+	var diff int64
+	if err := pool.QueryRow(t.Context(), `WITH journal AS (
+			SELECT day, sum(cost_eur - cost_output_eur - cost_cache_read_eur - cost_cache_write_eur) AS input,
+				sum(cost_output_eur) AS output,
+				sum(cost_cache_read_eur) AS cache_read, sum(cost_cache_write_eur) AS cache_write
+			FROM journal_daily GROUP BY day
+		), view AS (
+			SELECT "ChargePeriodStart"::date AS day,
+				coalesce(sum("BilledCost") FILTER (WHERE "SkuPriceDetails"->>'x_TokenCacheAction' = 'Uncached'), 0) AS input,
+				coalesce(sum("BilledCost") FILTER (WHERE "SkuPriceDetails"->>'x_TokenDirection' = 'Output'), 0) AS output,
+				coalesce(sum("BilledCost") FILTER (WHERE "SkuPriceDetails"->>'x_TokenCacheAction' = 'Read'), 0) AS cache_read,
+				coalesce(sum("BilledCost") FILTER (WHERE "SkuPriceDetails"->>'x_TokenCacheAction' = 'Write'), 0) AS cache_write
+			FROM focus_v1_4 GROUP BY 1
+		)
+		SELECT count(*) FROM ((SELECT * FROM journal EXCEPT SELECT * FROM view)
+			UNION ALL (SELECT * FROM view EXCEPT SELECT * FROM journal)) d`).Scan(&diff); err != nil {
+		t.Fatal(err)
+	}
+
+	if diff != 0 {
+		t.Errorf("%d days differ between the cost per direction of the view and of the journal", diff)
+	}
+}
+
 func TestView_costSumsEqualJournal(t *testing.T) {
 	t.Parallel()
 

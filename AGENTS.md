@@ -159,14 +159,18 @@ failure that passes. It needs Docker and access to PyPI and GitHub.
   all numbered under the app `journal` in `schema_migration`. Always migrate with
   `journal.Migrate(ctx, pool, focus.Migrations())`; without the focus set `Migrate` refuses to
   run ("expected number 004"). Tests of `internal/journal` import `focus` for that reason.
-- The view reads currency, billing account and provider name from the settings
-  `agentgateway_portal.billing_currency`, `.billing_account_id`, `.billing_account_name` and
-  `.provider_name` (defaults EUR and `agentgateway`); the exporter sets them per transaction with
-  `set_config(…, true)`. A plain `SELECT` on the view in another session shows the defaults.
-- The access log has only the total cost of a call, so the view puts a day's cost on the row of the
-  uncached input tokens and 0 on the output, cache read and cache write rows; `ChargeDescription`
-  says so. Sums of `BilledCost` equal the journal's; the cost per direction does not exist.
-  Uncached input is `input_tokens - cache_read_tokens - cache_write_tokens`, floored at 0.
+- The FOCUS views sit on the view `focus_token_charge` (migration 006), which reads currency,
+  billing account and provider name from the settings `agentgateway_portal.billing_currency`,
+  `.billing_account_id`, `.billing_account_name` and `.provider_name` (defaults EUR and
+  `agentgateway`); the exporter sets them per transaction with `set_config(…, true)`. A plain
+  `SELECT` on a view in another session shows the defaults.
+- Each row's cost is the journal's cost of that direction. The cost of calls without a cost per
+  direction (all calls from before migration 005, and those counted as unsplit) stays on the row
+  of the uncached input tokens: its cost is `cost_eur` minus the output, cache read and cache
+  write parts, and its `ChargeDescription`, like those of the other rows of that day, then says
+  so. Sums of `BilledCost` equal the journal's. Uncached input is
+  `input_tokens - cache_read_tokens - cache_write_tokens`, floored at 0; a row with tokens or cost
+  is written, the uncached input row always.
 - Never derive a period from a `date` with `date_trunc` without casting to `timestamp` first: on a
   `date` it returns `timestamptz` in the session's time zone. `TestView_settings` runs the view
   under a session time zone of +14:00.
@@ -194,5 +198,10 @@ failure that passes. It needs Docker and access to PyPI and GitHub.
 - The validator's JUnit report writes `<error>` without a name and some `<testcase>` elements
   self-closed; read it per `<testcase` chunk, not with one regular expression across elements.
 - `TokenDirection`, `TokenCacheAction` and `ModelId` in `SkuPriceDetails` are FOCUS-defined only
-  from FOCUS 1.5; FOCUS 1.4 asks for an `x_` prefix on keys it does not define. The design names
-  them without the prefix, and the validator does not check the keys.
+  from FOCUS 1.5; FOCUS 1.4 asks for an `x_` prefix on keys it does not define, so `focus_v1_4`
+  writes `x_ModelId`, `x_TokenDirection` and `x_TokenCacheAction` (the owner's decision of
+  2026-12-11; the design names them without the prefix). The validator does not check the keys.
+- The tags are provider-defined, and FOCUS asks for a prefix on those: `Tags` holds
+  `agentgateway/caller`, `agentgateway/caller_kind`, `agentgateway/client` and
+  `agentgateway/cost_center`. The exporter's filters and order read these keys; so must anything
+  that reads the export, the frontend's preview included.
