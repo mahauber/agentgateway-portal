@@ -2,6 +2,7 @@ package keys
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"sync"
 	"testing"
@@ -223,5 +224,81 @@ func TestCleaner_Start(t *testing.T) {
 
 	if len(secretsOf(t, s, "team-f")) > 0 {
 		t.Error("the loop did not remove the key")
+	}
+}
+
+func TestCleaner_Start_interrupted(t *testing.T) {
+	t.Parallel()
+
+	s, st, clk := stepService(t)
+	c := NewCleaner(s, slog.New(slog.DiscardHandler))
+	later := testNow.AddDate(0, 14, 0)
+
+	expired := func(name string) {
+		clk.Set(testNow)
+		createKey(t, s, name)
+		clk.Set(later)
+	}
+
+	settled := func(name string) bool {
+		revs := revisionsOf(t, s, name)
+		for _, r := range revs {
+			if r.Result == ResultPending {
+				t.Errorf("%s: revision %d stayed pending", name, r.Number)
+			}
+		}
+
+		removed := countRevisions(revs, ActionRemoved)
+		left := len(secretsOf(t, s, name))
+
+		if removed+left != 1 {
+			t.Errorf("%s: %d removed revisions, %d secrets; want one of them", name, removed, left)
+		}
+
+		return removed == 1
+	}
+
+	expired("base")
+	st.arm(-1, nil)
+
+	if err := c.RunOnce(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	calls := st.calls
+	st.disarm()
+	settled("base")
+
+	outcomes := map[bool]int{}
+
+	for at := 0; at <= calls; at++ {
+		name := fmt.Sprintf("run-%d", at)
+		expired(name)
+
+		ctx, cancel := context.WithCancel(t.Context())
+		st.arm(at, cancel)
+
+		err := c.Start(ctx)
+
+		st.disarm()
+		cancel()
+
+		if err != nil {
+			t.Errorf("%s: Start = %v", name, err)
+		}
+
+		outcomes[settled(name)]++
+
+		if err := c.RunOnce(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+
+		revs := revisionsOf(t, s, name)
+		expect(t, name+": expired, removed, secrets after the next run",
+			[]any{countRevisions(revs, ActionExpired), countRevisions(revs, ActionRemoved), len(secretsOf(t, s, name))}, []any{1, 1, 0})
+	}
+
+	if outcomes[true] == 0 || outcomes[false] == 0 {
+		t.Errorf("outcomes = %v; want runs that removed the key and runs that left it", outcomes)
 	}
 }
