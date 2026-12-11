@@ -292,7 +292,7 @@ func TestAdmissionPolicy_admitsThePortal(t *testing.T) {
 	})
 	t.Run("gateway", func(t *testing.T) {
 		t.Parallel()
-		runGateway(t, portal, ns)
+		runGateway(t, admin, portal, ns)
 	})
 	t.Run("lease", func(t *testing.T) {
 		t.Parallel()
@@ -383,8 +383,24 @@ func runKeys(t *testing.T, admin, portal client.Client, ns string) {
 	}
 }
 
-func runGateway(t *testing.T, portal client.Client, ns string) {
+func runGateway(t *testing.T, admin, portal client.Client, ns string) {
 	t.Helper()
+
+	gatewayRef := map[string]any{"group": "gateway.networking.k8s.io", "kind": "Gateway", "name": "agentgateway"}
+
+	for _, o := range []*unstructured.Unstructured{
+		object("agentgateway.dev/v1alpha1", "AgentgatewayPolicy", ns, "agentgateway-portal-keys", map[string]any{
+			"targetRefs": []any{gatewayRef},
+			"traffic": map[string]any{"apiKeyAuthentication": map[string]any{
+				"mode": "Strict", "secretSelector": map[string]any{"matchLabels": map[string]any{keys.DefaultSelectorKey: keys.DefaultSelectorValue}},
+			}},
+		}),
+		object("gateway.networking.k8s.io/v1", "HTTPRoute", ns, "chat", map[string]any{"parentRefs": []any{map[string]any{"name": "agentgateway"}}}),
+	} {
+		if err := admin.Create(t.Context(), o); err != nil {
+			t.Fatalf("create %s: %v", o.GetKind(), err)
+		}
+	}
 
 	ch, err := gateway.New(portal, gateway.Options{
 		PolicyNamespace: ns, PolicyName: "agentgateway-portal-keys", GatewayNamespace: ns, GatewayName: "agentgateway",
@@ -394,13 +410,23 @@ func runGateway(t *testing.T, portal client.Client, ns string) {
 		t.Fatal(err)
 	}
 
-	if _, err := ch.Status(t.Context()); err != nil {
-		t.Errorf("gateway status: %v", err)
+	if st, err := ch.Status(t.Context()); err != nil || !st.Found {
+		t.Errorf("gateway status: found %v, %v", st.Found, err)
 	}
 
 	if _, err := ch.Models(t.Context()); err != nil {
 		t.Errorf("gateway models: %v", err)
 	}
+}
+
+func object(apiVersion, kind, ns, name string, spec map[string]any) *unstructured.Unstructured {
+	u := &unstructured.Unstructured{Object: map[string]any{"spec": spec}}
+	u.SetAPIVersion(apiVersion)
+	u.SetKind(kind)
+	u.SetNamespace(ns)
+	u.SetName(name)
+
+	return u
 }
 
 func runLease(t *testing.T, portal client.Client, ns string) {

@@ -22,6 +22,10 @@ serves only `/healthz` and the frontend's shell.
   revisions. Every write action, refused and failed ones included, leaves a revision.
 - The gateway check: the status of the AgentgatewayPolicy on the configured listener, what it
   lacks, its budget descriptor and the AgentgatewayModels attached to the listener.
+- `GET /api/v1/gateway` carries `warnings`: AgentgatewayPolicies on HTTPRoutes of the listener
+  that replace the key check or the rate limits, or add an `Allow` rule, for their route; the key
+  list shows them below the gateway line. The chart's ClusterRole lists HTTPRoutes and
+  AgentgatewayPolicies for it.
 - The admin API under `/api/v1`: keys, audit log as JSON and CSV, models, gateway status, the
   FOCUS export and the cost summary, admins only, with a custom header required on writes.
 - The journal: OTLP/HTTP intake of the gateway's access log at `/v1/logs`, deduplicated by trace
@@ -43,8 +47,8 @@ serves only `/healthz` and the frontend's shell.
 
 - The chart's Role in the keys namespace grants only list, create, update and delete on Secrets
   and ConfigMaps and get, create and update on Leases; its ClusterRole only lists
-  AgentgatewayModels and gets AgentgatewayPolicies. `get`, `watch` and `patch` on Secrets and
-  ConfigMaps are gone.
+  AgentgatewayModels, AgentgatewayPolicies and HTTPRoutes and gets AgentgatewayPolicies. `get`,
+  `watch` and `patch` on Secrets and ConfigMaps are gone.
 - A ValidatingAdmissionPolicy in the chart (`admissionPolicy.enabled`, on by default) lets the
   portal's service account create, update and delete only `Opaque` Secrets named
   `vk-<name>-<generation>` with the label `app.kubernetes.io/managed-by: agentgateway-portal` and

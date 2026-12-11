@@ -44,7 +44,10 @@ rules:
     verbs: [list]
   - apiGroups: [agentgateway.dev]
     resources: [agentgatewaypolicies]
-    verbs: [get]
+    verbs: [get, list]
+  - apiGroups: [gateway.networking.k8s.io]
+    resources: [httproutes]
+    verbs: [list]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

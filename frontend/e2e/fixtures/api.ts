@@ -8,6 +8,7 @@ export interface Scenario {
   changedByOthers?: boolean;
   journalDown?: boolean;
   noBudgetLimit?: boolean;
+  routeOverride?: boolean;
 }
 
 export interface Recorded {
@@ -103,7 +104,11 @@ export class MockApi {
     }
     if (path === "/keys" && method === "POST") return this.create(route, body as NewKey);
     if (path === "/models") return route.fulfill({ json: f.MODELS });
-    if (path === "/gateway") return route.fulfill({ json: f.GATEWAY });
+    if (path === "/gateway") {
+      return route.fulfill({
+        json: this.scenario.routeOverride ? { ...f.GATEWAY, warnings: [f.ROUTE_OVERRIDE] } : f.GATEWAY,
+      });
+    }
     if (path === "/audit") return route.fulfill({ json: this.audit(url.searchParams) });
     if (path === "/audit.csv") {
       return route.fulfill({ contentType: "text/csv", body: "time,key,action,actor,result\n" });

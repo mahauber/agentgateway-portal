@@ -196,6 +196,17 @@ test.describe("without keys", () => {
   });
 });
 
+test.describe("with a route policy that overrides the key policy", () => {
+  test.use({ scenario: { routeOverride: true } });
+
+  test("the key list warns below the gateway line", async ({ page }) => {
+    await openKeys(page);
+    await expect(page.getByText("Route override: the AgentgatewayPolicy ai-gateway/chat-limits")).toContainText(
+      "on the HTTPRoute ai-gateway/chat sets traffic.rateLimit.global, which replaces the budget and per-minute limits for that route",
+    );
+  });
+});
+
 test.describe("without a budget limit", () => {
   test.use({ scenario: { noBudgetLimit: true } });
 

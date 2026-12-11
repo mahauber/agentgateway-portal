@@ -62,7 +62,11 @@ export const GATEWAY: Gateway = {
       ],
     },
   ],
+  warnings: [],
 };
+
+export const ROUTE_OVERRIDE =
+  "the AgentgatewayPolicy ai-gateway/chat-limits on the HTTPRoute ai-gateway/chat sets traffic.rateLimit.global, which replaces the budget and per-minute limits for that route";
 
 function generation(name: string, n: number, expires: string) {
   return { generation: n, expires, secret: `vk-${name}-${n}` };

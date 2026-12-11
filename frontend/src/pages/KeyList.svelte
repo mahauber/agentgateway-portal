@@ -139,6 +139,12 @@
           No rate limit descriptor with a budget; keys work, but their budgets are not enforced
         {/if}
       </div>
+      {#each g.warnings ?? [] as warning (warning)}
+        <div class="okline">
+          <span class="tone-warn" aria-hidden="true">●</span>
+          Route override: {warning}
+        </div>
+      {/each}
     {/if}
     {#if models.data}
       <div class="okline">
