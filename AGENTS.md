@@ -24,6 +24,7 @@ FOCUS 1.5 or 1.4. One Go binary with an embedded Svelte 5 frontend.
 | `internal/server/` | the handler of `:8080` (middleware, `/api/v1/me`, the SPA), of `:4318` (`/v1/logs`) and of `:9090` (`/metrics`, `/healthz`, `/readyz`), the HTTP metrics and `Serve` with graceful shutdown |
 | `test/e2e-real/` | the driver of `mise run test:e2e-real`: envtest, the test provider, the binary, the seeded journal and Playwright; not in the image |
 | `test/chart/` | tests only: renders the chart's RBAC and admission policy with `helm template`, applies them to envtest and checks what they refuse and that the keys service, the gateway checker and the Lease writes pass as the portal's service account |
+| `test/versions/` | the versions the tests run against: `Dockerfile` holds the newest supported image of each system (stages `postgres`, `kind-node`, `agentgateway-controller`, `agentgateway-proxy`), one `FROM <image>:<tag>@sha256:<digest> AS <stage>` each, and is what Dependabot updates; `older.txt` holds the older supported ones in the same form, out of Dependabot's sight; `hack/versions.sh` reads both; not an image that is built |
 | `test/kind/` | the fixtures of `mise run test:kind`: `main.go`, the stub model upstream (fixed usage, never a real model) and the provider of `internal/oidctest` under the in-cluster issuer URL, built with its own `Dockerfile`; `cluster.yaml` (one node), `stack.yaml` (namespaces, Postgres, Valkey, the rate limit service, the price catalog, the Gateway and its models, and the HTTPRoute `widening` with a route policy that tries to widen the key policy) and `portal-values.yaml`, with `${…}` filled in by the script; not in the image |
 | `charts/agentgateway-portal/` | the Helm chart; `ci/*-values.yaml` are the values the chart check renders; `README.md` describes the optional AgentgatewayPolicies and what they own; helm-docs generates it from `README.md.gotmpl`, so edit the template, and its values table from the `# --` comment that every key of `values.yaml` needs, kept in step with the `description` in `values.schema.json` |
 | `internal/` | the packages of the binary, one per component of the design; `identity` (the signed-in actor), `money` (euro as units of €0.00001) and `usage` (what the journal reports per caller) are shared by the others |
@@ -34,7 +35,7 @@ FOCUS 1.5 or 1.4. One Go binary with an embedded Svelte 5 frontend.
 | `internal/journal/` | the journal, ported from the platform this portal was extracted from: OTLP/HTTP intake `Ingest` for `/v1/logs` with its `Limits`, the mapping of access log attributes (`DefaultMapping`), `Store` with the write statement, partitions, retention, migrations in `migrations/` and `usage.Source` (`Totals`, `Detail`), and the counters `Metrics` |
 | `internal/focus/` | FOCUS 1.4 and 1.5: the views `focus_v1_4` and `focus_v1_5` on `focus_token_charge` over `journal_daily` (migrations 004, 006 and 007 in `migrations/`), and the `Exporter` that streams a range of either as CSV or Parquet, `Options.MaxConcurrent` exports at once, and returns its first rows for the preview (`Preview`, `Record`); `testdata/` holds the golden view rows and CSV of each version |
 | `internal/costsapi/` | the admin-only routes `GET /api/v1/focus` (`version` 1.4 or 1.5, default 1.5), `GET /api/v1/focus/preview` (the same filters, the first `limit` rows as JSON) and `GET /api/v1/costs/summary`; `New(journal, exporter, metrics, log).Register(mux)` |
-| `hack/` | scripts behind mise tasks, hooks and workflows: `test-db.sh` runs a command against a throwaway Postgres container, `test-focus.sh` writes sample FOCUS exports of both versions and `focus-validate.ts` validates them, `test-offline.sh` runs the Go tests in a container without network, `fuzz.sh` runs every fuzz target, `licenses.sh` holds the licence allowlist and its exceptions, `ci-changes.sh` tells CI which classes of files changed (Go, frontend, chart) and whether the hooks may run on the changed files alone, `security-diff.ts` compares the weekly scan with the previous one, `release-notes.sh` checks a version and prints its section of `CHANGELOG.md`, `test-e2e-real.sh` runs `test/e2e-real`, `test-kind.ts` runs the end-to-end test on kind, `validate-chart.sh` lints and validates the chart with the schemas `crd-schemas.ts` builds from `internal/gateway/testdata/crds` |
+| `hack/` | scripts behind mise tasks, hooks and workflows: `test-db.sh` runs a command against a throwaway Postgres container, `test-focus.sh` writes sample FOCUS exports of both versions and `focus-validate.ts` validates them, `test-offline.sh` runs the Go tests in a container without network, `fuzz.sh` runs every fuzz target, `licenses.sh` holds the licence allowlist and its exceptions, `versions.sh` prints the images of `test/versions` and the envtest version derived from its kind node, `ci-changes.sh` tells CI which classes of files changed (Go, frontend, chart) and whether the hooks may run on the changed files alone, `security-diff.ts` compares the weekly scan with the previous one, `release-notes.sh` checks a version and prints its section of `CHANGELOG.md`, `test-e2e-real.sh` runs `test/e2e-real`, `test-kind.ts` runs the end-to-end test on kind, `validate-chart.sh` lints and validates the chart with the schemas `crd-schemas.ts` builds from `internal/gateway/testdata/crds` |
 | `frontend/` | Svelte 5 + Vite + TypeScript; `npm run build` writes into `cmd/agentgateway-portal/dist`. `src/lib/api.ts` is the client of every `/api/v1` route with the types of `src/lib/types.ts`, `src/lib/router.svelte.ts` routes `/`, `/keys/:name`, `/audit` and `/costs` with the History API, `src/pages/` holds one component per screen, `src/components/` the dialogs and parts; `e2e/` the Playwright tests, with the API answered by `e2e/fixtures/api.ts` from the data in `e2e/fixtures/data.ts`; `e2e-real/` the Playwright tests against the real binary (`playwright.real.config.ts`); `scripts/shoot.ts` takes the screenshots named like the mock's |
 | `docs/` | `design.md`, `gateway.md` (the access log attributes the gateway exports for the journal, with their CEL expressions), the ADRs in `decisions/`, `compatibility.md` (what stays stable, semver rules) and `supported-versions.md` (agentgateway, Kubernetes, Gateway API, PostgreSQL and what tests them) |
 | `.github/` | Dependabot, the composite action `actions/go-cache`, the workflows `ci.yml`, `fuzz.yml`, `security-scan-weekly.yml`, `scorecard.yml`, `release.yml` and `mise-upgrade.yml`, the pull request template and the issue forms; no CODEOWNERS |
@@ -109,10 +110,11 @@ Unlicense and CC0-1.0. Anything else fails, unless the package is an approved ex
 `hack/licenses.sh`; today that is the two `@fontsource-variable` font packages (OFL-1.1). Add an
 exception only on the owner's word.
 
-The `go test` hook first runs `setup-envtest use -p path 1.37.0`, which downloads the envtest
-binaries (etcd, kube-apiserver) into the user cache once, and passes them as `KUBEBUILDER_ASSETS`.
-A plain `go test ./...` without that variable skips every test that needs an API server and says
-so; set it with `KUBEBUILDER_ASSETS=$(mise exec -- setup-envtest use -p path 1.37.0)`. The tests of
+The `go test` hook first runs `setup-envtest use -p path "$(hack/versions.sh envtest)"`, which
+downloads the envtest binaries (etcd, kube-apiserver) of the kind node's Kubernetes minor
+(`1.37.x`) into the user cache once, and passes them as `KUBEBUILDER_ASSETS`. A plain
+`go test ./...` without that variable skips every test that needs an API server and says so; set
+it with `KUBEBUILDER_ASSETS=$(mise exec -- setup-envtest use -p path "$(hack/versions.sh envtest)")`. The tests of
 `test/chart` also need `helm` on the `PATH` (mise puts it there) and skip without it, so they do
 not run in `mise run test:offline`.
 
@@ -132,11 +134,11 @@ port, four journal records (three in the previous month, one of the key `e2e-alp
 the bearer tokens of admin1 and employee1 to the tests, and removes everything at the end; the
 portal's log is printed when a test fails. It needs Docker.
 
-`mise run test:db [18|19]` is not part of it: it runs the Go tests with the build tag `integration`
-against a throwaway Postgres container `agp-db-<pid>` of that major, default 19 (`hack/test-db.sh
---postgres <major>`, both images pinned by digest), with a memory limit, bound to `127.0.0.1` and
-removed with its volumes at the end; it needs Docker. `mise run test:e2e-real`, `mise run
-test:focus` and the kind test use PostgreSQL 19 only.
+`mise run test:db [<major>]` is not part of it: it runs the Go tests with the build tag
+`integration` against a throwaway Postgres container `agp-db-<pid>` of that major, default the
+newest of `test/versions` (`hack/test-db.sh --postgres <major>`), with a memory limit, bound to
+`127.0.0.1` and removed with its volumes at the end; it needs Docker. `mise run test:e2e-real`,
+`mise run test:focus` and the kind test use the newest PostgreSQL only.
 A Postgres test without `TEST_DATABASE_URL` skips.
 
 `mise run test:offline` is not part of it: it downloads the Go modules and the Linux envtest
@@ -148,13 +150,14 @@ reaches the network fails there. It needs Docker.
 after the other; a failing input lands in `testdata/fuzz/<target>/` of its package.
 
 `mise run test:kind -- [--agentgateway-version 1.8.0|1.8.1] [--keep] [--logs <dir>]` is not part of
-it: `hack/test-kind.ts` creates the kind cluster `agp-e2e` (one node, Kubernetes 1.37.0, the node
+it: `hack/test-kind.ts` creates the kind cluster `agp-e2e` (one node of the `kind-node` image of
+`test/versions`, Kubernetes 1.37.0, the node
 container capped at 6 GiB) with a kubeconfig file of its own under the system's temporary folder
 and passes it to every `kind`, `kubectl` and `helm` call; it never reads or changes another
 kubeconfig or cluster, and reuses `agp-e2e` when it exists. It installs the Gateway API v1.7.0 CRDs
 (checked against a SHA-256), agentgateway's CRD and controller charts from
-`oci://cr.agentgateway.dev/charts` with the controller and proxy images pinned by digest per
-version, and `test/kind/stack.yaml`; builds the portal image and the fixtures image of `test/kind`
+`oci://cr.agentgateway.dev/charts` with the controller and proxy images of that version from
+`test/versions`, pinned by digest, and `test/kind/stack.yaml`; builds the portal image and the fixtures image of `test/kind`
 from the working tree, loads them into kind, and installs the chart with its gateway policy and
 NetworkPolicy. Through port-forwards it signs in as admin1 with the code flow of the test provider,
 issues keys through `/api/v1/keys` and checks through the gateway: a call with a new key (200), a
@@ -195,9 +198,9 @@ the classes `go`, `frontend` and `chart`:
 | Job | Pull request | Push to `main` | Mondays, by hand |
 |---|---|---|---|
 | `test` | `mise run test:changed` on the pull request's files, `mise run test` when `mise.toml`, `mise.lock`, the hook or spelling or Markdown configs, `ci.yml`, `.github/actions/` or `hack/ci-changes.sh` change or a file other than documentation is deleted; plus betterleaks over the pull request's commits | skipped | `mise run test` |
-| `test-db (postgres 18)`, `test-db (postgres 19)`, `test-offline` | when `go` | skipped | yes |
+| `test-db (postgres <major>)` per PostgreSQL major of `test/versions`, `test-offline` | when `go` | skipped | yes |
 | `test-e2e` | when `frontend` | skipped | yes |
-| `kind (agentgateway 1.8.0)`, `kind (agentgateway 1.8.1)` | when `go` or `chart`: `mise run test:kind`; on failure the logs as `kind-logs-<version>` | skipped | yes |
+| `kind (agentgateway <version>)` per agentgateway version of `test/versions` | when `go` or `chart`: `mise run test:kind`; on failure the logs as `kind-logs-<version>` | skipped | yes |
 | `cache` | skipped | fills the Go module and build cache, Playwright's browsers and mise's tools | skipped |
 | `ci-ok` | always: fails when a job it needs failed or was cancelled, passes when they passed or were skipped | always | always |
 
@@ -208,6 +211,16 @@ else that is not documentation or `frontend/`. Superseded runs on a branch are c
 `main` never. A push to `main` checks nothing; the pull request's run covers the merged tree
 because the ruleset `main` requires branches to be up to date. The caches are keyed on the Go version and `go.sum`, and on `frontend/package-lock.json`;
 pull requests restore those of `main` and save their own only when the key is missing.
+
+The job `changes` builds the matrices of `test-db` and `kind` from `test/versions`
+(`hack/versions.sh tags`), and a change there sets `go` and `chart`. Dependabot's `docker` entry
+for `/test/versions` proposes a newer tag with its digest for each stage of the `Dockerfile` there,
+weekly with the 7-day cooldown, the two agentgateway images as one group; its pull request
+therefore runs the Go hooks with the new envtest minor, `test-db`, `test-offline` and the kind
+matrix with the new versions. When such a pull request passes and the new version is to be
+supported besides the old one, move the old line into `older.txt` in the same pull request;
+otherwise the old version leaves the matrices. A new agentgateway version also needs its CRDs in
+`internal/gateway/testdata/crds/` before the envtest tests cover it.
 
 `ci-ok` is the one check the ruleset `main` requires; add a new job to its `needs`. Never run a
 workflow on GitHub, push or merge without the owner's word.
@@ -496,6 +509,22 @@ package cannot be made private again.
 - A commit stashes unstaged changes, also `.golangci.yml`, but not untracked files, and the
   `golangci-lint` hook lints `test/` too: an untracked `test/` package that needs an unstaged
   linter setting fails every commit until both are committed.
+- Dependabot's cooldown takes a publication date only from Docker Hub (`tag_last_pushed`). For
+  `cr.agentgateway.dev` it has none, logs `cooldown_date_unavailable` and proposes a new
+  agentgateway version without waiting (dependabot-core `docker/README.md`, read 2026-12-12, not
+  tried). `postgres` and `kindest/node` wait the 7 days.
+- Dependabot's `docker` ecosystem reads every file in `/test/versions` whose name contains
+  `dockerfile` or `containerfile`, and every YAML file there (`file_fetcher.rb`, `file_parser.rb`
+  of dependabot-core, read). `older.txt` must keep a name that matches neither, or Dependabot
+  moves the older versions up as well.
+- Dependabot also proposes a new digest for an unchanged tag, for example when `postgres` is
+  rebuilt on a new Debian base (`update_checker.rb`, read, not tried).
+- Patch levels of kind node images and envtest releases differ (kind node v1.36.4, envtest
+  1.36.2), so `hack/versions.sh envtest` keeps only the minor. `setup-envtest use 1.37.x` takes an
+  envtest of that minor that is already on disk (tried); without one it downloads one of that
+  minor, so the envtest patch in CI is not pinned.
+- `hack/test-kind.ts` pairs the controller and proxy images of `test/versions` by tag and stops
+  when a controller has no proxy of its tag.
 - kind nodes on Colima stop at boot with `Failed to create control group inotify object: Too many
   open files` (kind: `could not find a log line that matches "Reached target"`) when other kind
   clusters use up the VM's `fs.inotify.max_user_instances` (128 by default; seen 2026-12-11 next

@@ -20,18 +20,24 @@ As of 2026-12-11, for release 0.1.0:
 | 1.8.0 CRDs (`AgentgatewayPolicy`, `AgentgatewayModel`) | 1.37.0 (envtest) | v1.7.0 CRD `HTTPRoute` | none | `mise run test`: key writes and gateway reads against the API server with the CRDs of `internal/gateway/testdata/crds/`; the chart's RBAC and admission policy with the keys service and the gateway checker as the portal's service account (`test/chart`) | 2026-12-11 |
 | none | none | none | 18.7, 19.0 | `mise run test:db <major>`, in CI on pull requests that change Go code and weekly (`ci.yml`, job `test-db` as a matrix over both): journal, FOCUS view and export against a throwaway container | 19.0: 2026-12-11; 18.7: 2026-12-12 |
 | 1.8.0 | kind, by hand | not recorded | none | the facts in [ADR-001](decisions/ADR-001-keys-as-labelled-secrets-without-a-crd.md): key Secrets reach the gateway within a second, `limitOverride` reads key metadata, `secretSelector` reads the policy's namespace only | 2026-12-11, once |
-| 1.8.0, 1.8.1 (charts and images pinned by digest in `hack/test-kind.ts`) | 1.37.0 (kind 0.33.0, one node) | v1.7.0, standard channel | 19.0 | `mise run test:kind`, in CI on pull requests that change Go code or the chart and weekly (`ci.yml`, job `kind`): keys issued through the API authenticate at the gateway; models, expiry, budget `limitOverride` and revocation hold, also against a route policy that allows everything; a model without a price is refused, a free one recorded at 0; the access log reaches the journal with the cost per direction and the FOCUS 1.5 export | 2026-12-11 |
+| 1.8.0, 1.8.1 (images pinned by digest in `test/versions`, charts of the same version) | 1.37.0 (kind 0.33.0, one node) | v1.7.0, standard channel | 19.0 | `mise run test:kind`, in CI on pull requests that change Go code or the chart and weekly (`ci.yml`, job `kind`): keys issued through the API authenticate at the gateway; models, expiry, budget `limitOverride` and revocation hold, also against a route policy that allows everything; a model without a price is refused, a free one recorded at 0; the access log reaches the journal with the cost per direction and the FOCUS 1.5 export | 2026-12-11 |
 
 A version leaves the "Supported" table above only with a release that says so in `CHANGELOG.md`.
 
 ## Updating this page
 
-- A new agentgateway release: put its CRDs into the tests, add its controller and proxy digests to
-  `VERSIONS` in `hack/test-kind.ts` and the version to the matrix of the job `kind` in `ci.yml`, run both, then
-  add it here.
-- A new Kubernetes minor: move the envtest version in the `go-test` and `chart-test` hooks of
-  `.pre-commit-config.yaml`, in `hack/test-offline.sh` and in the skip message of
-  `internal/kubetest` together, then here.
-- A new PostgreSQL major or patch release: add or move its image, pinned by digest, in
-  `hack/test-db.sh` and the major in the matrix of the job `test-db` in `ci.yml`, run both, then
-  here.
+The tested versions live in `test/versions`: `Dockerfile` holds the newest supported image of
+PostgreSQL, the kind node and the agentgateway controller and proxy, `older.txt` the older
+supported ones. The scripts, the hooks and the CI matrices read them through `hack/versions.sh`;
+the envtest version is the minor of the kind node (`1.37.x`).
+
+- Dependabot reads `test/versions/Dockerfile` weekly and opens a pull request with the new tag and
+  digest of a newer version, the two agentgateway images together. That pull request runs the Go
+  tests with the envtest of the node's minor, `test-db` for each PostgreSQL major, `test-offline`
+  and the kind test for each agentgateway version.
+- When it passes and the old version stays supported, move the old line into `older.txt` in that
+  pull request; otherwise the old version leaves the tests. Then change the tables above.
+- A new agentgateway release also needs its CRDs in `internal/gateway/testdata/crds/` before the
+  envtest tests cover it, and a new kind node may need a newer `kind` in `mise.toml`.
+- Dropping a version: delete its line from `older.txt` with a release that says so in
+  `CHANGELOG.md`.
