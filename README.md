@@ -114,6 +114,27 @@ helm install agentgateway-portal oci://ghcr.io/mahauber/charts/agentgateway-port
 The chart's [README](charts/agentgateway-portal/README.md) describes every value and has example
 values for a listener of the portal's own and for the portal alone.
 
+## Try it locally
+
+With [mise](https://mise.jdx.dev) and Docker, a clone of this repository brings up a demo on a
+kind cluster of its own, `agp-demo`, with agentgateway, Postgres, a stub model upstream that never
+calls a real model, and a test OpenID provider:
+
+```bash
+mise trust && mise install
+mise run demo -- --release 0.1.0
+```
+
+`--release` installs the published chart and image of that version after verifying both with
+cosign; without it the portal is built from the working tree. The task seeds a few keys (one
+rotated, one revoked, one near its budget) and model calls through the gateway, adds calls of the
+previous month for the cost page straight to the journal, then prints the URLs: the portal at
+`http://localhost:31080`, where you sign in as `admin1` on the test provider's page without a
+password, and the gateway at `http://localhost:31082/v1`. The provider runs at
+`http://issuer.localtest.me:31081`, so the machine needs public DNS for `localtest.me`, and the
+ports 31080 to 31082 must be free. The demo uses its own kubeconfig file and touches no other
+cluster. `mise run demo:down` deletes it.
+
 ## Install
 
 Each release publishes the image `ghcr.io/mahauber/agentgateway-portal:<version>` (linux/amd64
@@ -360,7 +381,8 @@ task:
 | `mise run test:focus` | writes sample FOCUS exports and validates them with `focus-validator`; needs Docker |
 | `mise run test:offline` | the Go tests in a container without network; needs Docker |
 | `mise run test:fuzz` | every fuzz target for a fixed time |
-| `mise run test:kind` | the portal, agentgateway 1.8.0 or 1.8.1 and Postgres together on a kind cluster of its own, checked through the gateway; needs Docker |
+| `mise run test:kind` | the portal, agentgateway 1.8.0 or 1.8.1 and Postgres together on a kind cluster of its own, checked through the gateway; `-- --release <version>` checks a published release; needs Docker |
+| `mise run demo` | the demo on the kind cluster `agp-demo` (see "Try it locally"); `mise run demo:down` deletes it; needs Docker |
 | `mise run screenshots` | renders the screenshots in `docs/images/` from the built frontend with invented sample data; run it after a change to a screen they show |
 
 Every pull request closes an issue. A change to a contract of

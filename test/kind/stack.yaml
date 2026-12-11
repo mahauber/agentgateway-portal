@@ -59,7 +59,7 @@ spec:
           image: ${FIXTURES_IMAGE}
           imagePullPolicy: IfNotPresent
           args:
-            - -issuer-url=http://fixtures.agp-fixtures.svc.cluster.local:8080
+            - -issuer-url=${ISSUER_URL}
           ports:
             - name: issuer
               containerPort: 8080
