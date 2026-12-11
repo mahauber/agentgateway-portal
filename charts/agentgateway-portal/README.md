@@ -76,5 +76,5 @@ server-side dry run against envtest); they were not tried against a running gate
 ## Checks
 
 `hack/validate-chart.sh` runs `helm lint --strict` and `kubeconform -strict` on the output of each
-`ci/*-values.yaml`, the agentgateway resources against schemas built from
-`internal/gateway/testdata/crds` by `hack/crd-schemas.ts`.
+`ci/*-values.yaml` and `examples/*-values.yaml`, the agentgateway resources against schemas
+built from `internal/gateway/testdata/crds` by `hack/crd-schemas.ts`.

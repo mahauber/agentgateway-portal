@@ -10,7 +10,7 @@ usage() {
 usage: $(basename "$0")
 
 Lints charts/agentgateway-portal with helm lint --strict and validates what it renders with each
-values file of its ci/ folder against the Kubernetes schemas and, for the agentgateway resources,
+values file of ci/ and examples/ against the Kubernetes schemas and, for the agentgateway resources,
 against schemas built from internal/gateway/testdata/crds, with kubeconform -strict. The
 ServiceMonitor is skipped: no CRD for it is in the repository.
 USAGE
@@ -30,7 +30,7 @@ main() {
   bun run "$root/hack/crd-schemas.ts" --crds "$root/internal/gateway/testdata/crds" --output "$tmp/schemas"
 
   local values
-  for values in "$chart"/ci/*-values.yaml; do
+  for values in "$chart"/ci/*-values.yaml "$chart"/examples/*-values.yaml; do
     helm lint --strict --quiet "$chart" -f "$values"
     helm template agentgateway-portal "$chart" --namespace agentgateway-portal -f "$values" |
       kubeconform -strict -summary -skip ServiceMonitor \

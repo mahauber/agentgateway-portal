@@ -1,0 +1,45 @@
+publicURL: https://portal.example.org
+hstsMaxAge: 8760h
+database:
+  existingSecret: agentgateway-portal-database
+oidc:
+  issuer: https://id.example.org/realms/example
+  clientId: agentgateway-portal
+  existingSecret: agentgateway-portal-oidc
+keys:
+  namespace: ai-gateway
+gateway:
+  policyName: ai-gateway-direct
+  namespace: ai-gateway
+  name: agentgateway
+  listener: direct
+  modelNamespace: ai-gateway
+  baseURL: https://ai.example.org/v1
+networkPolicy:
+  ingress:
+    http:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: envoy-gateway-system
+    otlp:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: ai-gateway
+        podSelector:
+          matchLabels:
+            app.kubernetes.io/name: agentgateway
+  egress:
+    apiServer:
+      cidrs: [192.0.2.10/32]
+    postgres:
+      to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: postgres
+    oidc:
+      to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: keycloak
+gatewayPolicy:
+  enabled: false
