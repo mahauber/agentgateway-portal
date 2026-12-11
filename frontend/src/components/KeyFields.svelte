@@ -1,0 +1,189 @@
+<script lang="ts">
+  import { budgetHint, expiryHint, type KeyForm, type KeyFormErrors, maxExpiry, minExpiry } from "../lib/keyform";
+  import type { KeyLimits } from "../lib/types";
+
+  let {
+    form = $bindable(),
+    errors,
+    models,
+    costCenters,
+    limits,
+    listener,
+    now,
+    isNew,
+  }: {
+    form: KeyForm;
+    errors: KeyFormErrors;
+    models: string[];
+    costCenters: string[];
+    limits: KeyLimits;
+    listener: string;
+    now: Date;
+    isNew: boolean;
+  } = $props();
+
+  const uid = Math.random().toString(36).slice(2);
+  const id = (field: string) => `${field}-${uid}`;
+  const choices = $derived([...new Set([...models, ...form.models])]);
+</script>
+
+{#if isNew}
+  <div class="field">
+    <label class="label strong" for={id("name")}>Name</label>
+    <input
+      id={id("name")}
+      class="input"
+      autocomplete="off"
+      spellcheck="false"
+      maxlength="42"
+      bind:value={form.name}
+      aria-invalid={errors.name ? "true" : undefined}
+      aria-describedby={id("name-hint")}
+    />
+    <span id={id("name-hint")} class="hint">
+      {#if errors.name}<span class="error-text">{errors.name}</span>{/if}
+      Lowercase letters, digits and dashes. Shown in budgets, the journal and cost data; never reused.
+    </span>
+  </div>
+{/if}
+<div class="field">
+  <label class="label strong" for={id("purpose")}>Purpose</label>
+  <textarea id={id("purpose")} class="area" bind:value={form.purpose}></textarea>
+</div>
+<div class="three">
+  <div class="field">
+    <label class="label strong" for={id("cc")}>Cost centre</label>
+    <input
+      id={id("cc")}
+      class="input"
+      list={id("cc-list")}
+      autocomplete="off"
+      bind:value={form.costCenter}
+      aria-invalid={errors.costCenter ? "true" : undefined}
+      aria-describedby={id("cc-hint")}
+    />
+    <datalist id={id("cc-list")}>
+      {#each costCenters as cc (cc)}<option value={cc}></option>{/each}
+    </datalist>
+    <span id={id("cc-hint")} class="error-text">{errors.costCenter ?? ""}</span>
+  </div>
+  <div class="field">
+    <label class="label strong" for={id("budget")}>Monthly budget (EUR)</label>
+    <input
+      id={id("budget")}
+      class="input"
+      inputmode="decimal"
+      autocomplete="off"
+      bind:value={form.budget}
+      aria-invalid={errors.budget ? "true" : undefined}
+      aria-describedby={id("budget-hint")}
+    />
+    <span id={id("budget-hint")} class="hint">
+      {#if errors.budget}<span class="error-text">{errors.budget}</span>{:else}{budgetHint(limits)}{/if}
+    </span>
+  </div>
+  <div class="field">
+    <label class="label strong" for={id("expires")}>Expires</label>
+    <input
+      id={id("expires")}
+      class="input"
+      type="date"
+      min={minExpiry(now)}
+      max={maxExpiry(now, limits)}
+      bind:value={form.expires}
+      aria-invalid={errors.expires ? "true" : undefined}
+      aria-describedby={id("expires-hint")}
+    />
+    <span id={id("expires-hint")} class="hint">
+      {#if errors.expires}<span class="error-text">{errors.expires}</span>{:else}{expiryHint(now, limits)}{/if}
+    </span>
+  </div>
+</div>
+<fieldset class="field" aria-describedby={id("models-hint")}>
+  <legend class="label strong">Models</legend>
+  <div class="checks">
+    {#each choices as model (model)}
+      <label class="check"><input type="checkbox" value={model} bind:group={form.models} /><span class="mono">{model}</span></label>
+    {/each}
+  </div>
+  <span id={id("models-hint")} class="hint">
+    {#if errors.models}<span class="error-text">{errors.models}</span>{/if}
+    From the AgentgatewayModels on listener <code>{listener}</code>
+  </span>
+</fieldset>
+<div class="two">
+  <div class="field">
+    <label class="label strong" for={id("rpm")}>Requests per minute <span class="optional">optional</span></label>
+    <input
+      id={id("rpm")}
+      class="input"
+      inputmode="numeric"
+      autocomplete="off"
+      bind:value={form.rpm}
+      aria-invalid={errors.rpm ? "true" : undefined}
+      aria-describedby={id("rpm-hint")}
+    />
+    <span id={id("rpm-hint")} class="hint">
+      {#if errors.rpm}<span class="error-text">{errors.rpm}</span>{:else}Empty: no limit{/if}
+    </span>
+  </div>
+  <div class="field">
+    <label class="label strong" for={id("tpm")}>Tokens per minute <span class="optional">optional</span></label>
+    <input
+      id={id("tpm")}
+      class="input"
+      inputmode="numeric"
+      autocomplete="off"
+      bind:value={form.tpm}
+      aria-invalid={errors.tpm ? "true" : undefined}
+      aria-describedby={id("tpm-hint")}
+    />
+    <span id={id("tpm-hint")} class="hint">
+      {#if errors.tpm}<span class="error-text">{errors.tpm}</span>{:else}Empty: no limit{/if}
+    </span>
+  </div>
+</div>
+
+<style>
+  .three {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 16px;
+    align-items: start;
+  }
+
+  .two {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 16px;
+    align-items: start;
+  }
+
+  fieldset {
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  legend {
+    padding: 0;
+    margin-bottom: 4px;
+  }
+
+  .optional {
+    font-weight: 400;
+    color: var(--muted);
+    font-size: 13px;
+  }
+
+  .error-text:empty {
+    display: none;
+  }
+
+  @media (max-width: 560px) {
+    .three,
+    .two {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

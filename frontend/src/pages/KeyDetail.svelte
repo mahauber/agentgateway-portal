@@ -1,0 +1,361 @@
+<script lang="ts">
+  import Bar from "../components/Bar.svelte";
+  import EditDialog from "../components/EditDialog.svelte";
+  import RevokeDialog from "../components/RevokeDialog.svelte";
+  import RotateDialog from "../components/RotateDialog.svelte";
+  import Segments from "../components/Segments.svelte";
+  import Status from "../components/Status.svelte";
+  import Tone from "../components/Tone.svelte";
+  import { api } from "../lib/api";
+  import {
+    formatCount,
+    formatDate,
+    formatDateTime,
+    formatDayTime,
+    formatRecent,
+    formatTime,
+    formatTokens,
+    monthName,
+    nextMonthStart,
+  } from "../lib/format";
+  import {
+    createdBy,
+    currentGeneration,
+    describe,
+    distinct,
+    issuedAt,
+    resultLabel,
+    resultTone,
+    statusLabel,
+    statusTone,
+  } from "../lib/keys";
+  import { withQuery } from "../lib/links";
+  import { formatEuro } from "../lib/money";
+  import { Resource } from "../lib/resource.svelte";
+  import { router } from "../lib/router.svelte";
+  import type { Gateway, KeyDetail, KeyList } from "../lib/types";
+
+  let { name }: { name: string } = $props();
+
+  const now = new Date();
+  const month = monthName(now);
+  const detail = new Resource<{ detail: KeyDetail; etag: string }>();
+  const list = new Resource<KeyList>();
+  const gateway = new Resource<Gateway>();
+  detail.load(() => api.key(name));
+  list.load(() => api.keys());
+  gateway.load(() => api.gateway());
+
+  let dialog: "edit" | "rotate" | "revoke" | null = $state(null);
+  let conflict = $state(false);
+
+  const data = $derived(detail.data?.detail ?? null);
+  const key = $derived(data?.key ?? null);
+  const usage = $derived(data?.usage ?? null);
+  const revisions = $derived([...(data?.revisions ?? [])].sort((a, b) => b.revision - a.revision));
+  const created = $derived(createdBy(revisions));
+  const issued = $derived(issuedAt(revisions));
+  const current = $derived(key ? currentGeneration(key) : undefined);
+  const namespace = $derived(list.data?.namespace ?? "");
+  const baseUrl = $derived(gateway.data?.base_url || "https://<your gateway>/v1");
+  const costCenters = $derived(distinct((list.data?.keys ?? []).map((k) => k.cost_center)));
+  const tokens = $derived(
+    usage ? usage.tokens_in + usage.tokens_out + usage.cache_read + usage.cache_write : 0,
+  );
+  const tokenParts = $derived(
+    usage
+      ? [
+          ["input", usage.tokens_in],
+          ["output", usage.tokens_out],
+          ["cache read", usage.cache_read],
+          ["cache write", usage.cache_write],
+        ]
+          .filter(([, n]) => (n as number) > 0)
+          .map(([label, n]) => `${label} ${formatTokens(n as number)}`)
+          .join(" · ")
+      : "",
+  );
+
+  function reload() {
+    detail.load(() => api.key(name));
+  }
+
+  function reloadAfterConflict() {
+    conflict = false;
+    reload();
+  }
+</script>
+
+<nav class="small crumbs" aria-label="Breadcrumb"><a href="/">Virtual keys</a> / {name}</nav>
+
+<Status
+  loading={detail.loading}
+  error={detail.status === 404 ? "" : detail.error}
+  hasData={detail.data !== null}
+  what="The key"
+/>
+
+{#if detail.status === 404}
+  <h1>{name}</h1>
+  <div class="card" role="alert">
+    <strong>There is no key named {name}.</strong>
+    <span>It may have been revoked. <a href={withQuery("/audit", { key: name })}>Its revisions are in the audit log.</a></span>
+  </div>
+{:else if key && usage}
+  <div class="titlerow">
+    <div>
+      <h1>{key.name}</h1>
+      <div class="sub">
+        <Tone tone={statusTone(key.status)} label={statusLabel(key.status)} />
+        · {key.cost_center || "no cost centre"}
+        {#if created}· created by {created.actor} on {formatDate(created.time)}{/if}
+        {#if !key.managed}· not from portal{/if}
+      </div>
+    </div>
+    {#if key.managed && list.data}
+      <div class="row">
+        <button type="button" class="btn" onclick={() => (dialog = "edit")}>Edit</button>
+        <button type="button" class="btn" onclick={() => (dialog = "rotate")}>Rotate</button>
+        <button type="button" class="btn bad" onclick={() => (dialog = "revoke")}>Revoke</button>
+      </div>
+    {/if}
+  </div>
+
+  {#if conflict}
+    <div class="card notice" role="alert">
+      <strong>This key was changed by someone else since you opened it.</strong>
+      <span>Your change was not saved. Reload the key, check the new values and make your change again.</span>
+      <div><button type="button" class="btn" onclick={reloadAfterConflict}>Reload</button></div>
+    </div>
+  {/if}
+
+  <div class="grid3">
+    <section class="card" aria-label="Spend in {month}">
+      <span class="label">Spend in {month}</span>
+      <span class="big">{formatEuro(usage.spend)}</span>
+      {#if key.monthly_budget}
+        <Bar percent={key.used_percent} />
+        <span class="small">
+          of {formatEuro(key.monthly_budget)} · resets {formatDayTime(nextMonthStart(now).toISOString())} UTC
+        </span>
+      {:else}
+        <span class="small">no budget</span>
+      {/if}
+    </section>
+    <section class="card" aria-label="Calls in {month}">
+      <span class="label">Calls in {month}</span>
+      <span class="big">{formatCount(usage.calls)}</span>
+      <span class="small">
+        last call {formatRecent(key.last_call, now)}{#if usage.last_client}&nbsp;· {usage.last_client}{/if}
+      </span>
+    </section>
+    <section class="card" aria-label="Tokens in {month}">
+      <span class="label">Tokens in {month}</span>
+      <span class="big">{formatTokens(tokens)}</span>
+      <span class="small">{tokenParts || "no tokens yet"}</span>
+    </section>
+  </div>
+
+  <div class="grid2">
+    <section class="card" aria-labelledby="details">
+      <h2 id="details">Details</h2>
+      <dl>
+        <dt>Purpose</dt>
+        <dd>{key.purpose || "–"}</dd>
+        <dt>Models</dt>
+        <dd>
+          <span class="chips">{#each key.models as m (m)}<span class="chip model">{m}</span>{/each}</span>
+        </dd>
+        <dt>Monthly budget</dt>
+        <dd>{formatEuro(key.monthly_budget)}</dd>
+        {#if key.requests_per_minute || key.tokens_per_minute}
+          <dt>Limits</dt>
+          <dd>
+            {[
+              key.requests_per_minute ? `${formatCount(key.requests_per_minute)} requests per minute` : "",
+              key.tokens_per_minute ? `${formatCount(key.tokens_per_minute)} tokens per minute` : "",
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </dd>
+        {/if}
+        <dt>Issued / expires</dt>
+        <dd>{issued ? formatDate(issued) : "–"} / {key.expires ? formatDate(key.expires) : "–"}</dd>
+        {#if current}
+          <dt>Current key</dt>
+          <dd>generation {current.generation}{#if issued}&nbsp;since {formatDate(issued)}{/if}</dd>
+          <dt>Secret</dt>
+          <dd class="mono">{namespace ? `${namespace}/` : ""}{current.secret}</dd>
+        {/if}
+        {#if gateway.data}
+          <dt>At the gateway</dt>
+          <dd>
+            {#if gateway.data.accepted && key.status !== "expired"}
+              <Tone tone="ok" label="Loaded" />
+            {:else if gateway.data.accepted}
+              <Tone tone="off" label="Refused after expiry" />
+            {:else}
+              <Tone tone="bad" label="Policy not accepted" />
+            {/if}
+            <span class="small">checked {formatTime(gateway.data.checked_at)}</span>
+          </dd>
+        {/if}
+      </dl>
+    </section>
+    <section class="card" aria-labelledby="by-model">
+      <h2 id="by-model">Spend by model</h2>
+      {#if usage.by_model.length}
+        <div class="scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Model</th>
+                <th>Real model</th>
+                <th class="num">Calls</th>
+                <th class="num">Tokens</th>
+                <th class="num">Cost</th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each usage.by_model as m (m.model + (m.real_model ?? ""))}
+                <tr>
+                  <td class="mono">{m.model}</td>
+                  <td class="mono">{m.real_model || "–"}</td>
+                  <td class="num">{formatCount(m.calls)}</td>
+                  <td class="num">{formatTokens(m.tokens)}</td>
+                  <td class="num">{formatEuro(m.cost)}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+      {:else}
+        <p class="muted none">No calls in {month} yet.</p>
+      {/if}
+    </section>
+  </div>
+
+  <section class="card" aria-labelledby="revisions">
+    <h2 id="revisions">Revisions</h2>
+    {#if revisions.length}
+      <ol class="tl">
+        {#each revisions as rev (rev.revision)}
+          {@const d = describe(rev)}
+          <li class="ev">
+            <span class="rev">v{rev.revision}</span>
+            <div>
+              <b>{d.title}</b>
+              {#if d.detail.length}<Segments parts={d.detail} />{/if}
+              · {rev.actor} · {formatDateTime(rev.time)}
+              {#if rev.result !== "done"}
+                · <Tone tone={resultTone(rev.result)} label={resultLabel(rev.result)} />
+                {#if rev.message}<span class="small">{rev.message}</span>{/if}
+              {/if}
+              {#if rev.reason}<div class="small">“{rev.reason}”</div>{/if}
+            </div>
+          </li>
+        {/each}
+      </ol>
+    {:else}
+      <p class="muted none">
+        {key.managed ? "No revisions." : "This key was not created in the portal and has no revisions."}
+      </p>
+    {/if}
+  </section>
+
+  {#if list.data && dialog === "edit" && detail.data}
+    <EditDialog
+      keyData={key}
+      etag={detail.data.etag}
+      limits={list.data.limits}
+      listener={gateway.data?.listener ?? "?"}
+      {costCenters}
+      onclose={() => (dialog = null)}
+      onsaved={reload}
+      onconflict={() => (conflict = true)}
+    />
+  {:else if list.data && dialog === "rotate"}
+    <RotateDialog
+      name={key.name}
+      limits={list.data.limits}
+      {baseUrl}
+      onclose={() => (dialog = null)}
+      onrotated={reload}
+    />
+  {:else if dialog === "revoke"}
+    <RevokeDialog name={key.name} onclose={() => (dialog = null)} onrevoked={() => router.go("/")} />
+  {/if}
+{/if}
+
+<style>
+  .crumbs {
+    margin-bottom: -8px;
+  }
+
+  .sub {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 6px;
+  }
+
+  dl {
+    display: grid;
+    grid-template-columns: 170px 1fr;
+    gap: 10px 16px;
+    margin: 0;
+  }
+
+  dt {
+    color: var(--muted);
+    font-size: 14px;
+  }
+
+  dd {
+    margin: 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .none {
+    margin: 0;
+  }
+
+  .tl {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .ev {
+    display: grid;
+    grid-template-columns: 56px 1fr;
+    gap: 12px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--line-soft);
+  }
+
+  .ev:last-child {
+    border-bottom: 0;
+  }
+
+  .rev {
+    font-family: var(--mono);
+    font-size: 13px;
+    color: var(--muted);
+    padding-top: 2px;
+  }
+
+  @media (max-width: 560px) {
+    dl {
+      grid-template-columns: 1fr;
+      gap: 2px;
+    }
+
+    dd {
+      margin-bottom: 8px;
+    }
+  }
+</style>

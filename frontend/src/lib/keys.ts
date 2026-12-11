@@ -294,8 +294,6 @@ export function describe(rev: Revision): Described {
         title: before.generation ? "Old key removed" : "Removed",
         detail: before.generation ? [`generation ${before.generation}`] : [],
       };
-    case "expired":
-      return { title: "Expired", detail: after.expires ? [`on ${formatDayMonth(after.expires)}`] : [] };
     default:
       return { title: actionLabel(rev.action), detail: [] };
   }
