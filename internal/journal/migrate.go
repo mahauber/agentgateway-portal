@@ -43,7 +43,7 @@ func Migrations() fs.FS {
 
 // Migrate applies the journal's migrations and then those in more that the database lacks, in
 // order and each in its own transaction, and records each in the table schema_migration under the
-// app journal, as the sovereign-agentic-platform's journal does. The numbers of all migrations
+// app journal, as the journal of the platform it came from does. The numbers of all migrations
 // together must run from 001 without gaps. Every binary that migrates one database must pass the
 // same more. A session advisory lock makes replicas that start at once wait for each other, so
 // every migration runs exactly once.

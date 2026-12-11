@@ -22,7 +22,7 @@ FOCUS 1.4. One Go binary with an embedded Svelte 5 frontend.
 | `internal/gateway/` | reads the AgentgatewayPolicy status and the AgentgatewayModels on the configured listener (unstructured, no generated types); `testdata/crds/` holds the agentgateway 1.8.0 CRDs for envtest |
 | `internal/keysapi/` | `net/http` handlers of `/api/v1/keys…`, `/audit`, `/audit.csv`, `/models` and `/gateway`; `Register(mux, Deps)` |
 | `internal/kubetest/` | starts envtest for the tests of the packages above |
-| `internal/journal/` | the journal, ported from `sovereign-agentic-platform` (`apps/portal/internal/journal`): OTLP/HTTP intake `Ingest` for `/v1/logs`, the mapping of access log attributes (`DefaultMapping`), `Store` with the write statement, partitions, retention, migrations in `migrations/` and `usage.Source` (`Totals`, `Detail`), and the counters `Metrics` |
+| `internal/journal/` | the journal, ported from the platform this portal was extracted from: OTLP/HTTP intake `Ingest` for `/v1/logs`, the mapping of access log attributes (`DefaultMapping`), `Store` with the write statement, partitions, retention, migrations in `migrations/` and `usage.Source` (`Totals`, `Detail`), and the counters `Metrics` |
 | `internal/focus/` | FOCUS 1.4: the view `focus_v1_4` over `journal_daily` (migration 004 in `migrations/`), and the `Exporter` that streams a range of it as CSV or Parquet; `testdata/` holds the golden view rows and CSV |
 | `internal/costsapi/` | the admin-only routes `GET /api/v1/focus` and `GET /api/v1/costs/summary`; `New(journal, exporter, metrics, log).Register(mux)` |
 | `hack/` | scripts behind mise tasks: `test-db.sh` runs a command against a throwaway Postgres container, `test-focus.sh` writes a sample FOCUS export and `focus-validate.ts` validates it |
@@ -35,10 +35,9 @@ FOCUS 1.4. One Go binary with an embedded Svelte 5 frontend.
 - No comments that explain what code does, why a value was chosen, or background. Doc comments
   on exported identifiers are fine. No comments in `mise.toml`.
 - Build what was asked: no features, options or error handling for cases nobody asked for.
-- Go: follow the `golang-*` skills of the owner's `homelab-notes-app` repository
-  (`.claude/skills/golang-*`); read the matching `SKILL.md` (project-layout, error-handling,
-  testing, security, database, concurrency, context, observability, lint, naming) before writing
-  code. Dependencies are wired by hand in `main.go`; no DI library.
+- Go: before writing code, read the Go skills your harness offers (project layout, error
+  handling, testing, security, safety, database, concurrency, context, observability,
+  documentation, modernize, lint, naming). Dependencies are wired by hand in `main.go`; no DI library.
 - Create a package under `internal/` only with real code in it; no placeholder files.
 - Scripts live in `hack/`: Bash for small things, TypeScript run with Bun as soon as JSON is
   parsed. No Python.
@@ -47,7 +46,7 @@ FOCUS 1.4. One Go binary with an embedded Svelte 5 frontend.
 - A key value is never logged and never stored; only its SHA-256 hash goes into the Secret.
 - Money is a decimal string in JSON and `numeric` in SQL, never a float.
 - The journal's migrations 001 and 002 stay compatible with the platform's database
-  (`sovereign-agentic-platform`, `apps/portal/internal/journal`).
+  (the platform this portal was extracted from, whose journal created them).
 - Hand-picked versions (images, actions, npm packages): pin the newest stable release exactly;
   images by tag and digest, actions by commit SHA with the version as a comment.
 - Commits follow Conventional Commits; stage by path.

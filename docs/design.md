@@ -136,7 +136,7 @@ field each); it either owns the policy for a listener or documents the snippets.
 
 ## Journal and FOCUS
 
-- Port `apps/portal/internal/journal` from the `sovereign-agentic-platform` repository (Go,
+- Port the journal of the platform this portal was extracted from (Go,
   tested). Its migrations 001 and 002 must stay compatible, so that the platform's existing
   database carries over. Migration 003 adds cache read and cache write token columns
   (agentgateway 1.8 prices them).
@@ -188,7 +188,7 @@ gateway status line), empty state with gateway check, new key dialog (with optio
 minute and tokens per window fields), one-time key display, key detail (spend, calls, tokens,
 details, spend by model, revisions), rotate dialog, revoke dialog (type the name to confirm),
 audit log, cost data (FOCUS export, summary, preview, curl example), phone list. Look and tokens
-from the platform's portal (`apps/portal/frontend/src/app.css` in `sovereign-agentic-platform`):
+from the platform's portal (its `app.css`):
 Inter and Space Grotesk, blue, plus a dark mode.
 
 ## Quality bar
