@@ -19,6 +19,7 @@ FOCUS 1.4. One Go binary with an embedded Svelte 5 frontend.
 | `cmd/agentgateway-portal/` | `main.go`: reads the config, wires the packages and serves; `dist/` holds the built frontend, embedded with `//go:embed all:dist` |
 | `internal/` | the packages of the binary, one per component of the design; `identity` (the signed-in actor), `money` (euro as units of €0.00001) and `usage` (what the journal reports per caller) are shared by the others |
 | `internal/journal/` | the journal, ported from `sovereign-agentic-platform` (`apps/portal/internal/journal`): OTLP/HTTP intake `Ingest` for `/v1/logs`, the mapping of access log attributes (`DefaultMapping`), `Store` with the write statement, partitions, retention, migrations in `migrations/` and `usage.Source` (`Totals`, `Detail`), and the counters `Metrics` |
+| `internal/focus/` | FOCUS 1.4: the view `focus_v1_4` over `journal_daily` (migration 004 in `migrations/`), and the `Exporter` that streams a range of it as CSV or Parquet; `testdata/` holds the golden view rows and CSV |
 | `hack/` | scripts behind mise tasks; `test-db.sh` runs a command against a throwaway Postgres container |
 | `frontend/` | Svelte 5 + Vite + TypeScript; `npm run build` writes into `cmd/agentgateway-portal/dist` |
 | `docs/` | `design.md` and the ADRs in `decisions/` |
@@ -88,3 +89,18 @@ A Postgres test without `TEST_DATABASE_URL` skips.
   both: the log takes `input_tokens` of `LLMContext`, which `from_llm_info` in `cel/types.rs`
   sets from `normalized_input_tokens` (read at tag v1.8.0, not tried). The access log carries only
   the total cost (`agw.ai.usage.cost.total`); the cost per direction is in traces only.
+- Migration 004 (`focus_v1_4`) lives in `internal/focus/migrations` but continues the journal's
+  numbering under the app `journal` in `schema_migration`. Migrate with
+  `journal.Migrate(ctx, pool, focus.Migrations())`; a binary that migrates without it refuses to
+  start on a database at version 4 ("newer than the migrations of this binary").
+- The view reads currency, billing account and provider name from the settings
+  `agentgateway_portal.billing_currency`, `.billing_account_id`, `.billing_account_name` and
+  `.provider_name` (defaults EUR and `agentgateway`); the exporter sets them per transaction with
+  `set_config(…, true)`. A plain `SELECT` on the view in another session shows the defaults.
+- The access log has only the total cost of a call, so the view puts a day's cost on the row of the
+  uncached input tokens and 0 on the output, cache read and cache write rows; `ChargeDescription`
+  says so. Sums of `BilledCost` equal the journal's; the cost per direction does not exist.
+  Uncached input is `input_tokens - cache_read_tokens - cache_write_tokens`, floored at 0.
+- Never derive a period from a `date` with `date_trunc` without casting to `timestamp` first: on a
+  `date` it returns `timestamptz` in the session's time zone. `TestView_settings` runs the view
+  under a session time zone of +14:00.
