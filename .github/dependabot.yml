@@ -29,6 +29,9 @@ updates:
       day: "sunday"
     cooldown:
       default-days: 7
+    ignore:
+      - dependency-name: "typescript"
+        versions: ["7.x"]
     groups:
       npm:
         patterns:
