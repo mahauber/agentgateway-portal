@@ -80,3 +80,7 @@ run = "hack/test-db.sh go test -tags integration -count=1 -race ./..."
 [tasks."test:focus"]
 description = "Write a sample FOCUS export (CSV and Parquet) from fixture rows through a throwaway Postgres container and validate it with the FinOps Foundation's focus-validator 2.3.0 against FOCUS 1.4 through uvx; fails on any failed rule beyond the known failures of that validator version; needs Docker and network access"
 run = "hack/test-focus.sh"
+
+[tasks."test:offline"]
+description = "Download the Go modules and the Linux envtest binaries, then run go test -race ./... in a throwaway golang container without network (--network none); a test that reaches the network fails; needs Docker"
+run = "hack/test-offline.sh"
