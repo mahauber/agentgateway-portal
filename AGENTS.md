@@ -298,7 +298,8 @@ package cannot be made private again.
 - `TokenDirection`, `TokenCacheAction` and `ModelId` in `SkuPriceDetails` are FOCUS-defined only
   from FOCUS 1.5; FOCUS 1.4 asks for an `x_` prefix on keys it does not define, so `focus_v1_4`
   writes `x_ModelId`, `x_TokenDirection` and `x_TokenCacheAction` (the owner's decision of
-  2026-12-11; the design names them without the prefix). The validator does not check the keys.
+  2026-12-11). Migration 006 replaced the view of 004, which wrote them without the prefix. The
+  validator does not check the keys.
 - The tags are provider-defined, and FOCUS asks for a prefix on those: `Tags` holds
   `agentgateway/caller`, `agentgateway/caller_kind`, `agentgateway/client` and
   `agentgateway/cost_center`. The exporter's filters and order read these keys; so must anything
