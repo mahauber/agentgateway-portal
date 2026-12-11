@@ -12,7 +12,9 @@ image:
   tag: ""
   # tag: "0.1.0"
   # -- Image digest (`sha256:` and 64 hex digits), appended to the tag to run exactly that image;
-  # empty pulls by tag alone.
+  # empty pulls by tag alone. A released chart sets it to the digest of the image signed in the
+  # same release; to run another tag, set it to that image's digest or to empty.
+  # @default -- the digest of the release's image; empty in the repository
   digest: ""
   # digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
   # -- Image pull policy: `Always`, `IfNotPresent` or `Never`.
