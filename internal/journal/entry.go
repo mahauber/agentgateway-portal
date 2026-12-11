@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -37,8 +38,12 @@ const (
 	ReasonOutOfRange Reason = "out_of_range"
 )
 
+var reasons = [...]Reason{ReasonUnpriced, ReasonNoCaller, ReasonInvalid, ReasonOutOfRange}
+
 // Reasons lists every Reason.
-var Reasons = []Reason{ReasonUnpriced, ReasonNoCaller, ReasonInvalid, ReasonOutOfRange}
+func Reasons() []Reason {
+	return slices.Clone(reasons[:])
+}
 
 // Entry is one priced model call as the journal records it. It never holds prompt or answer content.
 type Entry struct {

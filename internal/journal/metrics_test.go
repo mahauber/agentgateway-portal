@@ -1,7 +1,6 @@
 package journal
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -15,10 +14,10 @@ func TestMetricsServeHTTP(t *testing.T) {
 	m.accepted.Add(3)
 	m.duplicate.Add(1)
 	m.failed.Add(2)
-	m.ignored[ReasonUnpriced].Add(5)
+	m.ignoredOf(ReasonUnpriced).Add(5)
 
 	w := httptest.NewRecorder()
-	m.ServeHTTP(w, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/metrics", nil))
+	m.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/metrics", nil))
 
 	if ct := w.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/plain; version=0.0.4") {
 		t.Errorf("content type = %q, want the Prometheus text format", ct)

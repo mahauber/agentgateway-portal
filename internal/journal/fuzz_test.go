@@ -74,7 +74,7 @@ func FuzzMappingDecide(f *testing.F) {
 
 		d := DefaultMapping().Decide(rec, &resourcepb.Resource{}, testWindow)
 		if d.Reason != "" {
-			if !slices.Contains(Reasons, d.Reason) || d.Entry != (Entry{}) {
+			if !slices.Contains(Reasons(), d.Reason) || d.Entry != (Entry{}) {
 				t.Fatalf("decision %+v carries an entry or an unknown reason", d)
 			}
 

@@ -39,6 +39,12 @@ type Ingest struct {
 	Now     func() time.Time
 }
 
+// NewIngest returns an Ingest that maps records with mapping, writes them to w, counts them in
+// metrics and logs to log. All arguments must be non-nil.
+func NewIngest(w Writer, mapping Mapping, metrics *Metrics, log *slog.Logger) *Ingest {
+	return &Ingest{Writer: w, Mapping: mapping, Metrics: metrics, Log: log, Now: time.Now}
+}
+
 // ServeHTTP answers 200 when every priced model call of the request is recorded, 400 for a
 // request that cannot be read and 503, which the collector retries, when the write failed.
 func (h *Ingest) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -84,7 +90,7 @@ func (h *Ingest) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.Metrics.duplicate.Add(uint64(len(entries) - inserted))
 
 	for reason, n := range ignored {
-		h.Metrics.ignored[reason].Add(n)
+		h.Metrics.ignoredOf(reason).Add(n)
 	}
 
 	if ignored[ReasonInvalid] > 0 || ignored[ReasonOutOfRange] > 0 {

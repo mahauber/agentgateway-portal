@@ -3,26 +3,36 @@ package journal
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync/atomic"
 )
 
-// Metrics counts the log records the journal received, by outcome.
+// Metrics counts the log records the journal received, by outcome. The zero value is ready to use.
 type Metrics struct {
 	accepted  atomic.Uint64
 	duplicate atomic.Uint64
 	failed    atomic.Uint64
-	ignored   map[Reason]*atomic.Uint64
+	ignored   [len(reasons)]atomic.Uint64
 }
 
 // NewMetrics returns counters that all start at zero.
 func NewMetrics() *Metrics {
-	m := &Metrics{ignored: make(map[Reason]*atomic.Uint64, len(Reasons))}
-	for _, r := range Reasons {
-		m.ignored[r] = &atomic.Uint64{}
+	return &Metrics{}
+}
+
+// Ignored returns how many records this process ignored for reason since it started.
+func (m *Metrics) Ignored(reason Reason) uint64 {
+	return m.ignoredOf(reason).Load()
+}
+
+func (m *Metrics) ignoredOf(reason Reason) *atomic.Uint64 {
+	i := slices.Index(reasons[:], reason)
+	if i < 0 {
+		i = slices.Index(reasons[:], ReasonInvalid)
 	}
 
-	return m
+	return &m.ignored[i]
 }
 
 // ServeHTTP writes the counters in the Prometheus text format.
@@ -35,8 +45,8 @@ func (m *Metrics) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
 	fmt.Fprintf(&b, "journal_records_duplicate_total %d\n", m.duplicate.Load())
 	counter(&b, "journal_records_ignored_total", "Log records that are not journal entries, by reason.")
 
-	for _, r := range Reasons {
-		fmt.Fprintf(&b, "journal_records_ignored_total{reason=%q} %d\n", r, m.ignored[r].Load())
+	for _, r := range reasons {
+		fmt.Fprintf(&b, "journal_records_ignored_total{reason=%q} %d\n", r, m.Ignored(r))
 	}
 
 	counter(&b, "journal_records_failed_total", "Priced model calls in export requests that could not be written; the sender retries them.")

@@ -203,9 +203,9 @@ func TestIngestServeHTTP_writeFails(t *testing.T) {
 		t.Errorf("status = %d %q, want UNAVAILABLE without the database error", code, msg)
 	}
 
-	if h.Metrics.failed.Load() != 1 || h.Metrics.ignored[ReasonUnpriced].Load() != 0 {
+	if h.Metrics.failed.Load() != 1 || h.Metrics.ignoredOf(ReasonUnpriced).Load() != 0 {
 		t.Errorf("failed = %d and unpriced = %d, want 1 and 0 until the retry succeeds",
-			h.Metrics.failed.Load(), h.Metrics.ignored[ReasonUnpriced].Load())
+			h.Metrics.failed.Load(), h.Metrics.ignoredOf(ReasonUnpriced).Load())
 	}
 }
 
@@ -226,8 +226,8 @@ func TestIngestServeHTTP_countsIgnored(t *testing.T) {
 		t.Fatalf("status = %d, want 200", w.Code)
 	}
 
-	for _, r := range Reasons {
-		if got := h.Metrics.ignored[r].Load(); got != 1 {
+	for _, r := range Reasons() {
+		if got := h.Metrics.ignoredOf(r).Load(); got != 1 {
 			t.Errorf("ignored %s = %d, want 1", r, got)
 		}
 	}

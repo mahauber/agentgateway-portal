@@ -69,7 +69,7 @@ func freshDatabase(t *testing.T) string {
 func openJournal(t *testing.T, retention Retention, now time.Time) (*Store, *pgxpool.Pool) {
 	t.Helper()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	pool, err := Open(ctx, freshDatabase(t))
 	if err != nil {
@@ -101,7 +101,7 @@ func scalar[T any](t *testing.T, pool *pgxpool.Pool, sql string, args ...any) T 
 	t.Helper()
 
 	var v T
-	if err := pool.QueryRow(context.Background(), sql, args...).Scan(&v); err != nil {
+	if err := pool.QueryRow(t.Context(), sql, args...).Scan(&v); err != nil {
 		t.Fatalf("%s: %v", sql, err)
 	}
 
@@ -131,7 +131,7 @@ func sumsMatchEvents(t *testing.T, pool *pgxpool.Pool) {
 func TestMigrate_concurrent(t *testing.T) {
 	t.Parallel()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	pool, err := Open(ctx, freshDatabase(t))
 	if err != nil {
@@ -162,7 +162,7 @@ func TestMigrate_concurrent(t *testing.T) {
 func TestMigrate_clientKeepsExistingRows(t *testing.T) {
 	t.Parallel()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	pool, err := Open(ctx, freshDatabase(t))
 	if err != nil {
@@ -221,7 +221,7 @@ func TestJournalMaintain_partitions(t *testing.T) {
 
 	expected := []string{"journal_event_2026_10", "journal_event_2026_11", "journal_event_2026_12", "journal_event_2027_01"}
 
-	rows, err := pool.Query(context.Background(), `SELECT c.relname FROM pg_inherits i
+	rows, err := pool.Query(t.Context(), `SELECT c.relname FROM pg_inherits i
 		JOIN pg_class c ON c.oid = i.inhrelid WHERE i.inhparent = 'journal_event'::regclass ORDER BY 1`)
 	if err != nil {
 		t.Fatal(err)
@@ -243,7 +243,7 @@ func TestJournalMaintain_partitions(t *testing.T) {
 		wg.Go(func() {
 			var done Maintenance
 
-			done, errs[i] = j.Maintain(context.Background(), testNow)
+			done, errs[i] = j.Maintain(t.Context(), testNow)
 			if len(done.Created) > 0 {
 				errs[i] = fmt.Errorf("a second run created %q", done.Created)
 			}
@@ -258,7 +258,7 @@ func TestJournalMaintain_partitions(t *testing.T) {
 		}
 	}
 
-	nextMonth, err := j.Maintain(context.Background(), testNow.AddDate(0, 1, 0))
+	nextMonth, err := j.Maintain(t.Context(), testNow.AddDate(0, 1, 0))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -272,7 +272,7 @@ func TestJournalWrite_duplicates(t *testing.T) {
 	t.Parallel()
 
 	j, pool := openJournal(t, Retention{EventMonths: 13, DailyMonths: 13}, testNow)
-	ctx := context.Background()
+	ctx := t.Context()
 	at := testNow.Add(-time.Minute)
 	batch := []Entry{
 		entryAt(at, "a", "it-helpdesk", "spark-base", "0.001"),
@@ -425,7 +425,7 @@ func TestJournalMaintain_retention(t *testing.T) {
 
 	june := time.Date(2026, time.June, 15, 12, 0, 0, 0, time.UTC)
 	j, pool := openJournal(t, Retention{EventMonths: 2, DailyMonths: 1}, june)
-	ctx := context.Background()
+	ctx := t.Context()
 
 	batch := []Entry{
 		entryAt(time.Date(2026, time.May, 20, 0, 0, 0, 0, time.UTC), "may", "hr", "spark-base", "1"),
@@ -479,7 +479,7 @@ func TestIngest_endToEnd(t *testing.T) {
 		}
 	}
 
-	if a, d, i := h.Metrics.accepted.Load(), h.Metrics.duplicate.Load(), h.Metrics.ignored[ReasonUnpriced].Load(); a != 1 || d != 1 || i != 2 {
+	if a, d, i := h.Metrics.accepted.Load(), h.Metrics.duplicate.Load(), h.Metrics.ignoredOf(ReasonUnpriced).Load(); a != 1 || d != 1 || i != 2 {
 		t.Errorf("accepted %d, duplicate %d, unpriced %d; want 1, 1, 2", a, d, i)
 	}
 
@@ -487,7 +487,7 @@ func TestIngest_endToEnd(t *testing.T) {
 		t.Errorf("daily cost = %s, want 0.0020460", cost)
 	}
 
-	if err := j.Ping(context.Background()); err != nil {
+	if err := j.Ping(t.Context()); err != nil {
 		t.Errorf("ping: %v", err)
 	}
 }
@@ -507,7 +507,7 @@ func TestIngest_databaseDown(t *testing.T) {
 		t.Errorf("status = %d, want 503 so that the collector retries", w.Code)
 	}
 
-	if err := j.Ping(context.Background()); err == nil {
+	if err := j.Ping(t.Context()); err == nil {
 		t.Error("ping succeeded on a closed pool")
 	}
 }
@@ -520,13 +520,13 @@ func migrateOnly(t *testing.T, pool *pgxpool.Pool, files fs.FS) {
 		t.Fatal(err)
 	}
 
-	conn, err := pool.Acquire(context.Background())
+	conn, err := pool.Acquire(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer conn.Release()
 
-	if err := apply(context.Background(), conn.Conn(), list); err != nil {
+	if err := apply(t.Context(), conn.Conn(), list); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -557,14 +557,14 @@ func TestJournalWrite_footprint(t *testing.T) {
 			entries[i] = e
 		}
 
-		if _, err := j.Write(context.Background(), entries); err != nil {
+		if _, err := j.Write(t.Context(), entries); err != nil {
 			t.Fatal(err)
 		}
 	}
 
 	elapsed := time.Since(start)
 
-	if _, err := pool.Exec(context.Background(), "VACUUM ANALYZE journal_event, journal_daily"); err != nil {
+	if _, err := pool.Exec(t.Context(), "VACUUM ANALYZE journal_event, journal_daily"); err != nil {
 		t.Fatal(err)
 	}
 
