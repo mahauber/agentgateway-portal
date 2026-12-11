@@ -1,0 +1,107 @@
+//go:build integration
+
+package journal
+
+import (
+	"testing"
+	"time"
+
+	"github.com/mahauber/agentgateway-portal/internal/money"
+	"github.com/mahauber/agentgateway-portal/internal/usage"
+)
+
+func usageEntries() []Entry {
+	day := func(d, h int) time.Time { return time.Date(2026, time.November, d, h, 0, 0, 0, time.UTC) }
+	key := func(at time.Time, id, model, realModel, cost, client string, in, out, read, write int64) Entry {
+		return Entry{
+			OccurredAt: at, RequestID: id, CallerKind: usage.VirtualKey, CallerID: "team-a", CostCenter: "CC-1",
+			Model: model, RealModel: realModel, InputTokens: in, OutputTokens: out, CacheRead: read, CacheWrite: write,
+			CostEUR: cost, HTTPStatus: 200, Client: client,
+		}
+	}
+
+	person := key(day(3, 9), "p1", "low", "spark-base", "0.5", "claude-cli", 10, 1, 0, 0)
+	person.CallerKind, person.CallerID = usage.Person, "team-a"
+
+	return []Entry{
+		key(day(2, 8), "k1", "low", "spark-base", "0.000004", "openai", 1000, 100, 400, 0),
+		key(day(2, 9), "k2", "low", "spark-base", "0.000004", "openai", 2000, 200, 0, 300),
+		key(day(30, 23), "k3", "high", "big-model", "1.2", "claude-cli", 50, 5, 0, 0),
+		key(time.Date(2026, time.October, 31, 23, 59, 0, 0, time.UTC), "k0", "low", "spark-base", "9", "openai", 1, 1, 0, 0),
+		key(time.Date(2026, time.December, 1, 0, 0, 0, 0, time.UTC), "k4", "low", "spark-base", "9", "openai", 1, 1, 0, 0),
+		person,
+	}
+}
+
+func TestStoreTotals(t *testing.T) {
+	t.Parallel()
+
+	j, _ := openJournal(t, Retention{EventMonths: 13, DailyMonths: 13}, testNow)
+	if _, err := j.Write(t.Context(), usageEntries()); err != nil {
+		t.Fatal(err)
+	}
+
+	november := time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC)
+
+	totals, err := j.Totals(t.Context(), usage.VirtualKey, november)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	expected := usage.Total{Spend: 120_001, Calls: 3, LastCall: time.Date(2026, time.November, 30, 23, 0, 0, 0, time.UTC), Client: "claude-cli"}
+	if len(totals) != 1 || totals["team-a"] != expected {
+		t.Errorf("Totals() = %+v, want only team-a with %+v", totals, expected)
+	}
+
+	people, err := j.Totals(t.Context(), usage.Person, november.Add(36*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if people["team-a"].Spend != 50_000 || people["team-a"].Calls != 1 {
+		t.Errorf("people = %+v, want the person team-a apart from the key of that name", people)
+	}
+
+	none, err := j.Totals(t.Context(), usage.Agent, november)
+	if err != nil || len(none) != 0 {
+		t.Errorf("Totals(agent) = %+v, %v; want none", none, err)
+	}
+}
+
+func TestStoreDetail(t *testing.T) {
+	t.Parallel()
+
+	j, _ := openJournal(t, Retention{EventMonths: 13, DailyMonths: 13}, testNow)
+	if _, err := j.Write(t.Context(), usageEntries()); err != nil {
+		t.Fatal(err)
+	}
+
+	november := time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC)
+
+	d, err := j.Detail(t.Context(), usage.VirtualKey, "team-a", november)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if d.Spend != 120_001 || d.Calls != 3 || d.Client != "claude-cli" {
+		t.Errorf("total = %+v", d.Total)
+	}
+
+	if d.Tokens != (usage.Tokens{Input: 3050, Output: 305, CacheRead: 400, CacheWrite: 300}) {
+		t.Errorf("tokens = %+v", d.Tokens)
+	}
+
+	expected := []usage.ModelSpend{
+		{Model: "high", RealModel: "big-model", Calls: 1, Tokens: 55, Spend: money.Units(120_000)},
+		{Model: "low", RealModel: "spark-base", Calls: 2, Tokens: 3300, Spend: money.Units(1)},
+	}
+
+	if len(d.ByModel) != len(expected) || d.ByModel[0] != expected[0] || d.ByModel[1] != expected[1] {
+		t.Errorf("by model = %+v, want %+v", d.ByModel, expected)
+	}
+
+	empty, err := j.Detail(t.Context(), usage.VirtualKey, "unknown", november)
+	if err != nil || empty.Calls != 0 || len(empty.ByModel) != 0 {
+		t.Errorf("Detail(unknown) = %+v, %v; want a zero detail", empty, err)
+	}
+}
