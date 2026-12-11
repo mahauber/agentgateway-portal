@@ -256,19 +256,19 @@ func (a *Auth) complete(r *http.Request) (Session, time.Time, error) {
 		return Session{}, time.Time{}, fmt.Errorf("id token claims: %w", err)
 	}
 
-	actor := a.actorOf(idToken.Subject, claims)
+	actor := a.actorOf(idToken.Subject, idToken.Issuer, claims)
 
 	return Session{Subject: idToken.Subject, Name: actor.Name, Admin: actor.Admin, IDToken: raw},
 		a.sessionEnd(token, idToken.Expiry), nil
 }
 
-func (a *Auth) actorOf(subject string, claims map[string]any) identity.Actor {
+func (a *Auth) actorOf(subject, issuer string, claims map[string]any) identity.Actor {
 	name := text(claims, a.opts.NameClaim)
 	if name == "" {
 		name = subject
 	}
 
-	return identity.Actor{Name: name, Admin: holds(claims, a.opts.AdminClaim, a.opts.AdminValue)}
+	return identity.Actor{Name: name, Subject: subject, Issuer: issuer, Admin: holds(claims, a.opts.AdminClaim, a.opts.AdminValue)}
 }
 
 func codeOf(q url.Values, state string) (string, error) {
@@ -335,7 +335,7 @@ func (a *Auth) Middleware(next http.Handler) http.Handler {
 		}
 
 		if ok {
-			r = r.WithContext(identity.WithActor(r.Context(), identity.Actor{Name: sess.Name, Admin: sess.Admin}))
+			r = r.WithContext(identity.WithActor(r.Context(), identity.Actor{Name: sess.Name, Subject: sess.Subject, Issuer: a.opts.Issuer, Admin: sess.Admin}))
 		}
 
 		next.ServeHTTP(w, r)
@@ -377,7 +377,7 @@ func (a *Auth) verifyBearer(r *http.Request, raw string) (identity.Actor, error)
 		return identity.Actor{}, fmt.Errorf("claims: %w", err)
 	}
 
-	return a.actorOf(tok.Subject, claims), nil
+	return a.actorOf(tok.Subject, tok.Issuer, claims), nil
 }
 
 type errorBody struct {

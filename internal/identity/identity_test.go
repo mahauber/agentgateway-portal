@@ -12,7 +12,7 @@ func TestActorFrom(t *testing.T) {
 		t.Fatal("empty context has an actor")
 	}
 
-	want := Actor{Name: "admin1", Admin: true}
+	want := Actor{Name: "admin1", Subject: "0b6f3c1e-admin1", Issuer: "https://id.example", Admin: true}
 
 	got, ok := ActorFrom(WithActor(context.Background(), want))
 	if !ok || got != want {
