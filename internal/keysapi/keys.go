@@ -32,11 +32,11 @@ type keyJSON struct {
 	Purpose           string           `json:"purpose"`
 	CostCenter        string           `json:"cost_center"`
 	Models            []string         `json:"models"`
-	MonthlyBudget     money.Units      `json:"monthly_budget"`
+	MonthlyBudget     *money.Units     `json:"monthly_budget"`
 	RequestsPerMinute *int64           `json:"requests_per_minute,omitempty"`
 	TokensPerMinute   *int64           `json:"tokens_per_minute,omitempty"`
 	Issued            time.Time        `json:"issued,omitzero"`
-	Expires           time.Time        `json:"expires"`
+	Expires           *time.Time       `json:"expires"`
 	CreatedBy         string           `json:"created_by,omitempty"`
 	Generations       []generationJSON `json:"generations"`
 	SpendMonth        *money.Units     `json:"spend_month"`
@@ -110,14 +110,22 @@ func (h *handler) keyJSON(k keys.Key, total usage.Total, known bool) keyJSON {
 		Purpose:           k.Purpose,
 		CostCenter:        k.CostCenter,
 		Models:            append([]string{}, k.Models...),
-		MonthlyBudget:     k.MonthlyBudget,
 		RequestsPerMinute: optional(k.RequestsPerMinute),
 		TokensPerMinute:   optional(k.TokensPerMinute),
 		Issued:            k.Issued.UTC(),
-		Expires:           k.Expires.UTC(),
 		CreatedBy:         k.CreatedBy,
 		Generations:       []generationJSON{},
 		ResourceVersion:   k.ResourceVersion,
+	}
+
+	if k.MonthlyBudget > 0 {
+		budget := k.MonthlyBudget
+		out.MonthlyBudget = &budget
+	}
+
+	if !k.Expires.IsZero() {
+		expires := k.Expires.UTC()
+		out.Expires = &expires
 	}
 
 	for _, g := range k.Generations {

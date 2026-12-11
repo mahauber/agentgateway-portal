@@ -10,6 +10,9 @@ import (
 	"testing"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
+
+	"github.com/mahauber/agentgateway-portal/internal/keys"
 	"github.com/mahauber/agentgateway-portal/internal/money"
 	"github.com/mahauber/agentgateway-portal/internal/usage"
 )
@@ -118,6 +121,33 @@ func TestListKeys_noBudgetLimit(t *testing.T) {
 	if w := s.admin(t, http.MethodPost, "/api/v1/keys", body, nil); w.Code != http.StatusCreated {
 		t.Errorf("create above any limit = %d %s, want 201", w.Code, w.Body.String())
 	}
+}
+
+func TestListKeys_foreign(t *testing.T) {
+	t.Parallel()
+
+	s := newServer(t)
+
+	secret := &corev1.Secret{
+		Name: "manual", Namespace: s.ns, Labels: map[string]string{keys.DefaultSelectorKey: keys.DefaultSelectorValue},
+		Data: map[string][]byte{"manual-test": []byte(`{"keyHash":"sha256:00","metadata":{"models":["*"]}}`)},
+	}
+	if err := s.c.Create(t.Context(), secret); err != nil {
+		t.Fatal(err)
+	}
+
+	type list struct {
+		Keys []map[string]any `json:"keys"`
+	}
+
+	l := decodeBody[list](t, s.admin(t, http.MethodGet, "/api/v1/keys", "", nil))
+	if len(l.Keys) != 1 {
+		t.Fatalf("keys = %v", l.Keys)
+	}
+
+	k := l.Keys[0]
+	expect(t, "foreign key", []any{k["name"], k["status"], k["managed"], k["monthly_budget"], k["expires"], k["spend_month"]},
+		[]any{"manual-test", "foreign", false, nil, nil, nil})
 }
 
 func TestGetKey(t *testing.T) {
