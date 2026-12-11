@@ -1,0 +1,385 @@
+import type { CostSummary, Gateway, Key, KeyLimits, Me, Model, Revision, Usage } from "../../src/lib/types.ts";
+
+export const NOW = "2026-12-11T14:10:00Z";
+export const NAMESPACE = "ai-gateway-keys";
+export const NEW_KEY = ["vk-Qm9xR2tUeWhw", "M3ZOa0x1WjhjRjFh", "UzdtV2VYcUJ0YzQ"].join("");
+export const ROTATED_KEY = ["vk-TmV3S2V5QWZ0", "ZXJSb3RhdGlvbjFh", "UzdtV2VYcUJ0YzQ"].join("");
+
+export const ADMIN: Me = { name: "admin1", admin: true };
+export const EMPLOYEE: Me = { name: "employee1", admin: false };
+
+export const LIMITS: KeyLimits = {
+  max_monthly_budget: "50.00",
+  max_lifetime_days: 365,
+  remove_after_days: 30,
+  rotation_overlaps: [0, 1, 7, 14],
+};
+
+export const MODELS: Model[] = [{ name: "low" }, { name: "medium" }, { name: "high" }, { name: "bge-m3" }];
+
+export const GATEWAY: Gateway = {
+  policy: "portal-keys",
+  accepted: true,
+  message: "",
+  gateway: "ai-gateway/agentgateway",
+  listener: "direct",
+  selector: "agentgateway-portal.dev/key=true",
+  key_entries: 8,
+  budget_descriptor: "virtual_key",
+  checked_at: "2026-12-11T14:05:00Z",
+  base_url: "https://ai.example.com/v1",
+};
+
+function generation(name: string, n: number, expires: string) {
+  return { generation: n, expires, secret: `vk-${name}-${n}` };
+}
+
+export function keys(): Key[] {
+  return [
+    {
+      name: "opencode-team-alpha",
+      status: "active",
+      cost_center: "CC-1001",
+      models: ["low", "medium", "high"],
+      monthly_budget: "20.00",
+      expires: "2027-03-01T00:00:00Z",
+      generations: [generation("opencode-team-alpha", 2, "2027-03-01T00:00:00Z")],
+      spend_month: "18.20",
+      used_percent: 91,
+      last_call: "2026-12-11T14:02:00Z",
+      managed: true,
+      purpose: "opencode for the developers of team Alpha on the shared build machines.",
+    },
+    {
+      name: "jira-summaries",
+      status: "budget_used",
+      cost_center: "CC-3002",
+      models: ["low"],
+      monthly_budget: "3.00",
+      expires: "2027-06-30T00:00:00Z",
+      generations: [generation("jira-summaries", 1, "2027-06-30T00:00:00Z")],
+      spend_month: "3.00",
+      used_percent: 100,
+      last_call: "2026-12-10T17:45:00Z",
+      managed: true,
+      purpose: "Summaries of Jira tickets for the service desk.",
+    },
+    {
+      name: "ci-report-generator",
+      status: "active",
+      cost_center: "CC-2001",
+      models: ["low", "medium"],
+      monthly_budget: "5.00",
+      requests_per_minute: 60,
+      tokens_per_minute: 200000,
+      expires: "2027-06-30T00:00:00Z",
+      generations: [generation("ci-report-generator", 1, "2027-06-30T00:00:00Z")],
+      spend_month: "3.10",
+      used_percent: 62,
+      last_call: "2026-12-11T06:00:00Z",
+      managed: true,
+      purpose: "Nightly test reports in CI.",
+    },
+    {
+      name: "grafana-assistant",
+      status: "rotating",
+      cost_center: "CC-3002",
+      models: ["low"],
+      monthly_budget: "2.00",
+      expires: "2027-12-11T00:00:00Z",
+      generations: [
+        generation("grafana-assistant", 1, "2026-12-18T14:10:00Z"),
+        generation("grafana-assistant", 2, "2027-12-11T00:00:00Z"),
+      ],
+      spend_month: "0.16",
+      used_percent: 8,
+      last_call: "2026-12-11T13:58:00Z",
+      managed: true,
+      purpose: "Grafana's assistant for the operations team.",
+    },
+    {
+      name: "demo",
+      status: "active",
+      cost_center: "CC-1001",
+      models: ["low", "medium"],
+      monthly_budget: "1.00",
+      expires: "2027-11-11T00:00:00Z",
+      generations: [generation("demo", 1, "2027-11-11T00:00:00Z")],
+      spend_month: "0.12",
+      used_percent: 12,
+      last_call: "2026-12-09T16:05:00Z",
+      managed: true,
+      purpose: "Demos for customers.",
+    },
+    {
+      name: "manual-test",
+      status: "foreign",
+      cost_center: null,
+      models: ["*"],
+      monthly_budget: null,
+      expires: "2026-12-31T00:00:00Z",
+      generations: [generation("manual-test", 1, "2026-12-31T00:00:00Z")],
+      spend_month: "0",
+      used_percent: null,
+      last_call: null,
+      managed: false,
+      purpose: null,
+    },
+    {
+      name: "legacy-batch",
+      status: "expired",
+      cost_center: "CC-2001",
+      models: ["medium"],
+      monthly_budget: "10.00",
+      expires: "2026-12-01T00:00:00Z",
+      generations: [generation("legacy-batch", 1, "2026-12-01T00:00:00Z")],
+      spend_month: "0",
+      used_percent: 0,
+      last_call: "2026-11-28T02:00:00Z",
+      managed: true,
+      purpose: "The old nightly batch.",
+    },
+  ];
+}
+
+export const ALPHA_USAGE: Usage = {
+  spend: "18.20",
+  calls: 1284,
+  tokens_in: 8_100_000,
+  tokens_out: 900_000,
+  cache_read: 600_000,
+  cache_write: 0,
+  by_model: [
+    { model: "medium", real_model: "spark-base", calls: 902, tokens: 6_400_000, cost: "11.90" },
+    { model: "high", real_model: "spark-base", calls: 118, tokens: 2_300_000, cost: "5.75" },
+    { model: "low", real_model: "spark-base", calls: 264, tokens: 900_000, cost: "0.55" },
+  ],
+  last_client: "opencode 1.18",
+};
+
+export function emptyUsage(spend: string): Usage {
+  return {
+    spend,
+    calls: 0,
+    tokens_in: 0,
+    tokens_out: 0,
+    cache_read: 0,
+    cache_write: 0,
+    by_model: [],
+    last_client: null,
+  };
+}
+
+export function revisions(): Revision[] {
+  return [
+    {
+      name: "opencode-team-alpha",
+      revision: 1,
+      time: "2026-09-01T11:20:00Z",
+      actor: "admin1",
+      action: "created",
+      result: "done",
+      change: {
+        after: { models: ["low", "medium"], monthly_budget: "15.00", expires: "2027-03-01T00:00:00Z" },
+      },
+      reason: "",
+    },
+    {
+      name: "opencode-team-alpha",
+      revision: 2,
+      time: "2026-10-03T15:02:00Z",
+      actor: "admin1",
+      action: "updated",
+      result: "done",
+      change: { before: { models: ["low", "medium"] }, after: { models: ["low", "medium", "high"] } },
+      reason: "",
+    },
+    {
+      name: "opencode-team-alpha",
+      revision: 3,
+      time: "2026-11-12T10:31:00Z",
+      actor: "admin1",
+      action: "rotated",
+      result: "done",
+      change: { before: { generation: 1 }, after: { generation: 2, old_key_expires: "2026-11-19T10:31:00Z" } },
+      reason: "Key was pasted into a ticket.",
+    },
+    {
+      name: "opencode-team-alpha",
+      revision: 4,
+      time: "2026-11-19T00:00:00Z",
+      actor: "system",
+      action: "removed",
+      result: "done",
+      change: { before: { generation: 1 } },
+      reason: "",
+    },
+    {
+      name: "opencode-team-alpha",
+      revision: 5,
+      time: "2026-12-02T09:14:00Z",
+      actor: "admin2",
+      action: "updated",
+      result: "done",
+      change: { before: { monthly_budget: "15.00" }, after: { monthly_budget: "20.00" } },
+      reason: "Release month, agreed with the cost centre owner.",
+    },
+    {
+      name: "legacy-batch",
+      revision: 2,
+      time: "2026-12-01T00:00:00Z",
+      actor: "system",
+      action: "expired",
+      result: "done",
+      change: null,
+      reason: "",
+    },
+    {
+      name: "sales-bot",
+      revision: 1,
+      time: "2026-12-01T10:03:00Z",
+      actor: "admin1",
+      action: "created",
+      result: "failed",
+      change: { after: { models: ["low"], monthly_budget: "5.00", expires: "2027-06-01T00:00:00Z" } },
+      reason: "",
+      message: "Kubernetes API: timeout, nothing written",
+    },
+    {
+      name: "demo-old",
+      revision: 3,
+      time: "2026-12-04T11:15:00Z",
+      actor: "admin2",
+      action: "revoked",
+      result: "done",
+      change: null,
+      reason: "Demo over",
+    },
+    {
+      name: "ci-report-generator",
+      revision: 2,
+      time: "2026-12-08T16:40:00Z",
+      actor: "admin1",
+      action: "updated",
+      result: "done",
+      change: { before: { models: ["low"] }, after: { models: ["low", "medium"] } },
+      reason: "",
+    },
+    {
+      name: "jira-summaries",
+      revision: 3,
+      time: "2026-12-11T09:02:00Z",
+      actor: "admin2",
+      action: "updated",
+      result: "refused",
+      change: { before: { monthly_budget: "3.00" }, after: { monthly_budget: "80.00" } },
+      reason: "Quarter end",
+      message: "above €50.00 per key",
+    },
+    {
+      name: "grafana-assistant",
+      revision: 2,
+      time: "2026-12-11T14:10:00Z",
+      actor: "admin1",
+      action: "rotated",
+      result: "done",
+      change: { before: { generation: 1 }, after: { generation: 2, old_key_expires: "2026-12-18T14:10:00Z" } },
+      reason: "Quarterly rotation",
+    },
+  ];
+}
+
+export const SUMMARY: CostSummary = {
+  from: "2026-11-01",
+  to: "2026-11-30",
+  currency: "EUR",
+  cost: "412.36",
+  calls: 31904,
+  tokens: 248_000_000,
+  rows: 4812,
+  by_caller_kind: [
+    { caller_kind: "person", cost: "244.10", calls: 20410 },
+    { caller_kind: "agent", cost: "121.70", calls: 8120 },
+    { caller_kind: "virtual_key", cost: "38.92", calls: 3010 },
+    { caller_kind: "machine", cost: "7.64", calls: 364 },
+  ],
+  unpriced: 17,
+  journal_start: "2026-11-11T00:00:00Z",
+};
+
+const FOCUS_COLUMNS = [
+  "BilledCost",
+  "BillingAccountId",
+  "BillingCurrency",
+  "BillingPeriodEnd",
+  "BillingPeriodStart",
+  "ChargeCategory",
+  "ChargeDescription",
+  "ChargePeriodEnd",
+  "ChargePeriodStart",
+  "ConsumedQuantity",
+  "ConsumedUnit",
+  "EffectiveCost",
+  "ListCost",
+  "ResourceName",
+  "ServiceCategory",
+  "ServiceName",
+  "SkuPriceDetails",
+  "Tags",
+];
+
+function csvField(value: string): string {
+  return /[",\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
+}
+
+function focusRow(
+  model: string,
+  quantity: number,
+  cost: string,
+  sku: Record<string, string>,
+  tags: Record<string, string>,
+): string {
+  const values: Record<string, string> = {
+    BilledCost: cost,
+    BillingAccountId: "agentgateway",
+    BillingCurrency: "EUR",
+    BillingPeriodEnd: "2026-12-01T00:00:00Z",
+    BillingPeriodStart: "2026-11-01T00:00:00Z",
+    ChargeCategory: "Usage",
+    ChargeDescription: `${model} tokens`,
+    ChargePeriodEnd: "2026-12-01T00:00:00Z",
+    ChargePeriodStart: "2026-11-30T00:00:00Z",
+    ConsumedQuantity: String(quantity),
+    ConsumedUnit: "Tokens",
+    EffectiveCost: cost,
+    ListCost: cost,
+    ResourceName: model,
+    ServiceCategory: "AI and Machine Learning",
+    ServiceName: "agentgateway",
+    SkuPriceDetails: JSON.stringify({ ModelId: "spark-base", ...sku }),
+    Tags: JSON.stringify(tags),
+  };
+  return FOCUS_COLUMNS.map((c) => csvField(values[c])).join(",");
+}
+
+const ALPHA_TAGS = {
+  cost_center: "CC-1001",
+  caller_kind: "virtual_key",
+  caller: "opencode-team-alpha",
+  client: "opencode",
+};
+
+export const FOCUS_CSV = `${[
+  FOCUS_COLUMNS.join(","),
+  focusRow("medium", 1_204_880, "1.2049", { TokenDirection: "Input" }, ALPHA_TAGS),
+  focusRow("medium", 118_402, "0.4736", { TokenDirection: "Output" }, ALPHA_TAGS),
+  focusRow("medium", 402_112, "0.0402", { TokenDirection: "Input", TokenCacheAction: "Read" }, ALPHA_TAGS),
+  focusRow(
+    "low",
+    88_310,
+    "0.0442",
+    { TokenDirection: "Input" },
+    { cost_center: "CC-1002", caller_kind: "person", caller: "employee2", client: "curl" },
+  ),
+  focusRow("low", 9_120, "0.0091", { TokenDirection: "Output" }, ALPHA_TAGS),
+].join("\r\n")}\r\n`;

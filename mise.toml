@@ -47,3 +47,23 @@ description = "Build the frontend and the binary bin/agentgateway-portal"
 depends = ["frontend:build"]
 run = "go build -trimpath -o bin/agentgateway-portal ./cmd/agentgateway-portal"
 
+
+[tasks."test:e2e"]
+description = "Build the frontend and run its Playwright tests against vite preview, every /api/v1 call answered from frontend/e2e/fixtures; installs Playwright's Chromium headless shell when it is missing; not part of test"
+depends = ["frontend:install"]
+dir = "frontend"
+run = [
+  "npx playwright install --only-shell chromium",
+  "npm run build",
+  "npx playwright test",
+]
+
+[tasks."frontend:shots"]
+description = "Take screenshots of the frontend with the e2e fixtures, named like the shots of the mock: mise run frontend:shots -- <folder> d-keys d-keys:dark m-keys …"
+depends = ["frontend:install"]
+dir = "frontend"
+run = [
+  "npx playwright install --only-shell chromium",
+  "npm run build",
+  "npm run --silent shoot --",
+]

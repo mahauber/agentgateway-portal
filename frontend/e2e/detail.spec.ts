@@ -1,0 +1,157 @@
+import { ROTATED_KEY } from "./fixtures/data.ts";
+import { expect, openKeys, test } from "./helpers.ts";
+
+test("a key's page shows its spend, details, models and revisions", async ({ page }) => {
+  await openKeys(page);
+  await page.getByRole("link", { name: "opencode-team-alpha" }).click();
+  await expect(page).toHaveURL("/keys/opencode-team-alpha");
+  await expect(page.getByRole("heading", { level: 1, name: "opencode-team-alpha" })).toBeVisible();
+  await expect(page.getByText("· CC-1001 · created by admin1 on 1 Sep 2026")).toBeVisible();
+
+  const spend = page.getByRole("region", { name: "Spend in December" });
+  await expect(spend).toContainText("€18.20");
+  await expect(spend).toContainText("91 %");
+  await expect(spend).toContainText("of €20.00 · resets 1 Jan, 00:00 UTC");
+  const calls = page.getByRole("region", { name: "Calls in December" });
+  await expect(calls).toContainText("1,284");
+  await expect(calls).toContainText("last call 11 Dec, 14:02 · opencode 1.18");
+  const tokens = page.getByRole("region", { name: "Tokens in December" });
+  await expect(tokens).toContainText("9.6 M");
+  await expect(tokens).toContainText("input 8.1 M · output 0.9 M · cache read 0.6 M");
+
+  const details = page.getByRole("region", { name: "Details" });
+  await expect(details).toHaveText(/Issued \/ expires\s*12 Nov 2026 \/ 1 Mar 2027/);
+  await expect(details).toContainText("generation 2 since 12 Nov 2026");
+  await expect(details).toContainText("ai-gateway-keys/vk-opencode-team-alpha-2");
+  await expect(details).toContainText("Loaded");
+
+  const byModel = page.getByRole("region", { name: "Spend by model" });
+  await expect(byModel.getByRole("row").nth(1)).toHaveText(/medium\s*spark-base\s*902\s*6.4 M\s*€11.90/);
+
+  const revisions = page.getByRole("region", { name: "Revisions" }).getByRole("listitem");
+  await expect(revisions).toHaveCount(5);
+  await expect(revisions.nth(0)).toContainText("v5 Budget raised €15.00 → €20.00 · admin2 · 2 Dec 2026, 09:14");
+  await expect(revisions.nth(0)).toContainText("“Release month, agreed with the cost centre owner.”");
+  await expect(revisions.nth(1)).toContainText("Old key removed");
+  await expect(revisions.nth(2)).toContainText("Rotated old key valid until 19 Nov 2026");
+  await expect(revisions.nth(3)).toContainText("Model added + high");
+  await expect(revisions.nth(4)).toContainText("Created low, medium · €15.00 · until 1 Mar 2027");
+});
+
+test("rotating issues a new key with the chosen overlap", async ({ page, api }) => {
+  await page.goto("/keys/opencode-team-alpha");
+  const opener = page.getByRole("button", { name: "Rotate" });
+  await opener.click();
+  const dialog = page.getByRole("dialog", { name: "Rotate opencode-team-alpha" });
+  await expect(dialog.getByRole("button", { name: "7 days" })).toHaveAttribute("aria-pressed", "true");
+  await expect(dialog.getByText("Until 18 Dec 2026, 14:10. “Now off” is for a leaked key.")).toBeVisible();
+  await dialog.getByRole("button", { name: "now off" }).click();
+  await expect(dialog.getByText("The old key stops working at once.")).toBeVisible();
+  await dialog.getByRole("button", { name: "1 day" }).click();
+  await expect(dialog.getByText("Until 12 Dec 2026, 14:10.")).toBeVisible();
+
+  await dialog.getByRole("button", { name: "Rotate" }).click();
+  await expect(dialog.getByText("A reason is required.")).toBeVisible();
+  await dialog.getByLabel("Reason").fill("Quarterly rotation");
+  await dialog.getByRole("button", { name: "Rotate" }).click();
+
+  const created = page.getByRole("dialog", { name: "Key rotated: opencode-team-alpha" });
+  await expect(created.getByLabel("Key", { exact: true })).toHaveText(ROTATED_KEY);
+  const [write] = api.writes();
+  expect(write.path).toBe("/keys/opencode-team-alpha/rotate");
+  expect(write.body).toEqual({ overlap_days: 1, reason: "Quarterly rotation" });
+  expect(write.headers["x-portal-request"]).toBe("1");
+
+  await created.getByLabel("I have stored the key").check();
+  await created.getByRole("button", { name: "Done" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(opener).toBeFocused();
+  await expect(page.getByText(/Rotating/).first()).toBeVisible();
+  expect(await page.content()).not.toContain(ROTATED_KEY);
+});
+
+test("revoking needs the name typed out", async ({ page, api }) => {
+  await page.goto("/keys/demo");
+  await page.getByRole("button", { name: "Revoke" }).click();
+  const dialog = page.getByRole("dialog", { name: "Revoke demo?" });
+  const revoke = dialog.getByRole("button", { name: "Revoke key" });
+  await expect(revoke).toBeDisabled();
+  await dialog.getByLabel("Reason").fill("Demo over");
+  await dialog.getByLabel("Type the name to confirm").fill("dem");
+  await expect(revoke).toBeDisabled();
+  await dialog.getByLabel("Type the name to confirm").fill("demo");
+  await expect(revoke).toBeEnabled();
+  await revoke.click();
+
+  await expect(page).toHaveURL("/");
+  await expect(page.getByRole("region", { name: "Keys" }).getByRole("link", { name: "demo", exact: true })).toHaveCount(
+    0,
+  );
+  const [write] = api.writes();
+  expect(write.path).toBe("/keys/demo/revoke");
+  expect(write.body).toEqual({ reason: "Demo over", confirm_name: "demo" });
+});
+
+test("an edit sends only the changes with If-Match", async ({ page, api }) => {
+  await page.goto("/keys/demo");
+  await page.getByRole("button", { name: "Edit" }).click();
+  const dialog = page.getByRole("dialog", { name: "Edit demo" });
+  await expect(dialog.getByLabel("Monthly budget (EUR)")).toHaveValue("1.00");
+  await dialog.getByLabel("Monthly budget (EUR)").fill("2");
+  await dialog.getByRole("checkbox", { name: "high" }).check();
+  await dialog.getByLabel("Requests per minute").fill("30");
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(dialog.getByText("A reason is required.")).toBeVisible();
+  await dialog.getByLabel("Reason").fill("More demos in December");
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  const [write] = api.writes();
+  expect(write.method).toBe("PATCH");
+  expect(write.headers["if-match"]).toBe('"demo-1"');
+  expect(write.body).toEqual({
+    monthly_budget: "2.00",
+    models: ["low", "medium", "high"],
+    limits: { requests_per_minute: 30, tokens_per_minute: null },
+    reason: "More demos in December",
+  });
+  await expect(page.getByRole("region", { name: "Details" })).toContainText("€2.00");
+  await expect(page.getByRole("region", { name: "Details" })).toContainText("30 requests per minute");
+});
+
+test.describe("when someone else changed the key", () => {
+  test.use({ scenario: { changedByOthers: true } });
+
+  test("an edit gets 409 and offers to reload", async ({ page }) => {
+    await page.goto("/keys/demo");
+    await page.getByRole("button", { name: "Edit" }).click();
+    const dialog = page.getByRole("dialog", { name: "Edit demo" });
+    await dialog.getByLabel("Monthly budget (EUR)").fill("3");
+    await dialog.getByLabel("Reason").fill("More demos");
+    await dialog.getByRole("button", { name: "Save" }).click();
+
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    const notice = page.getByRole("alert").filter({ hasText: "changed by someone else" });
+    await expect(notice).toContainText("Your change was not saved.");
+    await expect(page.getByRole("region", { name: "Details" })).toContainText("€1.00");
+    await notice.getByRole("button", { name: "Reload" }).click();
+    await expect(notice).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Details" })).toContainText("€25.00");
+  });
+});
+
+test("a key not made in the portal is read-only", async ({ page }) => {
+  await page.goto("/keys/manual-test");
+  await expect(page.getByRole("heading", { level: 1, name: "manual-test" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Edit" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Revoke" })).toHaveCount(0);
+  await expect(page.getByText("This key was not created in the portal and has no revisions.")).toBeVisible();
+});
+
+test("a revoked key points to the audit log", async ({ page }) => {
+  await page.goto("/keys/demo-old");
+  await expect(page.getByText("There is no key named demo-old.")).toBeVisible();
+  await page.getByRole("link", { name: "Its revisions are in the audit log." }).click();
+  await expect(page).toHaveURL("/audit?key=demo-old");
+  await expect(page.getByRole("row", { name: /demo-old/ })).toContainText("Revoked");
+});

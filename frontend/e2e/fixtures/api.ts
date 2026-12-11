@@ -1,0 +1,223 @@
+import type { Page, Request, Route } from "@playwright/test";
+import type { Issued, Key, KeyDetail, KeyPatch, Me, NewKey, Revision } from "../../src/lib/types.ts";
+import * as f from "./data.ts";
+
+export interface Scenario {
+  me?: Me | "signed-out";
+  empty?: boolean;
+  changedByOthers?: boolean;
+}
+
+export interface Recorded {
+  method: string;
+  path: string;
+  query: URLSearchParams;
+  headers: Record<string, string>;
+  body: unknown;
+}
+
+function error(route: Route, status: number, code: string, message: string) {
+  return route.fulfill({ status, json: { error: { code, message } } });
+}
+
+export class MockApi {
+  readonly calls: Recorded[] = [];
+  keys: Key[];
+  revisions: Revision[];
+  private versions = new Map<string, number>();
+
+  readonly scenario: Scenario;
+
+  constructor(scenario: Scenario = {}) {
+    this.scenario = scenario;
+    this.keys = scenario.empty ? [] : f.keys();
+    this.revisions = scenario.empty ? [] : f.revisions();
+    for (const k of this.keys) this.versions.set(k.name, 1);
+  }
+
+  async install(page: Page) {
+    await page.route("**/api/v1/**", (route, request) => this.handle(route, request));
+    await page.route("**/auth/**", (route) =>
+      route.fulfill({
+        contentType: "text/html",
+        body: "<!doctype html><title>Sign in</title><h1>Identity provider</h1>",
+      }),
+    );
+  }
+
+  writes(): Recorded[] {
+    return this.calls.filter((c) => c.method !== "GET");
+  }
+
+  private etag(name: string): string {
+    return `"${name}-${this.versions.get(name) ?? 0}"`;
+  }
+
+  private bump(name: string) {
+    this.versions.set(name, (this.versions.get(name) ?? 0) + 1);
+  }
+
+  private revise(name: string, rev: Omit<Revision, "name" | "revision" | "time" | "actor">) {
+    const revision = Math.max(0, ...this.revisions.filter((r) => r.name === name).map((r) => r.revision)) + 1;
+    this.revisions.push({ name, revision, time: f.NOW, actor: "admin1", ...rev });
+  }
+
+  private detail(key: Key): KeyDetail {
+    return {
+      key,
+      usage: key.name === "opencode-team-alpha" ? f.ALPHA_USAGE : f.emptyUsage(key.spend_month),
+      revisions: this.revisions.filter((r) => r.name === key.name),
+    };
+  }
+
+  private async handle(route: Route, request: Request) {
+    const url = new URL(request.url());
+    const path = url.pathname.replace(/^\/api\/v1/, "");
+    const method = request.method();
+    const body = request.postData() ? (request.postDataJSON() as unknown) : undefined;
+    this.calls.push({ method, path, query: url.searchParams, headers: request.headers(), body });
+
+    const me = this.scenario.me ?? f.ADMIN;
+    if (me === "signed-out") return error(route, 401, "unauthenticated", "Sign in first.");
+    if (path === "/me" && method === "GET") return route.fulfill({ json: me });
+    if (!me.admin) return error(route, 403, "forbidden", "Admins only.");
+    if (method !== "GET" && request.headers()["x-portal-request"] !== "1") {
+      return error(route, 403, "csrf", "The request header X-Portal-Request is missing.");
+    }
+
+    const keyMatch = /^\/keys\/([^/]+)(?:\/(rotate|revoke))?$/.exec(path);
+    const name = keyMatch ? decodeURIComponent(keyMatch[1]) : "";
+    const key = this.keys.find((k) => k.name === name);
+
+    if (path === "/keys" && method === "GET") {
+      return route.fulfill({ json: { namespace: f.NAMESPACE, limits: f.LIMITS, keys: this.keys } });
+    }
+    if (path === "/keys" && method === "POST") return this.create(route, body as NewKey);
+    if (path === "/models") return route.fulfill({ json: f.MODELS });
+    if (path === "/gateway") return route.fulfill({ json: f.GATEWAY });
+    if (path === "/audit") return route.fulfill({ json: this.audit(url.searchParams) });
+    if (path === "/audit.csv") {
+      return route.fulfill({ contentType: "text/csv", body: "time,key,action,actor,result\n" });
+    }
+    if (path === "/costs/summary") {
+      return route.fulfill({
+        json: { ...f.SUMMARY, from: url.searchParams.get("from"), to: url.searchParams.get("to") },
+      });
+    }
+    if (path === "/focus") {
+      return route.fulfill({ contentType: "text/csv; charset=utf-8", body: f.FOCUS_CSV });
+    }
+    if (keyMatch && !key) return error(route, 404, "not_found", `There is no key named ${name}.`);
+    if (key && !keyMatch?.[2] && method === "GET") {
+      return route.fulfill({ json: this.detail(key), headers: { ETag: this.etag(key.name) } });
+    }
+    if (key && !keyMatch?.[2] && method === "PATCH") {
+      return this.update(route, key, body as KeyPatch, request.headers()["if-match"] ?? "");
+    }
+    if (key && keyMatch?.[2] === "rotate" && method === "POST") return this.rotate(route, key, body);
+    if (key && keyMatch?.[2] === "revoke" && method === "POST") return this.revoke(route, key, body);
+    return error(route, 404, "not_found", "No such route.");
+  }
+
+  private create(route: Route, input: NewKey) {
+    if (this.keys.some((k) => k.name === input.name) || this.revisions.some((r) => r.name === input.name)) {
+      return error(route, 409, "name_taken", `The name ${input.name} is taken.`);
+    }
+    const key: Key = {
+      name: input.name,
+      status: "active",
+      cost_center: input.cost_center,
+      models: input.models,
+      monthly_budget: input.monthly_budget,
+      requests_per_minute: input.requests_per_minute ?? null,
+      tokens_per_minute: input.tokens_per_minute ?? null,
+      expires: `${input.expires}T00:00:00Z`,
+      generations: [{ generation: 1, expires: `${input.expires}T00:00:00Z`, secret: `vk-${input.name}-1` }],
+      spend_month: "0",
+      used_percent: 0,
+      last_call: null,
+      managed: true,
+      purpose: input.purpose,
+    };
+    this.keys.push(key);
+    this.versions.set(key.name, 1);
+    this.revise(key.name, {
+      action: "created",
+      result: "done",
+      change: { after: { models: key.models, monthly_budget: key.monthly_budget, expires: key.expires } },
+      reason: "",
+    });
+    const issued: Issued = { key, secret: f.NEW_KEY };
+    return route.fulfill({ status: 201, json: issued, headers: { "Cache-Control": "no-store" } });
+  }
+
+  private update(route: Route, key: Key, patch: KeyPatch, ifMatch: string) {
+    if (this.scenario.changedByOthers) {
+      key.monthly_budget = "25.00";
+      this.bump(key.name);
+      this.scenario.changedByOthers = false;
+    }
+    if (ifMatch !== this.etag(key.name)) {
+      return error(route, 409, "conflict", "The key was changed since it was read.");
+    }
+    const before = { monthly_budget: key.monthly_budget, models: key.models };
+    if (patch.monthly_budget) key.monthly_budget = patch.monthly_budget;
+    if (patch.models) key.models = patch.models;
+    if (patch.purpose !== undefined) key.purpose = patch.purpose;
+    if (patch.cost_center) key.cost_center = patch.cost_center;
+    if (patch.expires) key.expires = `${patch.expires}T00:00:00Z`;
+    if (patch.limits) {
+      key.requests_per_minute = patch.limits.requests_per_minute;
+      key.tokens_per_minute = patch.limits.tokens_per_minute;
+    }
+    this.bump(key.name);
+    this.revise(key.name, {
+      action: "updated",
+      result: "done",
+      change: { before, after: { monthly_budget: key.monthly_budget, models: key.models } },
+      reason: patch.reason,
+    });
+    return route.fulfill({ json: this.detail(key) });
+  }
+
+  private rotate(route: Route, key: Key, body: unknown) {
+    const { overlap_days } = body as { overlap_days: number; reason: string };
+    const current = Math.max(...key.generations.map((g) => g.generation));
+    const oldExpires = new Date(Date.parse(f.NOW) + overlap_days * 86_400_000).toISOString();
+    key.generations = [
+      ...(overlap_days ? [{ generation: current, expires: oldExpires, secret: `vk-${key.name}-${current}` }] : []),
+      { generation: current + 1, expires: key.expires ?? oldExpires, secret: `vk-${key.name}-${current + 1}` },
+    ];
+    key.status = overlap_days ? "rotating" : key.status;
+    this.bump(key.name);
+    this.revise(key.name, {
+      action: "rotated",
+      result: "done",
+      change: { after: { generation: current + 1, old_key_expires: overlap_days ? oldExpires : null } },
+      reason: (body as { reason: string }).reason,
+    });
+    const issued: Issued = { key, secret: f.ROTATED_KEY };
+    return route.fulfill({ json: issued, headers: { "Cache-Control": "no-store" } });
+  }
+
+  private revoke(route: Route, key: Key, body: unknown) {
+    const { confirm_name, reason } = body as { confirm_name: string; reason: string };
+    if (confirm_name !== key.name) return error(route, 400, "confirm_name", "The name does not match.");
+    this.keys = this.keys.filter((k) => k !== key);
+    this.revise(key.name, { action: "revoked", result: "done", change: null, reason });
+    return route.fulfill({ json: {} });
+  }
+
+  private audit(q: URLSearchParams): Revision[] {
+    const month = q.get("month") ?? f.NOW.slice(0, 7);
+    return this.revisions
+      .filter(
+        (r) =>
+          r.time.startsWith(month) &&
+          (!q.get("action") || r.action === q.get("action")) &&
+          (!q.get("actor") || r.actor === q.get("actor")) &&
+          (!q.get("key") || r.name.includes(q.get("key") ?? "")),
+      )
+      .sort((a, b) => b.time.localeCompare(a.time));
+  }
+}

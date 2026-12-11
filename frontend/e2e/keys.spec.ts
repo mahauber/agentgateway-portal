@@ -1,0 +1,193 @@
+import { NEW_KEY } from "./fixtures/data.ts";
+import { expect, nav, openKeys, test } from "./helpers.ts";
+
+test("the key list shows every key with its budget, the attention box and the gateway", async ({ page }) => {
+  await openKeys(page);
+  await expect(nav(page).getByRole("link", { name: "Keys" })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByText("7 keys in ai-gateway-keys · December 2026 · spend €24.58")).toBeVisible();
+  await expect(page.getByText("admin1 · admin")).toBeVisible();
+
+  const attention = page.getByRole("region", { name: "Needs attention · 3" });
+  await expect(attention).toContainText(
+    "jira-summaries has used its budget for December; calls get 429 until 1 Jan or until the budget is raised.",
+  );
+  await expect(attention).toContainText(
+    "grafana-assistant is being rotated; the old key stops working on 18 Dec 2026.",
+  );
+  await expect(attention).toContainText("manual-test was not created in the portal.");
+
+  const table = page.getByRole("region", { name: "Keys" }).getByRole("table");
+  await expect(table.getByRole("row")).toHaveCount(8);
+  const alpha = table.getByRole("row", { name: /opencode-team-alpha/ });
+  await expect(alpha).toContainText("Active");
+  await expect(alpha).toContainText("CC-1001");
+  await expect(alpha).toContainText("91 %");
+  await expect(alpha).toContainText("€20.00");
+  await expect(alpha).toContainText("1 Mar 2027");
+  await expect(alpha).toContainText("11 Dec, 14:02");
+  await expect(alpha.getByRole("img", { name: "91 percent of the budget used" })).toBeVisible();
+  await expect(alpha.locator("rect.fill")).toHaveClass(/bad/);
+  await expect(table.getByRole("row", { name: /ci-report-generator/ }).locator("rect.fill")).toHaveClass(/ok/);
+  await expect(table.getByRole("row", { name: /jira-summaries/ })).toContainText("Budget used");
+  const rotating = table.getByRole("row", { name: /grafana-assistant/ });
+  await expect(rotating).toContainText("Rotating");
+  await expect(rotating).toContainText("old 18 Dec 2026");
+  await expect(rotating).toContainText("new 11 Dec 2027");
+  const foreign = table.getByRole("row", { name: /manual-test/ });
+  await expect(foreign).toContainText("Not from portal");
+  await expect(foreign).toContainText("never");
+  await expect(table.getByRole("row", { name: /legacy-batch/ })).toContainText("removed 31 Dec");
+
+  await expect(page.getByText("Bars: blue below 75 %, amber from 75 %, red from 90 %")).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Gateway:" })).toContainText(
+    "Gateway: policy portal-keys accepted on ai-gateway/agentgateway listener direct · 8 key entries loaded · checked 11 Dec, 14:05",
+  );
+});
+
+test("the filters narrow the list and stay in the address", async ({ page }) => {
+  await openKeys(page);
+  const rows = page.getByRole("region", { name: "Keys" }).getByRole("row");
+
+  await page.getByLabel("Status").selectOption({ label: "Budget used" });
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(1)).toContainText("jira-summaries");
+  await expect(page).toHaveURL(/status=budget_used/);
+
+  await page.getByLabel("Status").selectOption({ label: "All" });
+  await page.getByLabel("Cost centre").selectOption("CC-1001");
+  await expect(rows).toHaveCount(3);
+  await page.getByLabel("Model").selectOption("high");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(1)).toContainText("opencode-team-alpha");
+
+  await page.getByLabel("Cost centre").selectOption({ label: "All" });
+  await page.getByLabel("Model").selectOption({ label: "All" });
+  await page.getByLabel("Search").fill("nightly");
+  await expect(rows).toHaveCount(3);
+  await page.getByLabel("Search").fill("nothing-like-this");
+  await expect(page.getByText("No key matches the filters.")).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByLabel("Search")).toHaveValue("nothing-like-this");
+});
+
+test("a new key is shown once and is gone after Done", async ({ page, api, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await openKeys(page);
+  const opener = page.getByRole("button", { name: "+ New key" });
+  await opener.click();
+  const dialog = page.getByRole("dialog", { name: "New virtual key" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel("Name")).toBeFocused();
+  await expect(dialog.getByText("At most €50.00 per key")).toBeVisible();
+  await expect(dialog.getByText("At most one year: 11 Dec 2027")).toBeVisible();
+  await expect(dialog.getByLabel("Expires")).toHaveValue("2027-06-11");
+  await expect(dialog.getByRole("checkbox")).toHaveCount(4);
+
+  await dialog.getByRole("button", { name: "Create key" }).click();
+  await expect(dialog.getByText("A name is required.")).toBeVisible();
+  await expect(dialog.getByText("A cost centre is required.")).toBeVisible();
+  await expect(dialog.getByText("Choose at least one model.")).toBeVisible();
+  expect(api.writes()).toEqual([]);
+
+  await dialog.getByLabel("Name").fill("Team_Beta");
+  await dialog.getByLabel("Purpose").fill("opencode for the five developers of team Beta.");
+  await dialog.getByLabel("Cost centre").fill("CC-1002");
+  await dialog.getByLabel("Monthly budget (EUR)").fill("80");
+  await dialog.getByRole("checkbox", { name: "low" }).check();
+  await dialog.getByRole("checkbox", { name: "medium" }).check();
+  await dialog.getByLabel("Tokens per minute").fill("200000");
+  await dialog.getByRole("button", { name: "Create key" }).click();
+  await expect(dialog.getByText("Use lowercase letters, digits and dashes")).toBeVisible();
+  await expect(dialog.getByText("At most €50.00.")).toBeVisible();
+
+  await dialog.getByLabel("Name").fill("opencode-team-beta");
+  await dialog.getByLabel("Monthly budget (EUR)").fill("15");
+  await dialog.getByRole("button", { name: "Create key" }).click();
+
+  const created = page.getByRole("dialog", { name: "Key created: opencode-team-beta" });
+  await expect(created).toBeVisible();
+  await expect(created.getByLabel("Key", { exact: true })).toHaveText(NEW_KEY);
+  await expect(created.getByText("export OPENAI_BASE_URL=https://ai.example.com/v1")).toBeVisible();
+  await expect(created.getByText("export OPENAI_API_KEY=vk-Qm9x…YzQ")).toBeVisible();
+  await expect(created).toContainText("models low, medium · €15.00 per month · until 11 Jun 2027");
+
+  const [write] = api.writes();
+  expect(write.path).toBe("/keys");
+  expect(write.headers["x-portal-request"]).toBe("1");
+  expect(write.body).toEqual({
+    name: "opencode-team-beta",
+    purpose: "opencode for the five developers of team Beta.",
+    cost_center: "CC-1002",
+    models: ["low", "medium"],
+    monthly_budget: "15.00",
+    expires: "2027-06-11",
+    tokens_per_minute: 200000,
+  });
+
+  await created.getByRole("button", { name: "Copy" }).click();
+  await expect(created.getByText("Copied.")).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(NEW_KEY);
+
+  const done = created.getByRole("button", { name: "Done" });
+  await expect(done).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(created).toBeVisible();
+  await created.getByLabel("I have stored the key").check();
+  await done.click();
+  await expect(created).toHaveCount(0);
+  await expect(opener).toBeFocused();
+
+  expect(await page.content()).not.toContain(NEW_KEY);
+  expect(page.url()).not.toContain(NEW_KEY);
+  const storage = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]));
+  expect(storage).toBe("[{},{}]");
+  await expect(
+    page.getByRole("region", { name: "Keys" }).getByRole("row", { name: /opencode-team-beta/ }),
+  ).toBeVisible();
+
+  await opener.click();
+  await expect(page.getByRole("dialog", { name: "New virtual key" }).getByLabel("Name")).toHaveValue("");
+});
+
+test("Escape closes the new key dialog and returns the focus", async ({ page }) => {
+  await openKeys(page);
+  const opener = page.getByRole("button", { name: "+ New key" });
+  await opener.click();
+  await expect(page.getByRole("dialog", { name: "New virtual key" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(opener).toBeFocused();
+});
+
+test("an error of the API is shown in the dialog", async ({ page }) => {
+  await openKeys(page);
+  await page.getByRole("button", { name: "+ New key" }).click();
+  const dialog = page.getByRole("dialog", { name: "New virtual key" });
+  await dialog.getByLabel("Name").fill("demo-old");
+  await dialog.getByLabel("Cost centre").fill("CC-1001");
+  await dialog.getByLabel("Monthly budget (EUR)").fill("1");
+  await dialog.getByRole("checkbox", { name: "low" }).check();
+  await dialog.getByRole("button", { name: "Create key" }).click();
+  await expect(dialog.getByRole("alert")).toHaveText("The name demo-old is taken.");
+});
+
+test.describe("without keys", () => {
+  test.use({ scenario: { empty: true } });
+
+  test("the empty state invites the first key and checks the gateway", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.getByRole("heading", { name: "Issue the first key" })).toBeVisible();
+    await expect(page.getByText("No keys in ai-gateway-keys yet")).toBeVisible();
+    const check = page.getByRole("region", { name: "Gateway check" });
+    await expect(check).toContainText(
+      "Policy portal-keys found and accepted, selects Secrets with agentgateway-portal.dev/key=true",
+    );
+    await expect(check).toContainText(
+      "Rate limit descriptor virtual_key with a budget from apiKey.monthly_budget_units",
+    );
+    await expect(check).toHaveText(/4\s+models offered:\s*low\s*medium\s*high\s*bge-m3/);
+    await page.getByRole("region", { name: "Issue the first key" }).getByRole("button", { name: "+ New key" }).click();
+    await expect(page.getByRole("dialog", { name: "New virtual key" })).toBeVisible();
+  });
+});
