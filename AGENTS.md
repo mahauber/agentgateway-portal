@@ -25,10 +25,10 @@ FOCUS 1.4. One Go binary with an embedded Svelte 5 frontend.
 | `internal/journal/` | the journal, ported from the platform this portal was extracted from: OTLP/HTTP intake `Ingest` for `/v1/logs`, the mapping of access log attributes (`DefaultMapping`), `Store` with the write statement, partitions, retention, migrations in `migrations/` and `usage.Source` (`Totals`, `Detail`), and the counters `Metrics` |
 | `internal/focus/` | FOCUS 1.4: the view `focus_v1_4` over `journal_daily` (migration 004 in `migrations/`), and the `Exporter` that streams a range of it as CSV or Parquet; `testdata/` holds the golden view rows and CSV |
 | `internal/costsapi/` | the admin-only routes `GET /api/v1/focus` and `GET /api/v1/costs/summary`; `New(journal, exporter, metrics, log).Register(mux)` |
-| `hack/` | scripts behind mise tasks: `test-db.sh` runs a command against a throwaway Postgres container, `test-focus.sh` writes a sample FOCUS export and `focus-validate.ts` validates it |
+| `hack/` | scripts behind mise tasks, hooks and workflows: `test-db.sh` runs a command against a throwaway Postgres container, `test-focus.sh` writes a sample FOCUS export and `focus-validate.ts` validates it, `test-offline.sh` runs the Go tests in a container without network, `fuzz.sh` runs every fuzz target, `licenses.sh` holds the licence allowlist and its exceptions, `ci-changes.sh` tells CI whether Go or frontend files changed, `security-diff.ts` compares the weekly scan with the previous one, `release-notes.sh` checks a version and prints its section of `CHANGELOG.md` |
 | `frontend/` | Svelte 5 + Vite + TypeScript; `npm run build` writes into `cmd/agentgateway-portal/dist`. `src/lib/api.ts` is the client of every `/api/v1` route with the types of `src/lib/types.ts`, `src/lib/router.svelte.ts` routes `/`, `/keys/:name`, `/audit` and `/costs` with the History API, `src/pages/` holds one component per screen, `src/components/` the dialogs and parts; `e2e/` the Playwright tests, with the API answered by `e2e/fixtures/api.ts` from the data in `e2e/fixtures/data.ts`; `scripts/shoot.ts` takes the screenshots named like the mock's |
-| `docs/` | `design.md` and the ADRs in `decisions/` |
-| `.github/` | Dependabot, CI (`ci.yml`, checks only) and the weekly mise upgrade |
+| `docs/` | `design.md`, the ADRs in `decisions/`, `compatibility.md` (what stays stable, semver rules) and `supported-versions.md` (agentgateway, Kubernetes, Gateway API, PostgreSQL and what tests them) |
+| `.github/` | Dependabot, the workflows `ci.yml`, `fuzz.yml`, `security-scan-weekly.yml`, `scorecard.yml`, `release.yml` and `mise-upgrade.yml`, the pull request template and the issue forms; no CODEOWNERS |
 
 ## Rules
 
@@ -50,6 +50,9 @@ FOCUS 1.4. One Go binary with an embedded Svelte 5 frontend.
 - Hand-picked versions (images, actions, npm packages): pin the newest stable release exactly;
   images by tag and digest, actions by commit SHA with the version as a comment.
 - Commits follow Conventional Commits; stage by path.
+- A change to a contract of [docs/compatibility.md](docs/compatibility.md) (key Secret, revision,
+  `/api/v1`, FOCUS view, migrations, Helm values) follows the rules there and updates that page.
+  A change users can notice gets an entry under `Unreleased` in `CHANGELOG.md`.
 - `AGENTS.md` is the single file for agent instructions. Never create `CLAUDE.md`.
 
 ## Checks
@@ -60,10 +63,19 @@ Run before every commit; CI runs the same:
 mise run test
 ```
 
-It runs the prek hooks: betterleaks, hadolint, actionlint (with shellcheck), biome for the
-frontend's TypeScript and JSON, `golangci-lint fmt` and `golangci-lint run`, `go mod tidy -diff`,
+It runs the prek hooks: betterleaks, codespell (`.codespellrc`), markdownlint-cli2
+(`.markdownlint-cli2.yaml`), the licence checks of `hack/licenses.sh` (`go-licenses` for the
+binary's Go dependencies on linux/amd64, `license-checker-rseidelsohn` for every package in
+`frontend/node_modules`), hadolint, actionlint (with shellcheck), biome for the frontend's
+TypeScript and JSON, `golangci-lint fmt` and `golangci-lint run`, `go mod tidy -diff`,
 `go test -race ./...`, `govulncheck ./...`, and `svelte-check` and `vitest` for `frontend/`. The
-frontend hooks run `npm ci` when `node_modules` is older than `package-lock.json`.
+frontend hooks and the npm licence check run `npm ci` when `node_modules` is older than
+`package-lock.json`.
+
+The licence allowlist is Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, MIT, MPL-2.0, 0BSD,
+Unlicense and CC0-1.0. Anything else fails, unless the package is an approved exception in
+`hack/licenses.sh`; today that is the two `@fontsource-variable` font packages (OFL-1.1). Add an
+exception only on the owner's word.
 
 The `go test` hook first runs `setup-envtest use -p path 1.37.0`, which downloads the envtest
 binaries (etcd, kube-apiserver) into the user cache once, and passes them as `KUBEBUILDER_ASSETS`.
@@ -83,11 +95,57 @@ throwaway Postgres 19 container `agp-db-<pid>` (`hack/test-db.sh`) with a memory
 `127.0.0.1` and removed with its volumes at the end; it needs Docker.
 A Postgres test without `TEST_DATABASE_URL` skips.
 
+`mise run test:offline` is not part of it: it downloads the Go modules and the Linux envtest
+binaries on the host, then runs `go test -race ./...` in a throwaway `golang` container with
+`--network none`, the source, module cache and envtest binaries mounted read-only. A test that
+reaches the network fails there. It needs Docker.
+
+`mise run test:fuzz [<time per target>]` (default `1m`) runs every `Fuzz*` target of the module one
+after the other; a failing input lands in `testdata/fuzz/<target>/` of its package.
+
 `mise run test:focus` is not part of it either: it writes a sample export (CSV and Parquet) from the
 fixture rows of `internal/focus` through such a container and validates both with the FinOps
 Foundation's `focus-validator` 2.3.0 against FOCUS 1.4, run through `uvx` (`hack/focus-validate.ts`).
 It fails on a failed rule that is not a known failure of that validator version, and on a known
 failure that passes. It needs Docker and access to PyPI and GitHub.
+
+## CI and releases
+
+| Workflow | When | Does | Permissions |
+|---|---|---|---|
+| `ci.yml` | pull requests, pushes to `main` | `test` (`mise run test`, plus betterleaks over the pull request's commits) always; `test-db`, `test-offline` when Go files changed, `test-e2e` when `frontend/` changed, as `hack/ci-changes.sh` decides; superseded runs on a branch are cancelled, runs on `main` never | `contents: read` |
+| `fuzz.yml` | nightly, by hand | `mise run test:fuzz 5m` with the corpus cached; on failure uploads `testdata/fuzz` and opens or comments on the one issue "Nightly fuzzing failed" | `contents: read`; `issues: write` only in the job `report` |
+| `security-scan-weekly.yml` | Mondays, by hand | builds the image, runs Trivy (image, and vulnerabilities and misconfigurations in the tree, with `.trivyignore.yaml`) and govulncheck, writes the findings that are new since the previous run's artifact to the step summary and fails when there is one; uploads SARIF to code scanning when the repository has it | `contents: read`, `actions: read`, `security-events: write` |
+| `scorecard.yml` | Mondays, pushes to `main`, by hand | OpenSSF Scorecard, results not published, SARIF to code scanning when available | read only, `security-events: write` |
+| `release.yml` | by hand on `main`, input `version` | see below | per job; `id-token: write` only in the jobs that sign |
+| `mise-upgrade.yml` | Mondays, by hand | `mise upgrade --bump` with a pull request through a GitHub App token | `contents: read` |
+
+`test` is the job name branch protection requires; keep it. Never run a workflow on GitHub, push
+or merge without the owner's word.
+
+To release a version:
+
+1. Rename `## [Unreleased]` in `CHANGELOG.md` to `## [<version>] - <date>`, start a new empty
+   `Unreleased` above it, and merge that to `main`.
+2. Run `release.yml` on `main` with `version` set to `<version>` without `v` (`1.2.0`,
+   `1.2.0-rc.1`; build metadata is refused).
+3. The job `draft` checks the version (`hack/release-notes.sh`) and creates the draft release
+   `v<version>` on the commit with the notes of that section, or updates a draft that exists; it
+   fails on a published release or a tag without one. `image` builds `linux/amd64` and
+   `linux/arm64` with buildx, pushes `ghcr.io/mahauber/agentgateway-portal:<version>`, fails on a
+   fixed HIGH or CRITICAL Trivy finding, signs the index and its platform images with cosign
+   (keyless), attests an SPDX SBOM per platform (syft) with cosign and the build provenance with
+   `actions/attest-build-provenance`. `chart` packages `charts/agentgateway-portal` with that
+   version, pushes it to `oci://ghcr.io/mahauber/charts` and signs it. `publish` attaches the
+   chart, the SBOMs and the two digest files, writes `SHA256SUMS` with its Sigstore bundle, and
+   publishes the release, which creates the tag.
+4. `SECURITY.md` says how to verify image, chart and checksums.
+
+Once, after the first release: GitHub creates the packages `agentgateway-portal` and
+`charts/agentgateway-portal` as private. Make both public on each package's settings page
+(Package settings, Danger Zone, Change visibility). GitHub's docs describe only this way; the
+REST API for packages has no operation that changes visibility (read on 2026-12-11), and a public
+package cannot be made private again.
 
 ## Traps
 
@@ -184,3 +242,25 @@ failure that passes. It needs Docker and access to PyPI and GitHub.
 - `TokenDirection`, `TokenCacheAction` and `ModelId` in `SkuPriceDetails` are FOCUS-defined only
   from FOCUS 1.5; FOCUS 1.4 asks for an `x_` prefix on keys it does not define. The design names
   them without the prefix, and the validator does not check the keys.
+- Without a default route kube-apiserver finds no address to advertise and does not start, so
+  envtest fails under `--network none`. `hack/test-offline.sh` therefore points
+  `TEST_ASSET_KUBE_APISERVER` at a wrapper that adds `--advertise-address=192.0.2.1`;
+  kube-apiserver refuses a loopback address there. The container's Go comes from its `golang` image, pinned by digest in the
+  script; move it with the Go version in `mise.toml`.
+- On Colima, a bind mount whose target path equals a path under the host's home folder came up
+  empty in the container (seen 2026-12-11); the script mounts the envtest binaries at `/envtest`.
+- codespell matches `skip` against the path as prek passes it (`frontend/package-lock.json`), not
+  only the base name; patterns in `.codespellrc` start with `*` or `*/` for that reason.
+- The licence check of Go covers only what the binary imports on linux/amd64, not test-only
+  dependencies; the npm check covers dev dependencies too, because Svelte and Vite end up in the
+  bundle.
+- The cosign certificate of a release names `.github/workflows/release.yml@refs/heads/main`.
+  Renaming the workflow or releasing from another branch changes the identity that `SECURITY.md`
+  tells users to verify; `release.yml` refuses any branch but `main`.
+- `actions/attest-build-provenance` works in public repositories, and in private ones only on
+  GitHub Enterprise Cloud; while the repository is private on another plan the job `image` fails
+  at that step.
+- A package that was pushed to GHCR by hand before is not writable by the workflow's
+  `GITHUB_TOKEN` (GitHub's Container registry docs); give the repository write access on the package's settings page, or delete it.
+- The weekly scan compares with the artifact `security-findings` of the newest completed run on
+  `main` that still has it (90 days). Without one every finding counts as new.
