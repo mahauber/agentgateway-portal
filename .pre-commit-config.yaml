@@ -6,6 +6,28 @@ repos:
         language: system
         entry: betterleaks git --pre-commit --redact --staged --verbose
         pass_filenames: false
+      - id: codespell
+        name: codespell
+        language: system
+        entry: codespell
+        types: [text]
+      - id: markdownlint
+        name: markdownlint-cli2
+        language: system
+        entry: markdownlint-cli2
+        files: \.md$
+      - id: licenses-go
+        name: licences go
+        language: system
+        entry: hack/licenses.sh go
+        files: ^(go\.(mod|sum)|hack/licenses\.sh)$
+        pass_filenames: false
+      - id: licenses-npm
+        name: licences npm
+        language: system
+        entry: hack/licenses.sh npm
+        files: ^(frontend/package(-lock)?\.json|hack/licenses\.sh)$
+        pass_filenames: false
       - id: hadolint
         name: hadolint
         language: system

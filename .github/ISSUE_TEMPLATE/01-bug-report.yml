@@ -1,0 +1,51 @@
+name: Bug report
+description: Something the portal does wrong.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Never paste a key value, a token, a session cookie or a client secret. Report vulnerabilities privately as described in SECURITY.md.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Exact steps that anyone can follow, with the Helm values and the AgentgatewayPolicy involved (secrets removed). A bug that cannot be reproduced is hard to fix; say so if you cannot.
+      placeholder: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs and errors
+      description: Log lines of the portal and, where it matters, of agentgateway around the problem.
+      render: text
+  - type: input
+    id: portal
+    attributes:
+      label: agentgateway-portal version
+      placeholder: 1.0.0, or the image digest
+    validations:
+      required: true
+  - type: input
+    id: agentgateway
+    attributes:
+      label: agentgateway version
+      placeholder: "1.8.1"
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Kubernetes, Gateway API and PostgreSQL versions
+      placeholder: Kubernetes 1.37, Gateway API 1.7.0, PostgreSQL 19

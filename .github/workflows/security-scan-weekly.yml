@@ -1,0 +1,88 @@
+name: security-scan-weekly
+
+on:
+  schedule:
+    - cron: "23 4 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: security-scan-weekly
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  scan:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - run: docker build --tag agentgateway-portal:scan .
+      - name: scan
+        run: |
+          mkdir -p current
+          mise exec -- trivy image --quiet --ignorefile .trivyignore.yaml --format json --output current/trivy-image.json agentgateway-portal:scan
+          mise exec -- trivy fs --quiet --scanners vuln,misconfig --ignorefile .trivyignore.yaml --format json --output current/trivy-fs.json .
+          mise exec -- trivy convert --format sarif --output current/trivy-image.sarif current/trivy-image.json
+          mise exec -- trivy convert --format sarif --output current/trivy-fs.sarif current/trivy-fs.json
+          mise exec -- govulncheck -format sarif ./... >current/govulncheck.sarif
+      - name: previous findings
+        run: |
+          mkdir -p previous
+          for id in $(mise exec -- gh run list --workflow security-scan-weekly.yml --branch main --status completed \
+            --limit 10 --json databaseId --jq '.[].databaseId'); do
+            if mise exec -- gh run download "$id" --name security-findings --dir previous; then
+              echo "comparing with run $id"
+              exit 0
+            fi
+          done
+          echo "no earlier run with the artifact security-findings; every finding counts as new"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+      - name: new findings
+        run: mise exec -- bun run hack/security-diff.ts --current current --previous previous | tee -a "$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: security-findings
+          path: current/
+          retention-days: 90
+          if-no-files-found: ignore
+      - id: codescanning
+        if: always()
+        run: |
+          if out="$(mise exec -- gh api "repos/${GH_REPO}/code-scanning/analyses?per_page=1" 2>&1)" || grep -q "HTTP 404" <<<"$out"; then
+            echo "available=true" >>"$GITHUB_OUTPUT"
+          else
+            echo "available=false" >>"$GITHUB_OUTPUT"
+            echo "code scanning is not available, SARIF upload skipped: $out" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+      - if: always() && steps.codescanning.outputs.available == 'true' && hashFiles('current/trivy-image.sarif') != ''
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: current/trivy-image.sarif
+          category: trivy-image
+      - if: always() && steps.codescanning.outputs.available == 'true' && hashFiles('current/trivy-fs.sarif') != ''
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: current/trivy-fs.sarif
+          category: trivy-fs
+      - if: always() && steps.codescanning.outputs.available == 'true' && hashFiles('current/govulncheck.sarif') != ''
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: current/govulncheck.sarif
+          category: govulncheck

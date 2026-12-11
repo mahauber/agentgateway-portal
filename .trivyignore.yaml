@@ -1,0 +1,3 @@
+misconfigurations:
+  - id: DS-0026
+    statement: The image runs on Kubernetes, which probes /healthz and /readyz; the distroless image has no shell for a HEALTHCHECK.
