@@ -19,6 +19,9 @@ without it.
   `mise run demo:down` deletes it.
 - `mise run test:kind -- --release <version>` runs the kind test against the published chart and
   image of a release, verified with cosign first.
+- The README shows screenshots of every screen with invented data, the chart's README one of them;
+  `mise run screenshots` renders them again.
+- PostgreSQL 18 is supported besides 19; the journal's tests run against both.
 
 ### Changed
 
