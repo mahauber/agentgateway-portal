@@ -68,12 +68,13 @@ FOCUS 1.5 or 1.4. One Go binary with an embedded Svelte 5 frontend.
   `Fixes #` works the same).
 - A change to a contract of [docs/compatibility.md](docs/compatibility.md) and a new subsystem
   (self-service, an OpenCost plugin, ListenerSet support) need an RFC first, the issue form
-  `04-rfc.yml`. It starts with the labels `rfc` and `pending-decision`; the owner replaces
+  `03-rfc.yml`. It starts with the labels `rfc` and `pending-decision`; the owner replaces
   `pending-decision` with `accepted`, or with `rejected` and the reason.
 - Implementation of an RFC starts only after the label `accepted`. The implementing pull request
   closes the RFC and adds an ADR in [docs/decisions/](docs/decisions/) (`ADR-<NNN>-<slug>.md`, the
   next free number) that records the decision and links the RFC.
-- Small changes use the light forms: bug report, bad error message, feature request.
+- Small changes use the light forms: bug report (also for an unclear or unhelpful error message),
+  feature request.
 
 ## Checks
 
