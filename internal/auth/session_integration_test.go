@@ -1,0 +1,182 @@
+//go:build integration
+
+package auth
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"net/url"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/mahauber/agentgateway-portal/internal/focus"
+	"github.com/mahauber/agentgateway-portal/internal/journal"
+)
+
+func adminExec(t *testing.T, admin, sql string) {
+	t.Helper()
+
+	ctx := context.Background()
+
+	conn, err := pgx.Connect(ctx, admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = conn.Exec(ctx, sql)
+	if err = errors.Join(err, conn.Close(ctx)); err != nil {
+		t.Fatalf("%s: %v", sql, err)
+	}
+}
+
+func freshPool(t *testing.T) *pgxpool.Pool {
+	t.Helper()
+
+	admin := os.Getenv("TEST_DATABASE_URL")
+	if admin == "" {
+		t.Skip("TEST_DATABASE_URL is not set; run mise run test:db")
+	}
+
+	name := "auth_test_" + strings.ToLower(rand.Text())
+	adminExec(t, admin, "CREATE DATABASE "+name)
+	t.Cleanup(func() { adminExec(t, admin, "DROP DATABASE "+name+" WITH (FORCE)") })
+
+	u, err := url.Parse(admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	u.Path = "/" + name
+
+	pool, err := journal.Open(t.Context(), u.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(pool.Close)
+
+	if err := journal.Migrate(t.Context(), pool, focus.Migrations()); err != nil {
+		t.Fatal(err)
+	}
+
+	return pool
+}
+
+func TestMigrate(t *testing.T) {
+	t.Parallel()
+
+	pool := freshPool(t)
+
+	var wg sync.WaitGroup
+
+	errs := make([]error, 4)
+	for i := range errs {
+		wg.Go(func() { errs[i] = Migrate(t.Context(), pool) })
+	}
+
+	wg.Wait()
+
+	if err := errors.Join(errs...); err != nil {
+		t.Fatal(err)
+	}
+
+	auth := count(t, pool, "SELECT count(*) FROM schema_migration WHERE app = 'auth'")
+	jrnl := count(t, pool, "SELECT count(*) FROM schema_migration WHERE app = 'journal'")
+
+	if auth != 1 || jrnl != 4 {
+		t.Errorf("schema_migration holds %d auth and %d journal rows, want 1 and 4", auth, jrnl)
+	}
+
+	if err := journal.Migrate(t.Context(), pool, focus.Migrations()); err != nil {
+		t.Errorf("the journal refuses the database after the session migration: %v", err)
+	}
+}
+
+func count(t *testing.T, pool *pgxpool.Pool, query string, args ...any) int {
+	t.Helper()
+
+	var n int
+	if err := pool.QueryRow(t.Context(), query, args...).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+
+	return n
+}
+
+func mustCreate(t *testing.T, s *Sessions, sess Session, expires time.Time) string {
+	t.Helper()
+
+	token, err := s.Create(t.Context(), sess, expires)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return token
+}
+
+func found(t *testing.T, s *Sessions, token string) (Session, bool) {
+	t.Helper()
+
+	sess, ok, err := s.Lookup(t.Context(), token)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return sess, ok
+}
+
+func TestSessions(t *testing.T) {
+	t.Parallel()
+
+	pool := freshPool(t)
+	if err := Migrate(t.Context(), pool); err != nil {
+		t.Fatal(err)
+	}
+
+	now := time.Date(2026, time.December, 11, 12, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+	s := NewSessions(pool, func() time.Time { return clock() })
+
+	want := Session{Subject: "sub-1", Name: "admin1", Admin: true, IDToken: "a.b.c"}
+	token := mustCreate(t, s, want, now.Add(time.Hour))
+	short := mustCreate(t, s, Session{Subject: "sub-2", Name: "employee1"}, now.Add(time.Minute))
+
+	if got, ok := found(t, s, token); !ok || got != want {
+		t.Fatalf("Lookup = %+v %v, want %+v", got, ok, want)
+	}
+
+	if n := count(t, pool, "SELECT count(*) FROM auth_session WHERE token_hash = $1", []byte(token)); n != 0 {
+		t.Error("the token itself is stored")
+	}
+
+	clock = func() time.Time { return now.Add(2 * time.Minute) }
+
+	if _, ok := found(t, s, short); ok {
+		t.Error("Lookup found an ended session")
+	}
+
+	mustCreate(t, s, Session{Subject: "sub-3", Name: "admin2"}, now.Add(time.Hour))
+
+	if n := count(t, pool, "SELECT count(*) FROM auth_session"); n != 2 {
+		t.Errorf("%d sessions after the ended one was cleaned up, want 2", n)
+	}
+
+	if err := s.Delete(t.Context(), token); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, ok := found(t, s, token); ok {
+		t.Error("Lookup found a deleted session")
+	}
+
+	if _, ok := found(t, s, "unknown"); ok {
+		t.Error("Lookup found an unknown token")
+	}
+}
