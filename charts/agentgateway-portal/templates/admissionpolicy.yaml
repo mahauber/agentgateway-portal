@@ -1,0 +1,47 @@
+{{- if .Values.admissionPolicy.enabled }}
+{{- $name := printf "%s-%s" .Release.Namespace (include "agp.fullname" .) | trunc 63 | trimSuffix "-" }}
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "agp.labels" . | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE, DELETE]
+        resources: [secrets, configmaps]
+  matchConditions:
+    - name: portal-service-account
+      expression: {{ printf "request.userInfo.username == 'system:serviceaccount:%s:%s'" .Release.Namespace (include "agp.serviceAccountName" .) | quote }}
+  variables:
+    - name: objects
+      expression: "request.operation == 'DELETE' ? [oldObject] : request.operation == 'UPDATE' ? [object, oldObject] : [object]"
+  validations:
+    - expression: >-
+        request.resource.resource != 'secrets' ||
+        variables.objects.all(o,
+        o.metadata.name.matches('^vk-[a-z0-9-]+-[0-9]+$') &&
+        o.type == 'Opaque' &&
+        o.metadata.?labels['app.kubernetes.io/managed-by'].orValue('') == 'agentgateway-portal')
+      message: the portal may write only Opaque Secrets named vk-<name>-<generation> with the label app.kubernetes.io/managed-by=agentgateway-portal
+      reason: Forbidden
+    - expression: >-
+        request.resource.resource != 'configmaps' ||
+        variables.objects.all(o, o.metadata.name.matches('^vk-[a-z0-9-]+[.]v[0-9]+$'))
+      message: the portal may write only ConfigMaps named vk-<name>.v<revision>
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "agp.labels" . | nindent 4 }}
+spec:
+  policyName: {{ $name }}
+  validationActions: [Deny]
+{{- end }}

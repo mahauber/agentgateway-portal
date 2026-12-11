@@ -16,6 +16,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -29,8 +30,10 @@ const (
 )
 
 var (
-	policyKind    = schema.GroupVersionKind{Group: group, Version: version, Kind: "AgentgatewayPolicy"}
-	modelListKind = schema.GroupVersionKind{Group: group, Version: version, Kind: "AgentgatewayModelList"}
+	policyKind     = schema.GroupVersionKind{Group: group, Version: version, Kind: "AgentgatewayPolicy"}
+	policyListKind = schema.GroupVersionKind{Group: group, Version: version, Kind: "AgentgatewayPolicyList"}
+	modelListKind  = schema.GroupVersionKind{Group: group, Version: version, Kind: "AgentgatewayModelList"}
+	routeListKind  = schema.GroupVersionKind{Group: gatewayGroup, Version: "v1", Kind: "HTTPRouteList"}
 )
 
 // Options names the policy, the listener and the key selector. ModelNamespace empty lists
@@ -104,7 +107,10 @@ type Ancestor struct {
 // Status is what the gateway reports about the policy and how many key entries its selector
 // finds. Accepted and Attached hold when every ancestor reports the condition as true; Message
 // says what is missing when they do not, or when the policy selects other Secrets.
-// BudgetDescriptor names the rate limit descriptor entry that counts budgets per key.
+// BudgetDescriptor names the rate limit descriptor entry that counts budgets per key. Warnings
+// name the AgentgatewayPolicies on HTTPRoutes of the listener that replace or widen the
+// policy's key check, authorization or rate limits for their route; there are none when the
+// policy sets strategy.inheritance to Override.
 type Status struct {
 	Policy           string     `json:"policy"`
 	Found            bool       `json:"found"`
@@ -120,6 +126,7 @@ type Status struct {
 	CheckedAt        time.Time  `json:"checked_at"`
 	BaseURL          string     `json:"base_url,omitempty"`
 	Ancestors        []Ancestor `json:"ancestors"`
+	Warnings         []string   `json:"warnings"`
 }
 
 type parentRef struct {
@@ -138,18 +145,43 @@ type descriptor struct {
 	LimitOverride string `json:"limitOverride"`
 }
 
+type targetRef struct {
+	Group       string            `json:"group"`
+	Kind        string            `json:"kind"`
+	Name        string            `json:"name"`
+	MatchLabels map[string]string `json:"matchLabels"`
+}
+
+type globalRateLimit struct {
+	Descriptors []descriptor `json:"descriptors"`
+}
+
+type conditionalRateLimit struct {
+	Policy struct {
+		Global *globalRateLimit `json:"global"`
+	} `json:"policy"`
+}
+
 type policy struct {
-	Spec struct {
+	Metadata metav1.ObjectMeta `json:"metadata"`
+	Spec     struct {
+		TargetRefs      []targetRef `json:"targetRefs"`
+		TargetSelectors []targetRef `json:"targetSelectors"`
+		Strategy        struct {
+			Inheritance string `json:"inheritance"`
+		} `json:"strategy"`
 		Traffic struct {
-			APIKeyAuthentication struct {
+			APIKeyAuthentication *struct {
 				SecretSelector struct {
 					MatchLabels map[string]string `json:"matchLabels"`
 				} `json:"secretSelector"`
 			} `json:"apiKeyAuthentication"`
+			Authorization *struct {
+				Action string `json:"action"`
+			} `json:"authorization"`
 			RateLimit struct {
-				Global struct {
-					Descriptors []descriptor `json:"descriptors"`
-				} `json:"global"`
+				Global      *globalRateLimit       `json:"global"`
+				Conditional []conditionalRateLimit `json:"conditional"`
 			} `json:"rateLimit"`
 		} `json:"traffic"`
 	} `json:"spec"`
@@ -172,6 +204,7 @@ func (c *Checker) Status(ctx context.Context) (Status, error) {
 		Selector:  c.opts.SelectorKey + "=" + c.opts.SelectorValue,
 		BaseURL:   c.opts.BaseURL,
 		Ancestors: []Ancestor{},
+		Warnings:  []string{},
 		CheckedAt: c.opts.Now().UTC(),
 	}
 
@@ -204,12 +237,33 @@ func (c *Checker) Status(ctx context.Context) (Status, error) {
 	}
 
 	st.Found = true
-	st.SelectorMatches = maps.Equal(p.Spec.Traffic.APIKeyAuthentication.SecretSelector.MatchLabels, selector)
-	st.BudgetDescriptor = budgetDescriptor(p.Spec.Traffic.RateLimit.Global.Descriptors)
-	st.Accepted, st.Attached = len(p.Status.Ancestors) > 0, len(p.Status.Ancestors) > 0
+	st.SelectorMatches = p.Spec.Traffic.APIKeyAuthentication != nil &&
+		maps.Equal(p.Spec.Traffic.APIKeyAuthentication.SecretSelector.MatchLabels, selector)
 
+	if g := p.Spec.Traffic.RateLimit.Global; g != nil {
+		st.BudgetDescriptor = budgetDescriptor(g.Descriptors)
+	}
+
+	problems := st.readAncestors(p)
+	if !st.SelectorMatches {
+		problems = append(problems, "the policy's secretSelector does not select "+st.Selector)
+	}
+
+	st.Message = strings.Join(problems, "; ")
+
+	if p.Spec.Strategy.Inheritance != "Override" {
+		if st.Warnings, err = c.routeOverrides(ctx); err != nil {
+			return Status{}, err
+		}
+	}
+
+	return st, nil
+}
+
+func (st *Status) readAncestors(p policy) []string {
 	var problems []string
 
+	st.Accepted, st.Attached = len(p.Status.Ancestors) > 0, len(p.Status.Ancestors) > 0
 	if len(p.Status.Ancestors) == 0 {
 		problems = append(problems, "the gateway has not reported a status for the policy")
 	}
@@ -228,13 +282,110 @@ func (c *Checker) Status(ctx context.Context) (Status, error) {
 		})
 	}
 
-	if !st.SelectorMatches {
-		problems = append(problems, "the policy's secretSelector does not select "+st.Selector)
+	return problems
+}
+
+type route struct {
+	Metadata metav1.ObjectMeta `json:"metadata"`
+	Spec     struct {
+		ParentRefs []parentRef `json:"parentRefs"`
+	} `json:"spec"`
+}
+
+func (c *Checker) routesOnListener(ctx context.Context) ([]route, error) {
+	routes := &unstructured.UnstructuredList{}
+	routes.SetGroupVersionKind(routeListKind)
+
+	if err := c.r.List(ctx, routes); err != nil {
+		if meta.IsNoMatchError(err) {
+			return nil, nil
+		}
+
+		return nil, fmt.Errorf("gateway: list HTTPRoutes: %w", err)
 	}
 
-	st.Message = strings.Join(problems, "; ")
+	var out []route
 
-	return st, nil
+	for i := range routes.Items {
+		var r route
+		if err := runtime.DefaultUnstructuredConverter.FromUnstructured(routes.Items[i].Object, &r); err != nil {
+			return nil, fmt.Errorf("gateway: decode HTTPRoute %s: %w", routes.Items[i].GetName(), err)
+		}
+
+		if slices.ContainsFunc(r.Spec.ParentRefs, func(p parentRef) bool { return c.isListener(p, r.Metadata.Namespace) }) {
+			out = append(out, r)
+		}
+	}
+
+	return out, nil
+}
+
+func (c *Checker) routeOverrides(ctx context.Context) ([]string, error) {
+	onListener, err := c.routesOnListener(ctx)
+	if err != nil || len(onListener) == 0 {
+		return []string{}, err
+	}
+
+	policies := &unstructured.UnstructuredList{}
+	policies.SetGroupVersionKind(policyListKind)
+
+	if err := c.r.List(ctx, policies); err != nil {
+		return nil, fmt.Errorf("gateway: list policies: %w", err)
+	}
+
+	out := []string{}
+
+	for i := range policies.Items {
+		var p policy
+		if err := runtime.DefaultUnstructuredConverter.FromUnstructured(policies.Items[i].Object, &p); err != nil {
+			return nil, fmt.Errorf("gateway: decode policy %s: %w", policies.Items[i].GetName(), err)
+		}
+
+		fields := overriddenFields(p)
+		if len(fields) == 0 {
+			continue
+		}
+
+		for _, r := range onListener {
+			if r.Metadata.Namespace == p.Metadata.Namespace && targets(p, r) {
+				out = append(out, fmt.Sprintf("the AgentgatewayPolicy %s/%s on the HTTPRoute %s/%s sets %s",
+					p.Metadata.Namespace, p.Metadata.Name, r.Metadata.Namespace, r.Metadata.Name, strings.Join(fields, "; ")))
+			}
+		}
+	}
+
+	slices.Sort(out)
+
+	return out, nil
+}
+
+func overriddenFields(p policy) []string {
+	var out []string
+
+	tr := p.Spec.Traffic
+
+	if tr.APIKeyAuthentication != nil {
+		out = append(out, "traffic.apiKeyAuthentication, which replaces the key check for that route")
+	}
+
+	if tr.Authorization != nil && (tr.Authorization.Action == "" || tr.Authorization.Action == "Allow") {
+		out = append(out, "traffic.authorization with action Allow, which can admit a key outside its models or after its expiry")
+	}
+
+	if tr.RateLimit.Global != nil || slices.ContainsFunc(tr.RateLimit.Conditional, func(c conditionalRateLimit) bool { return c.Policy.Global != nil }) {
+		out = append(out, "traffic.rateLimit.global, which replaces the budget and per-minute limits for that route")
+	}
+
+	return out
+}
+
+func targets(p policy, r route) bool {
+	isRoute := func(t targetRef) bool { return t.Group == gatewayGroup && t.Kind == "HTTPRoute" }
+
+	return slices.ContainsFunc(p.Spec.TargetRefs, func(t targetRef) bool { return isRoute(t) && t.Name == r.Metadata.Name }) ||
+		slices.ContainsFunc(p.Spec.TargetSelectors, func(t targetRef) bool {
+			return isRoute(t) && labels.SelectorFromSet(t.MatchLabels).Matches(labels.Set(r.Metadata.Labels))
+		})
 }
 
 func notTrue(conds []metav1.Condition, types ...string) []string {

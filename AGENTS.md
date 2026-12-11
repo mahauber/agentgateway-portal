@@ -23,12 +23,13 @@ FOCUS 1.5 or 1.4. One Go binary with an embedded Svelte 5 frontend.
 | `internal/redact/` | the `slog` `ReplaceAttr` that masks key values (`vk-` + 43 base64url characters) anywhere and the values of `Authorization`, `Cookie` and `Set-Cookie` |
 | `internal/server/` | the handler of `:8080` (middleware, `/api/v1/me`, the SPA), of `:4318` (`/v1/logs`) and of `:9090` (`/metrics`, `/healthz`, `/readyz`), the HTTP metrics and `Serve` with graceful shutdown |
 | `test/e2e-real/` | the driver of `mise run test:e2e-real`: envtest, the test provider, the binary, the seeded journal and Playwright; not in the image |
+| `test/chart/` | tests only: renders the chart's RBAC and admission policy with `helm template`, applies them to envtest and checks what they refuse and that the keys service, the gateway checker and the Lease writes pass as the portal's service account |
 | `charts/agentgateway-portal/` | the Helm chart; `ci/*-values.yaml` are the values the chart check renders; `README.md` describes the optional AgentgatewayPolicies and what they own |
 | `internal/` | the packages of the binary, one per component of the design; `identity` (the signed-in actor), `money` (euro as units of €0.00001) and `usage` (what the journal reports per caller) are shared by the others |
 | `internal/keys/` | virtual keys as labelled Secrets `vk-<name>-<generation>` and their revision ConfigMaps `vk-<name>.v<N>` (ADR-001): validation, create, edit, rotate, revoke, status, and the leader-elected `Cleaner` that marks expiry, removes long-expired generations and trims revisions |
-| `internal/gateway/` | reads the AgentgatewayPolicy status and the AgentgatewayModels on the configured listener (unstructured, no generated types); `testdata/crds/` holds the agentgateway 1.8.0 CRDs for envtest |
+| `internal/gateway/` | reads the AgentgatewayPolicy status, the AgentgatewayModels on the configured listener and the AgentgatewayPolicies on the listener's HTTPRoutes that override the key policy (unstructured, no generated types); `testdata/crds/` holds the agentgateway 1.8.0 CRDs and the Gateway API v1.7.0 `HTTPRoute` CRD for envtest |
 | `internal/keysapi/` | `net/http` handlers of `/api/v1/keys…`, `/audit`, `/audit.csv`, `/models` and `/gateway`; `Register(mux, Deps)` |
-| `internal/kubetest/` | starts envtest for the tests of the packages above |
+| `internal/kubetest/` | starts envtest for the tests of the packages above; `ClientAs` impersonates a ServiceAccount, so RBAC and admission policies apply |
 | `internal/journal/` | the journal, ported from the platform this portal was extracted from: OTLP/HTTP intake `Ingest` for `/v1/logs` with its `Limits`, the mapping of access log attributes (`DefaultMapping`), `Store` with the write statement, partitions, retention, migrations in `migrations/` and `usage.Source` (`Totals`, `Detail`), and the counters `Metrics` |
 | `internal/focus/` | FOCUS 1.4 and 1.5: the views `focus_v1_4` and `focus_v1_5` on `focus_token_charge` over `journal_daily` (migrations 004, 006 and 007 in `migrations/`), and the `Exporter` that streams a range of either as CSV or Parquet, `Options.MaxConcurrent` exports at once; `testdata/` holds the golden view rows and CSV of each version |
 | `internal/costsapi/` | the admin-only routes `GET /api/v1/focus` (`version` 1.4 or 1.5, default 1.5) and `GET /api/v1/costs/summary`; `New(journal, exporter, metrics, log).Register(mux)` |
@@ -103,7 +104,9 @@ exception only on the owner's word.
 The `go test` hook first runs `setup-envtest use -p path 1.37.0`, which downloads the envtest
 binaries (etcd, kube-apiserver) into the user cache once, and passes them as `KUBEBUILDER_ASSETS`.
 A plain `go test ./...` without that variable skips every test that needs an API server and says
-so; set it with `KUBEBUILDER_ASSETS=$(mise exec -- setup-envtest use -p path 1.37.0)`.
+so; set it with `KUBEBUILDER_ASSETS=$(mise exec -- setup-envtest use -p path 1.37.0)`. The tests of
+`test/chart` also need `helm` on the `PATH` (mise puts it there) and skip without it, so they do
+not run in `mise run test:offline`.
 
 `mise run test:e2e` is not part of `mise run test`: it installs Playwright's Chromium headless shell
 when it is missing, builds the frontend and runs the Playwright tests in `frontend/e2e` against
@@ -358,6 +361,9 @@ package cannot be made private again.
   `TEST_ASSET_KUBE_APISERVER` at a wrapper that adds `--advertise-address=192.0.2.1`;
   kube-apiserver refuses a loopback address there. The container's Go comes from its `golang` image, pinned by digest in the
   script; move it with the Go version in `mise.toml`.
+- envtest runs no kube-controller-manager, so a ValidatingAdmissionPolicy never gets
+  `status.typeChecking` there: a CEL expression that does not type-check is found only by a write
+  it fails on. `test/chart` therefore exercises every validation with a write it must refuse.
 - On Colima, a bind mount whose target path equals a path under the host's home folder came up
   empty in the container (seen 2026-12-11); the script mounts the envtest binaries at `/envtest`.
 - codespell matches `skip` against the path as prek passes it (`frontend/package-lock.json`), not

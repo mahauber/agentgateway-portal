@@ -29,6 +29,10 @@ Not yet released. Everything below is the first version of the portal.
 - The gateway check: the status of the AgentgatewayPolicy on the configured listener, what it
   lacks, its budget descriptor, and the AgentgatewayModels attached directly to the Gateway
   listener (not through a ListenerSet), which keys may list.
+- `GET /api/v1/gateway` carries `warnings`: AgentgatewayPolicies on HTTPRoutes of the listener
+  that replace the key check or the rate limits, or add an `Allow` rule, for their route; the key
+  list shows them below the gateway line. The chart's ClusterRole lists HTTPRoutes and
+  AgentgatewayPolicies for it.
 - The admin API under `/api/v1`: keys, audit log as JSON and CSV, models, gateway status, the
   FOCUS export and the cost summary, admins only.
 - OpenID Connect sign-in (authorization code flow with PKCE) with the admin role from a
@@ -74,6 +78,14 @@ Not yet released. Everything below is the first version of the portal.
 
 ### Security
 
+- The chart's Role in the keys namespace grants only list, create, update and delete on Secrets
+  and ConfigMaps and get, create and update on Leases; its ClusterRole only lists
+  AgentgatewayModels, AgentgatewayPolicies and HTTPRoutes and gets AgentgatewayPolicies. `get`,
+  `watch` and `patch` on Secrets and ConfigMaps are gone.
+- A ValidatingAdmissionPolicy in the chart (`admissionPolicy.enabled`, on by default) lets the
+  portal's service account create, update and delete only `Opaque` Secrets named
+  `vk-<name>-<generation>` with the label `app.kubernetes.io/managed-by: agentgateway-portal` and
+  ConfigMaps named `vk-<name>.v<revision>`. It needs Kubernetes 1.30 or later.
 - The OTLP intake refuses bodies above 4 MiB, compressed or decoded (`OTLP_MAX_BODY_MIB`), more than
   2048 log records per request (`OTLP_MAX_RECORDS`) and more than 128 protobuf messages per allowed
   record, counted before the body is unmarshalled, with 413; beyond 4 requests at once per pod

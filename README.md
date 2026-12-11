@@ -53,9 +53,13 @@ namespace: `secretSelector` reads Secrets of the policy's namespace only, and a 
 Gateway of its own namespace. Set `keys.namespace` (empty takes the release namespace) and
 `gateway.namespace` to that namespace. The portal itself may run in another namespace; the chart
 gives it a Role in the keys namespace for the Secrets, the revision ConfigMaps and the leader
-Lease, and a ClusterRole that reads AgentgatewayModels and AgentgatewayPolicies. Anyone who can
-write Secrets in the keys namespace can create keys the gateway accepts; keep that right to the
-portal and cluster admins.
+Lease, a ClusterRole that reads AgentgatewayModels, AgentgatewayPolicies and HTTPRoutes, and a
+ValidatingAdmissionPolicy (`admissionPolicy.enabled`, Kubernetes 1.30 or later) that lets it write
+only its own key Secrets and revisions. Anyone who can write Secrets in the keys namespace can
+create keys the gateway accepts; keep that right to the portal and cluster admins. The portal's
+`list` on Secrets reads every Secret of the keys namespace: keep the Gateway's TLS certificate in
+another namespace and reference it through a ReferenceGrant (see the chart's
+[README](charts/agentgateway-portal/README.md#tls-certificates-in-another-namespace)).
 
 ### Steps
 
@@ -145,10 +149,13 @@ With `gatewayPolicy.enabled: true` the chart renders, in the keys namespace:
 - `<gateway.policyName>-access-log`: the access log as OTLP/HTTP to the portal's OTLP Service,
   with the attributes the journal reads.
 
-Those policies own `traffic.apiKeyAuthentication`, `traffic.authorization`, `traffic.rateLimit`
-and `frontend.accessLog` of the listener: agentgateway does not merge these fields across
-policies. Put every rate limit and access log attribute of that listener there, or leave the
-template off and copy the snippets. The chart refuses to render the policies unless
+Those policies own `traffic.apiKeyAuthentication`, `traffic.rateLimit` and `frontend.accessLog`
+of the listener: agentgateway takes each of these fields from one policy. Put every rate limit and
+access log attribute of that listener there, or leave the template off and copy the snippets.
+`traffic.authorization` rules are collected from every policy instead, so another `Allow` rule
+widens access. A policy on an HTTPRoute of the listener can replace the key check or the rate
+limits for that route; the portal shows such policies as warnings (see the chart's
+[README](charts/agentgateway-portal/README.md#policies-on-the-listeners-routes)). The chart refuses to render the policies unless
 `gateway.namespace` is the keys namespace. The policy name the portal checks is
 `gateway.policyName` either way.
 

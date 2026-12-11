@@ -344,6 +344,17 @@
       "items": { "type": "object" },
       "description": "Topology spread constraints; the chart adds the pods' labelSelector to each."
     },
+    "admissionPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A ValidatingAdmissionPolicy with its binding that lets the portal's ServiceAccount create, update and delete only Opaque Secrets named vk-<name>-<generation> with the label app.kubernetes.io/managed-by=agentgateway-portal, and ConfigMaps named vk-<name>.v<revision>. Needs Kubernetes 1.30 or later and the right to create cluster-scoped admission objects.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Render the ValidatingAdmissionPolicy and its binding."
+        }
+      }
+    },
     "podDisruptionBudget": {
       "type": "object",
       "additionalProperties": false,

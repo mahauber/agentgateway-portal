@@ -2,7 +2,8 @@
 
 Installs agentgateway-portal: one Deployment (two replicas by default, one of them holding the
 leader Lease for the cleanup loop), three Services, RBAC, a NetworkPolicy, a PodDisruptionBudget,
-optionally a ServiceMonitor, and optionally the AgentgatewayPolicies of a Gateway listener.
+optionally a ServiceMonitor, a ValidatingAdmissionPolicy for the portal's own writes, and optionally
+the AgentgatewayPolicies of a Gateway listener.
 
 Every key of the values is described in `values.schema.json`.
 
@@ -33,10 +34,69 @@ kubernetes.io/service-name=kubernetes`): a policy sees the address behind the Se
 
 ## RBAC
 
-A Role in the keys namespace (Secrets and ConfigMaps: get, list, watch, create, update, patch,
-delete; Leases; Events) and a ClusterRole that reads AgentgatewayModels and AgentgatewayPolicies.
-Anyone who can write Secrets in the keys namespace can create keys the gateway accepts; keep that
-right to the portal and cluster admins.
+| Object | Resources | Verbs | Used for |
+|---|---|---|---|
+| Role in the keys namespace | `secrets`, `configmaps` | list, create, update, delete | key Secrets and revision ConfigMaps, read through the API server, not a cache |
+| | `leases` | get, create, update | leader election |
+| | `events` (core and `events.k8s.io`) | create, patch | leader election events |
+| ClusterRole | `agentgatewaymodels` | list | the models of the listener |
+| | `agentgatewaypolicies` | get, list | the status of the key policy; the policies on the listener's routes |
+| | `httproutes` (`gateway.networking.k8s.io`) | list | the routes of the listener |
+
+There is no `get`, `watch` or `patch` on Secrets: the portal lists them by label and never reads
+one by name. `list` still returns every Secret of the namespace with its data, so the portal's
+service account can read whatever else lives there. Anyone who can write Secrets in the keys
+namespace can create keys the gateway accepts; keep that right to the portal and cluster admins.
+
+### Admission policy (`admissionPolicy.enabled`)
+
+On by default. A ValidatingAdmissionPolicy with its binding, both named
+`<release namespace>-<fullname>`, applies to create, update and delete of Secrets and ConfigMaps
+by the portal's service account only (`matchConditions` on
+`system:serviceaccount:<release namespace>:<service account>`), in every namespace, and admits:
+
+- Secrets named `vk-<name>-<generation>` (`^vk-[a-z0-9-]+-[0-9]+$`) of type `Opaque` with the
+  label `app.kubernetes.io/managed-by: agentgateway-portal`;
+- ConfigMaps named `vk-<name>.v<revision>` (`^vk-[a-z0-9-]+[.]v[0-9]+$`).
+
+On update both the old and the new object must pass, on delete the old one. A compromised portal
+can therefore not overwrite or delete the Gateway's TLS Secret or another Secret of the
+namespace, adopt a hand-made key Secret, or create a `kubernetes.io/service-account-token` Secret
+for a ServiceAccount of the namespace. It still reads them (`list`) and still writes keys within
+its own names. The policy needs Kubernetes 1.30 or later (`admissionregistration.k8s.io/v1`) and
+an installer that may create cluster-scoped admission objects; switch it off only where neither
+holds. `failurePolicy` is `Fail`: an expression that cannot be evaluated refuses the write.
+`test/chart` checks the refusals and runs the keys service against the rendered RBAC and policy in
+envtest.
+
+### TLS certificates in another namespace
+
+The key policy must live in the Gateway's namespace, so by default the Gateway's TLS Secret does
+too, and the portal's `list` on Secrets reads its private key. Keep the certificate in a namespace
+of its own and let the Gateway reference it there with a ReferenceGrant:
+
+```yaml
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: ReferenceGrant
+metadata:
+  name: ai-gateway-certificate
+  namespace: gateway-certificates
+spec:
+  from:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      namespace: ai-gateway
+  to:
+    - group: ""
+      kind: Secret
+      name: ai-gateway-tls
+```
+
+and in the Gateway's listener `tls.certificateRefs: [{name: ai-gateway-tls, namespace:
+gateway-certificates}]`. agentgateway 1.8.0 resolves such a reference only when a ReferenceGrant
+allows it (`buildTLS` in `controller/pkg/agentgateway/translator/conversion.go` at tag
+v1.8.0, read, not tried). cert-manager then writes the certificate into that namespace, not the
+keys namespace.
 
 ## Gateway policies (`gatewayPolicy.enabled`)
 
@@ -60,18 +120,60 @@ Rules that come with them:
 - A policy targets a Gateway of its own namespace, and `secretSelector` reads Secrets of the
   policy's namespace only. `gateway.namespace` must therefore be the keys namespace; the chart
   refuses to render otherwise.
-- AgentgatewayPolicies merge field by field, and `traffic.rateLimit`, `frontend.accessLog` and
-  `frontend.http` are one field each. These policies own `traffic.apiKeyAuthentication`,
-  `traffic.authorization`, `traffic.rateLimit` and `frontend.accessLog` of the listener: another
-  policy on the same listener that sets one of them replaces or is replaced by this one. Put
-  every rate limit and every access log attribute of that listener here, or leave the template
-  off and add the snippets to your own policies.
+- AgentgatewayPolicies merge field by field, and `traffic.rateLimit.global`,
+  `frontend.accessLog` and `frontend.http` are one field each. These policies own
+  `traffic.apiKeyAuthentication`, `traffic.rateLimit` and `frontend.accessLog` of the listener:
+  another policy on the same listener that sets one of them replaces or is replaced by this one.
+  Put every rate limit and every access log attribute of that listener here, or leave the
+  template off and add the snippets to your own policies. `traffic.authorization` is collected
+  from every policy instead: another `Allow` rule on the listener or the Gateway admits what it
+  matches, past the models and expiry rule (see below).
 - `accessLog.otlp.attributes` stays unset: once set, it replaces the attributes for the export.
 - The rate limit service must know the domain and the descriptors; the per-key limits come from
   `limitOverride`.
 
 The rendered policies pass the CRDs' schemas and CEL rules of agentgateway 1.8.0 (checked with a
 server-side dry run against envtest); they were not tried against a running gateway.
+
+### Policies on the listener's routes
+
+Whether the policies above come from this chart or from your own, a policy on an HTTPRoute of the
+listener can undo them for that route. How agentgateway 1.8.0 combines traffic policies, read in
+its source at tag v1.8.0 and not tried against a running gateway:
+
+- The proxy visits the policies on the Gateway, its ListenerSet, the listener and the Service, then
+  those on the route and its rules, and within one attachment point the newest first. Each field
+  is taken from the last policy that sets it (`Store::route_policies` in
+  `crates/agentgateway/src/store/binds.rs`, `RequestPolicy::merge_with_inheritance` in
+  `crates/agentgateway/src/store/policy.rs`). A route policy that sets `apiKeyAuthentication` or
+  `rateLimit.global` therefore replaces the key check or the budget and per-minute descriptors on
+  that route; of two policies on the listener, the older one wins.
+- `rateLimit.local` and `rateLimit.global` become separate policies
+  (`processRateLimitPolicy` in `controller/pkg/agentgateway/plugins/traffic_plugin.go`) and are
+  merged as separate fields: a route policy with only a local limit leaves the descriptors alone.
+- `authorization` is not replaced: the rules of every level are collected into one set
+  (`Store::route_policies`), in which any matching `Deny` refuses, every `Require` must hold, and
+  then any matching `Allow` admits (`RuleSets::validate` in
+  `crates/agentgateway/src/http/authorization.rs`; an unset `action` is `Allow`,
+  `TranslateAuthorization` in `traffic_plugin.go`). A route policy with an `Allow` rule thus admits
+  a key outside its models or after its expiry when its own expression holds; `Require` and `Deny`
+  only narrow. An `Allow` rule on the whole Gateway widens the same way.
+- `strategy.inheritance: Override` on a policy locks each field it sets against more specific
+  policies and stops collecting authorization rules after it (`merge_with_inheritance`,
+  `translatePolicyInheritance` in `traffic_plugin.go`). The key policy of this chart does not set
+  it; on your own key policy it keeps route policies from changing the three fields.
+- An `authorization` in the `policies` of an AgentgatewayModel is checked by the model router on
+  its own, besides the route's rules (`model_authorized` in
+  `crates/agentgateway/src/llm/model_router.rs`), so it only narrows. AgentgatewayModel policies
+  have no key check or rate limit.
+
+The portal reports every AgentgatewayPolicy that targets an HTTPRoute attached to the listener
+(through `targetRefs` or `targetSelectors`, a route rule included) and sets
+`traffic.apiKeyAuthentication`, `traffic.rateLimit.global` (also under `conditional`) or
+`traffic.authorization` with action `Allow`, as `warnings` of `GET /api/v1/gateway` and below the
+gateway line of the key list. With `strategy.inheritance: Override` on the key policy it reports
+none. It does not look at GRPCRoutes, ListenerSets, policies on a Service or on the whole Gateway,
+or other policies on the listener.
 
 ## Checks
 
