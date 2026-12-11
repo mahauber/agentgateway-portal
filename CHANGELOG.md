@@ -14,6 +14,8 @@ without it.
 ### Added
 
 - The chart's `values.yaml` describes every key; its README lists them in a table from helm-docs.
+- The README shows screenshots of every screen with invented data, the chart's README one of them;
+  `mise run screenshots` renders them again.
 
 ## [0.1.0] - 2026-12-11
 
