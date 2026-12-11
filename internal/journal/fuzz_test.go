@@ -114,7 +114,7 @@ func checkAmounts(t *testing.T, e Entry) {
 		t.Errorf("cost %q is not a decimal", e.CostEUR)
 	}
 
-	if e.InputTokens < 0 || e.OutputTokens < 0 || e.HTTPStatus != 0 && (e.HTTPStatus < minStatus || e.HTTPStatus > maxStatus) {
+	if e.InputTokens < 0 || e.OutputTokens < 0 || e.CacheRead < 0 || e.CacheWrite < 0 || e.HTTPStatus != 0 && (e.HTTPStatus < minStatus || e.HTTPStatus > maxStatus) {
 		t.Errorf("tokens or status out of range in %+v", e)
 	}
 

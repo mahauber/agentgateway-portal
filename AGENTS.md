@@ -82,3 +82,9 @@ A Postgres test without `TEST_DATABASE_URL` skips.
   key call does not carry; there such a call counts as `no_caller` (read in its code, not tried).
 - `TestMigrations_platformCompatible` pins the SHA-256 of migrations 001 and 002. Never edit them;
   add a new migration instead.
+- Cache tokens come from `gen_ai.usage.cache_read.input_tokens` and
+  `gen_ai.usage.cache_creation.input_tokens`, which agentgateway 1.8.0 writes into the access log
+  (`crates/agentgateway/src/telemetry/log.rs`). Its `gen_ai.usage.input_tokens` already includes
+  both: the log takes `input_tokens` of `LLMContext`, which `from_llm_info` in `cel/types.rs`
+  sets from `normalized_input_tokens` (read at tag v1.8.0, not tried). The access log carries only
+  the total cost (`agw.ai.usage.cost.total`); the cost per direction is in traces only.

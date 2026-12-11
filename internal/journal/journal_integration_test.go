@@ -115,11 +115,12 @@ func sumsMatchEvents(t *testing.T, pool *pgxpool.Pool) {
 		WITH expected AS (
 			SELECT caller_kind, caller_id, (occurred_at AT TIME ZONE 'UTC')::date AS day, cost_center, model,
 				real_model, client, count(*) AS requests, sum(input_tokens) AS input_tokens,
-				sum(output_tokens) AS output_tokens, sum(cost_eur) AS cost_eur
+				sum(output_tokens) AS output_tokens, sum(cost_eur) AS cost_eur,
+				sum(cache_read_tokens) AS cache_read_tokens, sum(cache_write_tokens) AS cache_write_tokens
 			FROM journal_event GROUP BY 1, 2, 3, 4, 5, 6, 7
 		), actual AS (
 			SELECT caller_kind, caller_id, day, cost_center, model, real_model, client, requests, input_tokens,
-				output_tokens, cost_eur FROM journal_daily
+				output_tokens, cost_eur, cache_read_tokens, cache_write_tokens FROM journal_daily
 		)
 		SELECT count(*) FROM ((SELECT * FROM expected EXCEPT SELECT * FROM actual)
 			UNION ALL (SELECT * FROM actual EXCEPT SELECT * FROM expected)) d`)
@@ -154,8 +155,8 @@ func TestMigrate_concurrent(t *testing.T) {
 		}
 	}
 
-	if n := scalar[int64](t, pool, "SELECT count(*) FROM schema_migration WHERE app = 'journal'"); n != 2 {
-		t.Errorf("schema_migration has %d rows for journal, want 2", n)
+	if n := scalar[int64](t, pool, "SELECT count(*) FROM schema_migration WHERE app = 'journal'"); n != 3 {
+		t.Errorf("schema_migration has %d rows for journal, want 3", n)
 	}
 }
 
@@ -212,6 +213,88 @@ func TestMigrate_clientKeepsExistingRows(t *testing.T) {
 	if n := scalar[int64](t, pool, "SELECT count(*) FROM journal_daily WHERE caller_id = 'hr' AND day = '2026-11-10'"); n != 2 {
 		t.Errorf("hr has %d daily rows on 2026-11-10, want one for unknown and one for agent", n)
 	}
+}
+
+func poolBefore003(t *testing.T) *pgxpool.Pool {
+	t.Helper()
+
+	ctx := t.Context()
+
+	pool, err := Open(ctx, freshDatabase(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(pool.Close)
+
+	first, err := fs.ReadFile(Migrations(), "001_journal.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	second, err := fs.ReadFile(Migrations(), "002_client.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	migrateOnly(t, pool, fstest.MapFS{"001_journal.sql": {Data: first}, "002_client.sql": {Data: second}})
+
+	for _, sql := range []string{
+		`CREATE TABLE journal_event_2026_11 PARTITION OF journal_event
+			FOR VALUES FROM ('2026-11-01T00:00:00Z') TO ('2026-12-01T00:00:00Z')`,
+		`INSERT INTO journal_event (occurred_at, input_tokens, output_tokens, request_id, caller_kind, caller_id,
+			cost_center, model, real_model, cost_eur, client) VALUES ('2026-11-10T08:00:00Z', 7, 1, 'old', 'agent',
+			'hr', '', 'low', 'spark-base', 1, 'agent')`,
+		`INSERT INTO journal_daily (day, requests, input_tokens, output_tokens, caller_kind, caller_id, cost_center,
+			model, real_model, cost_eur, client) VALUES ('2026-11-10', 1, 7, 1, 'agent', 'hr', '', 'low', 'spark-base', 1, 'agent')`,
+	} {
+		if _, err := pool.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+
+	return pool
+}
+
+func TestMigrate_cacheTokensKeepExistingRows(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	pool := poolBefore003(t)
+
+	if n := scalar[int64](t, pool, "SELECT cache_read_tokens + cache_write_tokens FROM journal_event WHERE request_id = 'old'"); n != 0 {
+		t.Errorf("an event from before migration 003 has %d cache tokens, want 0", n)
+	}
+
+	e := entryAt(time.Date(2026, time.November, 10, 9, 0, 0, 0, time.UTC), "new", "hr", "low", "1")
+	e.RealModel, e.InputTokens, e.CacheRead, e.CacheWrite = "spark-base", 1000, 600, 50
+
+	j := New(pool, Retention{EventMonths: 13, DailyMonths: 13})
+	for range 2 {
+		if _, err := j.Write(ctx, []Entry{e}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var in, read, write int64
+	if err := pool.QueryRow(ctx, `SELECT input_tokens, cache_read_tokens, cache_write_tokens FROM journal_daily
+		WHERE caller_id = 'hr' AND day = '2026-11-10'`).Scan(&in, &read, &write); err != nil {
+		t.Fatal(err)
+	}
+
+	if in != 1007 || read != 600 || write != 50 {
+		t.Errorf("daily sums = %d input, %d cache read, %d cache write; want 1007, 600 and 50", in, read, write)
+	}
+
+	if _, err := pool.Exec(ctx, `UPDATE journal_event SET cache_read_tokens = -1 WHERE request_id = 'new'`); err == nil {
+		t.Error("a negative cache read count was accepted")
+	}
+
+	sumsMatchEvents(t, pool)
 }
 
 func TestJournalMaintain_partitions(t *testing.T) {

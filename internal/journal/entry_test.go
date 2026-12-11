@@ -164,6 +164,16 @@ func TestMappingDecide(t *testing.T) {
 			}},
 		},
 		{
+			name: "call with prompt cache",
+			rec:  agentCall(num("gen_ai.usage.cache_read.input_tokens", 1500), str("gen_ai.usage.cache_creation.input_tokens", "200")),
+			expected: Decision{Entry: Entry{
+				OccurredAt: at, RequestID: "4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7",
+				CallerKind: usage.Agent, CallerID: "it-helpdesk", Model: "spark-base", RealModel: "spark-base",
+				InputTokens: 1834, OutputTokens: 212, CacheRead: 1500, CacheWrite: 200, CostEUR: "0.0020460",
+				HTTPStatus: 200, Client: "agent",
+			}},
+		},
+		{
 			name: "virtual key call",
 			rec:  keyCall(str("cost_center", "CC-1001"), str("user_agent", "OpenAI/Python 1.109.1")),
 			expected: Decision{Entry: Entry{
@@ -197,6 +207,8 @@ func TestMappingDecide(t *testing.T) {
 		{name: "cost not a decimal", rec: replaced(agentCall(), str("agw.ai.usage.cost.total", "1e-3")), expected: Decision{Reason: ReasonInvalid}},
 		{name: "negative cost", rec: replaced(agentCall(), dbl("agw.ai.usage.cost.total", -1)), expected: Decision{Reason: ReasonInvalid}},
 		{name: "negative tokens", rec: replaced(agentCall(), num("gen_ai.usage.input_tokens", -1)), expected: Decision{Reason: ReasonInvalid}},
+		{name: "negative cache read tokens", rec: replaced(agentCall(), num("gen_ai.usage.cache_read.input_tokens", -1)), expected: Decision{Reason: ReasonInvalid}},
+		{name: "cache write tokens not a number", rec: replaced(agentCall(), str("gen_ai.usage.cache_creation.input_tokens", "many")), expected: Decision{Reason: ReasonInvalid}},
 		{name: "status below 100", rec: replaced(agentCall(), num("http.response.status_code", 42)), expected: Decision{Reason: ReasonInvalid}},
 		{name: "unknown caller kind", rec: personCall(str("caller_kind", "agent")), expected: Decision{Reason: ReasonInvalid}},
 		{name: "caller with nul byte", rec: replaced(agentCall(), str("agent_namespace", "a\x00b")), expected: Decision{Reason: ReasonInvalid}},
