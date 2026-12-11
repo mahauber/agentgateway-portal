@@ -3,7 +3,7 @@ module github.com/mahauber/agentgateway-portal
 go 1.27.5
 
 require (
-	github.com/go-logr/logr v1.4.3
+	github.com/go-logr/logr v1.4.4
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/parquet-go/parquet-go v0.33.1
 	go.opentelemetry.io/proto/otlp v1.12.0
