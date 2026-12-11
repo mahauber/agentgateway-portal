@@ -42,6 +42,7 @@ type fakeExporter struct {
 	failBefore error
 	failAfter  error
 	filter     focus.Filter
+	version    focus.Version
 	format     focus.Format
 }
 
@@ -58,8 +59,8 @@ func (f *fakeExporter) Count(context.Context, focus.Filter) (int64, error) {
 	return 4812, nil
 }
 
-func (f *fakeExporter) Export(_ context.Context, filter focus.Filter, format focus.Format, begin func() io.Writer) error {
-	f.filter, f.format = filter, format
+func (f *fakeExporter) Export(_ context.Context, filter focus.Filter, v focus.Version, format focus.Format, begin func() io.Writer) error {
+	f.filter, f.version, f.format = filter, v, format
 	if f.failBefore != nil {
 		return f.failBefore
 	}
@@ -123,6 +124,7 @@ func TestRoutes_authorization(t *testing.T) {
 	paths := []string{
 		"/api/v1/focus?from=2026-11-01&to=2026-11-30",
 		"/api/v1/focus?from=2026-11-01&to=2026-11-30&format=parquet",
+		"/api/v1/focus?from=2026-11-01&to=2026-11-30&version=1.4",
 		"/api/v1/costs/summary?from=2026-11-01&to=2026-11-30",
 	}
 
@@ -230,13 +232,42 @@ func TestFocus(t *testing.T) {
 		}
 	}
 
-	if e.format != focus.CSV || e.filter.CallerKind != usage.VirtualKey || e.filter.CostCenter != "CC-1" {
-		t.Errorf("export of %+v as %s", e.filter, e.format)
+	if e.format != focus.CSV || e.version != focus.Version15 || e.filter.CallerKind != usage.VirtualKey || e.filter.CostCenter != "CC-1" {
+		t.Errorf("export of %+v as %s %s", e.filter, e.version, e.format)
+	}
+}
+
+func TestFocus_version(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		query           string
+		expectedVersion focus.Version
+		expectedFormat  focus.Format
+		expectedType    string
+	}{
+		{query: "", expectedVersion: focus.Version15, expectedFormat: focus.CSV, expectedType: "text/csv; charset=utf-8"},
+		{query: "&version=1.5", expectedVersion: focus.Version15, expectedFormat: focus.CSV, expectedType: "text/csv; charset=utf-8"},
+		{query: "&version=1.4", expectedVersion: focus.Version14, expectedFormat: focus.CSV, expectedType: "text/csv; charset=utf-8"},
+		{query: "&format=parquet&version=1.4", expectedVersion: focus.Version14, expectedFormat: focus.Parquet, expectedType: "application/vnd.apache.parquet"},
+		{query: "&format=parquet", expectedVersion: focus.Version15, expectedFormat: focus.Parquet, expectedType: "application/vnd.apache.parquet"},
 	}
 
-	w = get(t, newMux(&fakeJournal{}, e), "/api/v1/focus?from=2026-11-01&to=2026-11-30&format=parquet", admin)
-	if w.Header().Get("Content-Type") != "application/vnd.apache.parquet" || e.format != focus.Parquet {
-		t.Errorf("parquet export answered %q", w.Header().Get("Content-Type"))
+	for _, tt := range tests {
+		t.Run(tt.query, func(t *testing.T) {
+			t.Parallel()
+
+			e := newFakeExporter()
+			w := get(t, newMux(&fakeJournal{}, e), "/api/v1/focus?from=2026-11-01&to=2026-11-30"+tt.query, admin)
+
+			if w.Code != http.StatusOK || w.Header().Get("Content-Type") != tt.expectedType {
+				t.Errorf("= %d %q, want 200 %q", w.Code, w.Header().Get("Content-Type"), tt.expectedType)
+			}
+
+			if e.version != tt.expectedVersion || e.format != tt.expectedFormat {
+				t.Errorf("export of %s as %s, want %s as %s", e.version, e.format, tt.expectedVersion, tt.expectedFormat)
+			}
+		})
 	}
 }
 
@@ -254,6 +285,9 @@ func TestFocus_errors(t *testing.T) {
 		{name: "unknown format", path: "/api/v1/focus?from=2026-11-01&to=2026-11-30&format=xlsx", expected: http.StatusBadRequest, expectedCode: "invalid_request"},
 		{name: "unknown caller kind", path: "/api/v1/focus?from=2026-11-01&to=2026-11-30&caller_kind=robot", expected: http.StatusBadRequest, expectedCode: "invalid_request"},
 		{name: "missing to", path: "/api/v1/focus?from=2026-11-01", expected: http.StatusBadRequest, expectedCode: "invalid_request"},
+		{name: "version 1.3", path: "/api/v1/focus?from=2026-11-01&to=2026-11-30&version=1.3", expected: http.StatusBadRequest, expectedCode: "invalid_request"},
+		{name: "version with v", path: "/api/v1/focus?from=2026-11-01&to=2026-11-30&version=v1.5", expected: http.StatusBadRequest, expectedCode: "invalid_request"},
+		{name: "version 1.50", path: "/api/v1/focus?from=2026-11-01&to=2026-11-30&version=1.50", expected: http.StatusBadRequest, expectedCode: "invalid_request"},
 		{name: "database down", path: "/api/v1/focus?from=2026-11-01&to=2026-11-30", failBefore: errors.New("connection refused"), expected: http.StatusServiceUnavailable, expectedCode: "unavailable"},
 	}
 

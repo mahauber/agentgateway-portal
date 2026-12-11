@@ -27,6 +27,29 @@ const (
 	Parquet Format = "parquet"
 )
 
+// Version is the FOCUS version of an export.
+type Version string
+
+// The FOCUS versions of an export. DefaultVersion is the newest.
+const (
+	Version14      Version = "1.4"
+	Version15      Version = "1.5"
+	DefaultVersion         = Version15
+)
+
+// ParseVersion returns the version named by s, DefaultVersion when s is empty, or ErrVersion.
+func ParseVersion(s string) (Version, error) {
+	if s == "" {
+		return DefaultVersion, nil
+	}
+
+	if _, ok := views[Version(s)]; !ok {
+		return "", ErrVersion
+	}
+
+	return Version(s), nil
+}
+
 // The errors of a filter that the caller can correct.
 var (
 	ErrInvalidRange = errors.New("focus: from and to must be days with from not after to")
@@ -34,6 +57,7 @@ var (
 	ErrInvalidKind  = errors.New("focus: caller kind must be person, machine, virtual_key or agent")
 	ErrInvalidText  = errors.New("focus: cost centre is not a short text")
 	ErrFormat       = errors.New("focus: format must be csv or parquet")
+	ErrVersion      = errors.New("focus: version must be 1.4 or 1.5")
 )
 
 const (
@@ -118,7 +142,7 @@ type Filter struct {
 	CostCenter string
 }
 
-// Exporter streams the view focus_v1_4 as CSV or Parquet.
+// Exporter streams the view focus_v1_4 or focus_v1_5 as CSV or Parquet.
 type Exporter struct {
 	pool *pgxpool.Pool
 	opts Options
@@ -168,13 +192,17 @@ func (f Filter) check(maxDays int) error {
 	return nil
 }
 
-// Export writes the rows of f in format to the writer that begin returns. It calls begin only
-// once the query has started, so an error returned before that leaves the caller free to answer
-// otherwise; an error after it means the output is cut short. Memory stays bounded by the rows of
-// one Parquet row group.
-func (e *Exporter) Export(ctx context.Context, f Filter, format Format, begin func() io.Writer) error {
+// Export writes the rows of f as FOCUS version v in format to the writer that begin returns. It
+// calls begin only once the query has started, so an error returned before that leaves the caller
+// free to answer otherwise; an error after it means the output is cut short. Memory stays bounded
+// by the rows of one Parquet row group.
+func (e *Exporter) Export(ctx context.Context, f Filter, v Version, format Format, begin func() io.Writer) error {
 	if err := e.Check(f); err != nil {
 		return err
+	}
+
+	if _, ok := views[v]; !ok {
+		return ErrVersion
 	}
 
 	if format != CSV && format != Parquet {
@@ -188,13 +216,15 @@ func (e *Exporter) Export(ctx context.Context, f Filter, format Format, begin fu
 
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 
-	rows, err := e.query(ctx, tx, f)
+	rows, err := e.query(ctx, tx, f, v)
 	if err != nil {
 		return fmt.Errorf("focus: query: %w", err)
 	}
 	defer rows.Close()
 
-	first, hasFirst, err := peek(rows)
+	scan := scanner(v)
+
+	first, hasFirst, err := peek(rows, scan)
 	if err != nil {
 		return fmt.Errorf("focus: query: %w", err)
 	}
@@ -204,24 +234,24 @@ func (e *Exporter) Export(ctx context.Context, f Filter, format Format, begin fu
 		write = writeParquet
 	}
 
-	if err := write(begin(), stream(rows, first, hasFirst)); err != nil {
+	if err := write(begin(), v, stream(rows, scan, first, hasFirst)); err != nil {
 		return fmt.Errorf("focus: write %s: %w", format, err)
 	}
 
 	return nil
 }
 
-func (e *Exporter) query(ctx context.Context, tx pgx.Tx, f Filter) (pgx.Rows, error) {
+func (e *Exporter) query(ctx context.Context, tx pgx.Tx, f Filter, v Version) (pgx.Rows, error) {
 	if _, err := tx.Exec(ctx, settingsSQL,
 		e.opts.Currency, e.opts.BillingAccountID, e.opts.BillingAccountName, e.opts.ProviderName,
 	); err != nil {
 		return nil, err
 	}
 
-	return tx.Query(ctx, selectSQL, day(f.From), day(f.To).AddDate(0, 0, 1), string(f.CallerKind), f.CostCenter)
+	return tx.Query(ctx, selectSQL[v], day(f.From), day(f.To).AddDate(0, 0, 1), string(f.CallerKind), f.CostCenter)
 }
 
-func stream(rows pgx.Rows, first Row, hasFirst bool) iter.Seq2[Row, error] {
+func stream(rows pgx.Rows, scan func(pgx.Rows) (Row, error), first Row, hasFirst bool) iter.Seq2[Row, error] {
 	return func(yield func(Row, error) bool) {
 		if !hasFirst || !yield(first, nil) {
 			return
@@ -240,7 +270,7 @@ func stream(rows pgx.Rows, first Row, hasFirst bool) iter.Seq2[Row, error] {
 	}
 }
 
-func peek(rows pgx.Rows) (Row, bool, error) {
+func peek(rows pgx.Rows, scan func(pgx.Rows) (Row, error)) (Row, bool, error) {
 	if !rows.Next() {
 		return Row{}, false, rows.Err()
 	}
@@ -266,7 +296,8 @@ func flush(w io.Writer) {
 	}
 }
 
-// Count returns how many rows an export of f holds. Unlike an export, it takes a range of any length.
+// Count returns how many rows an export of f holds in either version. Unlike an export, it takes a
+// range of any length.
 func (e *Exporter) Count(ctx context.Context, f Filter) (int64, error) {
 	if err := f.check(0); err != nil {
 		return 0, err

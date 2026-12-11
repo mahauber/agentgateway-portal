@@ -1,6 +1,7 @@
 package journal
 
 import (
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -141,7 +142,7 @@ func TestMappingDecide(t *testing.T) {
 				OccurredAt: at, RequestID: "4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7",
 				CallerKind: usage.Agent, CallerID: "it-helpdesk", Model: "spark-base", RealModel: "spark-base",
 				InputTokens: 1834, OutputTokens: 212, CostEUR: "0.0020460", HTTPStatus: 200, Client: "agent",
-			}},
+			}, Unsplit: true},
 		},
 		{
 			name: "person call through a tier with cost centre",
@@ -151,7 +152,7 @@ func TestMappingDecide(t *testing.T) {
 				CallerKind: usage.Person, CallerID: "6f1c2b9e-0d7a-4c55-9a51-2f4e8c1d3b70", CostCenter: "4711",
 				Model: "low", RealModel: "spark-base", InputTokens: 1834, OutputTokens: 212, CostEUR: "0.0020460",
 				HTTPStatus: 200, Client: "claude-cli",
-			}},
+			}, Unsplit: true},
 		},
 		{
 			name: "machine call",
@@ -161,7 +162,7 @@ func TestMappingDecide(t *testing.T) {
 				CallerKind: usage.Machine, CallerID: "6f1c2b9e-0d7a-4c55-9a51-2f4e8c1d3b70",
 				Model: "spark-base", RealModel: "spark-base", InputTokens: 1834, OutputTokens: 212,
 				CostEUR: "0.0020460", HTTPStatus: 200, Client: "unknown",
-			}},
+			}, Unsplit: true},
 		},
 		{
 			name: "call with prompt cache",
@@ -171,7 +172,7 @@ func TestMappingDecide(t *testing.T) {
 				CallerKind: usage.Agent, CallerID: "it-helpdesk", Model: "spark-base", RealModel: "spark-base",
 				InputTokens: 1834, OutputTokens: 212, CacheRead: 1500, CacheWrite: 200, CostEUR: "0.0020460",
 				HTTPStatus: 200, Client: "agent",
-			}},
+			}, Unsplit: true},
 		},
 		{
 			name: "virtual key call",
@@ -181,7 +182,7 @@ func TestMappingDecide(t *testing.T) {
 				CallerKind: usage.VirtualKey, CallerID: "team-a", CostCenter: "CC-1001",
 				Model: "spark-base", RealModel: "spark-base", InputTokens: 1834, OutputTokens: 212,
 				CostEUR: "0.0020460", HTTPStatus: 200, Client: "openai",
-			}},
+			}, Unsplit: true},
 		},
 		{name: "virtual key call without the key name", rec: &logspb.LogRecord{Attributes: without(keyCall().GetAttributes(), "virtual_key")}, expected: Decision{Reason: ReasonNoCaller}},
 		{name: "person call without subject", rec: &logspb.LogRecord{Attributes: without(personCall().GetAttributes(), "jwt.sub")}, expected: Decision{Reason: ReasonNoCaller}},
@@ -199,7 +200,7 @@ func TestMappingDecide(t *testing.T) {
 				OccurredAt: at, RequestID: "4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7",
 				CallerKind: usage.Agent, CallerID: "hr", Model: "spark-base", RealModel: "spark-base",
 				CostEUR: "0.25", HTTPStatus: 429, Client: "agent",
-			}},
+			}, Unsplit: true},
 		},
 		{name: "tool call", rec: replaced(&logspb.LogRecord{ObservedTimeUnixNano: 1}, str("mcp.method.name", "tools/call")), expected: Decision{Reason: ReasonUnpriced}},
 		{name: "model call without price", rec: &logspb.LogRecord{Attributes: without(agentCall().GetAttributes(), "agw.ai.usage.cost.total")}, expected: Decision{Reason: ReasonUnpriced}},
@@ -236,6 +237,110 @@ func TestMappingDecide(t *testing.T) {
 			if got != tt.expected {
 				t.Errorf("Decide() = %+v, want %+v", got, tt.expected)
 			}
+		})
+	}
+}
+
+func splitCall(total string, extra ...*commonpb.KeyValue) *logspb.LogRecord {
+	rec := agentCall(extra...)
+	rec.Attributes = append(without(rec.Attributes, "agw.ai.usage.cost.total"), str("agw.ai.usage.cost.total", total))
+
+	return rec
+}
+
+func TestMappingDecide_split(t *testing.T) {
+	t.Parallel()
+
+	m := DefaultMapping()
+
+	tests := []struct {
+		name            string
+		rec             *logspb.LogRecord
+		expected        Split
+		expectedUnsplit bool
+	}{
+		{
+			name: "every direction with reasoning and a cache write of one hour",
+			rec: splitCall("0.0342000",
+				dbl("agw.ai.usage.cost.output", 0.012), dbl("agw.ai.usage.cost.reasoning", 0.004),
+				dbl("agw.ai.usage.cost.output_audio", 0), dbl("agw.ai.usage.cost.cache_read", 0.003),
+				str("agw.ai.usage.cost.cache_write", "0.0015"), dbl("agw.ai.usage.cost.cache_write_details.1h", 0.0002),
+				dbl("agw.ai.usage.cost.cache_write_details.12h", 0)),
+			expected: Split{Input: "0.0135000", Output: "0.0160000", CacheRead: "0.0030000", CacheWrite: "0.0017000"},
+		},
+		{
+			name: "rounding remainder of a double on the input",
+			rec: splitCall("0.33345678901234567891",
+				dbl("agw.ai.usage.cost.output", 0.12345678901234567891), dbl("agw.ai.usage.cost.cache_read", 0),
+				dbl("agw.ai.usage.cost.cache_write", 0)),
+			expected: Split{
+				Input: "0.20999999999999999891", Output: "0.12345678901234568000",
+				CacheRead: "0.00000000000000000000", CacheWrite: "0.00000000000000000000",
+			},
+		},
+		{
+			name: "whole euros",
+			rec: splitCall("3", num("agw.ai.usage.cost.output", 2), num("agw.ai.usage.cost.cache_read", 0),
+				num("agw.ai.usage.cost.cache_write", 1)),
+			expected: Split{Input: "0", Output: "2", CacheRead: "0", CacheWrite: "1"},
+		},
+		{
+			name: "free call",
+			rec: splitCall("0", dbl("agw.ai.usage.cost.output", 0), dbl("agw.ai.usage.cost.cache_read", 0),
+				dbl("agw.ai.usage.cost.cache_write", 0)),
+			expected: Split{Input: "0", Output: "0", CacheRead: "0", CacheWrite: "0"},
+		},
+		{
+			name:            "no cost per direction",
+			rec:             splitCall("0.0342000"),
+			expectedUnsplit: true,
+		},
+		{
+			name: "no cache write attribute",
+			rec: splitCall("0.0342000", dbl("agw.ai.usage.cost.output", 0.012),
+				dbl("agw.ai.usage.cost.cache_read", 0.003)),
+			expectedUnsplit: true,
+		},
+		{
+			name: "parts above the total",
+			rec: splitCall("0.01", dbl("agw.ai.usage.cost.output", 0.012), dbl("agw.ai.usage.cost.cache_read", 0),
+				dbl("agw.ai.usage.cost.cache_write", 0)),
+			expectedUnsplit: true,
+		},
+		{
+			name: "part not a decimal",
+			rec: splitCall("0.01", str("agw.ai.usage.cost.output", "free"), dbl("agw.ai.usage.cost.cache_read", 0),
+				dbl("agw.ai.usage.cost.cache_write", 0)),
+			expectedUnsplit: true,
+		},
+		{
+			name: "part not a number",
+			rec: splitCall("0.01", dbl("agw.ai.usage.cost.output", math.NaN()), dbl("agw.ai.usage.cost.cache_read", 0),
+				dbl("agw.ai.usage.cost.cache_write", 0)),
+			expectedUnsplit: true,
+		},
+		{
+			name: "negative part",
+			rec: splitCall("0.01", dbl("agw.ai.usage.cost.output", 0.001), dbl("agw.ai.usage.cost.cache_read", -0.001),
+				dbl("agw.ai.usage.cost.cache_write", 0)),
+			expectedUnsplit: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := m.Decide(tt.rec, &resourcepb.Resource{}, testWindow)
+			if got.Reason != "" {
+				t.Fatalf("Decide() ignored the record: %s", got.Reason)
+			}
+
+			if got.Entry.Split != tt.expected || got.Unsplit != tt.expectedUnsplit {
+				t.Errorf("split = %+v, unsplit %t; want %+v, unsplit %t", got.Entry.Split, got.Unsplit, tt.expected, tt.expectedUnsplit)
+			}
+
+			checkSplit(t, got.Entry)
 		})
 	}
 }

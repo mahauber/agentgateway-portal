@@ -7,6 +7,8 @@ import (
 	"slices"
 	"testing"
 	"testing/fstest"
+
+	"github.com/mahauber/agentgateway-portal/internal/focus"
 )
 
 func TestCheckMigrations(t *testing.T) {
@@ -75,7 +77,11 @@ func TestMigrations_platformCompatible(t *testing.T) {
 		}
 	}
 
-	if _, err := checkMigrations(Migrations()); err != nil {
+	if _, err := checkMigrations(Migrations(), focus.Migrations()); err != nil {
 		t.Error(err)
+	}
+
+	if _, err := checkMigrations(Migrations()); err == nil {
+		t.Error("the journal's migrations pass without the view migrations of focus")
 	}
 }

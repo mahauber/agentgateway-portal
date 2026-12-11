@@ -25,6 +25,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	logspb "go.opentelemetry.io/proto/otlp/logs/v1"
 
+	"github.com/mahauber/agentgateway-portal/internal/focus"
 	"github.com/mahauber/agentgateway-portal/internal/usage"
 )
 
@@ -78,7 +79,7 @@ func openJournal(t *testing.T, retention Retention, now time.Time) (*Store, *pgx
 
 	t.Cleanup(pool.Close)
 
-	if err := Migrate(ctx, pool); err != nil {
+	if err := Migrate(ctx, pool, focus.Migrations()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -116,11 +117,14 @@ func sumsMatchEvents(t *testing.T, pool *pgxpool.Pool) {
 			SELECT caller_kind, caller_id, (occurred_at AT TIME ZONE 'UTC')::date AS day, cost_center, model,
 				real_model, client, count(*) AS requests, sum(input_tokens) AS input_tokens,
 				sum(output_tokens) AS output_tokens, sum(cost_eur) AS cost_eur,
-				sum(cache_read_tokens) AS cache_read_tokens, sum(cache_write_tokens) AS cache_write_tokens
+				sum(cache_read_tokens) AS cache_read_tokens, sum(cache_write_tokens) AS cache_write_tokens,
+				sum(cost_input_eur) AS cost_input_eur, sum(cost_output_eur) AS cost_output_eur,
+				sum(cost_cache_read_eur) AS cost_cache_read_eur, sum(cost_cache_write_eur) AS cost_cache_write_eur
 			FROM journal_event GROUP BY 1, 2, 3, 4, 5, 6, 7
 		), actual AS (
 			SELECT caller_kind, caller_id, day, cost_center, model, real_model, client, requests, input_tokens,
-				output_tokens, cost_eur, cache_read_tokens, cache_write_tokens FROM journal_daily
+				output_tokens, cost_eur, cache_read_tokens, cache_write_tokens, cost_input_eur, cost_output_eur,
+				cost_cache_read_eur, cost_cache_write_eur FROM journal_daily
 		)
 		SELECT count(*) FROM ((SELECT * FROM expected EXCEPT SELECT * FROM actual)
 			UNION ALL (SELECT * FROM actual EXCEPT SELECT * FROM expected)) d`)
@@ -144,7 +148,7 @@ func TestMigrate_concurrent(t *testing.T) {
 
 	errs := make([]error, 4)
 	for i := range errs {
-		wg.Go(func() { errs[i] = Migrate(ctx, pool) })
+		wg.Go(func() { errs[i] = Migrate(ctx, pool, focus.Migrations()) })
 	}
 
 	wg.Wait()
@@ -155,8 +159,13 @@ func TestMigrate_concurrent(t *testing.T) {
 		}
 	}
 
-	if n := scalar[int64](t, pool, "SELECT count(*) FROM schema_migration WHERE app = 'journal'"); n != 3 {
-		t.Errorf("schema_migration has %d rows for journal, want 3", n)
+	all, err := checkMigrations(Migrations(), focus.Migrations())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if n := scalar[int64](t, pool, "SELECT count(*) FROM schema_migration WHERE app = 'journal'"); n != int64(len(all)) {
+		t.Errorf("schema_migration has %d rows for journal, want %d", n, len(all))
 	}
 }
 
@@ -191,7 +200,7 @@ func TestMigrate_clientKeepsExistingRows(t *testing.T) {
 		}
 	}
 
-	if err := Migrate(ctx, pool); err != nil {
+	if err := Migrate(ctx, pool, focus.Migrations()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -253,7 +262,7 @@ func poolBefore003(t *testing.T) *pgxpool.Pool {
 		}
 	}
 
-	if err := Migrate(ctx, pool); err != nil {
+	if err := Migrate(ctx, pool, focus.Migrations()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -292,6 +301,48 @@ func TestMigrate_cacheTokensKeepExistingRows(t *testing.T) {
 
 	if _, err := pool.Exec(ctx, `UPDATE journal_event SET cache_read_tokens = -1 WHERE request_id = 'new'`); err == nil {
 		t.Error("a negative cache read count was accepted")
+	}
+
+	sumsMatchEvents(t, pool)
+}
+
+func TestMigrate_costSplitKeepsExistingRows(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	pool := poolBefore003(t)
+
+	if split := scalar[string](t, pool, `SELECT concat_ws(' ', cost_input_eur, cost_output_eur, cost_cache_read_eur,
+		cost_cache_write_eur, cost_eur) FROM journal_event WHERE request_id = 'old'`); split != "0 0 0 0 1" {
+		t.Errorf("an event from before migration 005 has the split and total %q, want 0 0 0 0 1", split)
+	}
+
+	j := New(pool, Retention{EventMonths: 13, DailyMonths: 13})
+	split := entryAt(time.Date(2026, time.November, 10, 9, 0, 0, 0, time.UTC), "split", "hr", "low", "0.0342000")
+	split.RealModel = "spark-base"
+	split.Split = Split{Input: "0.0135000", Output: "0.0160000", CacheRead: "0.0030000", CacheWrite: "0.0017000"}
+	unsplit := entryAt(time.Date(2026, time.November, 10, 10, 0, 0, 0, time.UTC), "unsplit", "hr", "low", "0.5")
+	unsplit.RealModel = "spark-base"
+
+	for range 2 {
+		if _, err := j.Write(ctx, []Entry{split, unsplit}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if daily := scalar[string](t, pool, `SELECT concat_ws(' ', cost_input_eur, cost_output_eur, cost_cache_read_eur,
+		cost_cache_write_eur, cost_eur) FROM journal_daily WHERE caller_id = 'hr' AND client = 'agent'`); daily != "0.0135000 0.0160000 0.0030000 0.0017000 1.5342000" {
+		t.Errorf("daily split and total = %q, want 0.0135000 0.0160000 0.0030000 0.0017000 1.5342000", daily)
+	}
+
+	for _, sql := range []string{
+		`UPDATE journal_event SET cost_input_eur = cost_input_eur + 0.0000001 WHERE request_id = 'split'`,
+		`UPDATE journal_event SET cost_input_eur = 0.6, cost_output_eur = -0.1 WHERE request_id = 'unsplit'`,
+		`UPDATE journal_event SET cost_input_eur = 0.4 WHERE request_id = 'unsplit'`,
+	} {
+		if _, err := pool.Exec(ctx, sql); err == nil {
+			t.Errorf("%s was accepted", sql)
+		}
 	}
 
 	sumsMatchEvents(t, pool)
@@ -400,27 +451,51 @@ func randomCost(r *mrand.Rand) string {
 	return fmt.Sprintf("%d.%09d%04d", r.IntN(3), r.IntN(1_000_000_000), r.IntN(10_000))
 }
 
-func TestJournalWrite_concurrentRedelivery(t *testing.T) {
-	t.Parallel()
+func randomSplit(r *mrand.Rand) (string, Split) {
+	parts := [4]string{}
+	total := new(big.Rat)
 
-	j, pool := openJournal(t, Retention{EventMonths: 13, DailyMonths: 13}, testNow)
-	r := mrand.New(mrand.NewPCG(1, 2))
+	for i := range parts {
+		parts[i] = fmt.Sprintf("0.%07d", r.IntN(10_000_000))
+		p, _ := new(big.Rat).SetString(parts[i])
+		total.Add(total, p)
+	}
+
+	return total.FloatString(7), Split{Input: parts[0], Output: parts[1], CacheRead: parts[2], CacheWrite: parts[3]}
+}
+
+func redeliveryEntries(r *mrand.Rand, n int) ([]Entry, *big.Rat) {
 	callers := []string{"it-helpdesk", "hr", "hub", "finance", "legal"}
 	models := []string{"spark-base", "low"}
 	clients := []string{ClientAgent, "claude-cli", "codex_cli_rs", ClientUnknown}
 
-	entries := make([]Entry, 3000)
+	entries := make([]Entry, n)
 	total := new(big.Rat)
 
 	for i := range entries {
 		at := testNow.Add(-time.Duration(r.IntN(72*3600)) * time.Second)
 		e := entryAt(at, fmt.Sprintf("req-%05d", i), callers[r.IntN(len(callers))], models[r.IntN(len(models))], randomCost(r))
 		e.Client = clients[r.IntN(len(clients))]
+
+		if i%2 == 0 {
+			e.CostEUR, e.Split = randomSplit(r)
+		}
+
 		entries[i] = e
 
 		c, _ := new(big.Rat).SetString(e.CostEUR)
 		total.Add(total, c)
 	}
+
+	return entries, total
+}
+
+func TestJournalWrite_concurrentRedelivery(t *testing.T) {
+	t.Parallel()
+
+	j, pool := openJournal(t, Retention{EventMonths: 13, DailyMonths: 13}, testNow)
+	r := mrand.New(mrand.NewPCG(1, 2))
+	entries, total := redeliveryEntries(r, 3000)
 
 	deliveries := make([][]Entry, 8)
 	for i := range deliveries {

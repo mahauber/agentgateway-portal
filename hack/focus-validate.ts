@@ -6,7 +6,8 @@ import { parseArgs } from "node:util";
 
 const VALIDATOR = "focus-validator==2.3.0";
 const VALIDATOR_TAG = "v2.3.0";
-const FOCUS_VERSION = "1.4";
+const RULES: Record<string, string> = { "1.4": "1.4", "1.5": "1.4" };
+const UNLOADABLE_RULES = ["1.5"];
 const CRITERIA = [
   "USAGE_MEASUREMENT_SUPPORTED",
   "UNIT_PRICING_SUPPORTED",
@@ -27,13 +28,15 @@ const KNOWN_FAILURES = [
   "CAU-ConsumedQuantity-C-006-C",
 ];
 
-const HELP = `Usage: bun run hack/focus-validate.ts <file>...
+const HELP = `Usage: bun run hack/focus-validate.ts --version <1.4|1.5> <file>...
 
-Validates each FOCUS export (CSV or Parquet) with the FinOps Foundation's ${VALIDATOR} against
-FOCUS ${FOCUS_VERSION} and the applicability criteria ${CRITERIA.join(", ")}, run through uvx.
-Fails when a rule fails that is not one of the known failures of that validator version, or when a
-known failure passes. Prints the failed rules of each file on stdout. Needs uvx and network access
-to PyPI and GitHub.`;
+Validates each FOCUS export (CSV or Parquet) of the given FOCUS version with the FinOps Foundation's
+${VALIDATOR} and the applicability criteria ${CRITERIA.join(", ")}, run through uvx. ${VALIDATOR}
+cannot load the rules of FOCUS ${UNLOADABLE_RULES.join(", ")}, so an export of version 1.5 is
+validated against the rules of FOCUS ${RULES["1.5"]}; the script checks first that those rules still
+fail to load. Fails when a rule fails that is not one of the known failures of that validator
+version, when a known failure passes, or when the rules of FOCUS ${UNLOADABLE_RULES.join(", ")} load.
+Prints the failed rules of each file on stdout. Needs uvx and network access to PyPI and GitHub.`;
 
 type RunResult = { code: number; output: string };
 
@@ -57,7 +60,7 @@ function failedRules(report: string): string[] {
   return [...failed].sort();
 }
 
-async function validate(file: string, work: string): Promise<string[]> {
+async function validate(file: string, rules: string, work: string): Promise<string[]> {
   const report = join(work, "report.xml");
   const result = await run(
     "uvx",
@@ -68,7 +71,7 @@ async function validate(file: string, work: string): Promise<string[]> {
       "--data-file",
       file,
       "--validate-version",
-      FOCUS_VERSION,
+      rules,
       "--focus-dataset",
       "CostAndUsage",
       "--applicability-criteria",
@@ -84,6 +87,29 @@ async function validate(file: string, work: string): Promise<string[]> {
   return failedRules(await readFile(report, "utf8"));
 }
 
+async function loads(rules: string, file: string, work: string): Promise<boolean> {
+  const result = await run(
+    "uvx",
+    [
+      "--from",
+      VALIDATOR,
+      "focus-validator",
+      "--data-file",
+      file,
+      "--validate-version",
+      rules,
+      "--focus-dataset",
+      "CostAndUsage",
+      "--output-type",
+      "unittest",
+      "--output-destination",
+      join(work, "probe.xml"),
+    ],
+    work,
+  );
+  return result.code === 0;
+}
+
 async function prepare(): Promise<string> {
   const work = await mkdtemp(join(tmpdir(), "focus-validate-"));
   const rules = join(work, "focus_validator", "rules");
@@ -97,24 +123,38 @@ async function prepare(): Promise<string> {
 
 const { values, positionals } = parseArgs({
   args: Bun.argv.slice(2),
-  options: { help: { type: "boolean", short: "h", default: false } },
+  options: {
+    help: { type: "boolean", short: "h", default: false },
+    version: { type: "string" },
+  },
   allowPositionals: true,
   strict: true,
 });
 
+const rules = values.version === undefined ? undefined : RULES[values.version];
+
 if (values.help) {
   console.log(HELP);
-} else if (positionals.length === 0) {
+} else if (positionals.length === 0 || rules === undefined) {
   console.error(HELP);
   process.exitCode = 2;
 } else {
   const work = await prepare();
   try {
-    for (const file of positionals.map((p) => resolve(p))) {
-      const failed = await validate(file, work);
+    const files = positionals.map((p) => resolve(p));
+    if (values.version !== rules && (await loads(values.version as string, files[0] as string, work))) {
+      console.error(
+        `${VALIDATOR} loads the rules of FOCUS ${values.version} now; validate against them and update RULES`,
+      );
+      process.exitCode = 1;
+    }
+    for (const file of files) {
+      const failed = await validate(file, rules, work);
       const unexpected = failed.filter((id) => !KNOWN_FAILURES.includes(id));
       const fixed = KNOWN_FAILURES.filter((id) => !failed.includes(id));
-      console.log(`${file}: ${failed.length} failed rules${failed.length ? `: ${failed.join(", ")}` : ""}`);
+      console.log(
+        `${file} (FOCUS ${values.version}, rules of ${rules}): ${failed.length} failed rules${failed.length ? `: ${failed.join(", ")}` : ""}`,
+      );
       if (unexpected.length) console.error(`${file}: failed rules not known to ${VALIDATOR}: ${unexpected.join(", ")}`);
       if (fixed.length)
         console.error(`${file}: known failures that pass now, update KNOWN_FAILURES: ${fixed.join(", ")}`);
