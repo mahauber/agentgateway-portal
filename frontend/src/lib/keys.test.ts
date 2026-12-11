@@ -1,0 +1,222 @@
+import { describe, expect, it } from "vitest";
+import {
+  attention,
+  barLevel,
+  barWidth,
+  describe as describeRevision,
+  filterKeys,
+  issuedAt,
+  maskSecret,
+  nameError,
+  oldGeneration,
+  statusLabel,
+  statusTone,
+} from "./keys";
+import type { Key, Revision } from "./types";
+
+const NOW = new Date("2026-12-11T14:10:00Z");
+
+function key(over: Partial<Key>): Key {
+  return {
+    name: "demo",
+    status: "active",
+    cost_center: "CC-1001",
+    models: ["low"],
+    monthly_budget: "1.00",
+    expires: "2027-11-11T00:00:00Z",
+    generations: [{ generation: 1, expires: "2027-11-11T00:00:00Z", secret: "vk-demo-1" }],
+    spend_month: "0.12",
+    used_percent: 12,
+    last_call: null,
+    managed: true,
+    purpose: "Demo for the sales team",
+    ...over,
+  };
+}
+
+function rev(over: Partial<Revision>): Revision {
+  return {
+    name: "demo",
+    revision: 1,
+    time: "2026-12-02T09:14:00Z",
+    actor: "admin1",
+    action: "updated",
+    result: "done",
+    change: null,
+    reason: "",
+    ...over,
+  };
+}
+
+describe("nameError mirrors the server's name rule", () => {
+  it.each(["a", "demo", "opencode-team-alpha", "a1", "x".repeat(42), "a-b-c"])("accepts %s", (name) => {
+    expect(nameError(name)).toBe("");
+  });
+
+  it.each(["", "-a", "a-", "Demo", "a_b", "a.b", "x".repeat(43), "ä"])("refuses %s", (name) => {
+    expect(nameError(name)).not.toBe("");
+  });
+});
+
+describe("status labels", () => {
+  it("names every status with its tone", () => {
+    expect([statusLabel("active"), statusTone("active")]).toEqual(["Active", "ok"]);
+    expect([statusLabel("budget_used"), statusTone("budget_used")]).toEqual(["Budget used", "bad"]);
+    expect([statusLabel("rotating"), statusTone("rotating")]).toEqual(["Rotating", "warn"]);
+    expect([statusLabel("expiring"), statusTone("expiring")]).toEqual(["Expiring", "warn"]);
+    expect([statusLabel("expired"), statusTone("expired")]).toEqual(["Expired", "off"]);
+    expect([statusLabel("foreign"), statusTone("foreign")]).toEqual(["Not from portal", "off"]);
+  });
+});
+
+describe("budget bars", () => {
+  it("are blue below 75, amber from 75 and red from 90 percent", () => {
+    expect(barLevel(0)).toBe("ok");
+    expect(barLevel(74.9)).toBe("ok");
+    expect(barLevel(75)).toBe("warn");
+    expect(barLevel(89.9)).toBe("warn");
+    expect(barLevel(90)).toBe("bad");
+    expect(barLevel(130)).toBe("bad");
+    expect(barLevel(null)).toBe("ok");
+  });
+
+  it("clamp their width to 0 to 100", () => {
+    expect(barWidth(-3)).toBe(0);
+    expect(barWidth(62)).toBe(62);
+    expect(barWidth(130)).toBe(100);
+    expect(barWidth(undefined)).toBe(0);
+  });
+});
+
+describe("attention", () => {
+  it("lists keys over budget, rotating, expiring and not from the portal", () => {
+    const keys = [
+      key({ name: "fine" }),
+      key({ name: "jira-summaries", status: "budget_used" }),
+      key({
+        name: "grafana-assistant",
+        status: "rotating",
+        generations: [
+          { generation: 1, expires: "2026-12-18T14:10:00Z", secret: "vk-grafana-assistant-1" },
+          { generation: 2, expires: "2027-12-11T00:00:00Z", secret: "vk-grafana-assistant-2" },
+        ],
+      }),
+      key({ name: "short-lived", status: "expiring", expires: "2026-12-20T00:00:00Z" }),
+      key({ name: "manual-test", status: "foreign", managed: false }),
+    ];
+    const notes = attention(keys, NOW);
+    expect(notes.map((n) => `${n.name} ${n.text}`)).toEqual([
+      "jira-summaries has used its budget for December; calls get 429 until 1 Jan or until the budget is raised.",
+      "grafana-assistant is being rotated; the old key stops working on 18 Dec 2026.",
+      "short-lived expires on 20 Dec 2026.",
+      "manual-test was not created in the portal. It works at the gateway, but has no revisions.",
+    ]);
+    expect(notes.map((n) => n.short)).toEqual(["over budget", "rotating", "expiring", "not from portal"]);
+  });
+
+  it("finds the old generation of a rotation", () => {
+    const k = key({
+      generations: [
+        { generation: 3, expires: "2027-12-11T00:00:00Z", secret: "vk-demo-3" },
+        { generation: 2, expires: "2026-12-18T00:00:00Z", secret: "vk-demo-2" },
+      ],
+    });
+    expect(oldGeneration(k)?.generation).toBe(2);
+  });
+});
+
+describe("filterKeys", () => {
+  const keys = [
+    key({ name: "alpha", status: "active", cost_center: "CC-1", models: ["low", "high"] }),
+    key({ name: "beta", status: "budget_used", cost_center: "CC-2", models: ["low"], purpose: "Jira summaries" }),
+  ];
+  const none = { status: "", costCenter: "", model: "", search: "" };
+
+  it("filters by status, cost centre, model and search", () => {
+    expect(filterKeys(keys, none).map((k) => k.name)).toEqual(["alpha", "beta"]);
+    expect(filterKeys(keys, { ...none, status: "budget_used" }).map((k) => k.name)).toEqual(["beta"]);
+    expect(filterKeys(keys, { ...none, costCenter: "CC-1" }).map((k) => k.name)).toEqual(["alpha"]);
+    expect(filterKeys(keys, { ...none, model: "high" }).map((k) => k.name)).toEqual(["alpha"]);
+    expect(filterKeys(keys, { ...none, search: "JIRA" }).map((k) => k.name)).toEqual(["beta"]);
+    expect(filterKeys(keys, { ...none, search: "alp" }).map((k) => k.name)).toEqual(["alpha"]);
+  });
+});
+
+function text(parts: ReturnType<typeof describeRevision>["detail"]): string {
+  return parts.map((p) => (typeof p === "string" ? p : p.code)).join("");
+}
+
+describe("revision descriptions", () => {
+  it("describes a creation", () => {
+    const d = describeRevision(
+      rev({
+        action: "created",
+        change: { after: { models: ["low", "medium"], monthly_budget: "15.00", expires: "2027-03-01T00:00:00Z" } },
+      }),
+    );
+    expect(d.title).toBe("Created");
+    expect(text(d.detail)).toBe("low, medium · €15.00 · until 1 Mar 2027");
+  });
+
+  it("names a raised and a lowered budget", () => {
+    const raised = describeRevision(
+      rev({ change: { before: { monthly_budget: "15.00" }, after: { monthly_budget: "20.00" } } }),
+    );
+    expect([raised.title, text(raised.detail)]).toEqual(["Budget raised", "€15.00 → €20.00"]);
+    const lowered = describeRevision(
+      rev({ change: { before: { monthly_budget: "3" }, after: { monthly_budget: "2" } } }),
+    );
+    expect(lowered.title).toBe("Budget lowered");
+  });
+
+  it("names model changes", () => {
+    const added = describeRevision(
+      rev({ change: { before: { models: ["low"] }, after: { models: ["low", "high"] } } }),
+    );
+    expect([added.title, text(added.detail)]).toEqual(["Model added", "+ high"]);
+    const changed = describeRevision(
+      rev({ change: { before: { models: ["low", "medium"] }, after: { models: ["medium", "high"] } } }),
+    );
+    expect([changed.title, text(changed.detail)]).toEqual(["Models changed", "+ high − low"]);
+  });
+
+  it("joins several changes", () => {
+    const d = describeRevision(
+      rev({
+        change: {
+          before: { monthly_budget: "1.00", requests_per_minute: null },
+          after: { monthly_budget: "2.00", requests_per_minute: 60 },
+        },
+      }),
+    );
+    expect([d.title, text(d.detail)]).toEqual(["Updated", "€1.00 → €2.00 · requests per minute none → 60"]);
+  });
+
+  it("describes rotation, removal and the rest", () => {
+    const rotated = describeRevision(
+      rev({ action: "rotated", change: { after: { generation: 3, old_key_expires: "2026-11-19T10:31:00Z" } } }),
+    );
+    expect([rotated.title, text(rotated.detail)]).toEqual(["Rotated", "old key valid until 19 Nov 2026"]);
+    const removed = describeRevision(
+      rev({ action: "removed", actor: "system", change: { before: { generation: 2 } } }),
+    );
+    expect(removed.title).toBe("Old key removed");
+    expect(describeRevision(rev({ action: "revoked" })).title).toBe("Revoked");
+  });
+
+  it("finds when the current key was issued", () => {
+    const revisions = [
+      rev({ revision: 1, action: "created", time: "2026-09-01T11:20:00Z" }),
+      rev({ revision: 3, action: "rotated", time: "2026-11-12T10:31:00Z" }),
+      rev({ revision: 4, action: "rotated", result: "failed", time: "2026-12-01T10:31:00Z" }),
+    ];
+    expect(issuedAt(revisions)).toBe("2026-11-12T10:31:00Z");
+  });
+});
+
+describe("maskSecret", () => {
+  it("keeps only the start and the end", () => {
+    expect(maskSecret("vk-Qm9xR2tUeWhwM3ZOa0x1WjhjRjFhUzdtV2VYcUJ0YzQ")).toBe("vk-Qm9x…YzQ");
+    expect(maskSecret("short")).toBe("…");
+  });
+});

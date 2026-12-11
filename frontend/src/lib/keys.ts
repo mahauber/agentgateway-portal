@@ -1,0 +1,317 @@
+import { addDays, formatDate, formatDayMonth, monthName, nextMonthStart } from "./format";
+import { compareAmounts, formatEuro } from "./money";
+import type { Generation, Key, KeyFields, KeyStatus, Revision, RevisionResult } from "./types";
+
+export const NAME_PATTERN = /^[a-z0-9]([a-z0-9-]{0,40}[a-z0-9])?$/;
+
+export function nameError(name: string): string {
+  if (name === "") return "A name is required.";
+  if (name.length > 42) return "At most 42 characters.";
+  if (!NAME_PATTERN.test(name))
+    return "Use lowercase letters, digits and dashes; start and end with a letter or digit.";
+  return "";
+}
+
+export type Tone = "ok" | "warn" | "bad" | "off";
+
+const STATUS: Record<KeyStatus, { label: string; tone: Tone }> = {
+  active: { label: "Active", tone: "ok" },
+  budget_used: { label: "Budget used", tone: "bad" },
+  rotating: { label: "Rotating", tone: "warn" },
+  expiring: { label: "Expiring", tone: "warn" },
+  expired: { label: "Expired", tone: "off" },
+  foreign: { label: "Not from portal", tone: "off" },
+};
+
+export const STATUSES = Object.keys(STATUS) as KeyStatus[];
+
+export function statusLabel(status: KeyStatus): string {
+  return STATUS[status]?.label ?? status;
+}
+
+export function statusTone(status: KeyStatus): Tone {
+  return STATUS[status]?.tone ?? "off";
+}
+
+const RESULT: Record<RevisionResult, { label: string; tone: Tone }> = {
+  done: { label: "Done", tone: "ok" },
+  pending: { label: "Pending", tone: "warn" },
+  refused: { label: "Refused", tone: "bad" },
+  failed: { label: "Failed", tone: "bad" },
+};
+
+export function resultLabel(result: RevisionResult): string {
+  return RESULT[result]?.label ?? result;
+}
+
+export function resultTone(result: RevisionResult): Tone {
+  return RESULT[result]?.tone ?? "off";
+}
+
+export type BarLevel = "ok" | "warn" | "bad";
+
+export function barLevel(percent: number | null | undefined): BarLevel {
+  const p = percent ?? 0;
+  if (p >= 90) return "bad";
+  if (p >= 75) return "warn";
+  return "ok";
+}
+
+export function barWidth(percent: number | null | undefined): number {
+  return Math.max(0, Math.min(100, percent ?? 0));
+}
+
+export function byGeneration(key: Key): Generation[] {
+  return [...key.generations].sort((a, b) => b.generation - a.generation);
+}
+
+export function currentGeneration(key: Key): Generation | undefined {
+  return byGeneration(key)[0];
+}
+
+export function oldGeneration(key: Key): Generation | undefined {
+  return byGeneration(key)[1];
+}
+
+export function removalDate(key: Key, removeAfterDays: number): string | null {
+  return key.expires ? addDays(new Date(key.expires), removeAfterDays).toISOString() : null;
+}
+
+export interface Attention {
+  name: string;
+  text: string;
+  short: string;
+}
+
+export function attention(keys: Key[], now: Date): Attention[] {
+  const month = monthName(now);
+  const reset = formatDayMonth(nextMonthStart(now).toISOString());
+  const items: Attention[] = [];
+  for (const key of keys) {
+    if (key.status === "budget_used") {
+      items.push({
+        name: key.name,
+        text: `has used its budget for ${month}; calls get 429 until ${reset} or until the budget is raised.`,
+        short: "over budget",
+      });
+    } else if (key.status === "rotating") {
+      const old = oldGeneration(key);
+      items.push({
+        name: key.name,
+        text: old ? `is being rotated; the old key stops working on ${formatDate(old.expires)}.` : "is being rotated.",
+        short: "rotating",
+      });
+    } else if (key.status === "expiring" && key.expires) {
+      items.push({ name: key.name, text: `expires on ${formatDate(key.expires)}.`, short: "expiring" });
+    } else if (key.status === "foreign" || !key.managed) {
+      items.push({
+        name: key.name,
+        text: "was not created in the portal. It works at the gateway, but has no revisions.",
+        short: "not from portal",
+      });
+    }
+  }
+  return items;
+}
+
+export interface KeyFilter {
+  status: string;
+  costCenter: string;
+  model: string;
+  search: string;
+}
+
+export function filterKeys(keys: Key[], f: KeyFilter): Key[] {
+  const search = f.search.trim().toLowerCase();
+  return keys.filter(
+    (k) =>
+      (!f.status || k.status === f.status) &&
+      (!f.costCenter || k.cost_center === f.costCenter) &&
+      (!f.model || k.models.includes(f.model)) &&
+      (!search || k.name.includes(search) || (k.purpose ?? "").toLowerCase().includes(search)),
+  );
+}
+
+export function distinct(values: (string | null | undefined)[]): string[] {
+  return [...new Set(values.filter((v): v is string => !!v))].sort();
+}
+
+export type Segment = string | { code: string };
+
+export interface Described {
+  title: string;
+  detail: Segment[];
+}
+
+function joinSegments(parts: Segment[][], separator: string): Segment[] {
+  const out: Segment[] = [];
+  parts.forEach((part, i) => {
+    if (i > 0) out.push(separator);
+    out.push(...part);
+  });
+  return out;
+}
+
+function codes(values: string[], separator = ", "): Segment[] {
+  return joinSegments(
+    values.map((v) => [{ code: v }]),
+    separator,
+  );
+}
+
+function limitText(value: number | null | undefined): string {
+  return value === null || value === undefined ? "none" : String(value);
+}
+
+function summary(fields: KeyFields): Segment[] {
+  const parts: Segment[][] = [];
+  if (fields.models?.length) parts.push(codes(fields.models));
+  if (fields.monthly_budget) parts.push([formatEuro(fields.monthly_budget)]);
+  if (fields.expires) parts.push([`until ${formatDate(fields.expires)}`]);
+  return joinSegments(parts, " · ");
+}
+
+type Field = keyof KeyFields;
+
+const SAME = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+function changedFields(before: KeyFields, after: KeyFields): Field[] {
+  const fields: Field[] = [
+    "monthly_budget",
+    "models",
+    "expires",
+    "cost_center",
+    "purpose",
+    "requests_per_minute",
+    "tokens_per_minute",
+  ];
+  return fields.filter((f) => f in after && !SAME(before[f], after[f]));
+}
+
+function modelChange(before: string[], after: string[]): Segment[] {
+  const added = after.filter((m) => !before.includes(m));
+  const removed = before.filter((m) => !after.includes(m));
+  const parts: Segment[][] = [];
+  if (added.length) parts.push(["+ ", ...codes(added, " ")]);
+  if (removed.length) parts.push(["− ", ...codes(removed, " ")]);
+  return joinSegments(parts, " ");
+}
+
+function fieldChange(field: Field, before: KeyFields, after: KeyFields): Described {
+  switch (field) {
+    case "monthly_budget": {
+      const from = before.monthly_budget ?? "0";
+      const to = after.monthly_budget ?? "0";
+      const raised = compareAmounts(to, from) > 0;
+      return {
+        title: raised ? "Budget raised" : "Budget lowered",
+        detail: [`${formatEuro(before.monthly_budget)} → ${formatEuro(after.monthly_budget)}`],
+      };
+    }
+    case "models": {
+      const b = before.models ?? [];
+      const a = after.models ?? [];
+      const added = a.filter((m) => !b.includes(m));
+      const removed = b.filter((m) => !a.includes(m));
+      const title =
+        added.length === 1 && !removed.length
+          ? "Model added"
+          : removed.length === 1 && !added.length
+            ? "Model removed"
+            : "Models changed";
+      return { title, detail: modelChange(b, a) };
+    }
+    case "expires":
+      return {
+        title: "Expiry changed",
+        detail: [
+          `${before.expires ? formatDate(before.expires) : "none"} → ${after.expires ? formatDate(after.expires) : "none"}`,
+        ],
+      };
+    case "cost_center":
+      return { title: "Cost centre changed", detail: [`${before.cost_center ?? "–"} → ${after.cost_center ?? "–"}`] };
+    case "purpose":
+      return { title: "Purpose changed", detail: [] };
+    case "requests_per_minute":
+      return {
+        title: "Limits changed",
+        detail: [
+          `requests per minute ${limitText(before.requests_per_minute)} → ${limitText(after.requests_per_minute)}`,
+        ],
+      };
+    default:
+      return {
+        title: "Limits changed",
+        detail: [`tokens per minute ${limitText(before.tokens_per_minute)} → ${limitText(after.tokens_per_minute)}`],
+      };
+  }
+}
+
+const ACTIONS: Record<string, string> = {
+  created: "Created",
+  updated: "Updated",
+  rotated: "Rotated",
+  revoked: "Revoked",
+  expired: "Expired",
+  removed: "Removed",
+  refused: "Refused",
+  failed: "Failed",
+};
+
+export const AUDIT_ACTIONS = Object.keys(ACTIONS);
+
+export function actionLabel(action: string): string {
+  return ACTIONS[action] ?? action;
+}
+
+export function describe(rev: Revision): Described {
+  const before = rev.change?.before ?? {};
+  const after = rev.change?.after ?? {};
+  switch (rev.action) {
+    case "created":
+      return { title: "Created", detail: summary(after) };
+    case "updated": {
+      const fields = changedFields(before, after);
+      if (fields.length === 1) return fieldChange(fields[0], before, after);
+      const changes = fields.map((f) => fieldChange(f, before, after));
+      return {
+        title: "Updated",
+        detail: joinSegments(
+          changes.map((c) => (c.detail.length ? c.detail : [c.title.replace(/ changed$/, "").toLowerCase()])),
+          " · ",
+        ),
+      };
+    }
+    case "rotated": {
+      const until = after.old_key_expires;
+      return {
+        title: "Rotated",
+        detail: [until ? `old key valid until ${formatDate(until)}` : "old key off at once"],
+      };
+    }
+    case "removed":
+      return {
+        title: before.generation ? "Old key removed" : "Removed",
+        detail: before.generation ? [`generation ${before.generation}`] : [],
+      };
+    case "expired":
+      return { title: "Expired", detail: after.expires ? [`on ${formatDayMonth(after.expires)}`] : [] };
+    default:
+      return { title: actionLabel(rev.action), detail: [] };
+  }
+}
+
+export function issuedAt(revisions: Revision[]): string | null {
+  const issued = revisions
+    .filter((r) => (r.action === "created" || r.action === "rotated") && r.result === "done")
+    .sort((a, b) => b.revision - a.revision);
+  return issued[0]?.time ?? null;
+}
+
+export function createdBy(revisions: Revision[]): Revision | null {
+  return revisions.find((r) => r.action === "created" && r.result === "done") ?? null;
+}
+
+export function maskSecret(secret: string): string {
+  return secret.length > 12 ? `${secret.slice(0, 7)}…${secret.slice(-3)}` : "…";
+}

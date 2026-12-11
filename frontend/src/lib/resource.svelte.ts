@@ -1,0 +1,27 @@
+import { errorMessage } from "./api";
+
+export class Resource<T> {
+  data = $state.raw<T | null>(null);
+  error = $state("");
+  status = $state(0);
+  loading = $state(true);
+  private seq = 0;
+
+  async load(fetcher: () => Promise<T>) {
+    const seq = ++this.seq;
+    this.loading = true;
+    this.error = "";
+    this.status = 0;
+    try {
+      const data = await fetcher();
+      if (seq === this.seq) this.data = data;
+    } catch (error) {
+      if (seq === this.seq) {
+        this.error = errorMessage(error);
+        this.status = (error as { status?: number }).status ?? 0;
+      }
+    } finally {
+      if (seq === this.seq) this.loading = false;
+    }
+  }
+}

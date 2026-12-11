@@ -1,0 +1,51 @@
+import { describe, expect, it } from "vitest";
+import { keyPath, shouldIntercept, withQuery } from "./links";
+import { matchRoute, navSection } from "./routes";
+
+describe("matchRoute", () => {
+  it("knows the four screens", () => {
+    expect(matchRoute("/")).toEqual({ page: "keys" });
+    expect(matchRoute("/audit")).toEqual({ page: "audit" });
+    expect(matchRoute("/audit/")).toEqual({ page: "audit" });
+    expect(matchRoute("/costs")).toEqual({ page: "costs" });
+    expect(matchRoute("/keys/opencode-team-alpha")).toEqual({ page: "key", name: "opencode-team-alpha" });
+  });
+
+  it("decodes key names and refuses anything else", () => {
+    expect(matchRoute(keyPath("a b"))).toEqual({ page: "key", name: "a b" });
+    expect(matchRoute("/keys/%E0%A4%A")).toEqual({ page: "notFound" });
+    expect(matchRoute("/keys")).toEqual({ page: "notFound" });
+    expect(matchRoute("/keys/a/b")).toEqual({ page: "notFound" });
+    expect(matchRoute("/admin")).toEqual({ page: "notFound" });
+  });
+
+  it("marks a key page as part of the keys section", () => {
+    expect(navSection({ page: "key", name: "x" })).toBe("keys");
+    expect(navSection({ page: "audit" })).toBe("audit");
+  });
+});
+
+describe("withQuery", () => {
+  it("drops empty values", () => {
+    expect(withQuery("/audit", { month: "2026-12", action: "", actor: undefined, key: null })).toBe(
+      "/audit?month=2026-12",
+    );
+    expect(withQuery("/audit", {})).toBe("/audit");
+  });
+});
+
+describe("shouldIntercept", () => {
+  const here = { origin: "https://portal.example.com", pathname: "/", search: "" };
+
+  it("routes in-app links on the client", () => {
+    expect(shouldIntercept("https://portal.example.com/keys/demo", here)).toBe(true);
+    expect(shouldIntercept("/audit?month=2026-11", here)).toBe(true);
+  });
+
+  it("leaves the API, sign-in, other origins and in-page anchors to the browser", () => {
+    expect(shouldIntercept("/api/v1/audit.csv", here)).toBe(false);
+    expect(shouldIntercept("/auth/login", here)).toBe(false);
+    expect(shouldIntercept("https://example.org/", here)).toBe(false);
+    expect(shouldIntercept("/#main", here)).toBe(false);
+  });
+});

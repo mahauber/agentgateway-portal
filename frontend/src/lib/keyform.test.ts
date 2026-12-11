@@ -1,0 +1,96 @@
+import { describe, expect, it } from "vitest";
+import { defaultExpiry, expiryHint, formOf, type KeyForm, toNewKey, toPatch, validate } from "./keyform";
+import type { Key, KeyLimits } from "./types";
+
+const NOW = new Date("2026-12-11T14:10:00Z");
+const LIMITS: KeyLimits = {
+  max_monthly_budget: "50.00",
+  max_lifetime_days: 365,
+  remove_after_days: 30,
+  rotation_overlaps: [0, 1, 7, 14],
+};
+
+const FORM: KeyForm = {
+  name: "opencode-team-beta",
+  purpose: " opencode for team Beta ",
+  costCenter: "CC-1002",
+  budget: "15",
+  expires: "2027-06-11",
+  models: ["low", "medium"],
+  rpm: "",
+  tpm: "200000",
+};
+
+const KEY: Key = {
+  name: "demo",
+  status: "active",
+  cost_center: "CC-1001",
+  models: ["low", "medium"],
+  monthly_budget: "1.00",
+  requests_per_minute: 60,
+  expires: "2027-11-11T00:00:00Z",
+  generations: [],
+  spend_month: "0",
+  managed: true,
+  purpose: "Demo",
+};
+
+describe("expiry", () => {
+  it("defaults to six months and names the longest lifetime", () => {
+    expect(defaultExpiry(NOW, LIMITS)).toBe("2027-06-11");
+    expect(defaultExpiry(NOW, { ...LIMITS, max_lifetime_days: 30 })).toBe("2027-01-10");
+    expect(expiryHint(NOW, LIMITS)).toBe("At most one year: 11 Dec 2027");
+    expect(expiryHint(NOW, { ...LIMITS, max_lifetime_days: 90 })).toBe("At most 90 days: 11 Mar 2027");
+  });
+});
+
+describe("validate", () => {
+  it("accepts a complete form", () => {
+    expect(validate(FORM, NOW, LIMITS, true)).toEqual({});
+  });
+
+  it("reports every problem", () => {
+    const errors = validate(
+      { ...FORM, name: "Bad_Name", costCenter: " ", budget: "80", expires: "2028-01-01", models: [], rpm: "1.5" },
+      NOW,
+      LIMITS,
+      true,
+    );
+    expect(Object.keys(errors).sort()).toEqual(["budget", "costCenter", "expires", "models", "name", "rpm"]);
+    expect(errors.budget).toBe("At most €50.00.");
+    expect(errors.expires).toBe("At most 11 Dec 2027.");
+  });
+
+  it("refuses a date in the past and does not check the name of an existing key", () => {
+    expect(validate({ ...FORM, name: "", expires: "2026-12-11" }, NOW, LIMITS, false)).toEqual({
+      expires: "The date must lie in the future.",
+    });
+  });
+});
+
+describe("requests", () => {
+  it("builds the create request with optional limits only when set", () => {
+    expect(toNewKey(FORM)).toEqual({
+      name: "opencode-team-beta",
+      purpose: "opencode for team Beta",
+      cost_center: "CC-1002",
+      models: ["low", "medium"],
+      monthly_budget: "15.00",
+      expires: "2027-06-11",
+      tokens_per_minute: 200000,
+    });
+  });
+
+  it("sends only the changed fields with the reason", () => {
+    const form = { ...formOf(KEY), budget: "2", models: ["medium", "low"] };
+    expect(toPatch(form, KEY, " more calls ")).toEqual({ monthly_budget: "2.00", reason: "more calls" });
+  });
+
+  it("sends both limits when one changes and nothing when nothing changed", () => {
+    expect(toPatch({ ...formOf(KEY), rpm: "" }, KEY, "r")).toEqual({
+      limits: { requests_per_minute: null, tokens_per_minute: null },
+      reason: "r",
+    });
+    expect(toPatch(formOf(KEY), KEY, "r")).toBeNull();
+  });
+});
