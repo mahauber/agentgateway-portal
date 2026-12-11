@@ -62,6 +62,11 @@ frontend's TypeScript and JSON, `golangci-lint fmt` and `golangci-lint run`, `go
 `go test -race ./...`, `govulncheck ./...`, and `svelte-check` and `vitest` for `frontend/`. The
 frontend hooks run `npm ci` when `node_modules` is older than `package-lock.json`.
 
+The `go test` hook first runs `setup-envtest use -p path 1.37.0`, which downloads the envtest
+binaries (etcd, kube-apiserver) into the user cache once, and passes them as `KUBEBUILDER_ASSETS`.
+A plain `go test ./...` without that variable skips every test that needs an API server and says
+so; set it with `KUBEBUILDER_ASSETS=$(mise exec -- setup-envtest use -p path 1.37.0)`.
+
 `mise run test:e2e` is not part of `mise run test`: it installs Playwright's Chromium headless shell
 when it is missing, builds the frontend and runs the Playwright tests in `frontend/e2e` against
 `vite preview`, which sends the Content Security Policy the portal serves. Every `/api/v1` call is
