@@ -1,0 +1,325 @@
+package keysapi
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/mahauber/agentgateway-portal/internal/money"
+	"github.com/mahauber/agentgateway-portal/internal/usage"
+)
+
+func TestKeyValue_onlyInIssueResponses(t *testing.T) {
+	t.Parallel()
+
+	s := newServer(t)
+
+	created := s.admin(t, http.MethodPost, "/api/v1/keys", fmt.Sprintf(createBody, "team-a"), nil)
+	rotated := s.admin(t, http.MethodPost, "/api/v1/keys/team-a/rotate", `{"overlap_days":1,"reason":"routine"}`, nil)
+	values := []string{decodeBody[keyResponse](t, created).Secret, decodeBody[keyResponse](t, rotated).Secret}
+
+	for i, w := range []*http.Response{created.Result(), rotated.Result()} {
+		_ = w.Body.Close()
+
+		expect(t, fmt.Sprintf("issue response %d", i), []any{w.Header.Get("Cache-Control"), strings.HasPrefix(values[i], "vk-")}, []any{"no-store", true})
+	}
+
+	s.admin(t, http.MethodPost, "/api/v1/keys", fmt.Sprintf(createBody, "team-a"), nil)
+	s.admin(t, http.MethodPatch, "/api/v1/keys/team-a", `{"purpose":"x","reason":"r"}`, map[string]string{"If-Match": `"0"`})
+
+	var seen []string
+	for _, path := range []string{"/api/v1/keys", "/api/v1/keys/team-a", "/api/v1/audit", "/api/v1/audit.csv", "/api/v1/gateway"} {
+		seen = append(seen, s.admin(t, http.MethodGet, path, "", nil).Body.String())
+	}
+
+	seen = append(seen, s.logs.String())
+
+	if !strings.Contains(s.logs.String(), "api request refused") {
+		t.Error("the refusals were not logged, so the log check proves nothing")
+	}
+
+	for _, v := range values {
+		for i, out := range seen {
+			if strings.Contains(out, v) {
+				t.Errorf("a key value shows in output %d: %s", i, out)
+			}
+		}
+	}
+}
+
+func TestListKeys(t *testing.T) {
+	t.Parallel()
+
+	s := newServer(t)
+	s.create(t, "team-a")
+	s.create(t, "team-b")
+	s.usage.totals["team-a"] = usage.Total{Spend: 15 * money.PerEuro, Calls: 3, LastCall: testNow.Add(-time.Hour)}
+	s.usage.totals["team-b"] = usage.Total{Spend: 3 * money.PerEuro}
+
+	type list struct {
+		Namespace string `json:"namespace"`
+		Limits    struct {
+			MaxMonthlyBudget string `json:"max_monthly_budget"`
+			MaxLifetimeDays  int    `json:"max_lifetime_days"`
+			RemoveAfterDays  int    `json:"remove_after_days"`
+			RotationOverlaps []int  `json:"rotation_overlaps"`
+		} `json:"limits"`
+		Keys []struct {
+			Name        string  `json:"name"`
+			Status      string  `json:"status"`
+			SpendMonth  *string `json:"spend_month"`
+			UsedPercent *int    `json:"used_percent"`
+			LastCall    *string `json:"last_call"`
+		} `json:"keys"`
+	}
+
+	l := decodeBody[list](t, s.admin(t, http.MethodGet, "/api/v1/keys", "", nil))
+	expect(t, "limits", []any{l.Namespace != "", l.Limits.MaxMonthlyBudget, l.Limits.MaxLifetimeDays, l.Limits.RemoveAfterDays, l.Limits.RotationOverlaps},
+		[]any{true, "500.00", 365, 30, []int{0, 1, 7, 14}})
+
+	if len(l.Keys) != 2 {
+		t.Fatalf("keys = %+v", l.Keys)
+	}
+
+	a, b := l.Keys[0], l.Keys[1]
+	expect(t, "team-a", []any{a.Status, *a.SpendMonth, *a.UsedPercent, *a.LastCall}, []any{"budget_used", "15.00", 100, "2026-12-11T09:00:00Z"})
+	expect(t, "team-b", []any{b.Status, *b.SpendMonth, *b.UsedPercent, b.LastCall == nil}, []any{"active", "3.00", 20, true})
+
+	s.usage.mu.Lock()
+	s.usage.err = errors.New("journal down")
+	s.usage.mu.Unlock()
+
+	w := s.admin(t, http.MethodGet, "/api/v1/keys", "", nil)
+	l = decodeBody[list](t, w)
+	expect(t, "without usage", []any{w.Code, len(l.Keys), l.Keys[0].SpendMonth == nil, l.Keys[0].Status}, []any{http.StatusOK, 2, true, "active"})
+}
+
+func TestGetKey(t *testing.T) {
+	t.Parallel()
+
+	s := newServer(t)
+	created := s.create(t, "team-a")
+	s.usage.totals["team-a"] = usage.Total{Spend: 120, Calls: 2, Client: "opencode"}
+
+	w := s.admin(t, http.MethodGet, "/api/v1/keys/team-a", "", nil)
+
+	type detail struct {
+		Key   keyResponse `json:"-"`
+		Usage struct {
+			Spend      string `json:"spend"`
+			Calls      int    `json:"calls"`
+			TokensIn   int    `json:"tokens_in"`
+			LastClient string `json:"last_client"`
+			ByModel    []struct {
+				Model string `json:"model"`
+				Cost  string `json:"cost"`
+			} `json:"by_model"`
+		} `json:"usage"`
+		Revisions []struct {
+			Name     string `json:"name"`
+			Revision int    `json:"revision"`
+			Action   string `json:"action"`
+			Change   struct {
+				After struct {
+					MonthlyBudget string `json:"monthly_budget"`
+				} `json:"after"`
+			} `json:"change"`
+		} `json:"revisions"`
+	}
+
+	d := decodeBody[detail](t, w)
+	expect(t, "etag", w.Header().Get("ETag"), `"`+created.Key.ResourceVersion+`"`)
+	expect(t, "usage", []any{d.Usage.Spend, d.Usage.Calls, d.Usage.TokensIn, d.Usage.LastClient, d.Usage.ByModel[0].Cost}, []any{"0.0012", 2, 10, "opencode", "0.0012"})
+	expect(t, "revisions", []any{len(d.Revisions), d.Revisions[0].Name, d.Revisions[0].Action, d.Revisions[0].Change.After.MonthlyBudget}, []any{1, "team-a", "created", "15.00"})
+
+	expect(t, "unknown key", s.admin(t, http.MethodGet, "/api/v1/keys/team-x", "", nil).Code, http.StatusNotFound)
+	expect(t, "invalid name", s.admin(t, http.MethodGet, "/api/v1/keys/Team%20X", "", nil).Code, http.StatusNotFound)
+}
+
+func TestEditKey(t *testing.T) {
+	t.Parallel()
+
+	s := newServer(t)
+	created := s.create(t, "team-a")
+	etag := `"` + created.Key.ResourceVersion + `"`
+
+	tests := []struct {
+		name    string
+		body    string
+		ifMatch string
+		status  int
+		code    string
+	}{
+		{name: "without if-match", body: `{"purpose":"x","reason":"r"}`, status: http.StatusPreconditionRequired, code: "precondition_required"},
+		{name: "stale if-match", body: `{"purpose":"x","reason":"r"}`, ifMatch: `"1"`, status: http.StatusConflict, code: "conflict"},
+		{name: "budget as a number", body: `{"monthly_budget":20,"reason":"r"}`, ifMatch: etag, status: http.StatusBadRequest, code: "invalid"},
+		{name: "unknown field", body: `{"budget":"20.00","reason":"r"}`, ifMatch: etag, status: http.StatusBadRequest, code: "invalid"},
+		{name: "over the limit", body: `{"monthly_budget":"900.00","reason":"r"}`, ifMatch: etag, status: http.StatusBadRequest, code: "invalid"},
+		{name: "no reason", body: `{"purpose":"x"}`, ifMatch: etag, status: http.StatusBadRequest, code: "invalid"},
+	}
+
+	for _, tt := range tests {
+		w := s.admin(t, http.MethodPatch, "/api/v1/keys/team-a", tt.body, map[string]string{"If-Match": tt.ifMatch})
+		expect(t, tt.name, []any{w.Code, decodeBody[errorBody](t, w).Error.Code}, []any{tt.status, tt.code})
+	}
+
+	w := s.admin(t, http.MethodPatch, "/api/v1/keys/team-a",
+		`{"monthly_budget":"20.00","models":["high"],"limits":{"requests_per_minute":null,"tokens_per_minute":1000},"reason":"more"}`,
+		map[string]string{"If-Match": etag})
+
+	k := decodeBody[keyResponse](t, w)
+	expect(t, "edited", []any{w.Code, k.Key.MonthlyBudget, k.Key.Models, w.Header().Get("ETag") != etag}, []any{http.StatusOK, "20.00", []string{"high"}, true})
+	expect(t, "limits", strings.Contains(w.Body.String(), `"requests_per_minute"`), false)
+}
+
+func TestEditKey_concurrent(t *testing.T) {
+	t.Parallel()
+
+	s := newServer(t)
+	created := s.create(t, "team-a")
+	etag := `"` + created.Key.ResourceVersion + `"`
+
+	codes := make([]int, 2)
+
+	var wg sync.WaitGroup
+
+	for i := range codes {
+		wg.Go(func() {
+			body := fmt.Sprintf(`{"cost_center":"CC-%d","reason":"move"}`, i)
+			codes[i] = s.admin(t, http.MethodPatch, "/api/v1/keys/team-a", body, map[string]string{"If-Match": etag}).Code
+		})
+	}
+
+	wg.Wait()
+	slices.Sort(codes)
+	expect(t, "statuses", codes, []int{http.StatusOK, http.StatusConflict})
+}
+
+func TestCreateKey_concurrent(t *testing.T) {
+	t.Parallel()
+
+	s := newServer(t)
+	codes := make([]int, 2)
+
+	var wg sync.WaitGroup
+
+	for i := range codes {
+		wg.Go(func() {
+			codes[i] = s.admin(t, http.MethodPost, "/api/v1/keys", fmt.Sprintf(createBody, "team-a"), nil).Code
+		})
+	}
+
+	wg.Wait()
+	slices.Sort(codes)
+	expect(t, "statuses", codes, []int{http.StatusCreated, http.StatusConflict})
+
+	w := s.admin(t, http.MethodPost, "/api/v1/keys", fmt.Sprintf(createBody, "team-a"), nil)
+	expect(t, "name taken", []any{w.Code, decodeBody[errorBody](t, w).Error.Code}, []any{http.StatusConflict, "name_taken"})
+}
+
+func TestRotateAndRevoke(t *testing.T) {
+	t.Parallel()
+
+	s := newServer(t)
+	s.create(t, "team-a")
+
+	w := s.admin(t, http.MethodPost, "/api/v1/keys/team-a/rotate", `{"overlap_days":3,"reason":"r"}`, nil)
+	expect(t, "overlap outside the set", w.Code, http.StatusBadRequest)
+
+	w = s.admin(t, http.MethodPost, "/api/v1/keys/team-a/rotate", `{"overlap_days":-5,"reason":"r"}`, nil)
+	expect(t, "negative overlap", w.Code, http.StatusBadRequest)
+
+	w = s.admin(t, http.MethodPost, "/api/v1/keys/team-a/rotate", `{"reason":"default overlap"}`, nil)
+	k := decodeBody[keyResponse](t, w)
+	expect(t, "rotated", []any{w.Code, len(k.Key.Generations), k.Key.Status}, []any{http.StatusOK, 2, "rotating"})
+
+	w = s.admin(t, http.MethodPost, "/api/v1/keys/team-a/revoke", `{"reason":"done","confirm_name":"team-b"}`, nil)
+	expect(t, "wrong confirmation", w.Code, http.StatusBadRequest)
+
+	w = s.admin(t, http.MethodPost, "/api/v1/keys/team-a/revoke", `{"reason":"done","confirm_name":"team-a"}`, nil)
+	expect(t, "revoked", w.Code, http.StatusOK)
+	expect(t, "after revoke", s.admin(t, http.MethodGet, "/api/v1/keys/team-a", "", nil).Code, http.StatusNotFound)
+}
+
+func TestAudit(t *testing.T) {
+	t.Parallel()
+
+	s := newServer(t)
+	s.create(t, "team-a")
+	s.admin(t, http.MethodPost, "/api/v1/keys/team-a/rotate", `{"overlap_days":0,"reason":"=HYPERLINK(\"http://x\")"}`, nil)
+	s.admin(t, http.MethodPost, "/api/v1/keys", fmt.Sprintf(createBody, "team-a"), nil)
+
+	type revision struct {
+		Name    string `json:"name"`
+		Action  string `json:"action"`
+		Result  string `json:"result"`
+		Message string `json:"message"`
+	}
+
+	revs := decodeBody[[]revision](t, s.admin(t, http.MethodGet, "/api/v1/audit?key=team&month=2026-12", "", nil))
+	expect(t, "revisions", revs, []revision{
+		{Name: "team-a", Action: "created", Result: "refused", Message: "the name is taken"},
+		{Name: "team-a", Action: "rotated", Result: "done"},
+		{Name: "team-a", Action: "created", Result: "done"},
+	})
+
+	refused := decodeBody[[]revision](t, s.admin(t, http.MethodGet, "/api/v1/audit?action=refused", "", nil))
+	expect(t, "refused", len(refused), 1)
+
+	expect(t, "bad month", s.admin(t, http.MethodGet, "/api/v1/audit?month=2026-13", "", nil).Code, http.StatusBadRequest)
+
+	w := s.admin(t, http.MethodGet, "/api/v1/audit.csv", "", nil)
+	body := w.Body.String()
+	expect(t, "csv", []any{w.Header().Get("Content-Type"), strings.HasPrefix(body, "time,key,revision,actor,action,result,reason,change\n")},
+		[]any{"text/csv; charset=utf-8", true})
+
+	if !strings.Contains(body, `'=HYPERLINK`) || strings.Contains(body, `,=HYPERLINK`) || strings.Contains(body, `,"=HYPERLINK`) {
+		t.Errorf("the formula was not defused:\n%s", body)
+	}
+}
+
+func TestModelsAndGateway(t *testing.T) {
+	t.Parallel()
+
+	s := newServer(t)
+	s.create(t, "team-a")
+
+	w := s.admin(t, http.MethodGet, "/api/v1/models", "", nil)
+	expect(t, "models", []any{w.Code, strings.TrimSpace(w.Body.String())}, []any{http.StatusOK, "[]"})
+
+	type status struct {
+		Found      bool   `json:"found"`
+		Selector   string `json:"selector"`
+		KeyEntries int    `json:"key_entries"`
+	}
+
+	st := decodeBody[status](t, s.admin(t, http.MethodGet, "/api/v1/gateway", "", nil))
+	expect(t, "gateway", st, status{Found: false, Selector: "agentgateway-portal.dev/key=true", KeyEntries: 1})
+}
+
+func TestDefuse(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		input, expected string
+	}{
+		{input: "=1+1", expected: "'=1+1"},
+		{input: "+1", expected: "'+1"},
+		{input: "-1", expected: "'-1"},
+		{input: "@SUM(A1)", expected: "'@SUM(A1)"},
+		{input: "\tx", expected: "'\tx"},
+		{input: "team-a", expected: "team-a"},
+		{input: "", expected: ""},
+	}
+
+	for _, tt := range tests {
+		if got := defuse(tt.input); got != tt.expected {
+			t.Errorf("defuse(%q) = %q, want %q", tt.input, got, tt.expected)
+		}
+	}
+}
