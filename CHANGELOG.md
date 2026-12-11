@@ -37,7 +37,8 @@ Not yet released. Everything below is the first version of the portal.
   FOCUS export and the cost summary, admins only.
 - OpenID Connect sign-in (authorization code flow with PKCE) with the admin role from a
   configurable claim of the ID token, sessions in Postgres that end with the provider's session,
-  sign-out at the provider, and bearer JWTs of a configured audience for tools on GET and HEAD.
+  a return to the page that asked for the sign-in (the portal's own pages only), sign-out at the
+  provider, and bearer JWTs of a configured audience for tools on GET and HEAD.
 - Request protection: an `Origin` check on every write, the header `X-Portal-Request: 1` on API
   writes, `SameSite=Lax` cookies, a Content Security Policy without `'unsafe-inline'`,
   `Referrer-Policy: same-origin`, HSTS for one year by default when `publicURL` is https, body
