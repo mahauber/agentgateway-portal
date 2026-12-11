@@ -357,7 +357,8 @@ data:
         "custom": {
           "models": {
             "stub-priced": {"rates": {"input": "10", "output": "20", "cacheRead": "1", "cacheWrite": "12.5"}},
-            "stub-other": {"rates": {"input": "10", "output": "20", "cacheRead": "1", "cacheWrite": "12.5"}}
+            "stub-other": {"rates": {"input": "10", "output": "20", "cacheRead": "1", "cacheWrite": "12.5"}},
+            "stub-free": {"rates": {"input": "0", "output": "0", "cacheRead": "0", "cacheWrite": "0"}}
           }
         }
       }
@@ -437,6 +438,40 @@ apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayModel
 metadata:
   name: stub-other
+  namespace: ai-gateway
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: agentgateway
+      sectionName: direct
+  provider: Custom
+  custom:
+    formats:
+      - type: Completions
+  baseURL: http://fixtures.agp-fixtures.svc.cluster.local:8081/v1
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayModel
+metadata:
+  name: stub-free
+  namespace: ai-gateway
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: agentgateway
+      sectionName: direct
+  provider: Custom
+  custom:
+    formats:
+      - type: Completions
+  baseURL: http://fixtures.agp-fixtures.svc.cluster.local:8081/v1
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayModel
+metadata:
+  name: stub-unpriced
   namespace: ai-gateway
 spec:
   parentRefs:

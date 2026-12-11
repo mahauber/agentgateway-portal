@@ -38,3 +38,7 @@ serves only `/healthz` and the frontend's shell.
   OpenSSF Scorecard.
 - The release workflow: a multi-arch image and the Helm chart on GHCR, signed with cosign
   (keyless), with SPDX SBOMs, build provenance and signed checksums; see `SECURITY.md`.
+- The chart's optional gateway policy refuses a virtual-key call to a model that has no price in
+  the gateway's price catalog with 403 and the error `model_not_priced`, so such calls no longer
+  spend without a budget debit and without a journal row. A model meant to be free needs a
+  catalog entry with the price 0. Streamed calls are not refused (see the chart's README).

@@ -146,13 +146,15 @@ from the working tree, loads them into kind, and installs the chart with its gat
 NetworkPolicy. Through port-forwards it signs in as admin1 with the code flow of the test provider,
 issues keys through `/api/v1/keys` and checks through the gateway: a call with a new key (200), a
 model the key does not name (403), the old generation after a rotation with overlap 0 (403), the
-budget `limitOverride` (429 after the third call of €0.0098 on a budget of €0.02), the journal row
-of a call with its cost per direction (read with `psql` in the Postgres pod), the FOCUS 1.5 export
-rows of that key, and a revoked key (401 within 10 seconds). It prints `PASS` or `FAIL` per check,
-writes pods, events, the agentgateway resources and the logs to `--logs` (default under the
-temporary folder) when one fails, and deletes the cluster and its kubeconfig at the end unless
-`--keep`. Key names carry the run's time, so a kept cluster can run it again. It needs Docker and
-network access to the registries; a run on a cluster with cached images took about two minutes.
+budget `limitOverride` (429 after the third call of €0.0098 on a budget of €0.02), a model
+without a price (403 `model_not_priced`, no journal row) and one with the price 0 (200, a journal
+row of 0 €), the journal row of a call with its cost per direction (read with `psql` in the
+Postgres pod), the FOCUS 1.5 export rows of that key, and a revoked key (401 within 10
+seconds). It prints `PASS` or `FAIL` per check, writes pods, events, the agentgateway resources
+and the logs to `--logs` (default under the temporary folder) when one fails, and deletes the
+cluster and its kubeconfig at the end unless `--keep`. Key names carry the run's time, so a kept
+cluster can run it again. It needs Docker and network access to the registries; a run on a cluster
+with cached images took about two minutes.
 
 `mise run test:focus` is not part of it either: it writes sample exports of FOCUS 1.4 and 1.5 (CSV and
 Parquet) from the fixture rows of `internal/focus` through such a container and validates them with
@@ -395,3 +397,12 @@ package cannot be made private again.
   response (`hits_addend` in `crates/agentgateway/src/http/remoteratelimit.rs` at v1.8.1), so a
   call passes while the counter is at or below the limit: a key overspends by up to one call. On
   kind, a budget of €0.02 let three calls of €0.0098 through.
+- The chart refuses a virtual-key call to a model without a price on the response, with a
+  `traffic.transformation` that sets `:status` 403 and the body when `llm.costRates` is missing.
+  agentgateway 1.8 projects the price catalog only onto the response's CEL context
+  (`LLMContext::from_llm_info`), so no request-phase rule can see it: the upstream has already
+  answered the refused call. A streamed call passes, because `process_streaming` builds its context
+  without the catalog; the rule skips `llm.streaming` so that streamed calls to priced models keep
+  working (read at v1.8.1, not tried). The decision is computed once into the response metadata
+  `agentgatewayPortalUnpriced`: the `set` entries run in order, and after `:status` is 403 a second
+  `response.code < 300` would be false.

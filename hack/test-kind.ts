@@ -39,7 +39,7 @@ service, a price catalog, the stub model upstream and OpenID provider of test/ki
 charts/agentgateway-portal with its gateway policy, built from the working tree and loaded into kind.
 Then checks through the gateway, with a key issued through the portal's API, that a call succeeds, a
 model the key does not name is refused, an expired generation is refused, the budget answers 429, a
-revoked key gets 401 within seconds, and
+model without a price is refused while a free one works, a revoked key gets 401 within seconds, and
 that the access log reaches the journal with the cost per direction and the FOCUS 1.5 export. Prints
 PASS or FAIL per check on stdout, writes the cluster's state and logs to <dir> (default under the
 system's temporary folder) when a check fails, and deletes the cluster at the end unless --keep.
@@ -502,6 +502,7 @@ async function checks(portal: Portal, gateway: string) {
   const main = `e2e-${run}-main`;
   const expiry = `e2e-${run}-expiry`;
   const budget = `e2e-${run}-budget`;
+  const price = `e2e-${run}-price`;
   let mainCalls = 0;
 
   await portal.signIn("admin1");
@@ -571,6 +572,24 @@ async function checks(portal: Portal, gateway: string) {
     ];
   });
 
+  const priceKey = await portal.createKey(price, ["stub-free", "stub-unpriced"], "1");
+  let freeCalls = 0;
+
+  await check("model with price 0 is accepted", async () => {
+    const r = await until(
+      () => chat(gateway, priceKey, "stub-free"),
+      (s) => s === 200,
+      30,
+    );
+    if (r.status === 200) freeCalls++;
+    return [r.status === 200, `HTTP ${r.status}`];
+  });
+
+  await check("model without a price is refused", async () => {
+    const r = await chat(gateway, priceKey, "stub-unpriced");
+    return [r.status === 403 && r.text.includes("price"), `HTTP ${r.status}: ${r.text.slice(0, 200)}`];
+  });
+
   await check("access log reaches the journal with the cost per direction", async () => {
     const rows = await waitJournal(main, "stub-priced", mainCalls);
     if (rows.length !== mainCalls) return [false, `${rows.length} journal rows for ${main}, expected ${mainCalls}`];
@@ -592,6 +611,16 @@ async function checks(portal: Portal, gateway: string) {
     return [
       true,
       `${rows.length} row(s): cost ${rows[0][0]} = input ${rows[0][1]} + output ${rows[0][2]} + cache read ${rows[0][3]} + cache write ${rows[0][4]}; tokens ${rows[0].slice(5, 9).join("/")}`,
+    ];
+  });
+
+  await check("free model is recorded with 0 € in the journal", async () => {
+    const rows = await waitJournal(price, "stub-free", freeCalls);
+    const zero = rows.every((row) => row.slice(0, 5).every((v) => units(v) === 0n));
+    const unpriced = await journalRows(price, "stub-unpriced");
+    return [
+      rows.length === freeCalls && freeCalls > 0 && zero && unpriced.length === 0,
+      `${rows.length} row(s) for stub-free with cost ${rows.map((r) => r[0]).join(",")}; ${unpriced.length} row(s) for stub-unpriced`,
     ];
   });
 
