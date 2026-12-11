@@ -72,7 +72,7 @@ repos:
         name: go test
         language: system
         entry: bash -c 'assets="$(setup-envtest use -p path 1.37.0)" && KUBEBUILDER_ASSETS="$assets" exec go test -race ./...'
-        files: (\.go|^go\.(mod|sum)|^cmd/agentgateway-portal/dist/|/testdata/)
+        files: (\.go$|^go\.(mod|sum)$|^cmd/agentgateway-portal/dist/|/testdata/)
         pass_filenames: false
       - id: govulncheck
         name: govulncheck
