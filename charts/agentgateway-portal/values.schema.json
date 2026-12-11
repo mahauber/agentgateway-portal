@@ -112,7 +112,7 @@
         },
         "bearerAudience": {
           "type": "string",
-          "description": "Audience a bearer token of a tool must carry for the read-only API, such as the FOCUS export; empty refuses bearer tokens (OIDC_BEARER_AUDIENCE)."
+          "description": "Audience a bearer token of a tool must carry for the read-only API, such as the FOCUS export; empty refuses bearer tokens (OIDC_BEARER_AUDIENCE). Must differ from clientId: the portal refuses to start when both are equal, and refuses every bearer whose audience holds clientId."
         }
       }
     },

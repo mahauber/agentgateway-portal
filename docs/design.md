@@ -99,7 +99,9 @@ Life cycle:
   and expiry; the older generations' `metadata.expires` is set to now + overlap, or kept when it
   is earlier. The overlap is one of `keys.rotationOverlapDays` (default 0, 1, 7 or 14 days; the
   API's default is 7). An expired key is extended before it can be rotated. The same name keeps
-  the same budget counter and the same journal caller.
+  the same budget counter and the same journal caller. When a step fails after the new
+  generation was created, every older generation the rotation shortened gets its previous expiry
+  back, the new generation is deleted and the revision ends `failed` with the reason.
 - **Revoke**: delete the Secret of every generation.
 - **Names**: `^[a-z0-9]([a-z0-9-]{0,40}[a-z0-9])?$`, never reused: a name is taken while a key
   Secret of it exists or a revision of it with result `done` exists. Only a successful create
@@ -136,6 +138,9 @@ Runs on the leader only:
 - write an `expired` revision once when a key passes its expiry;
 - trim revisions older than `keys.auditRetentionMonths` (default 13 months), but keep the newest
   revision and the newest `done` revision of each name, so that a revoked name stays taken.
+
+Each of these write sequences, once its first write is made, runs to the end within 30 seconds,
+also when the leader shuts down or loses its lease in between.
 
 Limits configured in the values: `keys.maxLifetime` (default 8760h), `keys.maxMonthlyBudget`
 (euro; empty, the default, sets no upper limit), `keys.defaultMonthlyBudget` (euro, default 500,
