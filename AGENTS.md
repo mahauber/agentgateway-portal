@@ -17,7 +17,7 @@ FOCUS 1.4. One Go binary with an embedded Svelte 5 frontend.
 | Folder | Content |
 |---|---|
 | `cmd/agentgateway-portal/` | `main.go`: reads the config, wires the packages and serves; `dist/` holds the built frontend, embedded with `//go:embed all:dist` |
-| `internal/` | the packages of the binary, one per component of the design (`config` so far) |
+| `internal/` | the packages of the binary, one per component of the design; `identity` (the signed-in actor), `money` (euro as units of €0.00001) and `usage` (what the journal reports per caller) are shared by the others |
 | `frontend/` | Svelte 5 + Vite + TypeScript; `npm run build` writes into `cmd/agentgateway-portal/dist` |
 | `docs/` | `design.md` and the ADRs in `decisions/` |
 | `.github/` | Dependabot, CI (`ci.yml`, checks only) and the weekly mise upgrade |

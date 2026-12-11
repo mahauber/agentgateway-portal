@@ -1,0 +1,58 @@
+// Package usage describes what the journal reports about the callers of the gateway.
+package usage
+
+import (
+	"context"
+	"time"
+
+	"github.com/mahauber/agentgateway-portal/internal/money"
+)
+
+// CallerKind is the kind of caller the gateway logged.
+type CallerKind string
+
+// The caller kinds of the gateway's access log.
+const (
+	Agent      CallerKind = "agent"
+	Person     CallerKind = "person"
+	Machine    CallerKind = "machine"
+	VirtualKey CallerKind = "virtual_key"
+)
+
+// Total is what one caller spent in a month.
+type Total struct {
+	Spend    money.Units
+	Calls    int64
+	LastCall time.Time
+	Client   string
+}
+
+// Tokens counts the tokens of a caller by direction.
+type Tokens struct {
+	Input      int64
+	Output     int64
+	CacheRead  int64
+	CacheWrite int64
+}
+
+// ModelSpend is what one caller spent on one model in a month.
+type ModelSpend struct {
+	Model     string
+	RealModel string
+	Calls     int64
+	Tokens    int64
+	Spend     money.Units
+}
+
+// Detail is the month of one caller.
+type Detail struct {
+	Total
+	Tokens  Tokens
+	ByModel []ModelSpend
+}
+
+// Source reports usage from the journal. Month is the first instant of a month in UTC.
+type Source interface {
+	Totals(ctx context.Context, kind CallerKind, month time.Time) (map[string]Total, error)
+	Detail(ctx context.Context, kind CallerKind, caller string, month time.Time) (Detail, error)
+}
