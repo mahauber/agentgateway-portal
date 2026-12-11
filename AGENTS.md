@@ -216,6 +216,12 @@ package cannot be made private again.
   revision; a revoke writes that revision before it deletes. Both read through the uncached
   reader given to `keys.New`; with a cached reader a rotation during a revoke can leave a live
   generation behind.
+- A create, edit, rotate or revoke follows the request's context only until its first write; from
+  there it runs under `context.WithoutCancel` and `keys.Options.WriteTimeout` (30 s) to the end,
+  undo, finish and reload included. Pass that context, not the caller's, to every step after the
+  revision is written, or a client that goes away leaves the revision `pending` and, in a rotation
+  with overlap 0, a new generation nobody received. Only when the 30 s run out does it still stay
+  `pending`. `TestService_writesOutliveTheRequest` cancels the request after every client call.
 - The service writes `expires` as given and the gateway compares `request.startTime <
   timestamp(apiKey.expires)`: a key whose expiry date is `2027-03-01` stops working at
   `2027-03-01T00:00:00Z`, not at the end of that day.
