@@ -1,4 +1,14 @@
-import type { CostSummary, Gateway, Key, KeyLimits, Me, Model, Revision, Usage } from "../../src/lib/types.ts";
+import type {
+  CostSummary,
+  FocusRecord,
+  Gateway,
+  Key,
+  KeyLimits,
+  Me,
+  Model,
+  Revision,
+  Usage,
+} from "../../src/lib/types.ts";
 
 export const NOW = "2026-12-11T14:10:00Z";
 export const NAMESPACE = "ai-gateway-keys";
@@ -376,8 +386,9 @@ const FOCUS_COLUMNS = [
   "Tags",
 ];
 
-function csvField(value: string): string {
-  return /[",\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
+function csvField(value: unknown): string {
+  const text = typeof value === "object" && value !== null ? JSON.stringify(value) : String(value ?? "");
+  return /[",\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
 
 function focusRow(
@@ -386,8 +397,8 @@ function focusRow(
   cost: string,
   sku: Record<string, string>,
   tags: Record<string, string>,
-): string {
-  const values: Record<string, string> = {
+): FocusRecord {
+  return {
     BilledCost: cost,
     BillingAccountId: "agentgateway",
     BillingCurrency: "EUR",
@@ -404,10 +415,9 @@ function focusRow(
     ResourceName: model,
     ServiceCategory: "AI and Machine Learning",
     ServiceName: "agentgateway",
-    SkuPriceDetails: JSON.stringify({ ModelId: "spark-base", ...sku }),
-    Tags: JSON.stringify(tags),
+    SkuPriceDetails: { ModelId: "spark-base", ...sku },
+    Tags: tags,
   };
-  return FOCUS_COLUMNS.map((c) => csvField(values[c])).join(",");
 }
 
 const ALPHA_TAGS = {
@@ -417,8 +427,7 @@ const ALPHA_TAGS = {
   "agentgateway/client": "opencode",
 };
 
-export const FOCUS_CSV = `${[
-  FOCUS_COLUMNS.join(","),
+export const FOCUS_ROWS: FocusRecord[] = [
   focusRow("medium", 1_204_880, "1.2049", { TokenDirection: "Input" }, ALPHA_TAGS),
   focusRow("medium", 118_402, "0.4736", { TokenDirection: "Output" }, ALPHA_TAGS),
   focusRow("medium", 402_112, "0.0402", { TokenDirection: "Input", TokenCacheAction: "Read" }, ALPHA_TAGS),
@@ -435,4 +444,9 @@ export const FOCUS_CSV = `${[
     },
   ),
   focusRow("low", 9_120, "0.0091", { TokenDirection: "Output" }, ALPHA_TAGS),
+];
+
+export const FOCUS_CSV = `${[
+  FOCUS_COLUMNS.join(","),
+  ...FOCUS_ROWS.map((row) => FOCUS_COLUMNS.map((c) => csvField(row[c])).join(",")),
 ].join("\r\n")}\r\n`;

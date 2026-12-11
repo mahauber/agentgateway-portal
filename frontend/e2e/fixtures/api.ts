@@ -1,5 +1,16 @@
 import type { Page, Request, Route } from "@playwright/test";
-import type { Issued, Key, KeyDetail, KeyPatch, Me, NewKey, Revision, Revoked, Updated } from "../../src/lib/types.ts";
+import type {
+  FocusRecord,
+  Issued,
+  Key,
+  KeyDetail,
+  KeyPatch,
+  Me,
+  NewKey,
+  Revision,
+  Revoked,
+  Updated,
+} from "../../src/lib/types.ts";
 import * as f from "./data.ts";
 
 export interface Scenario {
@@ -18,6 +29,8 @@ export interface Recorded {
   body: unknown;
 }
 
+const MAX_EXPORTS = 2;
+
 function error(route: Route, status: number, code: string, message: string) {
   return route.fulfill({ status, json: { error: { code, message } } });
 }
@@ -26,6 +39,8 @@ export class MockApi {
   readonly calls: Recorded[] = [];
   keys: Key[];
   revisions: Revision[];
+  exportsRunning = 0;
+  private exportGate: Promise<void> = Promise.resolve();
   private versions = new Map<string, number>();
 
   readonly scenario: Scenario;
@@ -48,6 +63,14 @@ export class MockApi {
         body: "<!doctype html><title>Sign in</title><h1>Identity provider</h1>",
       }),
     );
+  }
+
+  holdExports(): () => void {
+    let release = () => {};
+    this.exportGate = new Promise((resolve) => {
+      release = resolve;
+    });
+    return release;
   }
 
   writes(): Recorded[] {
@@ -113,9 +136,8 @@ export class MockApi {
         json: { ...f.SUMMARY, from: url.searchParams.get("from"), to: url.searchParams.get("to") },
       });
     }
-    if (path === "/focus") {
-      return route.fulfill({ contentType: "text/csv; charset=utf-8", body: f.FOCUS_CSV });
-    }
+    if (path === "/focus") return this.export(route);
+    if (path === "/focus/preview") return this.preview(route, url.searchParams);
     if (keyMatch && !key) return error(route, 404, "not_found", `There is no key named ${name}.`);
     if (key && !keyMatch?.[2] && method === "GET") {
       return route.fulfill({ json: this.detail(key), headers: { ETag: this.etag(key.name) } });
@@ -126,6 +148,33 @@ export class MockApi {
     if (key && keyMatch?.[2] === "rotate" && method === "POST") return this.rotate(route, key, body);
     if (key && keyMatch?.[2] === "revoke" && method === "POST") return this.revoke(route, key, body);
     return error(route, 404, "not_found", "No such route.");
+  }
+
+  private async export(route: Route) {
+    if (this.exportsRunning >= MAX_EXPORTS) {
+      return route.fulfill({
+        status: 429,
+        headers: { "Retry-After": "60" },
+        json: { error: { code: "busy", message: "Other exports are running. Try again in a minute." } },
+      });
+    }
+    this.exportsRunning++;
+    try {
+      await this.exportGate;
+      return await route.fulfill({ contentType: "text/csv; charset=utf-8", body: f.FOCUS_CSV });
+    } finally {
+      this.exportsRunning--;
+    }
+  }
+
+  private preview(route: Route, q: URLSearchParams) {
+    const tag = (row: FocusRecord, key: string) => (row.Tags as Record<string, string>)[`agentgateway/${key}`];
+    const rows = f.FOCUS_ROWS.filter(
+      (row) =>
+        (!q.get("caller_kind") || tag(row, "caller_kind") === q.get("caller_kind")) &&
+        (!q.get("cost_center") || tag(row, "cost_center") === q.get("cost_center")),
+    ).slice(0, Number(q.get("limit") ?? 10));
+    return route.fulfill({ json: { version: q.get("version") ?? "1.5", rows } });
   }
 
   private create(route: Route, input: NewKey) {

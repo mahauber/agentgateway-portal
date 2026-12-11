@@ -125,11 +125,19 @@ test("the cost data page sums the seeded journal and downloads FOCUS", async ({ 
   await expect(page.getByRole("region", { name: "By caller kind" })).toContainText(
     "Agents €2.50 · People €1.25 · Virtual keys €0.75",
   );
-  const preview = page.getByRole("region", { name: "Preview" }).getByRole("row");
+  const region = page.getByRole("region", { name: "Preview" });
+  const preview = region.getByRole("row");
   await expect(preview.nth(1)).toContainText("agentgateway");
 
   const downloading = page.waitForEvent("download");
   await page.getByRole("link", { name: "Download" }).click();
+  const callers = page.getByLabel("Callers");
+  for (const label of ["People", "Agents", "Virtual keys", "Machines", "All kinds", "People"]) {
+    await callers.selectOption({ label });
+  }
+  await page.getByLabel("Cost centre").pressSequentially("CC-1002");
+  await expect(preview.nth(1)).toContainText("CC-1002 · person · employee-sub");
+  await expect(region.getByRole("alert")).toHaveCount(0);
   const download = await downloading;
   expect(download.suggestedFilename()).toBe(`focus-${from}-${to}.csv`);
   const stream = await download.createReadStream();
@@ -139,7 +147,7 @@ test("the cost data page sums the seeded journal and downloads FOCUS", async ({ 
   expect(text).toContain("agentgateway/caller");
 });
 
-test("a tool reads the FOCUS export with a bearer token of an admin only", async ({ playwright }) => {
+test("a tool reads the FOCUS export and its preview with a bearer token of an admin only", async ({ playwright }) => {
   const { from, to } = lastMonth();
   const request = await playwright.request.newContext({ baseURL: process.env.PORTAL_URL });
   const path = `/api/v1/focus?from=${from}&to=${to}&format=parquet`;
@@ -154,5 +162,18 @@ test("a tool reads the FOCUS export with a bearer token of an admin only", async
   expect(employee.status()).toBe(403);
   expect((await request.get(path, { headers: { Authorization: "Bearer forged.token.value" } })).status()).toBe(401);
   expect((await request.get(path)).status()).toBe(401);
+
+  const preview = `/api/v1/focus/preview?from=${from}&to=${to}&version=1.4&limit=2`;
+  const rows = await request.get(preview, { headers: { Authorization: `Bearer ${process.env.E2E_BEARER_TOKEN}` } });
+  expect(rows.status()).toBe(200);
+  const body = (await rows.json()) as { version: string; rows: { Tags: Record<string, string> }[] };
+  expect(body.version).toBe("1.4");
+  expect(body.rows).toHaveLength(2);
+  expect(body.rows[0].Tags["agentgateway/caller_kind"]).toBeTruthy();
+  const refused = await request.get(preview, {
+    headers: { Authorization: `Bearer ${process.env.E2E_EMPLOYEE_TOKEN}` },
+  });
+  expect(refused.status()).toBe(403);
+  expect((await request.get(preview)).status()).toBe(401);
   await request.dispose();
 });
