@@ -13,7 +13,7 @@ runs:
   steps:
     - id: go
       shell: bash
-      run: |
+      run: | # zizmor: ignore[github-env]
         modcache="${HOME}/.cache/go-mod"
         echo "GOMODCACHE=${modcache}" >>"$GITHUB_ENV"
         {

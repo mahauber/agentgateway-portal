@@ -90,7 +90,7 @@ It runs the prek hooks: betterleaks, helm-docs (regenerates the chart README and
 changes it), codespell (`.codespellrc`), markdownlint-cli2
 (`.markdownlint-cli2.yaml`), the licence checks of `hack/licenses.sh` (`go-licenses` for the
 binary's Go dependencies on linux/amd64, `license-checker-rseidelsohn` for every package in
-`frontend/node_modules`), hadolint, actionlint (with shellcheck), biome for the frontend's
+`frontend/node_modules`), hadolint, actionlint (with shellcheck), zizmor (offline, on `.github/`, with `.github/zizmor.yml`), biome for the frontend's
 TypeScript and JSON, `golangci-lint fmt` and `golangci-lint run`, `go mod tidy -diff`,
 `go test -race ./...` (the Go hooks run on any change under `cmd/`, `internal/`, `test/` or to
 `go.mod`/`go.sum`, embedded files and `testdata/` included), `go test -race ./test/chart/...` when
@@ -266,6 +266,10 @@ package cannot be made private again.
 - actionlint runs shellcheck from the `PATH`. On a machine where mise has a shellcheck shim but no
   version for this folder, actionlint stops with a fatal error; `shellcheck` is pinned in
   `mise.toml` for that reason.
+- actionlint 1.7.12 rejects the self-repository syntax `uses: $/…` (rhysd/actionlint#780), so
+  `.github/zizmor.yml` disables zizmor's audit `self-repository`; enable it once actionlint accepts
+  the syntax. zizmor cannot ignore a finding in a composite action through its config, only with an
+  `ignore` comment on the line.
 - prek stashes unstaged changes to tracked files before the hooks run, but leaves untracked files
   in place, and the Go hooks build the whole module. A commit of part of the work fails when an
   untracked package needs the unstaged part; commit in dependency order or keep such a package
