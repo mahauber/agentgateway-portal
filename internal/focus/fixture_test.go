@@ -5,7 +5,10 @@ import "time"
 func fixtureRows() []Row {
 	day := time.Date(2026, time.November, 2, 0, 0, 0, 0, time.UTC)
 	row := func(cost, quantity, sku, details, tags, resource string) Row {
+		principal, requester := "agent:it-helpdesk", `[{"key": "Principal", "value": {"Name": "it-helpdesk", "Type": "Agent"}}]`
+
 		return Row{
+			PrincipalID: &principal, RequesterDetails: &requester,
 			BilledCost: cost, BillingAccountID: "agentgateway", BillingAccountName: "agentgateway", BillingCurrency: "EUR",
 			BillingPeriodEnd:   time.Date(2026, time.December, 1, 0, 0, 0, 0, time.UTC),
 			BillingPeriodStart: time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC), ChargeCategory: "Usage",

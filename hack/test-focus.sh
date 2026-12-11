@@ -7,9 +7,9 @@ usage() {
   cat >&2 <<USAGE
 usage: $(basename "$0")
 
-Writes a sample FOCUS export as CSV and Parquet from the fixture rows of internal/focus through a
-throwaway Postgres (hack/test-db.sh) and validates both with hack/focus-validate.ts. Needs Docker,
-uvx and network access.
+Writes sample FOCUS exports of versions 1.4 and 1.5 as CSV and Parquet from the fixture rows of
+internal/focus through a throwaway Postgres (hack/test-db.sh) and validates each with
+hack/focus-validate.ts. Needs Docker, uvx and network access.
 USAGE
   exit "${1:-2}"
 }
@@ -30,14 +30,20 @@ main() {
   (cd "$root" && FOCUS_SAMPLE_DIR="$tmp" hack/test-db.sh \
     go test -tags integration -count=1 -run '^TestExport_sample$' ./internal/focus/)
 
-  for format in csv parquet; do
-    if [[ ! -s "$tmp/focus.$format" ]]; then
-      echo "the sample export focus.$format was not written" >&2
-      exit 1
-    fi
+  local version format status=0
+  for version in 1.4 1.5; do
+    for format in csv parquet; do
+      if [[ ! -s "$tmp/focus-$version.$format" ]]; then
+        echo "the sample export focus-$version.$format was not written" >&2
+        exit 1
+      fi
+    done
+
+    bun run "$root/hack/focus-validate.ts" --version "$version" \
+      "$tmp/focus-$version.csv" "$tmp/focus-$version.parquet" || status=1
   done
 
-  bun run "$root/hack/focus-validate.ts" "$tmp/focus.csv" "$tmp/focus.parquet"
+  exit "$status"
 }
 
 main "$@"

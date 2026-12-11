@@ -2,7 +2,7 @@
 
 A portal for agentgateway (>= 1.8.0) in Kubernetes mode: admins manage virtual keys, and every
 priced model call from the gateway's OTLP access log is recorded in Postgres and exported as
-FOCUS 1.4. One Go binary with an embedded Svelte 5 frontend.
+FOCUS 1.5 or 1.4. One Go binary with an embedded Svelte 5 frontend.
 
 - Tool versions are pinned in `mise.toml` and `mise.lock`. Run tools through mise from inside the
   repository (`mise exec -- <tool> …`); outside of it another version may be picked up. Add a tool
@@ -23,9 +23,9 @@ FOCUS 1.4. One Go binary with an embedded Svelte 5 frontend.
 | `internal/keysapi/` | `net/http` handlers of `/api/v1/keys…`, `/audit`, `/audit.csv`, `/models` and `/gateway`; `Register(mux, Deps)` |
 | `internal/kubetest/` | starts envtest for the tests of the packages above |
 | `internal/journal/` | the journal, ported from the platform this portal was extracted from: OTLP/HTTP intake `Ingest` for `/v1/logs`, the mapping of access log attributes (`DefaultMapping`), `Store` with the write statement, partitions, retention, migrations in `migrations/` and `usage.Source` (`Totals`, `Detail`), and the counters `Metrics` |
-| `internal/focus/` | FOCUS 1.4: the view `focus_v1_4` over `journal_daily` (migration 004 in `migrations/`), and the `Exporter` that streams a range of it as CSV or Parquet; `testdata/` holds the golden view rows and CSV |
-| `internal/costsapi/` | the admin-only routes `GET /api/v1/focus` and `GET /api/v1/costs/summary`; `New(journal, exporter, metrics, log).Register(mux)` |
-| `hack/` | scripts behind mise tasks: `test-db.sh` runs a command against a throwaway Postgres container, `test-focus.sh` writes a sample FOCUS export and `focus-validate.ts` validates it |
+| `internal/focus/` | FOCUS 1.4 and 1.5: the views `focus_v1_4` and `focus_v1_5` on `focus_token_charge` over `journal_daily` (migrations 004, 006 and 007 in `migrations/`), and the `Exporter` that streams a range of either as CSV or Parquet; `testdata/` holds the golden view rows and CSV of each version |
+| `internal/costsapi/` | the admin-only routes `GET /api/v1/focus` (`version` 1.4 or 1.5, default 1.5) and `GET /api/v1/costs/summary`; `New(journal, exporter, metrics, log).Register(mux)` |
+| `hack/` | scripts behind mise tasks: `test-db.sh` runs a command against a throwaway Postgres container, `test-focus.sh` writes sample FOCUS exports of both versions and `focus-validate.ts` validates them |
 | `frontend/` | Svelte 5 + Vite + TypeScript; `npm run build` writes into `cmd/agentgateway-portal/dist`. `src/lib/api.ts` is the client of every `/api/v1` route with the types of `src/lib/types.ts`, `src/lib/router.svelte.ts` routes `/`, `/keys/:name`, `/audit` and `/costs` with the History API, `src/pages/` holds one component per screen, `src/components/` the dialogs and parts; `e2e/` the Playwright tests, with the API answered by `e2e/fixtures/api.ts` from the data in `e2e/fixtures/data.ts`; `scripts/shoot.ts` takes the screenshots named like the mock's |
 | `docs/` | `design.md` and the ADRs in `decisions/` |
 | `.github/` | Dependabot, CI (`ci.yml`, checks only) and the weekly mise upgrade |
@@ -83,11 +83,13 @@ throwaway Postgres 19 container `agp-db-<pid>` (`hack/test-db.sh`) with a memory
 `127.0.0.1` and removed with its volumes at the end; it needs Docker.
 A Postgres test without `TEST_DATABASE_URL` skips.
 
-`mise run test:focus` is not part of it either: it writes a sample export (CSV and Parquet) from the
-fixture rows of `internal/focus` through such a container and validates both with the FinOps
-Foundation's `focus-validator` 2.3.0 against FOCUS 1.4, run through `uvx` (`hack/focus-validate.ts`).
-It fails on a failed rule that is not a known failure of that validator version, and on a known
-failure that passes. It needs Docker and access to PyPI and GitHub.
+`mise run test:focus` is not part of it either: it writes sample exports of FOCUS 1.4 and 1.5 (CSV and
+Parquet) from the fixture rows of `internal/focus` through such a container and validates them with
+the FinOps Foundation's `focus-validator` 2.3.0, run through `uvx` (`hack/focus-validate.ts`): the
+1.4 export against the rules of FOCUS 1.4, the 1.5 export against the same rules, because 2.3.0
+cannot load those of 1.5. It fails on a failed rule that is not a known failure of that validator
+version, on a known failure that passes, and once 2.3.0 loads the rules of 1.5. It needs Docker and
+access to PyPI and GitHub.
 
 ## Traps
 
@@ -194,7 +196,14 @@ failure that passes. It needs Docker and access to PyPI and GitHub.
   `CAU-ContractAppliedObject-O-067-M` check the JSON schema of conditional columns the export does
   not have; `CAU-ConsumedQuantity-C-006-C` queries `CommitmentDiscountStatus`, which the export does
   not have, and `-C-005-C`, `-C-003-C` and `-C-000-C` fail as its parents (the console shows
-  `-C-009-C` passing). Update `KNOWN_FAILURES` with a new validator version.
+  `-C-009-C` passing). Update `KNOWN_FAILURES` with a new validator version. The 1.5 export fails
+  the same rules under the rules of 1.4.
+- `focus-validator` 2.3.0, the newest release and the newest commit of its `main` on 2026-12-11,
+  lists FOCUS 1.5 among its remote versions, but stops while loading its rules
+  (`pydantic ValidationError: ModelRule ApplicabilityCriteria Field required`, tried 2026-12-11).
+  Nothing checks the export against the rules of 1.5 yet: neither the columns `CredentialId`,
+  `PrincipalId` and `RequesterDetails` nor the 1.5 requirements on `TokenCacheAction` and
+  `TokenDirection`. `TestView_sameRows` checks the shape of the requester columns.
 - The validator's JUnit report writes `<error>` without a name and some `<testcase>` elements
   self-closed; read it per `<testcase` chunk, not with one regular expression across elements.
 - `TokenDirection`, `TokenCacheAction` and `ModelId` in `SkuPriceDetails` are FOCUS-defined only
@@ -205,3 +214,15 @@ failure that passes. It needs Docker and access to PyPI and GitHub.
   `agentgateway/caller`, `agentgateway/caller_kind`, `agentgateway/client` and
   `agentgateway/cost_center`. The exporter's filters and order read these keys; so must anything
   that reads the export, the frontend's preview included.
+- `focus_v1_5` attributes every row to a principal (FOCUS 1.5 `IncludesRequesterAttribution`):
+  `PrincipalId` is `<caller_kind>:<caller>`, because a key name, an agent namespace and a subject
+  may be equal and the column must be unique; `RequesterDetails` holds one `Principal` entry with
+  `Type` `User`, `Service Account`, `API Key` (a virtual key is its own principal, as with an
+  API-key-only IAM model) or `Agent`, and `Name` for keys and agents only. `CredentialId` is
+  always null: the journal records neither the key generation nor a session.
+- The three columns of 1.5 come after the 33 of 1.4, in the CSV and in Parquet (`parquetRow15`
+  embeds `parquetRow`, and parquet-go flattens embedded structs in field order). Both views
+  return the same rows in the same order; only the keys of `SkuPriceDetails` and these columns
+  differ. `Count` reads `focus_v1_5` for either version.
+- The export's default version is 1.5, so a client that sends no `version` gets the 1.5 columns
+  and the `SkuPriceDetails` keys without the `x_` prefix.

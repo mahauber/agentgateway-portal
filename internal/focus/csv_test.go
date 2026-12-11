@@ -12,7 +12,7 @@ func TestWriteCSV(t *testing.T) {
 	t.Parallel()
 
 	var b bytes.Buffer
-	if err := writeCSV(&b, seqOf(fixtureRows(), nil)); err != nil {
+	if err := writeCSV(&b, Version14, seqOf(fixtureRows(), nil)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -21,13 +21,13 @@ func TestWriteCSV(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if len(records) != 4 || strings.Join(records[0], ",") != strings.Join(columns[:], ",") {
+	if len(records) != 4 || strings.Join(records[0], ",") != strings.Join(names(columns14), ",") {
 		t.Fatalf("got %d records with header %q", len(records), records[0])
 	}
 
 	at := func(record []string, column string) string {
-		for i, c := range columns {
-			if c == column {
+		for i, c := range columns14 {
+			if c.name == column {
 				return record[i]
 			}
 		}
@@ -60,11 +60,36 @@ func TestWriteCSV(t *testing.T) {
 	}
 }
 
+func TestWriteCSV_version15(t *testing.T) {
+	t.Parallel()
+
+	var b bytes.Buffer
+	if err := writeCSV(&b, Version15, seqOf(fixtureRows(), nil)); err != nil {
+		t.Fatal(err)
+	}
+
+	records, err := csv.NewReader(&b).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	header := strings.Join(records[0], ",")
+	if !strings.HasPrefix(header, strings.Join(names(columns14), ",")+",") ||
+		!strings.HasSuffix(header, ",CredentialId,PrincipalId,RequesterDetails") {
+		t.Fatalf("header %q, want the columns of 1.4 followed by CredentialId, PrincipalId and RequesterDetails", header)
+	}
+
+	last := records[1][len(records[1])-3:]
+	if last[0] != "" || last[1] != "agent:it-helpdesk" || last[2] != `[{"key": "Principal", "value": {"Name": "it-helpdesk", "Type": "Agent"}}]` {
+		t.Errorf("CredentialId, PrincipalId and RequesterDetails = %q", last)
+	}
+}
+
 func TestWriteCSV_flushesEarly(t *testing.T) {
 	t.Parallel()
 
 	w := &flushRecorder{}
-	if err := writeCSV(w, seqOf(fixtureRows(), nil)); err != nil {
+	if err := writeCSV(w, Version14, seqOf(fixtureRows(), nil)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -77,7 +102,7 @@ func TestWriteCSV_stopsOnError(t *testing.T) {
 	t.Parallel()
 
 	broken := errors.New("connection reset")
-	if err := writeCSV(&bytes.Buffer{}, seqOf(fixtureRows()[:1], broken)); !errors.Is(err, broken) {
+	if err := writeCSV(&bytes.Buffer{}, Version15, seqOf(fixtureRows()[:1], broken)); !errors.Is(err, broken) {
 		t.Errorf("writeCSV() = %v, want the error of the rows", err)
 	}
 }

@@ -60,9 +60,25 @@ type parquetRow struct {
 	Tags                string          `parquet:"Tags"`
 }
 
-func writeParquet(w io.Writer, rows iter.Seq2[Row, error]) error {
-	pw := parquet.NewGenericWriter[parquetRow](w, parquet.MaxRowsPerRowGroup(rowGroupRows))
-	batch := make([]parquetRow, 0, flushEvery)
+type parquetRow15 struct {
+	parquetRow
+
+	CredentialID     *string `parquet:"CredentialId,optional"`
+	PrincipalID      *string `parquet:"PrincipalId,optional"`
+	RequesterDetails *string `parquet:"RequesterDetails,optional"`
+}
+
+func writeParquet(w io.Writer, v Version, rows iter.Seq2[Row, error]) error {
+	if v == Version14 {
+		return writeRows(w, rows, toParquet)
+	}
+
+	return writeRows(w, rows, toParquet15)
+}
+
+func writeRows[T any](w io.Writer, rows iter.Seq2[Row, error], convert func(Row) (T, error)) error {
+	pw := parquet.NewGenericWriter[T](w, parquet.MaxRowsPerRowGroup(rowGroupRows))
+	batch := make([]T, 0, flushEvery)
 
 	write := func() error {
 		if _, err := pw.Write(batch); err != nil {
@@ -79,7 +95,7 @@ func writeParquet(w io.Writer, rows iter.Seq2[Row, error]) error {
 			return err
 		}
 
-		p, err := toParquet(r)
+		p, err := convert(r)
 		if err != nil {
 			return err
 		}
@@ -136,6 +152,14 @@ func toParquet(r Row) (parquetRow, error) {
 	}
 
 	return p, nil
+}
+
+func toParquet15(r Row) (parquetRow15, error) {
+	p, err := toParquet(r)
+
+	return parquetRow15{
+		parquetRow: p, CredentialID: r.CredentialID, PrincipalID: r.PrincipalID, RequesterDetails: r.RequesterDetails,
+	}, err
 }
 
 func costValue(s string) ([costBytes]byte, error) {

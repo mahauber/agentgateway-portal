@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -77,6 +78,7 @@ func seededStore(t *testing.T) (*journal.Store, *pgxpool.Pool) {
 		OccurredAt: time.Date(2026, time.November, 2, 10, 0, 0, 0, time.UTC), RequestID: "k1", CallerKind: usage.VirtualKey,
 		CallerID: "team-a", CostCenter: "CC-1001", Model: "medium", RealModel: "claude-sonnet", InputTokens: 12000,
 		OutputTokens: 800, CacheRead: 10000, CacheWrite: 1500, CostEUR: "0.0342", HTTPStatus: 200, Client: "openai",
+		Split: journal.Split{Input: "0.0135", Output: "0.016", CacheRead: "0.003", CacheWrite: "0.0017"},
 	}}); err != nil {
 		t.Fatal(err)
 	}
@@ -108,10 +110,38 @@ func TestRoutes_endToEnd(t *testing.T) {
 		t.Errorf("summary = %v", s)
 	}
 
-	w = get(t, mux, "/api/v1/focus?from=2026-11-01&to=2026-11-30", admin)
+	for _, tt := range []struct {
+		query        string
+		expectedLast string
+	}{
+		{query: "", expectedLast: "RequesterDetails"},
+		{query: "&version=1.5", expectedLast: "RequesterDetails"},
+		{query: "&version=1.4", expectedLast: "Tags"},
+	} {
+		checkExport(t, mux, tt.query, tt.expectedLast)
+	}
+}
+
+func checkExport(t *testing.T, mux *http.ServeMux, query, expectedLast string) {
+	t.Helper()
+
+	w := get(t, mux, "/api/v1/focus?from=2026-11-01&to=2026-11-30"+query, admin)
 
 	records, err := csv.NewReader(w.Body).ReadAll()
 	if err != nil || w.Code != http.StatusOK || len(records) != 5 {
-		t.Fatalf("focus = %d, %d records, %v", w.Code, len(records), err)
+		t.Fatalf("focus%s = %d, %d records, %v", query, w.Code, len(records), err)
+	}
+
+	if last := records[0][len(records[0])-1]; last != expectedLast {
+		t.Errorf("focus%s: last column %s, want %s", query, last, expectedLast)
+	}
+
+	var costs []string
+	for _, r := range records[1:] {
+		costs = append(costs, r[0])
+	}
+
+	if expected := []string{"0.0135", "0.003", "0.0017", "0.016"}; !slices.Equal(costs, expected) {
+		t.Errorf("focus%s: BilledCost %q, want %q", query, costs, expected)
 	}
 }

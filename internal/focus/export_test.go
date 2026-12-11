@@ -71,3 +71,32 @@ func TestNew(t *testing.T) {
 		t.Errorf("Check() = %v, want ErrRangeTooLong", err)
 	}
 }
+
+func TestParseVersion(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		input         string
+		expected      Version
+		expectedError error
+	}{
+		{input: "", expected: Version15},
+		{input: "1.5", expected: Version15},
+		{input: "1.4", expected: Version14},
+		{input: "1.3", expectedError: ErrVersion},
+		{input: "v1.5", expectedError: ErrVersion},
+		{input: "1.50", expectedError: ErrVersion},
+		{input: " 1.5", expectedError: ErrVersion},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.input, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := ParseVersion(tt.input)
+			if got != tt.expected || !errors.Is(err, tt.expectedError) {
+				t.Errorf("ParseVersion(%q) = %q, %v; want %q, %v", tt.input, got, err, tt.expected, tt.expectedError)
+			}
+		})
+	}
+}
