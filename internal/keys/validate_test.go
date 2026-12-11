@@ -1,0 +1,219 @@
+package keys
+
+import (
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mahauber/agentgateway-portal/internal/money"
+)
+
+var testNow = time.Date(2026, 12, 11, 10, 0, 0, 0, time.UTC)
+
+func unitService(t *testing.T, opts Options) *Service {
+	t.Helper()
+
+	if opts.Namespace == "" {
+		opts.Namespace = "keys"
+	}
+
+	if opts.MaxMonthlyBudget == 0 {
+		opts.MaxMonthlyBudget = 500 * money.PerEuro
+	}
+
+	if opts.Now == nil {
+		opts.Now = func() time.Time { return testNow }
+	}
+
+	s, err := New(nil, nil, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return s
+}
+
+func validSettings() Settings {
+	return Settings{
+		Purpose:       "batch summaries",
+		CostCenter:    "CC-1001",
+		Models:        []string{"low", "medium"},
+		MonthlyBudget: 15 * money.PerEuro,
+		Expires:       testNow.AddDate(0, 3, 0),
+	}
+}
+
+func TestValidName(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		input    string
+		expected bool
+	}{
+		{name: "one letter", input: "a", expected: true},
+		{name: "with dashes", input: "team-a-batch", expected: true},
+		{name: "42 characters", input: strings.Repeat("a", 42), expected: true},
+		{name: "43 characters", input: strings.Repeat("a", 43), expected: false},
+		{name: "empty", input: "", expected: false},
+		{name: "upper case", input: "Team", expected: false},
+		{name: "leading dash", input: "-a", expected: false},
+		{name: "trailing dash", input: "a-", expected: false},
+		{name: "dot", input: "a.b", expected: false},
+		{name: "path", input: "../a", expected: false},
+		{name: "newline", input: "a\n", expected: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := ValidName(tt.input); got != tt.expected {
+				t.Errorf("ValidName(%q) = %v, want %v", tt.input, got, tt.expected)
+			}
+		})
+	}
+}
+
+func TestService_checkSettings(t *testing.T) {
+	t.Parallel()
+
+	s := unitService(t, Options{})
+
+	tests := []struct {
+		name     string
+		change   func(*Settings)
+		expected string
+	}{
+		{name: "valid", change: func(*Settings) {}},
+		{name: "all models", change: func(v *Settings) { v.Models = []string{AllModels} }},
+		{name: "limits", change: func(v *Settings) { v.RequestsPerMinute, v.TokensPerMinute = 60, 200_000 }},
+		{name: "no purpose", change: func(v *Settings) { v.Purpose = "" }, expected: "purpose is required"},
+		{name: "control character in purpose", change: func(v *Settings) { v.Purpose = "a\x00b" }, expected: "control characters"},
+		{name: "long purpose", change: func(v *Settings) { v.Purpose = strings.Repeat("ä", 201) }, expected: "at most 200"},
+		{name: "no cost center", change: func(v *Settings) { v.CostCenter = "" }, expected: "cost_center"},
+		{name: "formula cost center", change: func(v *Settings) { v.CostCenter = "=1+1" }, expected: "cost_center"},
+		{name: "no models", change: func(v *Settings) { v.Models = nil }, expected: "models must list"},
+		{name: "model twice", change: func(v *Settings) { v.Models = []string{"low", "low"} }, expected: "listed twice"},
+		{name: "bad model", change: func(v *Settings) { v.Models = []string{"low medium"} }, expected: "not a valid model"},
+		{name: "wildcard pattern", change: func(v *Settings) { v.Models = []string{"gpt-*"} }, expected: "not a valid model"},
+		{name: "zero budget", change: func(v *Settings) { v.MonthlyBudget = 0 }, expected: "must be positive"},
+		{name: "budget over max", change: func(v *Settings) { v.MonthlyBudget = 500*money.PerEuro + 1 }, expected: "at most 500.00"},
+		{name: "budget at max", change: func(v *Settings) { v.MonthlyBudget = 500 * money.PerEuro }},
+		{name: "negative limit", change: func(v *Settings) { v.RequestsPerMinute = -1 }, expected: "requests_per_minute"},
+		{name: "huge limit", change: func(v *Settings) { v.TokensPerMinute = maxLimit + 1 }, expected: "tokens_per_minute"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			v := validSettings()
+			tt.change(&v)
+
+			problems := s.checkSettings(v)
+			if tt.expected == "" {
+				if len(problems) > 0 {
+					t.Fatalf("checkSettings() = %v, want no problems", problems)
+				}
+
+				return
+			}
+
+			if !slices.ContainsFunc(problems, func(p string) bool { return strings.Contains(p, tt.expected) }) {
+				t.Fatalf("checkSettings() = %v, want a problem with %q", problems, tt.expected)
+			}
+		})
+	}
+}
+
+func TestService_checkExpires(t *testing.T) {
+	t.Parallel()
+
+	s := unitService(t, Options{MaxLifetime: 30 * day})
+
+	tests := []struct {
+		name     string
+		input    time.Time
+		expected bool
+	}{
+		{name: "tomorrow", input: testNow.Add(day), expected: true},
+		{name: "at max lifetime", input: testNow.Add(30 * day), expected: true},
+		{name: "after max lifetime", input: testNow.Add(30*day + time.Second), expected: false},
+		{name: "now", input: testNow, expected: false},
+		{name: "past", input: testNow.Add(-time.Hour), expected: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := len(s.checkExpires(tt.input, testNow)) == 0; got != tt.expected {
+				t.Errorf("checkExpires(%s) ok = %v, want %v", tt.input, got, tt.expected)
+			}
+		})
+	}
+}
+
+func TestService_budgetUnits(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		unitsPerEuro int64
+		input        money.Units
+		expected     int64
+		expectedOK   bool
+	}{
+		{name: "default", input: 15 * money.PerEuro, expected: 1_500_000, expectedOK: true},
+		{name: "default smallest", input: 1, expected: 1, expectedOK: true},
+		{name: "cents", unitsPerEuro: 100, input: 1_234_000, expected: 1234, expectedOK: true},
+		{name: "below a cent", unitsPerEuro: 100, input: 1_234_500, expectedOK: false},
+		{name: "millionths", unitsPerEuro: 1_000_000, input: 3, expected: 30, expectedOK: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			s := unitService(t, Options{UnitsPerEuro: tt.unitsPerEuro})
+
+			got, ok := s.budgetUnits(tt.input)
+			if ok != tt.expectedOK || (ok && got != tt.expected) {
+				t.Fatalf("budgetUnits(%d) = %d, %v; want %d, %v", tt.input, got, ok, tt.expected, tt.expectedOK)
+			}
+
+			if ok && s.budgetMoney(got) != tt.input {
+				t.Errorf("budgetMoney(%d) = %d, want %d", got, s.budgetMoney(got), tt.input)
+			}
+		})
+	}
+}
+
+func TestOptions_withDefaults(t *testing.T) {
+	t.Parallel()
+
+	o, err := Options{Namespace: "keys", MaxMonthlyBudget: 1}.withDefaults()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if o.SelectorKey != DefaultSelectorKey || o.SelectorValue != "true" || o.MaxLifetime != 8760*time.Hour ||
+		o.RemoveAfter != 720*time.Hour || o.AuditRetentionMonths != 13 || o.UnitsPerEuro != 100_000 ||
+		!slices.Equal(o.RotationOverlaps, []time.Duration{0, day, 7 * day, 14 * day}) {
+		t.Errorf("defaults = %+v", o)
+	}
+
+	if _, err := (Options{MaxMonthlyBudget: 1}).withDefaults(); err == nil {
+		t.Error("options without a namespace were accepted")
+	}
+
+	if _, err := (Options{Namespace: "keys"}).withDefaults(); err == nil {
+		t.Error("options without a budget limit were accepted")
+	}
+
+	if _, err := (Options{Namespace: "keys", MaxMonthlyBudget: 1, RotationOverlaps: []time.Duration{-day}}).withDefaults(); err == nil {
+		t.Error("a negative overlap was accepted")
+	}
+}

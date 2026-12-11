@@ -1,0 +1,170 @@
+package keys
+
+import (
+	"fmt"
+	"math/big"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/mahauber/agentgateway-portal/internal/money"
+)
+
+var (
+	namePattern       = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,40}[a-z0-9])?$`)
+	costCenterPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$`)
+	modelPattern      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,252}$`)
+)
+
+const (
+	maxPurpose = 200
+	maxReason  = 500
+	maxModels  = 64
+	maxLimit   = 1_000_000_000_000
+	// AllModels in a key's models admits every model.
+	AllModels = "*"
+)
+
+// Settings are the parts of a key an admin chooses. A limit of 0 is unset.
+type Settings struct {
+	Purpose           string
+	CostCenter        string
+	Models            []string
+	MonthlyBudget     money.Units
+	Expires           time.Time
+	RequestsPerMinute int64
+	TokensPerMinute   int64
+}
+
+// ValidName reports whether name is a valid key name.
+func ValidName(name string) bool {
+	return namePattern.MatchString(name)
+}
+
+func (s *Service) checkSettings(v Settings) []string {
+	var p []string
+
+	if v.Purpose == "" {
+		p = append(p, "purpose is required")
+	} else if msg := checkText(v.Purpose, maxPurpose); msg != "" {
+		p = append(p, "purpose "+msg)
+	}
+
+	if !costCenterPattern.MatchString(v.CostCenter) {
+		p = append(p, "cost_center must be 1 to 64 letters, digits or ._/- and start with a letter or digit")
+	}
+
+	p = append(p, checkModels(v.Models)...)
+
+	switch {
+	case v.MonthlyBudget <= 0:
+		p = append(p, "monthly_budget must be positive")
+	case v.MonthlyBudget > s.opts.MaxMonthlyBudget:
+		p = append(p, fmt.Sprintf("monthly_budget must be at most %s", s.opts.MaxMonthlyBudget))
+	default:
+		if _, ok := s.budgetUnits(v.MonthlyBudget); !ok {
+			p = append(p, "monthly_budget cannot be expressed in whole budget units")
+		}
+	}
+
+	if v.RequestsPerMinute < 0 || v.RequestsPerMinute > maxLimit {
+		p = append(p, "requests_per_minute must be positive")
+	}
+
+	if v.TokensPerMinute < 0 || v.TokensPerMinute > maxLimit {
+		p = append(p, "tokens_per_minute must be positive")
+	}
+
+	return p
+}
+
+func (s *Service) checkExpires(t, now time.Time) []string {
+	switch {
+	case !t.After(now):
+		return []string{"expires must lie in the future"}
+	case t.After(now.Add(s.opts.MaxLifetime)):
+		return []string{fmt.Sprintf("expires must lie within %s from now", s.opts.MaxLifetime)}
+	}
+
+	return nil
+}
+
+func checkModels(models []string) []string {
+	if len(models) == 0 || len(models) > maxModels {
+		return []string{fmt.Sprintf("models must list 1 to %d models", maxModels)}
+	}
+
+	var p []string
+
+	for i, m := range models {
+		if m != AllModels && !modelPattern.MatchString(m) {
+			p = append(p, fmt.Sprintf("model %q is not a valid model name", m))
+		}
+
+		if slices.Contains(models[:i], m) {
+			p = append(p, fmt.Sprintf("model %q is listed twice", m))
+		}
+	}
+
+	return p
+}
+
+func checkReason(reason string) []string {
+	if reason == "" {
+		return []string{"reason is required"}
+	}
+
+	if msg := checkText(reason, maxReason); msg != "" {
+		return []string{"reason " + msg}
+	}
+
+	return nil
+}
+
+func checkText(s string, limit int) string {
+	if !utf8.ValidString(s) {
+		return "must be valid UTF-8"
+	}
+
+	if utf8.RuneCountInString(s) > limit {
+		return fmt.Sprintf("must be at most %d characters", limit)
+	}
+
+	if strings.IndexFunc(s, unicode.IsControl) >= 0 {
+		return "must not contain control characters"
+	}
+
+	return ""
+}
+
+func (s *Service) budgetUnits(m money.Units) (int64, bool) {
+	r := new(big.Rat).SetFrac(
+		new(big.Int).Mul(big.NewInt(int64(m)), big.NewInt(s.opts.UnitsPerEuro)),
+		big.NewInt(int64(money.PerEuro)),
+	)
+	if !r.IsInt() || !r.Num().IsInt64() {
+		return 0, false
+	}
+
+	return r.Num().Int64(), true
+}
+
+func (s *Service) budgetMoney(units int64) money.Units {
+	m, err := money.FromRat(big.NewRat(units, s.opts.UnitsPerEuro))
+	if err != nil {
+		return 0
+	}
+
+	return m
+}
+
+func invalid(problems []string) error {
+	if len(problems) == 0 {
+		return nil
+	}
+
+	return &ValidationError{Problems: problems}
+}

@@ -1,0 +1,420 @@
+package keys
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/mahauber/agentgateway-portal/internal/money"
+)
+
+// CreateInput is a new key.
+type CreateInput struct {
+	Settings
+
+	Name string
+}
+
+// Create issues a key and returns it with its value, which exists nowhere else.
+func (s *Service) Create(ctx context.Context, actor string, in CreateInput) (Key, Value, error) {
+	if !ValidName(in.Name) {
+		return Key{}, Value{}, invalid([]string{"name must be 1 to 42 lower-case letters, digits or dashes, starting and ending with a letter or digit"})
+	}
+
+	now := s.now()
+	in.Expires = in.Expires.UTC()
+	in.Models = slices.Clone(in.Models)
+	rev := s.newRevision(actor, in.Name, ActionCreated, "")
+	rev.Change.After = stateOf(in.Settings)
+
+	if err := invalid(append(s.checkSettings(in.Settings), s.checkExpires(in.Expires, now)...)); err != nil {
+		return Key{}, Value{}, s.refuse(ctx, rev, err)
+	}
+
+	taken, err := s.taken(ctx, in.Name)
+	if err != nil {
+		return Key{}, Value{}, err
+	}
+
+	if taken {
+		return Key{}, Value{}, s.refuse(ctx, rev, conflict("the name is taken"))
+	}
+
+	value, err := newValue()
+	if err != nil {
+		return Key{}, Value{}, err
+	}
+
+	if err := s.writeRevision(ctx, rev); err != nil {
+		return Key{}, Value{}, err
+	}
+
+	units, _ := s.budgetUnits(in.MonthlyBudget)
+	meta := Metadata{
+		Name:               in.Name,
+		Models:             in.Models,
+		Issued:             now,
+		Expires:            in.Expires,
+		CostCenter:         in.CostCenter,
+		MonthlyBudgetUnits: units,
+		RequestsPerMinute:  in.RequestsPerMinute,
+		TokensPerMinute:    in.TokensPerMinute,
+	}
+	hash := Hash(value.Reveal())
+
+	obj, err := s.newSecret(in.Name, 1, hash, meta, map[string]string{
+		AnnotationPurpose:   in.Purpose,
+		AnnotationCreatedBy: actor,
+		AnnotationCreatedAt: now.Format(time.RFC3339),
+	})
+	if err != nil {
+		return Key{}, Value{}, s.fail(ctx, rev, ResultFailed, err)
+	}
+
+	if err := s.c.Create(ctx, obj); err != nil {
+		result, cause := writeError(err, false)
+
+		return Key{}, Value{}, s.fail(ctx, rev, result, cause)
+	}
+
+	if err := s.finish(ctx, rev, ResultDone, nil); err != nil {
+		return Key{}, Value{}, err
+	}
+
+	return s.managedKey([]generation{{obj: obj, number: 1, meta: meta, hash: hash}}), value, nil
+}
+
+// Limits are the optional request and token limits of a key; 0 is unset.
+type Limits struct {
+	RequestsPerMinute int64
+	TokensPerMinute   int64
+}
+
+// EditInput changes a key. Nil fields stay as they are.
+type EditInput struct {
+	Purpose       *string
+	CostCenter    *string
+	Models        []string
+	MonthlyBudget *money.Units
+	Expires       *time.Time
+	Limits        *Limits
+	Reason        string
+}
+
+func (in EditInput) isEmpty() bool {
+	return in.Purpose == nil && in.CostCenter == nil && in.Models == nil && in.MonthlyBudget == nil &&
+		in.Expires == nil && in.Limits == nil
+}
+
+func (in EditInput) apply(v Settings) Settings {
+	v.Models = slices.Clone(v.Models)
+
+	if in.Purpose != nil {
+		v.Purpose = *in.Purpose
+	}
+
+	if in.CostCenter != nil {
+		v.CostCenter = *in.CostCenter
+	}
+
+	if in.Models != nil {
+		v.Models = slices.Clone(in.Models)
+	}
+
+	if in.MonthlyBudget != nil {
+		v.MonthlyBudget = *in.MonthlyBudget
+	}
+
+	if in.Expires != nil {
+		v.Expires = in.Expires.UTC()
+	}
+
+	if in.Limits != nil {
+		v.RequestsPerMinute, v.TokensPerMinute = in.Limits.RequestsPerMinute, in.Limits.TokensPerMinute
+	}
+
+	return v
+}
+
+// Edit changes a key whose newest generation has resourceVersion. Older generations get the same
+// settings but keep an expiry that is earlier than the new one.
+func (s *Service) Edit(ctx context.Context, actor, name, resourceVersion string, in EditInput) (Key, error) {
+	gens, err := s.lookup(ctx, name)
+	if err != nil {
+		return Key{}, err
+	}
+
+	if resourceVersion == "" {
+		return Key{}, ErrPreconditionRequired
+	}
+
+	cur := s.managedKey(gens)
+	next := in.apply(cur.Settings)
+	rev := s.newRevision(actor, name, ActionUpdated, in.Reason)
+	rev.Change.Before, rev.Change.After = stateOf(cur.Settings), stateOf(next)
+
+	problems := append(checkReason(in.Reason), s.checkSettings(next)...)
+	if in.isEmpty() {
+		problems = append(problems, "nothing to change")
+	}
+
+	if in.Expires != nil {
+		problems = append(problems, s.checkExpires(next.Expires, s.now())...)
+	}
+
+	if err := invalid(problems); err != nil {
+		return Key{}, s.refuse(ctx, rev, err)
+	}
+
+	if cur.ResourceVersion != resourceVersion {
+		return Key{}, s.refuse(ctx, rev, conflict("the key was changed by someone else"))
+	}
+
+	if err := s.writeRevision(ctx, rev); err != nil {
+		return Key{}, err
+	}
+
+	newest := gens[len(gens)-1]
+	newest.obj.ResourceVersion = resourceVersion
+
+	if _, err := s.updateGeneration(ctx, newest, func(obj *corev1.Secret, m *Metadata) {
+		obj.Annotations = withAnnotation(obj.Annotations, AnnotationPurpose, next.Purpose)
+		*m = s.settingsOf(newest, next, next.Expires)
+	}); err != nil {
+		result, cause := writeError(err, true)
+
+		return Key{}, s.fail(ctx, rev, result, cause)
+	}
+
+	if err := s.updateOlder(ctx, name, newest.number, func(obj *corev1.Secret, m *Metadata) {
+		obj.Annotations = withAnnotation(obj.Annotations, AnnotationPurpose, next.Purpose)
+		*m = s.settingsOf(generation{meta: *m}, next, earlier(m.Expires, next.Expires))
+	}); err != nil {
+		return Key{}, s.fail(ctx, rev, ResultFailed, err)
+	}
+
+	if err := s.finish(ctx, rev, ResultDone, nil); err != nil {
+		return Key{}, err
+	}
+
+	return s.reload(ctx, name)
+}
+
+// RotateInput rotates a key: the old generations stay valid for Overlap.
+type RotateInput struct {
+	Overlap time.Duration
+	Reason  string
+}
+
+// Rotate issues a new generation of a key with the same metadata and returns its value.
+func (s *Service) Rotate(ctx context.Context, actor, name string, in RotateInput) (Key, Value, error) {
+	gens, err := s.lookup(ctx, name)
+	if err != nil {
+		return Key{}, Value{}, err
+	}
+
+	now := s.now()
+	cur := s.managedKey(gens)
+	rev := s.newRevision(actor, name, ActionRotated, in.Reason)
+	rev.Change.Before = &State{Generations: generationStates(cur.Generations)}
+
+	problems := checkReason(in.Reason)
+	if !slices.Contains(s.opts.RotationOverlaps, in.Overlap) {
+		problems = append(problems, fmt.Sprintf("overlap must be one of %v", s.opts.RotationOverlaps))
+	}
+
+	if !cur.Expires.After(now) {
+		problems = append(problems, "the key has expired; extend it before rotating")
+	}
+
+	if err := invalid(problems); err != nil {
+		return Key{}, Value{}, s.refuse(ctx, rev, err)
+	}
+
+	value, err := newValue()
+	if err != nil {
+		return Key{}, Value{}, err
+	}
+
+	newest := gens[len(gens)-1]
+	oldExpires := now.Add(in.Overlap)
+	after := make([]Generation, 0, len(cur.Generations)+1)
+
+	for _, g := range cur.Generations {
+		after = append(after, Generation{Number: g.Number, Expires: earlier(g.Expires, oldExpires)})
+	}
+
+	rev.Change.After = &State{Generations: generationStates(append(after, Generation{Number: newest.number + 1, Expires: cur.Expires}))}
+
+	if err := s.writeRevision(ctx, rev); err != nil {
+		return Key{}, Value{}, err
+	}
+
+	if err := s.rotate(ctx, actor, newest, value, now, oldExpires, in.Reason); err != nil {
+		result, cause := writeError(err, true)
+		if errors.Is(err, ErrConflict) {
+			result, cause = ResultRefused, err
+		}
+
+		return Key{}, Value{}, s.fail(ctx, rev, result, cause)
+	}
+
+	if err := s.finish(ctx, rev, ResultDone, nil); err != nil {
+		return Key{}, Value{}, err
+	}
+
+	k, err := s.reload(ctx, name)
+
+	return k, value, err
+}
+
+func (s *Service) rotate(ctx context.Context, actor string, newest generation, value Value, now, oldExpires time.Time, reason string) error {
+	name := newest.meta.Name
+	meta := newest.meta
+	meta.Issued = now
+	hash := Hash(value.Reveal())
+
+	obj, err := s.newSecret(name, newest.number+1, hash, meta, map[string]string{
+		AnnotationPurpose:   newest.obj.Annotations[AnnotationPurpose],
+		AnnotationCreatedBy: actor,
+		AnnotationCreatedAt: now.Format(time.RFC3339),
+		AnnotationReason:    reason,
+	})
+	if err != nil {
+		return err
+	}
+
+	if err := s.c.Create(ctx, obj); err != nil {
+		return err
+	}
+
+	undo := func(cause error) error {
+		if err := s.c.Delete(ctx, obj); err != nil && !apierrors.IsNotFound(err) {
+			return fmt.Errorf("%w; remove the new generation: %w", cause, err)
+		}
+
+		return cause
+	}
+
+	if revoked, err := s.revoking(ctx, name); err != nil || revoked {
+		if err == nil {
+			err = conflict("the key is being revoked")
+		}
+
+		return undo(err)
+	}
+
+	if _, err := s.updateGeneration(ctx, newest, func(_ *corev1.Secret, m *Metadata) {
+		m.Expires = earlier(m.Expires, oldExpires)
+	}); err != nil {
+		if apierrors.IsConflict(err) || apierrors.IsNotFound(err) {
+			err = conflict("the key was changed during the rotation")
+		}
+
+		return undo(err)
+	}
+
+	return s.updateOlder(ctx, name, newest.number, func(_ *corev1.Secret, m *Metadata) {
+		m.Expires = earlier(m.Expires, oldExpires)
+	})
+}
+
+// RevokeInput revokes a key; ConfirmName must repeat its name.
+type RevokeInput struct {
+	Reason      string
+	ConfirmName string
+}
+
+// Revoke deletes every generation of a key.
+func (s *Service) Revoke(ctx context.Context, actor, name string, in RevokeInput) error {
+	gens, err := s.lookup(ctx, name)
+	if err != nil {
+		return err
+	}
+
+	rev := s.newRevision(actor, name, ActionRevoked, in.Reason)
+	rev.Change.Before = &State{Generations: generationStates(s.managedKey(gens).Generations)}
+
+	problems := checkReason(in.Reason)
+	if in.ConfirmName != name {
+		problems = append(problems, "confirm_name must repeat the name of the key")
+	}
+
+	if err := invalid(problems); err != nil {
+		return s.refuse(ctx, rev, err)
+	}
+
+	if err := s.writeRevision(ctx, rev); err != nil {
+		return err
+	}
+
+	if err := s.deleteAll(ctx, name); err != nil {
+		return s.fail(ctx, rev, ResultFailed, err)
+	}
+
+	rev.Change.After = &State{}
+
+	return s.finish(ctx, rev, ResultDone, nil)
+}
+
+func (s *Service) deleteAll(ctx context.Context, name string) error {
+	for range revisionAttempts {
+		var list corev1.SecretList
+		if err := s.r.List(ctx, &list, client.InNamespace(s.opts.Namespace), client.MatchingLabels{LabelName: name, LabelManagedBy: ManagedByValue}); err != nil {
+			return fmt.Errorf("keys: list secrets of %s: %w", name, err)
+		}
+
+		if len(list.Items) == 0 {
+			return nil
+		}
+
+		for i := range list.Items {
+			if err := s.c.Delete(ctx, &list.Items[i]); err != nil && !apierrors.IsNotFound(err) {
+				return fmt.Errorf("keys: delete %s: %w", list.Items[i].Name, err)
+			}
+		}
+	}
+
+	return fmt.Errorf("keys: generations of %s keep appearing", name)
+}
+
+func (s *Service) reload(ctx context.Context, name string) (Key, error) {
+	gens, err := s.managedGenerations(ctx, name)
+	if err != nil {
+		return Key{}, err
+	}
+
+	if len(gens) == 0 {
+		return Key{}, ErrNotFound
+	}
+
+	return s.managedKey(gens), nil
+}
+
+func earlier(a, b time.Time) time.Time {
+	if b.Before(a) {
+		return b
+	}
+
+	return a
+}
+
+func withAnnotation(ann map[string]string, key, value string) map[string]string {
+	if ann == nil {
+		ann = map[string]string{}
+	}
+
+	if value == "" {
+		delete(ann, key)
+	} else {
+		ann[key] = value
+	}
+
+	return ann
+}
