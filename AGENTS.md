@@ -150,7 +150,7 @@ access to PyPI and GitHub.
 | `security-scan-weekly.yml` | Mondays, by hand | builds the image, runs Trivy (image, and vulnerabilities and misconfigurations in the tree, with `.trivyignore.yaml`) and govulncheck, writes the findings that are new since the previous run's artifact to the step summary and fails when there is one; uploads SARIF to code scanning when the repository has it | `contents: read`, `actions: read`, `security-events: write` |
 | `scorecard.yml` | Mondays, pushes to `main`, by hand | OpenSSF Scorecard, results not published, SARIF to code scanning when available | read only, `security-events: write` |
 | `release.yml` | by hand on `main`, input `version` | see below | per job; `id-token: write` only in the jobs that sign |
-| `mise-upgrade.yml` | Mondays, by hand | `mise upgrade --bump` with a pull request through a GitHub App token | `contents: read` |
+| `mise-upgrade.yml` | Mondays, by hand | `upgrade` runs `mise upgrade --bump` and `mise lock` without any token and hands `mise.toml` and `mise.lock` on as an artifact; `pull-request`, on a fresh runner, commits them and pushes and opens the pull request with a GitHub App token narrowed to `contents: write` and `pull-requests: write` | `contents: read` |
 
 `test` is the job name branch protection requires; keep it. Never run a workflow on GitHub, push
 or merge without the owner's word.
@@ -338,6 +338,11 @@ package cannot be made private again.
 - A release whose Trivy gate fails leaves its index and platform images in the package
   `agentgateway-portal` untagged and unsigned. No tag points to them; delete them on the package
   page if they are in the way.
+- In `mise-upgrade.yml` the job `pull-request` copies the upgraded `mise.toml` in while the App
+  token is in its environment. After that copy nothing may call `mise exec`, `mise run` or a mise
+  shim, which would install the new versions with that token at hand; the step calls `gh` by the
+  path `mise which gh` gave before the copy, and `gh auth setup-git` writes that path into the
+  credential helper.
 - The weekly scan compares with the artifact `security-findings` of the newest completed run on
   `main` that still has it (90 days). Without one every finding counts as new.
 - The UI and API listener refuses every request but GET, HEAD and OPTIONS whose `Origin` is not
