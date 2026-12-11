@@ -5,8 +5,6 @@ leader Lease for the cleanup loop), three Services, RBAC, a NetworkPolicy, a Pod
 optionally a ServiceMonitor, a ValidatingAdmissionPolicy for the portal's own writes, and optionally
 the AgentgatewayPolicies of a Gateway listener.
 
-{{ template "chart.valuesSection" . }}
-
 ## Before installing
 
 - A Postgres database and a Secret in the release namespace with its connection string
@@ -248,3 +246,5 @@ or other policies on the listener.
 `ci/minimal-values.yaml` has no `0.0.0.0/0`, and that the schema refuses an empty
 `apiServer.cidrs`, `postgres.to` or `oidc.to` while the NetworkPolicy is enabled and accepts them
 while it is disabled.
+
+{{ template "chart.valuesSection" . }}
