@@ -5,6 +5,8 @@ leader Lease for the cleanup loop), three Services, RBAC, a NetworkPolicy, a Pod
 optionally a ServiceMonitor, a ValidatingAdmissionPolicy for the portal's own writes, and optionally
 the AgentgatewayPolicies of a Gateway listener.
 
+![The portal's key list with invented sample data: virtual keys with status, cost centre, models, budget used this month, expiry and last call](https://raw.githubusercontent.com/mahauber/agentgateway-portal/v0.1.1/docs/images/keys.png)
+
 ## Before installing
 
 - A Postgres database and a Secret in the release namespace with its connection string

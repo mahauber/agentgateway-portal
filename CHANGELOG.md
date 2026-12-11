@@ -14,6 +14,8 @@ without it.
 ### Added
 
 - The chart's `values.yaml` describes every key; its README lists them in a table from helm-docs.
+- The README shows screenshots of every screen with invented data, the chart's README one of them;
+  `mise run screenshots` renders them again.
 - PostgreSQL 18 is supported besides 19; the journal's tests run against both.
 
 ### Changed
