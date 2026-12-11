@@ -289,6 +289,7 @@ func TestFocus_errors(t *testing.T) {
 		{name: "version with v", path: "/api/v1/focus?from=2026-11-01&to=2026-11-30&version=v1.5", expected: http.StatusBadRequest, expectedCode: "invalid_request"},
 		{name: "version 1.50", path: "/api/v1/focus?from=2026-11-01&to=2026-11-30&version=1.50", expected: http.StatusBadRequest, expectedCode: "invalid_request"},
 		{name: "database down", path: "/api/v1/focus?from=2026-11-01&to=2026-11-30", failBefore: errors.New("connection refused"), expected: http.StatusServiceUnavailable, expectedCode: "unavailable"},
+		{name: "busy", path: "/api/v1/focus?from=2026-11-01&to=2026-11-30", failBefore: focus.ErrBusy, expected: http.StatusTooManyRequests, expectedCode: "busy"},
 	}
 
 	for _, tt := range tests {

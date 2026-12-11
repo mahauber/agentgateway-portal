@@ -56,12 +56,12 @@ func TestNew(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	expected := Options{Currency: "EUR", BillingAccountID: "agentgateway", BillingAccountName: "agentgateway", ProviderName: "agentgateway", MaxRangeDays: 92}
+	expected := Options{Currency: "EUR", BillingAccountID: "agentgateway", BillingAccountName: "agentgateway", ProviderName: "agentgateway", MaxRangeDays: 92, MaxConcurrent: 2}
 	if e.opts != expected || e.Currency() != "EUR" {
 		t.Errorf("options = %+v, want %+v", e.opts, expected)
 	}
 
-	for _, opts := range []Options{{Currency: "eur"}, {Currency: "EURO"}, {ProviderName: "a\x00b"}, {MaxRangeDays: -1}} {
+	for _, opts := range []Options{{Currency: "eur"}, {Currency: "EURO"}, {ProviderName: "a\x00b"}, {MaxRangeDays: -1}, {MaxConcurrent: -1}} {
 		if _, err := New(nil, opts); err == nil {
 			t.Errorf("New(%+v) accepted invalid options", opts)
 		}

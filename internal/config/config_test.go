@@ -95,7 +95,8 @@ func TestLoad_defaults(t *testing.T) {
 		{"policy namespace", cfg.Gateway.PolicyNamespace, "ai-keys"},
 		{"gateway selector", cfg.Gateway.SelectorKey, "agentgateway-portal.dev/key"},
 		{"journal", []int{cfg.JournalRetention.EventMonths, cfg.JournalRetention.DailyMonths}, []int{13, 13}},
-		{"focus", []any{cfg.FOCUS.Currency, cfg.FOCUS.MaxRangeDays}, []any{"EUR", 92}},
+		{"intake", []int{cfg.JournalIntake.MaxBodyBytes, cfg.JournalIntake.MaxRecords, cfg.JournalIntake.MaxConcurrent}, []int{4 << 20, 2048, 4}},
+		{"focus", []any{cfg.FOCUS.Currency, cfg.FOCUS.MaxRangeDays, cfg.FOCUS.MaxConcurrent}, []any{"EUR", 92, 2}},
 		{"lease", cfg.LeaderElectionID, "agentgateway-portal"},
 	}
 
@@ -133,18 +134,22 @@ func TestLoad_values(t *testing.T) {
 	t.Parallel()
 
 	cfg, err := load(t, with(map[string]string{
-		"PORTAL_URL":                  "http://127.0.0.1:8080/",
-		"LOG_FORMAT":                  "text",
-		"HSTS_MAX_AGE":                "8760h",
-		"OIDC_REDIRECT_URL":           "http://localhost:8080/auth/callback",
-		"OIDC_SCOPES":                 "openid groups",
-		"OIDC_BEARER_AUDIENCE":        "agentgateway-portal",
-		"KEYS_SELECTOR":               "team.example/key=yes",
-		"KEYS_MAX_MONTHLY_BUDGET":     "1000",
-		"KEYS_DEFAULT_MONTHLY_BUDGET": "12.50",
-		"KEYS_ROTATION_OVERLAP_DAYS":  "0, 3, 3",
-		"GATEWAY_BASE_URL":            "https://ai.example.org/v1",
-		"GATEWAY_LISTENER":            "direct",
+		"PORTAL_URL":                   "http://127.0.0.1:8080/",
+		"LOG_FORMAT":                   "text",
+		"HSTS_MAX_AGE":                 "8760h",
+		"OIDC_REDIRECT_URL":            "http://localhost:8080/auth/callback",
+		"OIDC_SCOPES":                  "openid groups",
+		"OIDC_BEARER_AUDIENCE":         "agentgateway-portal",
+		"KEYS_SELECTOR":                "team.example/key=yes",
+		"KEYS_MAX_MONTHLY_BUDGET":      "1000",
+		"KEYS_DEFAULT_MONTHLY_BUDGET":  "12.50",
+		"KEYS_ROTATION_OVERLAP_DAYS":   "0, 3, 3",
+		"GATEWAY_BASE_URL":             "https://ai.example.org/v1",
+		"GATEWAY_LISTENER":             "direct",
+		"OTLP_MAX_BODY_MIB":            "8",
+		"OTLP_MAX_RECORDS":             "512",
+		"OTLP_MAX_CONCURRENT_REQUESTS": "2",
+		"FOCUS_MAX_CONCURRENT_EXPORTS": "1",
 	}))
 	if err != nil {
 		t.Fatalf("Load: %v", err)
@@ -167,6 +172,8 @@ func TestLoad_values(t *testing.T) {
 		{"overlaps", cfg.Keys.RotationOverlaps, []time.Duration{0, 3 * day}},
 		{"base url", cfg.Gateway.BaseURL, "https://ai.example.org/v1"},
 		{"listener", cfg.Gateway.ListenerName, "direct"},
+		{"intake", []int{cfg.JournalIntake.MaxBodyBytes, cfg.JournalIntake.MaxRecords, cfg.JournalIntake.MaxConcurrent}, []int{8 << 20, 512, 2}},
+		{"exports", cfg.FOCUS.MaxConcurrent, 1},
 	}
 
 	for _, c := range checks {
@@ -216,6 +223,10 @@ func TestLoad_rejects(t *testing.T) {
 		{"base url", map[string]string{"GATEWAY_BASE_URL": "/v1"}, "GATEWAY_BASE_URL"},
 		{"journal", map[string]string{"JOURNAL_EVENT_RETENTION_MONTHS": "x"}, "JOURNAL_EVENT_RETENTION_MONTHS"},
 		{"focus range", map[string]string{"FOCUS_MAX_RANGE_DAYS": "0"}, "FOCUS_MAX_RANGE_DAYS"},
+		{"focus exports", map[string]string{"FOCUS_MAX_CONCURRENT_EXPORTS": "0"}, "FOCUS_MAX_CONCURRENT_EXPORTS"},
+		{"intake body", map[string]string{"OTLP_MAX_BODY_MIB": "65"}, "OTLP_MAX_BODY_MIB"},
+		{"intake records", map[string]string{"OTLP_MAX_RECORDS": "0"}, "OTLP_MAX_RECORDS"},
+		{"intake requests", map[string]string{"OTLP_MAX_CONCURRENT_REQUESTS": "many"}, "OTLP_MAX_CONCURRENT_REQUESTS"},
 	}
 
 	for _, tt := range tests {

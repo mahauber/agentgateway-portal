@@ -204,7 +204,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	ui := server.Handler(server.Options{
 		PublicURL: cfg.PublicURL, FormOrigin: signIn.LogoutOrigin(), HSTSMaxAge: cfg.HSTSMaxAge, Log: log, Metrics: metrics,
 	}, signIn, register, server.SPA(files))
-	otlp := server.OTLP(journal.NewIngest(store, journal.DefaultMapping(), journalMetrics, log), log)
+	otlp := server.OTLP(journal.NewIngest(store, journal.DefaultMapping(), journalMetrics, log, cfg.JournalIntake), log)
 	probes := server.Probes(metrics, journalMetrics, store.Ping, func(ctx context.Context) error {
 		if !mgr.GetCache().WaitForCacheSync(ctx) {
 			return errors.New("kubernetes cache not synced")

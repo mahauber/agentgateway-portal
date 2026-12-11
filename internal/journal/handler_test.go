@@ -9,10 +9,12 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
+	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
 	logspb "go.opentelemetry.io/proto/otlp/logs/v1"
 	resourcepb "go.opentelemetry.io/proto/otlp/resource/v1"
 	"google.golang.org/protobuf/encoding/protowire"
@@ -44,13 +46,14 @@ func (f *fakeWriter) Write(_ context.Context, entries []Entry) (int, error) {
 }
 
 func newIngest(w Writer) *Ingest {
-	return &Ingest{
-		Writer:  w,
-		Mapping: DefaultMapping(),
-		Metrics: NewMetrics(),
-		Log:     slog.New(slog.DiscardHandler),
-		Now:     func() time.Time { return testNow },
-	}
+	return newLimitedIngest(w, Limits{})
+}
+
+func newLimitedIngest(w Writer, l Limits) *Ingest {
+	h := NewIngest(w, DefaultMapping(), NewMetrics(), slog.New(slog.DiscardHandler), l)
+	h.Now = func() time.Time { return testNow }
+
+	return h
 }
 
 func export(tb testing.TB, records ...*logspb.LogRecord) []byte {
@@ -153,7 +156,7 @@ func TestIngestServeHTTP(t *testing.T) {
 		{name: "unknown encoding", body: export(t), headers: map[string]string{"Content-Encoding": "zstd"}, expectedStatus: http.StatusUnsupportedMediaType, expectedCode: codeInvalidArgument},
 		{name: "broken gzip", body: []byte("plain"), headers: map[string]string{"Content-Encoding": "gzip"}, expectedStatus: http.StatusBadRequest, expectedCode: codeInvalidArgument},
 		{name: "not protobuf", body: []byte{0xff, 0xff, 0xff}, expectedStatus: http.StatusBadRequest, expectedCode: codeInvalidArgument},
-		{name: "too large", body: zipped(t, make([]byte, maxDecodedBody+1)), headers: map[string]string{"Content-Encoding": "gzip"}, expectedStatus: http.StatusRequestEntityTooLarge, expectedCode: codeInvalidArgument},
+		{name: "too large", body: zipped(t, make([]byte, defaultMaxBodyBytes+1)), headers: map[string]string{"Content-Encoding": "gzip"}, expectedStatus: http.StatusRequestEntityTooLarge, expectedCode: codeInvalidArgument},
 	}
 
 	for _, tt := range tests {
@@ -256,7 +259,7 @@ func TestIngestServeHTTP_bodyLimit(t *testing.T) {
 
 	h := newIngest(&fakeWriter{seen: map[string]bool{}})
 	r := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/logs",
-		io.LimitReader(zeroReader{}, maxBody+1))
+		io.LimitReader(zeroReader{}, defaultMaxBodyBytes+1))
 	r.Header.Set("Content-Type", protobufType)
 
 	w := httptest.NewRecorder()
@@ -273,4 +276,238 @@ func (zeroReader) Read(p []byte) (int, error) {
 	clear(p)
 
 	return len(p), nil
+}
+
+func emptyRecords(tb testing.TB, n int) []byte {
+	tb.Helper()
+
+	scope := 2 * n
+	resource := 1 + protowire.SizeVarint(uint64(scope)) + scope
+
+	head := protowire.AppendTag(nil, 1, protowire.BytesType)
+	head = protowire.AppendVarint(head, uint64(resource))
+	head = protowire.AppendTag(head, 2, protowire.BytesType)
+	head = protowire.AppendVarint(head, uint64(scope))
+
+	chunk := bytes.Repeat([]byte{0x12, 0x00}, 32<<10)
+
+	var b bytes.Buffer
+
+	gz, err := gzip.NewWriterLevel(&b, gzip.BestCompression)
+	if err != nil {
+		tb.Fatal(err)
+	}
+
+	if _, err := gz.Write(head); err != nil {
+		tb.Fatal(err)
+	}
+
+	for left := n; left > 0; left -= len(chunk) / 2 {
+		if _, err := gz.Write(chunk[:2*min(left, len(chunk)/2)]); err != nil {
+			tb.Fatal(err)
+		}
+	}
+
+	if err := gz.Close(); err != nil {
+		tb.Fatal(err)
+	}
+
+	return b.Bytes()
+}
+
+func allocated(f func()) uint64 {
+	var before, after runtime.MemStats
+
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	f()
+	runtime.ReadMemStats(&after)
+
+	return after.TotalAlloc - before.TotalAlloc
+}
+
+func TestIngestServeHTTP_gzipBomb(t *testing.T) { //nolint:paralleltest // TotalAlloc counts the allocations of every running test
+	const bound = 8 * defaultMaxBodyBytes
+
+	bombs := []struct {
+		name    string
+		records int
+	}{
+		{name: "63 MiB decoded", records: 63 << 20 / 2},
+		{name: "within the body limit", records: (defaultMaxBodyBytes - 16) / 2},
+	}
+
+	for _, bomb := range bombs {
+		body := emptyRecords(t, bomb.records)
+		h := newIngest(&fakeWriter{seen: map[string]bool{}})
+
+		var w *httptest.ResponseRecorder
+
+		n := allocated(func() { w = post(h, body, map[string]string{"Content-Encoding": "gzip"}) })
+
+		if w.Code != http.StatusRequestEntityTooLarge {
+			t.Errorf("%s: status = %d, want 413", bomb.name, w.Code)
+		}
+
+		if n > bound {
+			t.Errorf("%s: a request of %d bytes allocated %d bytes, want at most %d", bomb.name, len(body), n, bound)
+		}
+
+		t.Logf("%s: %d bytes gzip, %d bytes allocated", bomb.name, len(body), n)
+	}
+}
+
+func TestIngestServeHTTP_largestAccepted(t *testing.T) { //nolint:paralleltest // TotalAlloc counts the allocations of every running test
+	const bound = 64 << 20
+
+	records := make([]*logspb.LogRecord, defaultMaxRecords)
+	for i := range records {
+		records[i] = &logspb.LogRecord{Attributes: make([]*commonpb.KeyValue, messagesPerRecord-2)}
+		for j := range records[i].Attributes {
+			records[i].Attributes[j] = &commonpb.KeyValue{}
+		}
+	}
+
+	body := export(t, records...)
+	h := newIngest(&fakeWriter{seen: map[string]bool{}})
+
+	var w *httptest.ResponseRecorder
+
+	n := allocated(func() { w = post(h, body, nil) })
+
+	if w.Code != http.StatusOK {
+		t.Errorf("status = %d, want 200", w.Code)
+	}
+
+	if n > bound {
+		t.Errorf("a request of %d bytes allocated %d bytes, want at most %d", len(body), n, bound)
+	}
+
+	t.Logf("%d bytes, %d bytes allocated", len(body), n)
+}
+
+func nested(depth int) *commonpb.AnyValue {
+	v := &commonpb.AnyValue{Value: &commonpb.AnyValue_StringValue{StringValue: "leaf"}}
+	for range depth {
+		v = &commonpb.AnyValue{Value: &commonpb.AnyValue_ArrayValue{ArrayValue: &commonpb.ArrayValue{Values: []*commonpb.AnyValue{v}}}}
+	}
+
+	return v
+}
+
+func TestIngestServeHTTP_limits(t *testing.T) {
+	t.Parallel()
+
+	many := func(n int) []*commonpb.KeyValue {
+		kv := make([]*commonpb.KeyValue, n)
+		for i := range kv {
+			kv[i] = str("k", "v")
+		}
+
+		return kv
+	}
+
+	other := agentCall()
+	other.SpanId = []byte{1, 2, 3, 4, 5, 6, 7, 8}
+
+	resource := func(attrs []*commonpb.KeyValue, records ...*logspb.LogRecord) []byte {
+		b, err := proto.Marshal(&logspb.LogsData{ResourceLogs: []*logspb.ResourceLogs{{
+			Resource:  &resourcepb.Resource{Attributes: attrs},
+			ScopeLogs: []*logspb.ScopeLogs{{LogRecords: records}},
+		}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return b
+	}
+
+	tests := []struct {
+		name           string
+		limits         Limits
+		body           []byte
+		expectedStatus int
+	}{
+		{name: "at the record limit", limits: Limits{MaxRecords: 2}, body: export(t, agentCall(), other), expectedStatus: http.StatusOK},
+		{name: "above the record limit", limits: Limits{MaxRecords: 2}, body: export(t, agentCall(), other, agentCall()), expectedStatus: http.StatusRequestEntityTooLarge},
+		{name: "too many attributes", limits: Limits{MaxRecords: 1}, body: export(t, &logspb.LogRecord{Attributes: many(64)}), expectedStatus: http.StatusRequestEntityTooLarge},
+		{name: "too many resource attributes", limits: Limits{MaxRecords: 1}, body: resource(many(64), agentCall()), expectedStatus: http.StatusRequestEntityTooLarge},
+		{name: "nested values", body: export(t, &logspb.LogRecord{Body: nested((maxDepth - 4) / 2)}), expectedStatus: http.StatusOK},
+		{name: "values nested too deeply", body: export(t, &logspb.LogRecord{Body: nested((maxDepth-4)/2 + 1)}), expectedStatus: http.StatusBadRequest},
+		{name: "above the body limit", limits: Limits{MaxBodyBytes: 64}, body: export(t, agentCall()), expectedStatus: http.StatusRequestEntityTooLarge},
+		{name: "truncated record", body: export(t, agentCall())[:100], expectedStatus: http.StatusBadRequest},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			w := post(newLimitedIngest(&fakeWriter{seen: map[string]bool{}}, tt.limits), tt.body, nil)
+			if w.Code != tt.expectedStatus {
+				t.Errorf("status = %d, want %d", w.Code, tt.expectedStatus)
+			}
+
+			if tt.expectedStatus != http.StatusOK {
+				if code, _ := statusMessage(t, w.Body.Bytes()); code != codeInvalidArgument {
+					t.Errorf("status code = %d, want INVALID_ARGUMENT", code)
+				}
+			}
+		})
+	}
+}
+
+type blockingWriter struct {
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (b *blockingWriter) Write(_ context.Context, entries []Entry) (int, error) {
+	select {
+	case b.entered <- struct{}{}:
+		<-b.release
+	case <-b.release:
+	}
+
+	return len(entries), nil
+}
+
+func TestIngestServeHTTP_concurrency(t *testing.T) {
+	t.Parallel()
+
+	const limit = 2
+
+	bw := &blockingWriter{entered: make(chan struct{}), release: make(chan struct{})}
+	h := newLimitedIngest(bw, Limits{MaxConcurrent: limit})
+	body := export(t, agentCall())
+
+	codes := make(chan int, limit)
+
+	for range limit {
+		go func() { codes <- post(h, body, nil).Code }()
+	}
+
+	for range limit {
+		<-bw.entered
+	}
+
+	w := post(h, body, nil)
+	if w.Code != http.StatusServiceUnavailable {
+		t.Errorf("status beyond the limit = %d, want 503 so that the sender retries", w.Code)
+	}
+
+	if code, _ := statusMessage(t, w.Body.Bytes()); code != codeUnavailable {
+		t.Errorf("status code = %d, want UNAVAILABLE", code)
+	}
+
+	close(bw.release)
+
+	for range limit {
+		if code := <-codes; code != http.StatusOK {
+			t.Errorf("status within the limit = %d, want 200", code)
+		}
+	}
+
+	if w := post(h, body, nil); w.Code != http.StatusOK {
+		t.Errorf("status after the others finished = %d, want 200", w.Code)
+	}
 }

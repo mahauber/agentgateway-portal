@@ -33,6 +33,11 @@ spec:
 
 - The journal takes OTLP/HTTP with protobuf bodies (`application/x-protobuf`), plain or gzip, on
   `/v1/logs`. A record without a model or a cost counts as `unpriced` and is not written.
+- One request may carry at most `OTLP_MAX_RECORDS` records (chart value
+  `journal.intake.maxRecords`, default 2048) in at most `OTLP_MAX_BODY_MIB` MiB (default 4); a
+  larger one gets 413, which the gateway does not retry. agentgateway 1.8.0 sends at most 512
+  records per request unless `OTEL_BLRP_MAX_EXPORT_BATCH_SIZE` says otherwise. While
+  `OTLP_MAX_CONCURRENT_REQUESTS` requests run, the journal answers 503, which the gateway retries.
 - Put the attributes under `accessLog.attributes`. The OTLP export takes them as long as
   `accessLog.otlp.attributes` is not set; once it is set, it replaces them for the export, and
   every attribute below must be listed there instead (`crates/agentgateway/src/proxy/httpproxy.rs`,
