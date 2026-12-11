@@ -1,0 +1,120 @@
+# Compatibility
+
+What the portal keeps stable between releases, and how a change to it is made. Every pull
+request answers the compatibility questions of its template against this page; a change to one of
+the contracts below updates this page in the same pull request.
+
+"Backwards compatible" means an existing installation keeps working after an upgrade without a
+change on its side. "Forwards compatible" (downgrade-safe) means the previous release keeps
+working with the data and objects the new one wrote.
+
+## Versions
+
+Releases follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html). The version is
+written without `v` (`1.2.0`, `1.2.0-rc.1`) on the image and the chart and with `v` on the git
+tag and the GitHub release (`v1.2.0`). Build metadata (`+…`) is not used: OCI tags cannot carry
+it.
+
+From 1.0.0 on:
+
+- **Major**: a change that breaks a contract below for an existing installation, or removes
+  something deprecated.
+- **Minor**: anything added within the contracts, a new deprecation, a new journal migration, a
+  new FOCUS view version, and every release that drops support for a version of a dependency in
+  [supported-versions.md](supported-versions.md).
+- **Patch**: fixes that change no contract.
+
+Before 1.0.0 a minor release may break a contract; it says so under `Changed` or `Removed` in
+`CHANGELOG.md` together with the steps to take. Patch releases do not break contracts in either
+range.
+
+A pre-release (`1.2.0-rc.1`) gives no guarantee beyond the release it leads to.
+
+## Contracts
+
+### Key Secrets
+
+agentgateway reads the key Secrets through the `secretSelector` and the CEL expressions of its
+AgentgatewayPolicy; operators write those expressions against the names below (ADR-001). Stable:
+
+- the name `vk-<name>-<generation>`;
+- the selector label (configurable, default `agentgateway-portal.dev/key: "true"`) and the labels
+  `agentgateway-portal.dev/name`, `agentgateway-portal.dev/generation` and
+  `app.kubernetes.io/managed-by: agentgateway-portal`;
+- the annotations `agentgateway-portal.dev/purpose`, `/created-by`, `/created-at` and `/reason`;
+- one data entry, key `<name>`, whose value is the JSON
+  `{"keyHash":"sha256:<hex>","metadata":{…}}`, with the metadata keys `name`, `models`, `issued`,
+  `expires`, `cost_center`, `monthly_budget_units`, `requests_per_minute` and `tokens_per_minute`
+  in the meaning and the types of [design.md](design.md#key-secret).
+
+A new metadata key or annotation is a minor change. Renaming or removing one, or changing its type
+or meaning, is a major change: a policy that reads it stops working without notice. A release
+reads every key Secret that an earlier release of the same major version wrote. After a downgrade
+the keys a newer release wrote keep working at the gateway, which reads only the hash and the
+metadata; the older portal must read them too, so it may not refuse unknown metadata keys.
+
+### Revision ConfigMaps
+
+The revisions `vk-<name>.v<N>`, labelled `agentgateway-portal.dev/revision: "true"` and
+`agentgateway-portal.dev/name`, with the data key `revision.json` holding `revision`, `time`,
+`actor`, `action`, `result`, `change` (`before` and `after`), `reason` and `message`, are the audit
+trail. A release reads every revision an earlier release wrote. New fields and new values of
+`action` or `result` are minor changes; a release must show a revision with an unknown value as it
+is, not fail on it, so that a downgrade keeps the audit log readable.
+
+### HTTP API
+
+`/api/v1` changes only by addition within v1: new routes, new optional request fields, new
+response fields, new values of documented enumerations (a key's `status`, a revision's `action`).
+A client must ignore response fields it does not know. Removing or renaming a route or a field,
+changing a type, making an optional request field required, or changing the meaning of a status
+code needs `/api/v2`; `/api/v1` then stays for at least one minor release beside it, marked
+deprecated in `CHANGELOG.md`. Error bodies keep the shape `{"error":{"code","message"}}`; the
+`message` text may change in any release, the `code` may not.
+
+The OTLP intake `/v1/logs` follows the OTLP/HTTP specification. The health endpoints and the names
+and labels of the metrics are stable within a major version; new metrics are minor changes.
+
+### FOCUS export
+
+Each FOCUS version is one view, `focus_v1_4` for FOCUS 1.4, and the export
+`/api/v1/focus` serves it. Within a view version the column names, their order and types and the
+meaning of each value stay as fixed by `internal/focus/testdata/focus_v1_4.golden` and
+`export.csv.golden`; a fix that changes a value for a correct reading of FOCUS 1.4 is a patch and
+is named in `CHANGELOG.md`. Support for a newer FOCUS version comes as a new view (`focus_v1_5`)
+in a minor release, offered by the export beside the older one; the older view stays until the
+next major release.
+
+### Journal schema and migrations
+
+- Migrations only go forward. A released migration is never edited: a fix is a new migration.
+  `TestMigrations_platformCompatible` pins the SHA-256 of 001 and 002, which stay byte-identical
+  with those of the platform the journal was ported from, so that its database carries over.
+- All migrations share one numbering under the app `journal` in `schema_migration`, the FOCUS
+  views included (004 is `focus_v1_4`).
+- A binary refuses to start on a database whose schema is newer than its own migrations
+  ("schema is at version N, newer than the M migrations of this binary"). A downgrade across a
+  release that added a migration therefore needs the database restored from before the upgrade.
+  `CHANGELOG.md` names every release that adds a migration.
+- A migration must keep the previous release working while a rolling upgrade runs both: add
+  columns and tables, do not drop or rename them in the same release that stops using them.
+
+### Helm values
+
+Every key of the chart's `values.yaml` keeps its meaning within a major version. A key to be
+removed or renamed is first deprecated: the release that deprecates it still honours it and says so
+in `CHANGELOG.md` under `Deprecated`, and the key is removed no earlier than the next major
+release. A new key has a default that keeps the previous
+behaviour.
+
+### Configuration
+
+Environment variables and flags of the binary follow the rules of the Helm values.
+
+## Not covered
+
+- The look and the wording of the UI, log messages and error message texts.
+- Go packages: everything is under `internal/`; there is no Go API.
+- Behaviour that is a bug. A fix may change it; `CHANGELOG.md` says when a fix changes something
+  an installation could rely on.
+- Versions of dependencies outside [supported-versions.md](supported-versions.md).
