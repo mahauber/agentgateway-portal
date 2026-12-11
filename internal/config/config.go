@@ -1,61 +1,400 @@
-// Package config reads the settings of agentgateway-portal from the environment.
+// Package config reads the settings of agentgateway-portal from the environment. Secrets are read
+// from files whose paths the environment names.
 package config
 
 import (
 	"errors"
 	"fmt"
 	"net"
+	"net/url"
+	"slices"
 	"strconv"
+	"strings"
+	"time"
+
+	"github.com/mahauber/agentgateway-portal/internal/focus"
+	"github.com/mahauber/agentgateway-portal/internal/gateway"
+	"github.com/mahauber/agentgateway-portal/internal/journal"
+	"github.com/mahauber/agentgateway-portal/internal/keys"
+	"github.com/mahauber/agentgateway-portal/internal/money"
 )
+
+const day = 24 * time.Hour
 
 // Config is the configuration of agentgateway-portal.
 type Config struct {
-	ListenAddr string
-	LogFormat  string
+	HTTPAddr    string
+	OTLPAddr    string
+	MetricsAddr string
+	LogFormat   string
+
+	// DatabaseURL is the Postgres connection string, read from the file DATABASE_URL_FILE names.
+	DatabaseURL string
+
+	// PublicURL is the origin under which browsers reach the portal.
+	PublicURL    *url.URL
+	CookieSecure bool
+	HSTSMaxAge   time.Duration
+
+	OIDC          OIDC
+	SessionMaxAge time.Duration
+
+	Keys                 keys.Options
+	DefaultMonthlyBudget money.Units
+
+	Gateway gateway.Options
+
+	JournalRetention journal.Retention
+	FOCUS            focus.Options
+
+	LeaderElectionID string
 }
 
-// Load reads the configuration through getenv and checks it.
-func Load(getenv func(string) string) (Config, error) {
+// OIDC names the identity provider, the portal's client and the claims the portal reads.
+type OIDC struct {
+	Issuer       string
+	ClientID     string
+	ClientSecret string
+	RedirectURL  string
+	Scopes       []string
+	// AdminClaim is a dotted path into the token's claims, such as realm_access.roles; its value,
+	// a string or a list of strings, must hold AdminValue for an admin.
+	AdminClaim string
+	AdminValue string
+	NameClaim  string
+	// BearerAudience is the audience a bearer token must carry; empty refuses bearer tokens.
+	BearerAudience string
+}
+
+// Load reads the configuration through getenv and readFile and checks it. Every problem is
+// reported, not only the first.
+func Load(getenv func(string) string, readFile func(string) ([]byte, error)) (Config, error) {
+	r := &reader{getenv: getenv, readFile: readFile}
+
 	cfg := Config{
-		ListenAddr: valueOr(getenv("LISTEN_ADDR"), ":8080"),
-		LogFormat:  valueOr(getenv("LOG_FORMAT"), "json"),
+		HTTPAddr:         r.addr("LISTEN_ADDR", ":8080"),
+		OTLPAddr:         r.addr("OTLP_LISTEN_ADDR", ":4318"),
+		MetricsAddr:      r.addr("METRICS_LISTEN_ADDR", ":9090"),
+		LogFormat:        r.oneOf("LOG_FORMAT", "json", "json", "text"),
+		DatabaseURL:      r.secret("DATABASE_URL_FILE"),
+		HSTSMaxAge:       r.duration("HSTS_MAX_AGE", 0),
+		SessionMaxAge:    r.duration("SESSION_MAX_AGE", 10*time.Hour),
+		LeaderElectionID: r.text("LEADER_ELECTION_ID", "agentgateway-portal"),
+		JournalRetention: journal.Retention{
+			EventMonths: r.integer("JOURNAL_EVENT_RETENTION_MONTHS", 13, 1, 1200),
+			DailyMonths: r.integer("JOURNAL_DAILY_RETENTION_MONTHS", 13, 1, 1200),
+		},
+		FOCUS: focus.Options{
+			Currency:           r.text("FOCUS_BILLING_CURRENCY", "EUR"),
+			BillingAccountID:   r.text("FOCUS_BILLING_ACCOUNT_ID", "agentgateway"),
+			BillingAccountName: r.text("FOCUS_BILLING_ACCOUNT_NAME", "agentgateway"),
+			ProviderName:       r.text("FOCUS_PROVIDER_NAME", "agentgateway"),
+			MaxRangeDays:       r.integer("FOCUS_MAX_RANGE_DAYS", 92, 1, 3660),
+		},
 	}
 
-	var errs []error
+	cfg.PublicURL = r.origin("PORTAL_URL")
+	cfg.CookieSecure = r.boolean("SESSION_COOKIE_SECURE", cfg.PublicURL != nil && cfg.PublicURL.Scheme == "https")
+	cfg.OIDC = r.oidc(cfg.PublicURL)
+	cfg.Keys, cfg.DefaultMonthlyBudget = r.keys()
+	cfg.Gateway = r.gateway(cfg.Keys)
 
-	if err := checkAddr(cfg.ListenAddr); err != nil {
-		errs = append(errs, fmt.Errorf("LISTEN_ADDR: %w", err))
+	if cfg.SessionMaxAge < time.Minute {
+		r.fail("SESSION_MAX_AGE", errors.New("must be at least 1m"))
 	}
 
-	if cfg.LogFormat != "json" && cfg.LogFormat != "text" {
-		errs = append(errs, errors.New("LOG_FORMAT must be json or text"))
+	if cfg.HSTSMaxAge < 0 {
+		r.fail("HSTS_MAX_AGE", errors.New("must not be negative"))
 	}
 
-	if err := errors.Join(errs...); err != nil {
+	if err := errors.Join(r.errs...); err != nil {
 		return Config{}, fmt.Errorf("config: %w", err)
 	}
 
 	return cfg, nil
 }
 
-func valueOr(v, fallback string) string {
+func (r *reader) oidc(public *url.URL) OIDC {
+	o := OIDC{
+		Issuer:         r.absoluteURL("OIDC_ISSUER", ""),
+		ClientID:       r.required("OIDC_CLIENT_ID"),
+		ClientSecret:   r.secret("OIDC_CLIENT_SECRET_FILE"),
+		Scopes:         strings.Fields(r.text("OIDC_SCOPES", "openid profile email")),
+		AdminClaim:     r.required("OIDC_ADMIN_CLAIM"),
+		AdminValue:     r.required("OIDC_ADMIN_VALUE"),
+		NameClaim:      r.text("OIDC_NAME_CLAIM", "preferred_username"),
+		BearerAudience: r.getenv("OIDC_BEARER_AUDIENCE"),
+	}
+
+	redirect := ""
+	if public != nil {
+		redirect = public.String() + "/auth/callback"
+	}
+
+	o.RedirectURL = r.absoluteURL("OIDC_REDIRECT_URL", redirect)
+
+	if !slices.Contains(o.Scopes, "openid") {
+		r.fail("OIDC_SCOPES", errors.New("must contain openid"))
+	}
+
+	if o.AdminClaim != "" && slices.Contains(strings.Split(o.AdminClaim, "."), "") {
+		r.fail("OIDC_ADMIN_CLAIM", errors.New("must be a dotted path such as realm_access.roles"))
+	}
+
+	return o
+}
+
+func (r *reader) keys() (keys.Options, money.Units) {
+	selKey, selValue := r.selector("KEYS_SELECTOR", keys.DefaultSelectorKey+"="+keys.DefaultSelectorValue)
+
+	o := keys.Options{
+		Namespace:            r.required("KEYS_NAMESPACE"),
+		SelectorKey:          selKey,
+		SelectorValue:        selValue,
+		MaxLifetime:          r.duration("KEYS_MAX_LIFETIME", 8760*time.Hour),
+		MaxMonthlyBudget:     r.euro("KEYS_MAX_MONTHLY_BUDGET", ""),
+		RotationOverlaps:     r.days("KEYS_ROTATION_OVERLAP_DAYS", "0,1,7,14"),
+		RemoveAfter:          r.duration("KEYS_REMOVE_AFTER", 720*time.Hour),
+		AuditRetentionMonths: r.integer("AUDIT_RETENTION_MONTHS", 13, 1, 1200),
+		UnitsPerEuro:         int64(r.integer("BUDGET_UNITS_PER_EURO", int(money.PerEuro), 1, 1_000_000_000)),
+	}
+
+	if o.MaxLifetime < day {
+		r.fail("KEYS_MAX_LIFETIME", errors.New("must be at least 24h"))
+	}
+
+	if o.RemoveAfter < 0 {
+		r.fail("KEYS_REMOVE_AFTER", errors.New("must not be negative"))
+	}
+
+	def := r.euro("KEYS_DEFAULT_MONTHLY_BUDGET", "500")
+
+	switch {
+	case def <= 0:
+		r.fail("KEYS_DEFAULT_MONTHLY_BUDGET", errors.New("must be positive"))
+	case o.MaxMonthlyBudget > 0 && def > o.MaxMonthlyBudget:
+		r.fail("KEYS_DEFAULT_MONTHLY_BUDGET", errors.New("must not exceed KEYS_MAX_MONTHLY_BUDGET"))
+	}
+
+	return o, def
+}
+
+func (r *reader) gateway(k keys.Options) gateway.Options {
+	o := gateway.Options{
+		PolicyNamespace:  r.text("GATEWAY_POLICY_NAMESPACE", k.Namespace),
+		PolicyName:       r.required("GATEWAY_POLICY_NAME"),
+		GatewayNamespace: r.required("GATEWAY_NAMESPACE"),
+		GatewayName:      r.required("GATEWAY_NAME"),
+		ListenerName:     r.getenv("GATEWAY_LISTENER"),
+		ModelNamespace:   r.getenv("GATEWAY_MODEL_NAMESPACE"),
+		SelectorKey:      k.SelectorKey,
+		SelectorValue:    k.SelectorValue,
+	}
+
+	if o.PolicyNamespace != k.Namespace {
+		r.fail("GATEWAY_POLICY_NAMESPACE", errors.New("must be KEYS_NAMESPACE: the policy reads keys from its own namespace only"))
+	}
+
+	if r.getenv("GATEWAY_BASE_URL") != "" {
+		o.BaseURL = r.absoluteURL("GATEWAY_BASE_URL", "")
+	}
+
+	return o
+}
+
+type reader struct {
+	getenv   func(string) string
+	readFile func(string) ([]byte, error)
+	errs     []error
+}
+
+func (r *reader) fail(name string, err error) {
+	r.errs = append(r.errs, fmt.Errorf("%s: %w", name, err))
+}
+
+func (r *reader) text(name, fallback string) string {
+	if v := r.getenv(name); v != "" {
+		return v
+	}
+
+	return fallback
+}
+
+func (r *reader) required(name string) string {
+	v := r.getenv(name)
 	if v == "" {
-		return fallback
+		r.fail(name, errors.New("must be set"))
 	}
 
 	return v
 }
 
-func checkAddr(addr string) error {
-	_, port, err := net.SplitHostPort(addr)
+func (r *reader) oneOf(name, fallback string, allowed ...string) string {
+	v := r.text(name, fallback)
+	if !slices.Contains(allowed, v) {
+		r.fail(name, fmt.Errorf("must be one of %s", strings.Join(allowed, ", ")))
+	}
+
+	return v
+}
+
+func (r *reader) secret(name string) string {
+	path := r.required(name)
+	if path == "" {
+		return ""
+	}
+
+	b, err := r.readFile(path)
 	if err != nil {
-		return fmt.Errorf("must be host:port: %w", err)
+		r.fail(name, errors.New("cannot read the file it names"))
+
+		return ""
 	}
 
-	n, err := strconv.Atoi(port)
-	if err != nil || n < 1 || n > 65535 {
-		return errors.New("port must be a number from 1 to 65535")
+	v := strings.TrimSpace(string(b))
+	if v == "" {
+		r.fail(name, errors.New("the file it names is empty"))
 	}
 
-	return nil
+	return v
+}
+
+func (r *reader) addr(name, fallback string) string {
+	v := r.text(name, fallback)
+
+	_, port, err := net.SplitHostPort(v)
+	if err != nil {
+		r.fail(name, errors.New("must be host:port"))
+
+		return v
+	}
+
+	if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
+		r.fail(name, errors.New("port must be a number from 1 to 65535"))
+	}
+
+	return v
+}
+
+func (r *reader) integer(name string, fallback, lo, hi int) int {
+	v := r.getenv(name)
+	if v == "" {
+		return fallback
+	}
+
+	n, err := strconv.Atoi(v)
+	if err != nil || n < lo || n > hi {
+		r.fail(name, fmt.Errorf("must be a whole number from %d to %d", lo, hi))
+
+		return fallback
+	}
+
+	return n
+}
+
+func (r *reader) boolean(name string, fallback bool) bool {
+	v := r.getenv(name)
+	if v == "" {
+		return fallback
+	}
+
+	b, err := strconv.ParseBool(v)
+	if err != nil {
+		r.fail(name, errors.New("must be true or false"))
+
+		return fallback
+	}
+
+	return b
+}
+
+func (r *reader) duration(name string, fallback time.Duration) time.Duration {
+	v := r.getenv(name)
+	if v == "" {
+		return fallback
+	}
+
+	d, err := time.ParseDuration(v)
+	if err != nil {
+		r.fail(name, errors.New("must be a duration such as 90m or 720h"))
+
+		return fallback
+	}
+
+	return d
+}
+
+func (r *reader) euro(name, fallback string) money.Units {
+	v := r.text(name, fallback)
+	if v == "" {
+		return 0
+	}
+
+	m, err := money.Parse(v)
+	if err != nil {
+		r.fail(name, errors.New("must be an amount in euro such as 500 or 12.50"))
+	}
+
+	return m
+}
+
+func (r *reader) days(name, fallback string) []time.Duration {
+	var out []time.Duration
+
+	for f := range strings.SplitSeq(r.text(name, fallback), ",") {
+		n, err := strconv.Atoi(strings.TrimSpace(f))
+		if err != nil || n < 0 || n > 3650 {
+			r.fail(name, errors.New("must list whole days from 0 to 3650, separated by commas"))
+
+			return nil
+		}
+
+		if d := time.Duration(n) * day; !slices.Contains(out, d) {
+			out = append(out, d)
+		}
+	}
+
+	return out
+}
+
+func (r *reader) selector(name, fallback string) (string, string) {
+	k, v, ok := strings.Cut(r.text(name, fallback), "=")
+	if !ok || k == "" || v == "" {
+		r.fail(name, errors.New("must be label=value"))
+	}
+
+	return k, v
+}
+
+func (r *reader) absoluteURL(name, fallback string) string {
+	v := r.text(name, fallback)
+	if v == "" {
+		r.fail(name, errors.New("must be set"))
+
+		return ""
+	}
+
+	u, err := url.Parse(v)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
+		r.fail(name, errors.New("must be an absolute http or https URL"))
+	}
+
+	return v
+}
+
+func (r *reader) origin(name string) *url.URL {
+	v := r.required(name)
+	if v == "" {
+		return nil
+	}
+
+	u, err := url.Parse(strings.TrimSuffix(v, "/"))
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.Path != "" ||
+		u.RawQuery != "" || u.Fragment != "" || u.User != nil {
+		r.fail(name, errors.New("must be an http or https origin such as https://portal.example.org"))
+
+		return nil
+	}
+
+	return u
 }

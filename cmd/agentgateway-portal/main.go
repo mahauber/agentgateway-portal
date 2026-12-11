@@ -25,7 +25,7 @@ func main() {
 }
 
 func run() int {
-	cfg, err := config.Load(os.Getenv)
+	cfg, err := config.Load(os.Getenv, os.ReadFile)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 
@@ -44,7 +44,7 @@ func run() int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	if err := serve(ctx, cfg.ListenAddr, routes(files), log); err != nil {
+	if err := serve(ctx, cfg.HTTPAddr, routes(files), log); err != nil {
 		log.Error("stopped", "error", err)
 
 		return 1
