@@ -33,7 +33,8 @@ Not yet released. Everything below is the first version of the portal.
 - The gateway check: the status of the AgentgatewayPolicy on the configured listener, what it
   lacks, its budget descriptor, and the AgentgatewayModels attached directly to the Gateway
   listener (not through a ListenerSet), which keys may list.
-- The admin API under `/api/v1`: keys, audit log as JSON and CSV, models, gateway status, the
+- The admin API under `/api/v1`: keys, audit log as JSON and CSV (with the actor's
+  subject and issuer and the count of repeated refusals), models, gateway status, the
   FOCUS export and the cost summary, admins only.
 - OpenID Connect sign-in (authorization code flow with PKCE) with the admin role from a
   configurable claim of the ID token, sessions in Postgres that end with the provider's session,

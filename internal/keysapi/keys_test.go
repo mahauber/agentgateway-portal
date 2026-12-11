@@ -304,19 +304,25 @@ func TestAudit(t *testing.T) {
 	s.create(t, "team-a")
 	s.admin(t, http.MethodPost, "/api/v1/keys/team-a/rotate", `{"overlap_days":0,"reason":"=HYPERLINK(\"http://x\")"}`, nil)
 	s.admin(t, http.MethodPost, "/api/v1/keys", fmt.Sprintf(createBody, "team-a"), nil)
+	s.admin(t, http.MethodPost, "/api/v1/keys", fmt.Sprintf(createBody, "team-a"), nil)
 
 	type revision struct {
-		Name    string `json:"name"`
-		Action  string `json:"action"`
-		Result  string `json:"result"`
-		Message string `json:"message"`
+		Name         string `json:"name"`
+		Actor        string `json:"actor"`
+		ActorSubject string `json:"actor_subject"`
+		ActorIssuer  string `json:"actor_issuer"`
+		Action       string `json:"action"`
+		Result       string `json:"result"`
+		Message      string `json:"message"`
+		Count        int    `json:"count"`
+		LastTime     string `json:"last_time"`
 	}
 
 	revs := decodeBody[[]revision](t, s.admin(t, http.MethodGet, "/api/v1/audit?key=team&month=2026-12", "", nil))
 	expect(t, "revisions", revs, []revision{
-		{Name: "team-a", Action: "created", Result: "refused", Message: "the name is taken"},
-		{Name: "team-a", Action: "rotated", Result: "done"},
-		{Name: "team-a", Action: "created", Result: "done"},
+		{Name: "team-a", Actor: "admin1", ActorSubject: "sub-admin1", ActorIssuer: "https://id.example", Action: "created", Result: "refused", Message: "the name is taken", Count: 2, LastTime: "2026-12-11T10:00:00Z"},
+		{Name: "team-a", Actor: "admin1", ActorSubject: "sub-admin1", ActorIssuer: "https://id.example", Action: "rotated", Result: "done"},
+		{Name: "team-a", Actor: "admin1", ActorSubject: "sub-admin1", ActorIssuer: "https://id.example", Action: "created", Result: "done"},
 	})
 
 	refused := decodeBody[[]revision](t, s.admin(t, http.MethodGet, "/api/v1/audit?action=refused", "", nil))
@@ -326,8 +332,11 @@ func TestAudit(t *testing.T) {
 
 	w := s.admin(t, http.MethodGet, "/api/v1/audit.csv", "", nil)
 	body := w.Body.String()
-	expect(t, "csv", []any{w.Header().Get("Content-Type"), strings.HasPrefix(body, "time,key,revision,actor,action,result,reason,change\n")},
-		[]any{"text/csv; charset=utf-8", true})
+	expect(t, "csv", []any{
+		w.Header().Get("Content-Type"), strings.HasPrefix(body, "time,key,revision,actor,action,result,reason,change,actor_subject,actor_issuer,count,last_time\n"),
+		strings.Contains(body, ",sub-admin1,https://id.example,2,2026-12-11T10:00:00Z\n"), strings.Contains(body, ",sub-admin1,https://id.example,1,\n"),
+	},
+		[]any{"text/csv; charset=utf-8", true, true, true})
 
 	if !strings.Contains(body, `'=HYPERLINK`) || strings.Contains(body, `,=HYPERLINK`) || strings.Contains(body, `,"=HYPERLINK`) {
 		t.Errorf("the formula was not defused:\n%s", body)

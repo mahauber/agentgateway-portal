@@ -16,15 +16,19 @@ import (
 var monthPattern = regexp.MustCompile(`^[0-9]{4}-(0[1-9]|1[0-2])$`)
 
 type revisionJSON struct {
-	Name     string      `json:"name"`
-	Revision int         `json:"revision"`
-	Time     time.Time   `json:"time"`
-	Actor    string      `json:"actor"`
-	Action   keys.Action `json:"action"`
-	Result   keys.Result `json:"result"`
-	Change   keys.Change `json:"change"`
-	Reason   string      `json:"reason"`
-	Message  string      `json:"message,omitempty"`
+	Name         string      `json:"name"`
+	Revision     int         `json:"revision"`
+	Time         time.Time   `json:"time"`
+	Actor        string      `json:"actor"`
+	ActorSubject string      `json:"actor_subject,omitempty"`
+	ActorIssuer  string      `json:"actor_issuer,omitempty"`
+	Action       keys.Action `json:"action"`
+	Result       keys.Result `json:"result"`
+	Change       keys.Change `json:"change"`
+	Reason       string      `json:"reason"`
+	Message      string      `json:"message,omitempty"`
+	Count        int         `json:"count,omitempty"`
+	LastTime     time.Time   `json:"last_time,omitzero"`
 }
 
 func revisionsJSON(revs []keys.Revision) []revisionJSON {
@@ -32,7 +36,9 @@ func revisionsJSON(revs []keys.Revision) []revisionJSON {
 	for _, r := range revs {
 		out = append(out, revisionJSON{
 			Name: r.Key, Revision: r.Number, Time: r.Time.UTC(), Actor: r.Actor,
+			ActorSubject: r.ActorSubject, ActorIssuer: r.ActorIssuer,
 			Action: r.Action, Result: r.Result, Change: r.Change, Reason: r.Reason, Message: r.Message,
+			Count: r.Count, LastTime: r.LastTime.UTC(),
 		})
 	}
 
@@ -77,7 +83,7 @@ func (h *handler) auditCSV(w http.ResponseWriter, r *http.Request, _ identity.Ac
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 
 	out := csv.NewWriter(w)
-	_ = out.Write([]string{"time", "key", "revision", "actor", "action", "result", "reason", "change"})
+	_ = out.Write([]string{"time", "key", "revision", "actor", "action", "result", "reason", "change", "actor_subject", "actor_issuer", "count", "last_time"})
 
 	for _, rev := range revs {
 		change, err := json.Marshal(rev.Change)
@@ -94,10 +100,22 @@ func (h *handler) auditCSV(w http.ResponseWriter, r *http.Request, _ identity.Ac
 			defuse(string(rev.Result)),
 			defuse(rev.Reason),
 			defuse(string(change)),
+			defuse(rev.ActorSubject),
+			defuse(rev.ActorIssuer),
+			strconv.Itoa(max(rev.Count, 1)),
+			lastTime(rev),
 		})
 	}
 
 	out.Flush()
+}
+
+func lastTime(rev keys.Revision) string {
+	if rev.LastTime.IsZero() {
+		return ""
+	}
+
+	return rev.LastTime.UTC().Format(time.RFC3339)
 }
 
 func defuse(s string) string {
