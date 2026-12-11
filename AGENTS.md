@@ -104,3 +104,7 @@ A Postgres test without `TEST_DATABASE_URL` skips.
 - Never derive a period from a `date` with `date_trunc` without casting to `timestamp` first: on a
   `date` it returns `timestamptz` in the session's time zone. `TestView_settings` runs the view
   under a session time zone of +14:00.
+- The Parquet export stores costs as `DECIMAL(38, 18)`, rounded half away from zero; the CSV
+  carries the exact `numeric` text. A cost of 10^20 or more fails the Parquet export. CSV text
+  cells that start with `=`, `+`, `-`, `@`, a tab or a carriage return get a leading `'`; decimals
+  and times never do.
