@@ -21,6 +21,7 @@ node = "26.15.0"
 prek = "0.6.1"
 setup-envtest = "0.25.3"
 shellcheck = "0.12.0"
+trivy = "0.77.0"
 uv = "0.13.14"
 
 [bootstrap.mise_shell_activate]
