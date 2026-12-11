@@ -123,3 +123,16 @@ func expectInvalid(t *testing.T, what string, err error) {
 		t.Errorf("%s = %v, want a ValidationError", what, err)
 	}
 }
+
+func gen(n int, expires time.Time) string {
+	return fmt.Sprintf("%d@%s", n, expires.UTC().Format(time.RFC3339))
+}
+
+func generationsOf(k Key) []string {
+	out := []string{}
+	for _, g := range k.Generations {
+		out = append(out, gen(g.Number, g.Expires))
+	}
+
+	return out
+}

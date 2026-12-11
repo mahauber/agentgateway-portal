@@ -43,7 +43,7 @@ func (s *Service) Create(ctx context.Context, actor string, in CreateInput) (Key
 	}
 
 	if taken {
-		return Key{}, Value{}, s.refuse(ctx, rev, conflict("the name is taken"))
+		return Key{}, Value{}, s.refuse(ctx, rev, nameTaken())
 	}
 
 	value, err := newValue()
@@ -222,7 +222,7 @@ func (s *Service) Rotate(ctx context.Context, actor, name string, in RotateInput
 	now := s.now()
 	cur := s.managedKey(gens)
 	rev := s.newRevision(actor, name, ActionRotated, in.Reason)
-	rev.Change.Before = &State{Generations: generationStates(cur.Generations)}
+	rev.Change.Before = &State{Generation: cur.Newest().Number}
 
 	problems := checkReason(in.Reason)
 	if !slices.Contains(s.opts.RotationOverlaps, in.Overlap) {
@@ -244,13 +244,7 @@ func (s *Service) Rotate(ctx context.Context, actor, name string, in RotateInput
 
 	newest := gens[len(gens)-1]
 	oldExpires := now.Add(in.Overlap)
-	after := make([]Generation, 0, len(cur.Generations)+1)
-
-	for _, g := range cur.Generations {
-		after = append(after, Generation{Number: g.Number, Expires: earlier(g.Expires, oldExpires)})
-	}
-
-	rev.Change.After = &State{Generations: generationStates(append(after, Generation{Number: newest.number + 1, Expires: cur.Expires}))}
+	rev.Change.After = &State{Generation: newest.number + 1, OldKeyExpires: earlier(cur.Expires, oldExpires)}
 
 	if err := s.writeRevision(ctx, rev); err != nil {
 		return Key{}, Value{}, err
@@ -339,7 +333,7 @@ func (s *Service) Revoke(ctx context.Context, actor, name string, in RevokeInput
 	}
 
 	rev := s.newRevision(actor, name, ActionRevoked, in.Reason)
-	rev.Change.Before = &State{Generations: generationStates(s.managedKey(gens).Generations)}
+	rev.Change.Before = &State{Generation: gens[len(gens)-1].number}
 
 	problems := checkReason(in.Reason)
 	if in.ConfirmName != name {
@@ -357,8 +351,6 @@ func (s *Service) Revoke(ctx context.Context, actor, name string, in RevokeInput
 	if err := s.deleteAll(ctx, name); err != nil {
 		return s.fail(ctx, rev, ResultFailed, err)
 	}
-
-	rev.Change.After = &State{}
 
 	return s.finish(ctx, rev, ResultDone, nil)
 }

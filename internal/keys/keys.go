@@ -37,7 +37,25 @@ var (
 	ErrConflict             = errors.New("keys: conflict")
 	ErrForeign              = errors.New("keys: key is not managed by the portal")
 	ErrPreconditionRequired = errors.New("keys: resource version required")
+	ErrNameTaken            = errors.New("keys: name is taken")
 )
+
+// ConflictError is a refusal because of another write or a taken name; it matches ErrConflict,
+// and ErrNameTaken when NameTaken is set.
+type ConflictError struct {
+	Reason    string
+	NameTaken bool
+}
+
+// Error names the conflict.
+func (e *ConflictError) Error() string {
+	return "keys: conflict: " + e.Reason
+}
+
+// Is reports whether target is ErrConflict, or ErrNameTaken for a taken name.
+func (e *ConflictError) Is(target error) bool {
+	return target == ErrConflict || (e.NameTaken && target == ErrNameTaken)
+}
 
 // ValidationError lists what is wrong with a request.
 type ValidationError struct {

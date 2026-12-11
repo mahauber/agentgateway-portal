@@ -104,9 +104,8 @@ func expiredMark(name string, g generation) func(Revision) bool {
 	return func(r Revision) bool {
 		return r.Key == name && r.Action == ActionExpired &&
 			(r.Result == ResultDone || r.Result == ResultPending) &&
-			r.Change.After != nil && len(r.Change.After.Generations) == 1 &&
-			r.Change.After.Generations[0].Generation == g.number &&
-			r.Change.After.Generations[0].Expires.Equal(g.meta.Expires)
+			r.Change.After != nil && r.Change.After.Generation == g.number &&
+			r.Change.After.Expires.Equal(g.meta.Expires)
 	}
 }
 
@@ -116,8 +115,8 @@ func (c *Cleaner) markExpired(ctx context.Context, g generation) error {
 	rev := s.newRevision(SystemActor, name, ActionExpired, "")
 	rev.Result = ResultDone
 	rev.Change.After = &State{
-		Expires:     g.meta.Expires.UTC(),
-		Generations: []GenerationState{{Generation: g.number, Expires: g.meta.Expires.UTC()}},
+		Expires:    g.meta.Expires.UTC(),
+		Generation: g.number,
 	}
 
 	if err := s.writeRevision(ctx, rev); err != nil {
@@ -139,8 +138,7 @@ func (c *Cleaner) markExpired(ctx context.Context, g generation) error {
 func (c *Cleaner) remove(ctx context.Context, g generation) error {
 	s := c.s
 	rev := s.newRevision(SystemActor, g.meta.Name, ActionRemoved, "")
-	rev.Change.Before = &State{Generations: []GenerationState{{Generation: g.number, Expires: g.meta.Expires.UTC()}}}
-	rev.Change.After = &State{}
+	rev.Change.Before = &State{Generation: g.number, Expires: g.meta.Expires.UTC()}
 
 	if err := s.writeRevision(ctx, rev); err != nil {
 		return err

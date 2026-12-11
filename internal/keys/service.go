@@ -10,6 +10,8 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/mahauber/agentgateway-portal/internal/money"
 )
 
 // Service reads and writes keys and their revisions in the keys namespace. It writes through c
@@ -31,9 +33,24 @@ func New(c client.Client, r client.Reader, opts Options) (*Service, error) {
 	return &Service{c: c, r: r, opts: o}, nil
 }
 
-// Overlaps returns the rotation overlaps an admin may choose.
-func (s *Service) Overlaps() []time.Duration {
-	return slices.Clone(s.opts.RotationOverlaps)
+// Bounds are the namespace and the limits within which an admin issues and rotates keys.
+type Bounds struct {
+	Namespace        string
+	MaxMonthlyBudget money.Units
+	MaxLifetime      time.Duration
+	RemoveAfter      time.Duration
+	RotationOverlaps []time.Duration
+}
+
+// Bounds returns the namespace and limits of the service.
+func (s *Service) Bounds() Bounds {
+	return Bounds{
+		Namespace:        s.opts.Namespace,
+		MaxMonthlyBudget: s.opts.MaxMonthlyBudget,
+		MaxLifetime:      s.opts.MaxLifetime,
+		RemoveAfter:      s.opts.RemoveAfter,
+		RotationOverlaps: slices.Clone(s.opts.RotationOverlaps),
+	}
 }
 
 func (s *Service) now() time.Time {
@@ -194,11 +211,17 @@ func (s *Service) revoking(ctx context.Context, name string) (bool, error) {
 }
 
 func conflict(msg string) error {
-	return fmt.Errorf("%w: %s", ErrConflict, msg)
+	return &ConflictError{Reason: msg}
+}
+
+func nameTaken() error {
+	return &ConflictError{Reason: "the name is taken", NameTaken: true}
 }
 
 func writeError(err error, rv bool) (Result, error) {
 	switch {
+	case apierrors.IsAlreadyExists(err) && !rv:
+		return ResultRefused, nameTaken()
 	case apierrors.IsAlreadyExists(err):
 		return ResultRefused, conflict("the generation exists already")
 	case rv && apierrors.IsConflict(err):

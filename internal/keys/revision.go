@@ -42,40 +42,34 @@ const (
 
 // State is what a revision records about a key before or after its action.
 type State struct {
-	Purpose           string            `json:"purpose,omitempty"`
-	CostCenter        string            `json:"cost_center,omitempty"`
-	Models            []string          `json:"models,omitempty"`
-	MonthlyBudget     *money.Units      `json:"monthly_budget,omitempty"`
-	Expires           time.Time         `json:"expires,omitzero"`
-	RequestsPerMinute int64             `json:"requests_per_minute,omitempty"`
-	TokensPerMinute   int64             `json:"tokens_per_minute,omitempty"`
-	Generations       []GenerationState `json:"generations,omitempty"`
+	Purpose           string       `json:"purpose,omitempty"`
+	CostCenter        string       `json:"cost_center,omitempty"`
+	Models            []string     `json:"models,omitempty"`
+	MonthlyBudget     *money.Units `json:"monthly_budget,omitempty"`
+	Expires           time.Time    `json:"expires,omitzero"`
+	RequestsPerMinute int64        `json:"requests_per_minute,omitempty"`
+	TokensPerMinute   int64        `json:"tokens_per_minute,omitempty"`
+	Generation        int          `json:"generation,omitempty"`
+	OldKeyExpires     time.Time    `json:"old_key_expires,omitzero"`
 }
 
-// GenerationState is a generation as a revision records it.
-type GenerationState struct {
-	Generation int       `json:"generation"`
-	Expires    time.Time `json:"expires"`
-}
-
-// Change is the state of a key before and after the action of a revision, and why a refused or
-// failed action did not happen.
+// Change is the state of a key before and after the action of a revision.
 type Change struct {
 	Before *State `json:"before,omitempty"`
 	After  *State `json:"after,omitempty"`
-	Error  string `json:"error,omitempty"`
 }
 
 // Revision is one write action on a key, stored as the ConfigMap vk-<name>.v<N>.
 type Revision struct {
-	Key    string    `json:"-"`
-	Number int       `json:"revision"`
-	Time   time.Time `json:"time"`
-	Actor  string    `json:"actor"`
-	Action Action    `json:"action"`
-	Result Result    `json:"result"`
-	Change Change    `json:"change"`
-	Reason string    `json:"reason"`
+	Key     string    `json:"-"`
+	Number  int       `json:"revision"`
+	Time    time.Time `json:"time"`
+	Actor   string    `json:"actor"`
+	Action  Action    `json:"action"`
+	Result  Result    `json:"result"`
+	Change  Change    `json:"change"`
+	Reason  string    `json:"reason"`
+	Message string    `json:"message,omitempty"`
 
 	obj *corev1.ConfigMap
 }
@@ -101,15 +95,6 @@ func stateOf(v Settings) *State {
 		RequestsPerMinute: v.RequestsPerMinute,
 		TokensPerMinute:   v.TokensPerMinute,
 	}
-}
-
-func generationStates(gens []Generation) []GenerationState {
-	out := make([]GenerationState, 0, len(gens))
-	for _, g := range gens {
-		out = append(out, GenerationState{Generation: g.Number, Expires: g.Expires.UTC()})
-	}
-
-	return out
 }
 
 func decodeRevision(cm *corev1.ConfigMap) (Revision, error) {
@@ -224,7 +209,7 @@ func (s *Service) revisionObject(r *Revision) (*corev1.ConfigMap, error) {
 func (s *Service) finish(ctx context.Context, r *Revision, result Result, cause error) error {
 	r.Result = result
 	if cause != nil {
-		r.Change.Error = cause.Error()
+		r.Message = message(cause)
 	}
 
 	b, err := json.Marshal(r)
@@ -240,9 +225,21 @@ func (s *Service) finish(ctx context.Context, r *Revision, result Result, cause 
 	return nil
 }
 
+func message(err error) string {
+	if v, ok := errors.AsType[*ValidationError](err); ok {
+		return strings.Join(v.Problems, "; ")
+	}
+
+	if c, ok := errors.AsType[*ConflictError](err); ok {
+		return c.Reason
+	}
+
+	return err.Error()
+}
+
 func (s *Service) refuse(ctx context.Context, r *Revision, cause error) error {
 	r.Result = ResultRefused
-	r.Change.Error = cause.Error()
+	r.Message = message(cause)
 
 	if err := s.writeRevision(ctx, r); err != nil {
 		return errors.Join(cause, fmt.Errorf("record refusal: %w", err))
@@ -259,8 +256,8 @@ func (s *Service) fail(ctx context.Context, r *Revision, result Result, cause er
 	return cause
 }
 
-// AuditFilter selects revisions. Empty fields match everything; Month is "YYYY-MM". Action
-// "refused" and "failed" match the result.
+// AuditFilter selects revisions. Empty fields match everything; Month is "YYYY-MM", Key matches
+// part of a key name, and Action "refused" and "failed" also match the result.
 type AuditFilter struct {
 	Month  string
 	Action string
@@ -270,11 +267,7 @@ type AuditFilter struct {
 
 // Audit returns the revisions the filter selects, newest first.
 func (s *Service) Audit(ctx context.Context, f AuditFilter) ([]Revision, error) {
-	if f.Key != "" && !ValidName(f.Key) {
-		return nil, nil
-	}
-
-	all, err := s.listRevisions(ctx, f.Key)
+	all, err := s.listRevisions(ctx, "")
 	if err != nil {
 		return nil, err
 	}
@@ -300,6 +293,10 @@ func (s *Service) Audit(ctx context.Context, f AuditFilter) ([]Revision, error) 
 
 func (f AuditFilter) matches(r Revision) bool {
 	if f.Month != "" && r.Time.UTC().Format("2006-01") != f.Month {
+		return false
+	}
+
+	if !strings.Contains(r.Key, f.Key) {
 		return false
 	}
 

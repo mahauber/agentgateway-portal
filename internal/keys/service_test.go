@@ -60,13 +60,14 @@ func TestService_Create_taken(t *testing.T) {
 
 	_, _, err := s.Create(t.Context(), "admin2", CreateInput{Name: "team-a", Settings: validSettings()})
 	expectError(t, "second Create", err, ErrConflict)
+	expectError(t, "second Create", err, ErrNameTaken)
 
 	revs := revisionsOf(t, s, "team-a")
 	if len(revs) != 2 {
 		t.Fatalf("revisions = %+v", revs)
 	}
 
-	expect(t, "refusal", []any{revs[1].Result, revs[1].Actor, revs[1].Change.Error != ""}, []any{ResultRefused, "admin2", true})
+	expect(t, "refusal", []any{revs[1].Result, revs[1].Actor, revs[1].Message != ""}, []any{ResultRefused, "admin2", true})
 }
 
 func TestService_Create_refused(t *testing.T) {
@@ -203,7 +204,7 @@ func TestService_Edit_olderGenerations(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	expect(t, "generations", generationStates(got.Generations), []GenerationState{{1, expires}, {2, expires}})
+	expect(t, "generations", generationsOf(got), []string{gen(1, expires), gen(2, expires)})
 
 	for _, obj := range secretsOf(t, s, "team-c") {
 		e, err := decodeEntry(obj.Data["team-c"])
@@ -221,7 +222,7 @@ func TestService_Edit_olderGenerations(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	expect(t, "generations after extension", generationStates(got.Generations), []GenerationState{{1, expires}, {2, later}})
+	expect(t, "generations after extension", generationsOf(got), []string{gen(1, expires), gen(2, later)})
 }
 
 func TestService_Edit_concurrent(t *testing.T) {
@@ -272,8 +273,13 @@ func TestService_Rotate(t *testing.T) {
 	}
 
 	expect(t, "new value differs", v.Reveal() != oldValue.Reveal(), true)
-	expect(t, "generations", generationStates(k.Generations), []GenerationState{{1, clk.Now().Add(day)}, {2, old.Expires}})
+	expect(t, "generations", generationsOf(k), []string{gen(1, clk.Now().Add(day)), gen(2, old.Expires)})
 	expect(t, "status", StatusOf(k, 0, true, clk.Now()), StatusRotating)
+
+	revs := revisionsOf(t, s, "team-e")
+	last := revs[len(revs)-1]
+	expect(t, "rotation revision", []any{last.Change.Before.Generation, last.Change.After.Generation, last.Change.After.OldKeyExpires.Equal(clk.Now().Add(day))},
+		[]any{1, 2, true})
 
 	for _, obj := range secretsOf(t, s, "team-e") {
 		e, err := decodeEntry(obj.Data["team-e"])
