@@ -39,8 +39,9 @@ service, a price catalog, the stub model upstream and OpenID provider of test/ki
 charts/agentgateway-portal with its gateway policy, built from the working tree and loaded into kind.
 Then checks through the gateway, with a key issued through the portal's API, that a call succeeds, a
 model the key does not name is refused, an expired generation is refused, the budget answers 429, a
-model without a price is refused while a free one works, a revoked key gets 401 within seconds, and
-that the access log reaches the journal with the cost per direction and the FOCUS 1.5 export. Prints
+model without a price works, does not count on the budget and is journalled at 0 marked unpriced, a
+free one works, a revoked key gets 401 within seconds, and that the access log reaches the journal
+with the cost per direction and the FOCUS 1.5 export. Prints
 PASS or FAIL per check on stdout, writes the cluster's state and logs to <dir> (default under the
 system's temporary folder) when a check fails, and deletes the cluster at the end unless --keep.
 Needs Docker; kind, kubectl and helm come from mise.`;
@@ -598,7 +599,9 @@ async function checks(portal: Portal, gateway: string) {
   });
 
   const priceKey = await portal.createKey(price, ["stub-free", "stub-unpriced"], "1");
+  const unpricedBudget = `e2e-${run}-unpriced`;
   let freeCalls = 0;
+  let unpricedCalls = 0;
 
   await check("model with price 0 is accepted", async () => {
     const r = await until(
@@ -610,9 +613,26 @@ async function checks(portal: Portal, gateway: string) {
     return [r.status === 200, `HTTP ${r.status}`];
   });
 
-  await check("model without a price is refused", async () => {
-    const r = await chat(gateway, priceKey, "stub-unpriced");
-    return [r.status === 403 && r.text.includes("price"), `HTTP ${r.status}: ${r.text.slice(0, 200)}`];
+  await check("model without a price works and does not count on the budget", async () => {
+    const key = await portal.createKey(unpricedBudget, ["stub-unpriced", "stub-priced"], "0.00001");
+    const first = await until(
+      () => chat(gateway, key, "stub-unpriced"),
+      (s) => s === 200,
+      30,
+    );
+    const statuses = [first.status];
+    for (let i = 0; i < 3 && statuses.at(-1) === 200; i++) {
+      await sleep(500);
+      statuses.push((await chat(gateway, key, "stub-unpriced")).status);
+    }
+    unpricedCalls = statuses.filter((s) => s === 200).length;
+    const priced = await chat(gateway, key, "stub-priced");
+    await sleep(500);
+    const over = await chat(gateway, key, "stub-priced");
+    return [
+      statuses.every((s) => s === 200) && priced.status === 200 && over.status === 429,
+      `budget €0.00001: unpriced calls ${statuses.join(",")}, then priced calls ${priced.status}, ${over.status}`,
+    ];
   });
 
   await check("access log reaches the journal with the cost per direction", async () => {
@@ -642,10 +662,24 @@ async function checks(portal: Portal, gateway: string) {
   await check("free model is recorded with 0 € in the journal", async () => {
     const rows = await waitJournal(price, "stub-free", freeCalls);
     const zero = rows.every((row) => row.slice(0, 5).every((v) => units(v) === 0n));
-    const unpriced = await journalRows(price, "stub-unpriced");
+    const marked = await psql(
+      `SELECT count(*) FROM journal_event WHERE caller_kind = 'virtual_key' AND caller_id = '${price}' AND unpriced`,
+    );
     return [
-      rows.length === freeCalls && freeCalls > 0 && zero && unpriced.length === 0,
-      `${rows.length} row(s) for stub-free with cost ${rows.map((r) => r[0]).join(",")}; ${unpriced.length} row(s) for stub-unpriced`,
+      rows.length === freeCalls && freeCalls > 0 && zero && marked[0]?.[0] === "0",
+      `${rows.length} row(s) for stub-free with cost ${rows.map((r) => r[0]).join(",")}; ${marked[0]?.[0]} marked unpriced`,
+    ];
+  });
+
+  await check("unpriced model is recorded with 0 € marked unpriced", async () => {
+    const rows = await waitJournal(unpricedBudget, "stub-unpriced", unpricedCalls);
+    const zero = rows.every((row) => row.slice(0, 5).every((v) => units(v) === 0n));
+    const marked = await psql(
+      `SELECT count(*) FROM journal_event WHERE caller_kind = 'virtual_key' AND caller_id = '${unpricedBudget}' AND model = 'stub-unpriced' AND unpriced`,
+    );
+    return [
+      rows.length === unpricedCalls && unpricedCalls > 0 && zero && marked[0]?.[0] === String(unpricedCalls),
+      `${rows.length} row(s) for stub-unpriced with cost ${rows.map((r) => r[0]).join(",")}; ${marked[0]?.[0]} marked unpriced`,
     ];
   });
 
