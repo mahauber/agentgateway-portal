@@ -104,6 +104,9 @@ topologySpreadConstraints:
     topologyKey: kubernetes.io/hostname
     whenUnsatisfiable: ScheduleAnyway
 
+admissionPolicy:
+  enabled: true
+
 podDisruptionBudget:
   enabled: true
   minAvailable: 1

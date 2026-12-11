@@ -2,7 +2,8 @@
 
 Installs agentgateway-portal: one Deployment (two replicas by default, one of them holding the
 leader Lease for the cleanup loop), three Services, RBAC, a NetworkPolicy, a PodDisruptionBudget,
-optionally a ServiceMonitor, and optionally the AgentgatewayPolicies of a Gateway listener.
+optionally a ServiceMonitor, a ValidatingAdmissionPolicy for the portal's own writes, and optionally
+the AgentgatewayPolicies of a Gateway listener.
 
 Every key of the values is described in `values.schema.json`.
 
@@ -33,10 +34,68 @@ kubernetes.io/service-name=kubernetes`): a policy sees the address behind the Se
 
 ## RBAC
 
-A Role in the keys namespace (Secrets and ConfigMaps: get, list, watch, create, update, patch,
-delete; Leases; Events) and a ClusterRole that reads AgentgatewayModels and AgentgatewayPolicies.
-Anyone who can write Secrets in the keys namespace can create keys the gateway accepts; keep that
-right to the portal and cluster admins.
+| Object | Resources | Verbs | Used for |
+|---|---|---|---|
+| Role in the keys namespace | `secrets`, `configmaps` | list, create, update, delete | key Secrets and revision ConfigMaps, read through the API server, not a cache |
+| | `leases` | get, create, update | leader election |
+| | `events` (core and `events.k8s.io`) | create, patch | leader election events |
+| ClusterRole | `agentgatewaymodels` | list | the models of the listener |
+| | `agentgatewaypolicies` | get | the status of the key policy |
+
+There is no `get`, `watch` or `patch` on Secrets: the portal lists them by label and never reads
+one by name. `list` still returns every Secret of the namespace with its data, so the portal's
+service account can read whatever else lives there. Anyone who can write Secrets in the keys
+namespace can create keys the gateway accepts; keep that right to the portal and cluster admins.
+
+### Admission policy (`admissionPolicy.enabled`)
+
+On by default. A ValidatingAdmissionPolicy with its binding, both named
+`<release namespace>-<fullname>`, applies to create, update and delete of Secrets and ConfigMaps
+by the portal's service account only (`matchConditions` on
+`system:serviceaccount:<release namespace>:<service account>`), in every namespace, and admits:
+
+- Secrets named `vk-<name>-<generation>` (`^vk-[a-z0-9-]+-[0-9]+$`) of type `Opaque` with the
+  label `app.kubernetes.io/managed-by: agentgateway-portal`;
+- ConfigMaps named `vk-<name>.v<revision>` (`^vk-[a-z0-9-]+[.]v[0-9]+$`).
+
+On update both the old and the new object must pass, on delete the old one. A compromised portal
+can therefore not overwrite or delete the Gateway's TLS Secret or another Secret of the
+namespace, adopt a hand-made key Secret, or create a `kubernetes.io/service-account-token` Secret
+for a ServiceAccount of the namespace. It still reads them (`list`) and still writes keys within
+its own names. The policy needs Kubernetes 1.30 or later (`admissionregistration.k8s.io/v1`) and
+an installer that may create cluster-scoped admission objects; switch it off only where neither
+holds. `failurePolicy` is `Fail`: an expression that cannot be evaluated refuses the write.
+`test/chart` checks the refusals and runs the keys service against the rendered RBAC and policy in
+envtest.
+
+### TLS certificates in another namespace
+
+The key policy must live in the Gateway's namespace, so by default the Gateway's TLS Secret does
+too, and the portal's `list` on Secrets reads its private key. Keep the certificate in a namespace
+of its own and let the Gateway reference it there with a ReferenceGrant:
+
+```yaml
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: ReferenceGrant
+metadata:
+  name: ai-gateway-certificate
+  namespace: gateway-certificates
+spec:
+  from:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      namespace: ai-gateway
+  to:
+    - group: ""
+      kind: Secret
+      name: ai-gateway-tls
+```
+
+and in the Gateway's listener `tls.certificateRefs: [{name: ai-gateway-tls, namespace:
+gateway-certificates}]`. agentgateway 1.8.0 resolves such a reference only when a ReferenceGrant
+allows it (`buildTLS` in `controller/pkg/agentgateway/translator/conversion.go` at tag
+v1.8.0, read, not tried). cert-manager then writes the certificate into that namespace, not the
+keys namespace.
 
 ## Gateway policies (`gatewayPolicy.enabled`)
 

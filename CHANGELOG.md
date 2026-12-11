@@ -38,3 +38,14 @@ serves only `/healthz` and the frontend's shell.
   OpenSSF Scorecard.
 - The release workflow: a multi-arch image and the Helm chart on GHCR, signed with cosign
   (keyless), with SPDX SBOMs, build provenance and signed checksums; see `SECURITY.md`.
+
+### Security
+
+- The chart's Role in the keys namespace grants only list, create, update and delete on Secrets
+  and ConfigMaps and get, create and update on Leases; its ClusterRole only lists
+  AgentgatewayModels and gets AgentgatewayPolicies. `get`, `watch` and `patch` on Secrets and
+  ConfigMaps are gone.
+- A ValidatingAdmissionPolicy in the chart (`admissionPolicy.enabled`, on by default) lets the
+  portal's service account create, update and delete only `Opaque` Secrets named
+  `vk-<name>-<generation>` with the label `app.kubernetes.io/managed-by: agentgateway-portal` and
+  ConfigMaps named `vk-<name>.v<revision>`. It needs Kubernetes 1.30 or later.
