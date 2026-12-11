@@ -212,9 +212,10 @@ export const ALPHA_USAGE: Usage = {
   cache_read: 600_000,
   cache_write: 0,
   by_model: [
-    { model: "medium", real_model: "spark-base", calls: 902, tokens: 6_400_000, cost: "11.90" },
-    { model: "high", real_model: "spark-base", calls: 118, tokens: 2_300_000, cost: "5.75" },
-    { model: "low", real_model: "spark-base", calls: 264, tokens: 900_000, cost: "0.55" },
+    { model: "medium", real_model: "spark-base", calls: 902, tokens: 6_400_000, cost: "11.90", unpriced_calls: 0 },
+    { model: "high", real_model: "spark-base", calls: 118, tokens: 2_300_000, cost: "5.75", unpriced_calls: 0 },
+    { model: "low", real_model: "spark-base", calls: 252, tokens: 860_000, cost: "0.55", unpriced_calls: 0 },
+    { model: "local-test", real_model: "local-test", calls: 12, tokens: 40_000, cost: "0.00", unpriced_calls: 12 },
   ],
   last_client: "opencode 1.18",
 };
@@ -370,6 +371,7 @@ export const SUMMARY: CostSummary = {
     { caller_kind: "machine", cost: "7.64", calls: 364 },
   ],
   unpriced: 17,
+  unpriced_calls: 42,
   journal_start: "2026-11-11T00:00:00Z",
 };
 
@@ -404,7 +406,7 @@ function focusRow(
   quantity: number,
   cost: string,
   sku: Record<string, string>,
-  tags: Record<string, string>,
+  tags: Record<string, string | boolean>,
 ): FocusRecord {
   return {
     BilledCost: cost,
@@ -440,15 +442,16 @@ export const FOCUS_ROWS: FocusRecord[] = [
   focusRow("medium", 118_402, "0.4736", { TokenDirection: "Output" }, ALPHA_TAGS),
   focusRow("medium", 402_112, "0.0402", { TokenDirection: "Input", TokenCacheAction: "Read" }, ALPHA_TAGS),
   focusRow(
-    "low",
+    "local-test",
     88_310,
-    "0.0442",
+    "0",
     { TokenDirection: "Input" },
     {
       "agentgateway/cost_center": "CC-1002",
       "agentgateway/caller_kind": "person",
       "agentgateway/caller": "employee2",
       "agentgateway/client": "curl",
+      "agentgateway/unpriced": true,
     },
   ),
   focusRow("low", 9_120, "0.0091", { TokenDirection: "Output" }, ALPHA_TAGS),

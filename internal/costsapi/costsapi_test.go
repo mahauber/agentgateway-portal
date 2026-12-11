@@ -29,7 +29,7 @@ func (f *fakeJournal) Summary(_ context.Context, from, to time.Time) (journal.Su
 	start := time.Date(2026, time.November, 11, 0, 0, 0, 0, time.UTC)
 
 	return journal.Summary{
-		Cost: 41_236_000, Calls: 31904, Tokens: 248_000_000, JournalStart: &start,
+		Cost: 41_236_000, Calls: 31904, Tokens: 248_000_000, Unpriced: 12, JournalStart: &start,
 		ByCallerKind: []journal.KindSummary{
 			{Kind: usage.Person, Cost: 24_410_000, Calls: 20410},
 			{Kind: usage.Machine, Cost: 764_000, Calls: 364},
@@ -180,7 +180,7 @@ func TestSummary(t *testing.T) {
 
 	expected := `{"from":"2026-11-01","to":"2026-11-30","currency":"EUR","cost":"412.36","calls":31904,"tokens":248000000,` +
 		`"rows":4812,"by_caller_kind":[{"caller_kind":"person","cost":"244.10","calls":20410},` +
-		`{"caller_kind":"machine","cost":"7.64","calls":364}],"unpriced":17,"journal_start":"2026-11-11T00:00:00Z"}`
+		`{"caller_kind":"machine","cost":"7.64","calls":364}],"unpriced":17,"unpriced_calls":12,"journal_start":"2026-11-11T00:00:00Z"}`
 
 	if w.Code != http.StatusOK || w.Body.String() != expected {
 		t.Errorf("summary = %d %s\nwant %s", w.Code, w.Body.String(), expected)

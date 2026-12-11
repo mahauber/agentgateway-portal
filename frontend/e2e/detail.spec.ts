@@ -27,6 +27,8 @@ test("a key's page shows its spend, details, models and revisions", async ({ pag
 
   const byModel = page.getByRole("region", { name: "Spend by model" });
   await expect(byModel.getByRole("row").nth(1)).toHaveText(/medium\s*spark-base\s*902\s*6.4 M\s*€11.90/);
+  await expect(byModel.getByRole("row").nth(1)).not.toContainText("no price");
+  await expect(byModel.getByRole("row").nth(4)).toHaveText(/local-test\s*no price\s*local-test\s*12\s*40 k\s*€0.00/);
 
   const revisions = page.getByRole("region", { name: "Revisions" }).getByRole("listitem");
   await expect(revisions).toHaveCount(5);

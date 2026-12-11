@@ -58,8 +58,8 @@ test("the cost data page exports FOCUS and previews the first rows", async ({ pa
   await expect(page.getByRole("region", { name: "By caller kind" })).toContainText(
     "People €244.10 · Agents €121.70 · Virtual keys €38.92 · Machines €7.64",
   );
-  await expect(page.getByRole("region", { name: "Not in the data" })).toContainText(
-    "17 calls without a price (unpriced) · journal complete since 11 Nov 2026",
+  await expect(page.getByRole("region", { name: "Without a price" })).toContainText(
+    "42 calls at €0, tagged agentgateway/unpriced · journal complete since 11 Nov 2026",
   );
 
   const preview = page.getByRole("region", { name: "Preview" }).getByRole("row");
@@ -68,6 +68,8 @@ test("the cost data page exports FOCUS and previews the first rows", async ({ pa
     /2026-11-30\s*agentgateway\s*medium\s*1,204,880\s*Tokens\s*1.2049\s*Input\s*—\s*CC-1001 · virtual_key · opencode-team-alpha/,
   );
   await expect(preview.nth(3)).toContainText("Read");
+  await expect(preview.nth(1)).not.toContainText("no price");
+  await expect(preview.nth(4)).toHaveText(/local-test\s*no price\s*88,310\s*Tokens\s*0\s*Input/);
 
   await page.getByRole("button", { name: "Parquet" }).click();
   await page.getByLabel("Callers").selectOption({ label: "Virtual keys" });
@@ -115,6 +117,7 @@ test("the preview shows rows while the filters change quickly and every export s
   await page.getByLabel("Cost centre").pressSequentially("CC-1002");
   await expect(preview.getByRole("row")).toHaveCount(2);
   await expect(preview.getByRole("row").nth(1)).toContainText("CC-1002 · person · employee2");
+  await expect(preview.getByRole("row").nth(1)).toContainText("no price");
   await expect(preview.getByRole("alert")).toHaveCount(0);
   expect(api.exportsRunning).toBe(2);
 

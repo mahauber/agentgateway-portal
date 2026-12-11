@@ -228,7 +228,17 @@
             <tbody>
               {#each usage.by_model as m (m.model + (m.real_model ?? ""))}
                 <tr>
-                  <td class="mono">{m.model}</td>
+                  <td class="mono">
+                    {m.model}
+                    {#if m.unpriced_calls > 0}
+                      <span
+                        class="chip tone-warn"
+                        title="{formatCount(m.unpriced_calls)} {m.unpriced_calls === 1
+                          ? 'call'
+                          : 'calls'} without a price, recorded at €0">no price</span
+                      >
+                    {/if}
+                  </td>
                   <td class="mono">{m.real_model || "–"}</td>
                   <td class="num">{formatCount(m.calls)}</td>
                   <td class="num">{formatTokens(m.tokens)}</td>
