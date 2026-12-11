@@ -1,50 +1,269 @@
 # agentgateway-portal
 
 Virtual key management and FOCUS cost data for [agentgateway](https://agentgateway.dev) in
-Kubernetes mode: admins issue, rotate and revoke consumer keys, and every priced model call from
-the gateway's access log is recorded and exported as FOCUS 1.4.
+Kubernetes mode, for the admins who run it: one Go binary with an embedded web UI, deployed with a
+Helm chart.
 
-The design is in [docs/design.md](docs/design.md). The repository holds the skeleton so far: the
-binary serves `/healthz` and the frontend's shell.
+## What it does
+
+- **Virtual keys.** Admins issue, edit, rotate, revoke and expire consumer keys for the gateway.
+  Each key is a labelled Secret that the gateway's AgentgatewayPolicy reads through its
+  `secretSelector` ([ADR-001](docs/decisions/ADR-001-keys-as-labelled-secrets-without-a-crd.md));
+  only the SHA-256 hash of the key value is stored, and the value is shown once. A key carries
+  its models, expiry, cost centre, monthly budget in euro and optional requests and tokens per
+  minute. Every write action, refused and failed ones included, leaves a revision, which the
+  audit log shows.
+- **Cost data.** The portal takes the gateway's OTLP access log, records every priced model call
+  in Postgres with its exact cost per token direction (input, output, cache read, cache write),
+  shows spend per key, and exports the daily sums as FOCUS 1.5 (the default) or FOCUS 1.4, as CSV
+  or Parquet, in the UI or for tools with a bearer token.
+- **Gateway check.** The UI shows whether the AgentgatewayPolicy that reads the keys is accepted
+  and attached, and offers the models attached to the configured listener.
+
+Sign-in is OpenID Connect; only people with the configured admin claim may use the portal. The
+design is in [docs/design.md](docs/design.md).
 
 ## Prerequisites
 
-[mise](https://mise.jdx.dev); it installs every tool in the versions of `mise.lock`. Docker for
-building the image.
+To run the portal:
+
+- agentgateway 1.8 or later in Kubernetes mode, with its CRDs; the supported versions are in
+  [docs/supported-versions.md](docs/supported-versions.md).
+- PostgreSQL for the journal and the sessions (tested with 19), and a database the portal may
+  create tables in; it migrates the schema at start.
+- An OpenID Connect provider with a confidential client for the portal.
+- For budgets and per-minute limits: a global rate limit service that the gateway calls.
+
+To work on the code: [mise](https://mise.jdx.dev), which installs every tool in the versions of
+`mise.lock`, and Docker for the image and the tasks that start containers.
+
+## Install
+
+There is no release yet. Until there is, build the image yourself (`docker build -t
+<registry>/agentgateway-portal:<tag> .`), push it, and install the chart from this repository
+with `image.repository` and `image.tag` set. From the first release on, the image is
+`ghcr.io/mahauber/agentgateway-portal:<version>` and the chart is
+`oci://ghcr.io/mahauber/charts/agentgateway-portal`, both signed; [SECURITY.md](SECURITY.md) says
+how to verify them.
+
+### Namespaces
+
+The key Secrets, the AgentgatewayPolicy that reads them and the Gateway it targets share one
+namespace: `secretSelector` reads Secrets of the policy's namespace only, and a policy targets a
+Gateway of its own namespace. Set `keys.namespace` (empty takes the release namespace) and
+`gateway.namespace` to that namespace. The portal itself may run in another namespace; the chart
+gives it a Role in the keys namespace for the Secrets, the revision ConfigMaps and the leader
+Lease, and a ClusterRole that reads AgentgatewayModels and AgentgatewayPolicies. Anyone who can
+write Secrets in the keys namespace can create keys the gateway accepts; keep that right to the
+portal and cluster admins.
+
+### Steps
+
+1. Create the database and, in the release namespace, a Secret with its connection string under
+   the key `url`:
+
+   ```bash
+   kubectl create namespace agentgateway-portal
+   kubectl create secret generic agentgateway-portal-database -n agentgateway-portal \
+     --from-file=url=./database-url
+   ```
+
+2. Register the portal at the identity provider with the redirect URL
+   `<publicURL>/auth/callback`, and put its client secret into a Secret under the key
+   `client-secret`:
+
+   ```bash
+   kubectl create secret generic agentgateway-portal-oidc -n agentgateway-portal \
+     --from-file=client-secret=./client-secret
+   ```
+
+   The admin claim (`oidc.adminClaim`, default `realm_access.roles`, with the value
+   `oidc.adminValue`, default `platform-admin`) is read from the ID token at sign-in. Keycloak
+   puts realm roles into the access token only; add a mapper that puts them into the ID token.
+
+3. Write the values; the ones that matter:
+
+   ```yaml
+   publicURL: https://portal.example.org
+   database:
+     existingSecret: agentgateway-portal-database
+   oidc:
+     issuer: https://id.example.org/realms/example
+     clientId: agentgateway-portal
+     existingSecret: agentgateway-portal-oidc
+     bearerAudience: agentgateway-portal-api
+   keys:
+     namespace: ai-gateway
+   gateway:
+     namespace: ai-gateway
+     name: agentgateway
+     listener: direct
+     baseURL: https://ai.example.org/v1
+   networkPolicy:
+     ingress:
+       otlp:
+         - namespaceSelector:
+             matchLabels:
+               kubernetes.io/metadata.name: ai-gateway
+           podSelector:
+             matchLabels:
+               app.kubernetes.io/name: agentgateway
+   ```
+
+   `networkPolicy.ingress.otlp` must name the gateway's proxy pods, or the collector that
+   forwards their access log: with the list empty, no one reaches the OTLP port. Narrow the
+   egress to the API server, Postgres and the identity provider with `networkPolicy.egress`.
+   `oidc.bearerAudience` lets tools read the API, such as the FOCUS export, with a bearer token
+   of that audience; leave it empty to refuse bearer tokens.
+
+4. Install the chart:
+
+   ```bash
+   helm install agentgateway-portal charts/agentgateway-portal \
+     -n agentgateway-portal -f values.yaml \
+     --set image.repository=<registry>/agentgateway-portal --set image.tag=<tag>
+   ```
+
+   The chart has no Ingress or HTTPRoute; publish the Service `agentgateway-portal` (the
+   release name, port 8080) under `publicURL` with your own route. The portal refuses writes
+   whose `Origin` is not exactly `publicURL`.
+
+### Gateway policy
+
+The gateway must read the key Secrets, enforce models, expiry and budgets, and send its access
+log to the portal. Either let the chart render two AgentgatewayPolicies for the listener, or add
+the same settings to your own policies.
+
+With `gatewayPolicy.enabled: true` the chart renders, in the keys namespace:
+
+- `<gateway.policyName>` (default `agentgateway-portal-keys`): `apiKeyAuthentication` with the
+  key selector, the rule that admits a key's models until its expiry, and a global rate limit
+  that counts each key's monthly budget in units of `keys.unitsPerEuro` and, when enabled, its
+  requests and tokens per minute. Set `gatewayPolicy.rateLimit.backendRef.name` and
+  `gatewayPolicy.rateLimit.domain` to the rate limit service; that service must know the domain
+  and the descriptors, the per-key limits come from the key's metadata.
+- `<gateway.policyName>-access-log`: the access log as OTLP/HTTP to the portal's OTLP Service,
+  with the attributes the journal reads.
+
+Those policies own `traffic.apiKeyAuthentication`, `traffic.authorization`, `traffic.rateLimit`
+and `frontend.accessLog` of the listener: agentgateway does not merge these fields across
+policies. Put every rate limit and access log attribute of that listener there, or leave the
+template off and copy the snippets. The chart refuses to render the policies unless
+`gateway.namespace` is the keys namespace. The policy name the portal checks is
+`gateway.policyName` either way.
+
+Details: the chart's [README](charts/agentgateway-portal/README.md) and
+[docs/gateway.md](docs/gateway.md) (the access log attributes and their CEL expressions).
+
+## Configuration
+
+The binary reads its settings from environment variables and its secrets from the files that
+`DATABASE_URL_FILE` and `OIDC_CLIENT_SECRET_FILE` name; it reports every problem at once and
+exits. The chart sets every variable from its values, each described in
+[values.schema.json](charts/agentgateway-portal/values.schema.json).
+
+| Variable | Chart value | Default | Meaning |
+|---|---|---|---|
+| `PORTAL_URL` | `publicURL` | required | origin under which browsers reach the portal; writes must come from it |
+| `DATABASE_URL_FILE` | `database.existingSecret`, `database.key` | required | file with the Postgres connection string |
+| `OIDC_ISSUER` | `oidc.issuer` | required | issuer URL of the identity provider |
+| `OIDC_CLIENT_ID` | `oidc.clientId` | required | client id of the portal |
+| `OIDC_CLIENT_SECRET_FILE` | `oidc.existingSecret`, `oidc.key` | required | file with the client secret |
+| `OIDC_REDIRECT_URL` | `oidc.redirectURL` | `PORTAL_URL` + `/auth/callback` | redirect URL registered at the provider |
+| `OIDC_SCOPES` | `oidc.scopes` | `openid profile email` | scopes of the sign-in; must contain `openid` |
+| `OIDC_ADMIN_CLAIM` | `oidc.adminClaim` | required (chart: `realm_access.roles`) | dotted path into the claims whose string or list must hold the admin value |
+| `OIDC_ADMIN_VALUE` | `oidc.adminValue` | required (chart: `platform-admin`) | value that makes an admin |
+| `OIDC_NAME_CLAIM` | `oidc.nameClaim` | `preferred_username` | claim recorded as the actor; the subject when missing |
+| `OIDC_BEARER_AUDIENCE` | `oidc.bearerAudience` | empty, refuses bearer tokens | audience of bearer tokens, accepted on GET and HEAD |
+| `SESSION_MAX_AGE` | `sessionMaxAge` | `10h` | longest session; it also ends with the provider's session |
+| `SESSION_COOKIE_SECURE` | none | `true` when `PORTAL_URL` is https | `Secure` on the cookies |
+| `HSTS_MAX_AGE` | `hstsMaxAge` | none | `Strict-Transport-Security` max-age as a duration |
+| `KEYS_NAMESPACE` | `keys.namespace` | required (chart: release namespace) | namespace of the key Secrets, revisions and the leader Lease |
+| `KEYS_SELECTOR` | `keys.selector` | `agentgateway-portal.dev/key=true` | label the policy's `secretSelector` matches |
+| `KEYS_MAX_LIFETIME` | `keys.maxLifetime` | `8760h` | latest expiry of a key from now, at least `24h` |
+| `KEYS_DEFAULT_MONTHLY_BUDGET` | `keys.defaultMonthlyBudget` | `500` | monthly budget in euro that the new-key dialog suggests |
+| `KEYS_MAX_MONTHLY_BUDGET` | `keys.maxMonthlyBudget` | none, no upper limit | highest monthly budget of a key in euro |
+| `KEYS_ROTATION_OVERLAP_DAYS` | `keys.rotationOverlapDays` | `0,1,7,14` | days the old key keeps working after a rotation |
+| `KEYS_REMOVE_AFTER` | `keys.removeAfter` | `720h` | how long after its expiry a key generation is deleted |
+| `AUDIT_RETENTION_MONTHS` | `keys.auditRetentionMonths` | `13` | months revisions are kept; the newest of each name stays |
+| `BUDGET_UNITS_PER_EURO` | `keys.unitsPerEuro` | `100000` | budget units per euro in the key metadata and the rate limit cost |
+| `GATEWAY_POLICY_NAME` | `gateway.policyName` | required (chart: `agentgateway-portal-keys`) | AgentgatewayPolicy with `apiKeyAuthentication` in the keys namespace |
+| `GATEWAY_POLICY_NAMESPACE` | none | `KEYS_NAMESPACE` | must equal `KEYS_NAMESPACE` |
+| `GATEWAY_NAMESPACE` | `gateway.namespace` | required | namespace of the Gateway |
+| `GATEWAY_NAME` | `gateway.name` | required | name of the Gateway |
+| `GATEWAY_LISTENER` | `gateway.listener` | empty, the whole Gateway | listener (`sectionName`) whose models are offered |
+| `GATEWAY_MODEL_NAMESPACE` | `gateway.modelNamespace` | empty, every namespace | namespace of the AgentgatewayModels offered to keys |
+| `GATEWAY_BASE_URL` | `gateway.baseURL` | none | public OpenAI base URL of the gateway, shown with a new key |
+| `JOURNAL_EVENT_RETENTION_MONTHS` | `journal.eventRetentionMonths` | `13` | months single calls are kept |
+| `JOURNAL_DAILY_RETENTION_MONTHS` | `journal.dailyRetentionMonths` | `13` | months the daily sums are kept |
+| `FOCUS_BILLING_CURRENCY` | `focus.billingCurrency` | `EUR` | `BillingCurrency` of the export |
+| `FOCUS_BILLING_ACCOUNT_ID` | `focus.billingAccountId` | `agentgateway` | `BillingAccountId` |
+| `FOCUS_BILLING_ACCOUNT_NAME` | `focus.billingAccountName` | `agentgateway` | `BillingAccountName` |
+| `FOCUS_PROVIDER_NAME` | `focus.providerName` | `agentgateway` | provider and invoice issuer names |
+| `FOCUS_MAX_RANGE_DAYS` | `focus.maxRangeDays` | `92` | longest range of days of one export |
+| `LEADER_ELECTION_ID` | `leaderElectionId` | `agentgateway-portal` | name of the Lease in the keys namespace |
+| `LISTEN_ADDR` | `service.httpPort` | `:8080` | UI, API and sign-in |
+| `OTLP_LISTEN_ADDR` | `service.otlpPort` | `:4318` | OTLP/HTTP `/v1/logs` |
+| `METRICS_LISTEN_ADDR` | `service.metricsPort` | `:9090` | `/metrics`, `/healthz`, `/readyz` |
+| `LOG_FORMAT` | `logFormat` | `json` | `json` or `text` |
+
+The FOCUS export takes `version=1.5` (the default) or `version=1.4`. Bearer tokens read it like
+this, with `$TOKEN` an access token of the audience `oidc.bearerAudience` that carries the admin
+claim:
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" -o focus.parquet \
+  "https://portal.example.org/api/v1/focus?from=2026-11-01&to=2026-11-30&format=parquet"
+```
 
 ## Layout
 
 | Folder | Content |
 |---|---|
 | `cmd/agentgateway-portal/` | the binary, with the built frontend embedded from `dist/` |
-| `internal/` | the binary's packages |
-| `frontend/` | Svelte 5 frontend |
-| `docs/` | design and architecture decisions |
+| `internal/` | the binary's packages, one per component of the design |
+| `frontend/` | the Svelte 5 frontend and its Playwright tests |
+| `charts/agentgateway-portal/` | the Helm chart |
+| `test/e2e-real/` | the driver of the end-to-end test against the real binary |
+| `hack/` | scripts behind the tasks, hooks and workflows |
+| `docs/` | design, gateway configuration, compatibility, supported versions, decisions |
 
-## Getting started
+## Development
 
 ```bash
 mise trust && mise bootstrap
 mise run test
 ```
 
-`mise bootstrap` installs the tools and the git hooks (`prek install`).
-
-## Tasks
-
-`mise tasks` lists them; the ones that matter:
+`mise bootstrap` installs the tools and the git hooks (`prek install`). `mise tasks` lists every
+task:
 
 | Task | Does |
 |---|---|
-| `mise run test` | every check CI runs |
+| `mise run test` | every check CI runs: linters, spelling, Markdown, licences, Go tests with envtest, govulncheck, frontend checks, the chart |
 | `mise run build` | builds the frontend and `bin/agentgateway-portal` |
+| `mise run test:e2e` | Playwright against the built frontend with API fixtures |
+| `mise run test:e2e-real` | Playwright against the real binary with envtest, Postgres and a test OpenID provider; needs Docker |
+| `mise run test:db` | the Postgres tests against a throwaway container; needs Docker |
+| `mise run test:focus` | writes sample FOCUS exports and validates them with `focus-validator`; needs Docker |
+| `mise run test:offline` | the Go tests in a container without network; needs Docker |
+| `mise run test:fuzz` | every fuzz target for a fixed time |
 
-The binary reads `LISTEN_ADDR` (default `:8080`) and `LOG_FORMAT` (`json` or `text`, default
-`json`).
+Every pull request closes an issue. A change to a contract of
+[docs/compatibility.md](docs/compatibility.md) or a new subsystem starts as an RFC (issue form
+"RFC"). `main` takes changes through reviewed pull requests with signed commits only.
+[AGENTS.md](AGENTS.md) holds the conventions and known traps.
 
-## Decisions
+## Documentation
 
-Architecture decisions are in [docs/decisions/](docs/decisions/).
+- [docs/design.md](docs/design.md): storage formats, API, screens and quality bar
+- [docs/gateway.md](docs/gateway.md): what the gateway's access log must carry for the journal
+- [docs/compatibility.md](docs/compatibility.md): what stays stable between releases
+- [docs/supported-versions.md](docs/supported-versions.md): agentgateway, Kubernetes and
+  PostgreSQL versions
+- [docs/decisions/](docs/decisions/): architecture decisions
+- [charts/agentgateway-portal/README.md](charts/agentgateway-portal/README.md): the chart
+- [CHANGELOG.md](CHANGELOG.md)
 
 ## Licence
 
