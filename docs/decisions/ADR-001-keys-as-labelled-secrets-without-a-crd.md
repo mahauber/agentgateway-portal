@@ -97,6 +97,12 @@ Postgres holds the journal and the sessions only.
 - Whoever can write Secrets in the keys namespace can create keys the gateway accepts, past the
   portal. The portal lists such Secrets as "not from portal" and does not edit them. RBAC on that
   namespace is part of the security of the product.
+- The portal lists Secrets by label, but RBAC cannot grant `list` by label: its service account
+  reads every Secret of the keys namespace. Its writes are narrowed to its own names by a
+  ValidatingAdmissionPolicy in the chart; the Gateway's TLS certificate belongs in another
+  namespace, referenced through a ReferenceGrant.
+- A policy on an HTTPRoute of the listener can replace the key policy's fields for that route or
+  widen its authorization. The portal reports such policies; it cannot refuse them.
 - The keys namespace must be the namespace of the AgentgatewayPolicy; one portal instance serves
   one policy namespace.
 - Revisions are only as tamper-proof as the RBAC on the ConfigMaps; they are an audit trail for
@@ -123,6 +129,8 @@ Postgres holds the journal and the sessions only.
 | Journal | Postgres | Integrity: costs per caller and the FOCUS export are billed on it. Confidentiality: who used which model and how much |
 | Sessions | Postgres | A stolen admin session can issue keys |
 | OIDC client secret, database credentials | Secrets of the portal's release | Access to the identity provider's client and to the journal |
+| Other Secrets of the keys namespace | The keys namespace, which is the Gateway's | Confidentiality and integrity: the Gateway's TLS private key lives there unless it is referenced from another namespace through a ReferenceGrant; a `kubernetes.io/service-account-token` Secret created there would hold a token of any ServiceAccount of the namespace |
+| The key policy's fields on each route | AgentgatewayPolicies on the listener and on its HTTPRoutes | Integrity: the key check, the authorization rule (models, expiry) and the budget descriptors must apply to every route of the listener |
 
 ### Actors
 
@@ -131,9 +139,10 @@ Postgres holds the journal and the sessions only.
 | Admin (admin claim in the OIDC token) | Issue, edit, rotate and revoke keys; read audit and costs; export FOCUS | Limits `keys.maxLifetime` and `keys.maxMonthlyBudget`; every action leaves a revision with the actor; an admin never sees an existing key value | An admin is trusted to issue keys within the limits |
 | Non-admin employee (valid OIDC sign-in, no admin claim) | Sign in | Every `/api/v1` route refuses without the admin claim, tested per route for admin, non-admin and anonymous; the claim is read from the verified token; CSRF protection on writes (`SameSite=Lax` cookie, `Origin` check, custom header) | None known |
 | Anyone with Secret write in the keys namespace | Create, change or delete key Secrets directly, also with a raw `key`; change or delete revisions | RBAC: only the portal's service account and cluster admins should hold it; the portal lists unmanaged key Secrets as "not from portal" | Such a principal is as powerful as an admin of the portal and is not audited by it |
+| Anyone who can write AgentgatewayPolicies in a namespace with an HTTPRoute on the listener | Replace the key check (`apiKeyAuthentication`) or the budget and per-minute limits (`rateLimit.global`) for that route, or add an `Allow` rule that admits keys outside their models or after their expiry; agentgateway 1.8.0 merges traffic fields by attachment point with the route last and collects authorization rules from every level (read in its source, see the chart's README) | The portal reports such policies as `warnings` of `/api/v1/gateway` and in the key list; `strategy.inheritance: Override` on the key policy locks its fields against route policies (read in source, not tried) | The portal does not prevent them; GRPCRoutes, ListenerSets, policies on the whole Gateway and other policies on the listener are not reported |
 | Anything that can reach the OTLP port | Write journal rows for any caller, which falsifies costs and the FOCUS export | NetworkPolicy admits `:4318` only from the collector or the gateway; malformed records are refused (fuzzed decoder) | No authentication on the OTLP intake in v1 |
 | Whoever can `kubectl port-forward` to the portal pod | Reach every port past the NetworkPolicy | The UI and API still need an OIDC session or a bearer JWT with the admin claim | The OTLP port is open to them; port-forward rights in the portal's namespace count as admin-equivalent |
-| The portal's own process, if compromised | Everything its service account can do: read and write Secrets and ConfigMaps in the keys namespace, write the journal | Least-privilege RBAC limited to the keys namespace and its Lease; distroless static image, nonroot, read-only root file system; govulncheck and gosec in every check run | A compromise of the portal can issue keys |
+| The portal's own process, if compromised | Everything its service account can do: list every Secret and ConfigMap of the keys namespace with its data; create, update and delete key Secrets and revisions; take the Lease; read AgentgatewayModels, AgentgatewayPolicies and HTTPRoutes cluster-wide; write the journal | RBAC without `get`, `watch` and `patch` on Secrets and ConfigMaps, limited to the keys namespace and its Lease; the chart's ValidatingAdmissionPolicy admits writes of the service account only to `Opaque` Secrets `vk-<name>-<generation>` labelled `app.kubernetes.io/managed-by: agentgateway-portal` and ConfigMaps `vk-<name>.v<revision>`, old and new object alike, so it cannot overwrite the TLS Secret, adopt a hand-made key or create a token Secret (tested in envtest); TLS certificates in another namespace through a ReferenceGrant; distroless static image, nonroot, read-only root file system; govulncheck and gosec in every check run | A compromise of the portal can issue keys and edit or revoke the portal's keys, and reads every other Secret of the keys namespace. With `admissionPolicy.enabled: false`, or on Kubernetes before 1.30, it can also write any Secret or ConfigMap there |
 
 ### Key handling
 
