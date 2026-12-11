@@ -18,6 +18,10 @@ FOCUS 1.4. One Go binary with an embedded Svelte 5 frontend.
 |---|---|
 | `cmd/agentgateway-portal/` | `main.go`: reads the config, wires the packages and serves; `dist/` holds the built frontend, embedded with `//go:embed all:dist` |
 | `internal/` | the packages of the binary, one per component of the design; `identity` (the signed-in actor), `money` (euro as units of €0.00001) and `usage` (what the journal reports per caller) are shared by the others |
+| `internal/keys/` | virtual keys as labelled Secrets `vk-<name>-<generation>` and their revision ConfigMaps `vk-<name>.v<N>` (ADR-001): validation, create, edit, rotate, revoke, status, and the leader-elected `Cleaner` that marks expiry, removes long-expired generations and trims revisions |
+| `internal/gateway/` | reads the AgentgatewayPolicy status and the AgentgatewayModels on the configured listener (unstructured, no generated types); `testdata/crds/` holds the agentgateway 1.8.0 CRDs for envtest |
+| `internal/keysapi/` | `net/http` handlers of `/api/v1/keys…`, `/audit`, `/audit.csv`, `/models` and `/gateway`; `Register(mux, Deps)` |
+| `internal/kubetest/` | starts envtest for the tests of the packages above |
 | `frontend/` | Svelte 5 + Vite + TypeScript; `npm run build` writes into `cmd/agentgateway-portal/dist`. `src/lib/api.ts` is the client of every `/api/v1` route with the types of `src/lib/types.ts`, `src/lib/router.svelte.ts` routes `/`, `/keys/:name`, `/audit` and `/costs` with the History API, `src/pages/` holds one component per screen, `src/components/` the dialogs and parts; `e2e/` the Playwright tests, with the API answered by `e2e/fixtures/api.ts` from the data in `e2e/fixtures/data.ts`; `scripts/shoot.ts` takes the screenshots named like the mock's |
 | `docs/` | `design.md` and the ADRs in `decisions/` |
 | `.github/` | Dependabot, CI (`ci.yml`, checks only) and the weekly mise upgrade |
@@ -72,8 +76,6 @@ screenshots of the real UI under the names of the approved mock (desktop 1440x90
   `dist/.gitkeep`; the Vite build empties the folder and writes it again.
 - TypeScript is pinned to 6.x: `svelte-check` 4.7.9 accepts `typescript` `^5.0.0 || ^6.0.0` only
   (its `peerDependencies`), although 7.x is the npm `latest`.
-- The Dockerfile copies `go.mod` alone, because the module has no dependencies yet. Add `go.sum`
-  to that `COPY` with the first dependency.
 - `frontend/src/lib/types.ts` and the fixtures are the frontend's reading of the API in
   `docs/design.md`. Where the design leaves a shape open (the key list's `namespace` and `limits`,
   the detail's `key`/`usage`/`revisions`, the revision's `change` and `message`, the `ETag` of a
@@ -93,3 +95,18 @@ screenshots of the real UI under the names of the approved mock (desktop 1440x90
 - actionlint runs shellcheck from the `PATH`. On a machine where mise has a shellcheck shim but no
   version for this folder, actionlint stops with a fatal error; `shellcheck` is pinned in
   `mise.toml` for that reason.
+- prek stashes unstaged changes to tracked files before the hooks run, but leaves untracked files
+  in place, and the Go hooks build the whole module. A commit of part of the work fails when an
+  untracked package needs the unstaged part; commit in dependency order or keep such a package
+  out of the tree until its turn.
+- A key name is taken while a revision with result `done` exists, never by a refused or failed
+  create alone, so a refused create does not reserve the name. The cleanup loop therefore keeps
+  the newest revision and the newest `done` revision of each name when it trims; dropping the
+  second would free a revoked name.
+- A rotation creates the new generation first and then looks for a pending or done `revoked`
+  revision; a revoke writes that revision before it deletes. Both read through the uncached
+  reader given to `keys.New`; with a cached reader a rotation during a revoke can leave a live
+  generation behind.
+- The service writes `expires` as given and the gateway compares `request.startTime <
+  timestamp(apiKey.expires)`: a key whose expiry date is `2027-03-01` stops working at
+  `2027-03-01T00:00:00Z`, not at the end of that day.
