@@ -21,7 +21,7 @@ FOCUS 1.4. One Go binary with an embedded Svelte 5 frontend.
 | `internal/journal/` | the journal, ported from `sovereign-agentic-platform` (`apps/portal/internal/journal`): OTLP/HTTP intake `Ingest` for `/v1/logs`, the mapping of access log attributes (`DefaultMapping`), `Store` with the write statement, partitions, retention, migrations in `migrations/` and `usage.Source` (`Totals`, `Detail`), and the counters `Metrics` |
 | `internal/focus/` | FOCUS 1.4: the view `focus_v1_4` over `journal_daily` (migration 004 in `migrations/`), and the `Exporter` that streams a range of it as CSV or Parquet; `testdata/` holds the golden view rows and CSV |
 | `internal/costsapi/` | the admin-only routes `GET /api/v1/focus` and `GET /api/v1/costs/summary`; `New(journal, exporter, metrics, log).Register(mux)` |
-| `hack/` | scripts behind mise tasks; `test-db.sh` runs a command against a throwaway Postgres container |
+| `hack/` | scripts behind mise tasks: `test-db.sh` runs a command against a throwaway Postgres container, `test-focus.sh` writes a sample FOCUS export and `focus-validate.ts` validates it |
 | `frontend/` | Svelte 5 + Vite + TypeScript; `npm run build` writes into `cmd/agentgateway-portal/dist` |
 | `docs/` | `design.md` and the ADRs in `decisions/` |
 | `.github/` | Dependabot, CI (`ci.yml`, checks only) and the weekly mise upgrade |
@@ -66,6 +66,12 @@ frontend hooks run `npm ci` when `node_modules` is older than `package-lock.json
 throwaway Postgres 19 container `agp-db-<pid>` (`hack/test-db.sh`) with a memory limit, bound to
 `127.0.0.1` and removed with its volumes at the end; it needs Docker.
 A Postgres test without `TEST_DATABASE_URL` skips.
+
+`mise run test:focus` is not part of it either: it writes a sample export (CSV and Parquet) from the
+fixture rows of `internal/focus` through such a container and validates both with the FinOps
+Foundation's `focus-validator` 2.3.0 against FOCUS 1.4, run through `uvx` (`hack/focus-validate.ts`).
+It fails on a failed rule that is not a known failure of that validator version, and on a known
+failure that passes. It needs Docker and access to PyPI and GitHub.
 
 ## Traps
 
@@ -115,3 +121,19 @@ A Postgres test without `TEST_DATABASE_URL` skips.
 - An export that fails after its first byte ends the response with `panic(http.ErrAbortHandler)`,
   so the client sees a broken download instead of a file that looks complete. An error before
   that answers 503 as JSON.
+- `focus-validator` 2.3.0 reads `focus_validator/rules/currency_codes.csv` relative to the working
+  folder; `hack/focus-validate.ts` runs it in a temporary folder with that file from the
+  validator's tag. Its known failures, all from the validator's own 1.4 model and none from the
+  data (checked by hand on 2026-12-11): `CAU-CostAndUsage-D-021-M` and `-D-038-M` ask for
+  `PublisherName` and `ProviderName`, which FOCUS 1.4 no longer has (its `dataset.md` lists
+  `HostProviderName` and `ServiceProviderName`); `CAU-AllocatedMethodDetailsObject-O-000-M`,
+  `-O-025-M`, `CAU-CommitmentProgramEligibilityDetailsObject-O-001-M` and
+  `CAU-ContractAppliedObject-O-067-M` check the JSON schema of conditional columns the export does
+  not have; `CAU-ConsumedQuantity-C-006-C` queries `CommitmentDiscountStatus`, which the export does
+  not have, and `-C-005-C`, `-C-003-C` and `-C-000-C` fail as its parents (the console shows
+  `-C-009-C` passing). Update `KNOWN_FAILURES` with a new validator version.
+- The validator's JUnit report writes `<error>` without a name and some `<testcase>` elements
+  self-closed; read it per `<testcase` chunk, not with one regular expression across elements.
+- `TokenDirection`, `TokenCacheAction` and `ModelId` in `SkuPriceDetails` are FOCUS-defined only
+  from FOCUS 1.5; FOCUS 1.4 asks for an `x_` prefix on keys it does not define. The design names
+  them without the prefix, and the validator does not check the keys.
