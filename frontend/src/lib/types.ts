@@ -242,3 +242,44 @@ export interface FocusPreview {
   version: string;
   rows: FocusRecord[];
 }
+
+export interface CallTokens {
+  input: number;
+  output: number;
+  cache_read: number;
+  cache_write: number;
+}
+
+export interface CallCosts {
+  input: string;
+  output: string;
+  cache_read: string;
+  cache_write: string;
+}
+
+export interface Call {
+  type: string;
+  time: string;
+  request_id: string;
+  trace_id: string | null;
+  trace_url: string | null;
+  caller_kind: CallerKind;
+  caller: string;
+  cost_center: string;
+  client: string;
+  status: number | null;
+  duration_ms: number | null;
+  model: string;
+  real_model: string;
+  tokens: CallTokens;
+  cost: string;
+  cost_by_direction: CallCosts | null;
+  unpriced: boolean;
+}
+
+export interface CallList {
+  from: string;
+  to: string;
+  calls: Call[];
+  next_cursor: string | null;
+}

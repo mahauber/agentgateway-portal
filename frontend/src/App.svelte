@@ -10,6 +10,7 @@
   import type { Theme } from "./lib/theme";
   import type { Me } from "./lib/types";
   import Audit from "./pages/Audit.svelte";
+  import Calls from "./pages/Calls.svelte";
   import Costs from "./pages/Costs.svelte";
   import KeyDetail from "./pages/KeyDetail.svelte";
   import KeyList from "./pages/KeyList.svelte";
@@ -59,6 +60,8 @@
             <KeyList />
           {:else if route.page === "key"}
             <KeyDetail name={route.name} />
+          {:else if route.page === "calls"}
+            <Calls />
           {:else if route.page === "audit"}
             <Audit />
           {:else if route.page === "costs"}

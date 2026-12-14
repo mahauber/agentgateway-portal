@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Activity from "@lucide/svelte/icons/activity";
   import BookOpen from "@lucide/svelte/icons/book-open";
   import Coins from "@lucide/svelte/icons/coins";
   import ExternalLink from "@lucide/svelte/icons/external-link";
@@ -17,6 +18,7 @@
 
   const links = [
     { key: "keys", label: "Keys", href: "/", icon: KeyRound },
+    { key: "calls", label: "Calls", href: "/calls", icon: Activity },
     { key: "audit", label: "Audit log", href: "/audit", icon: ScrollText },
     { key: "costs", label: "Cost data", href: "/costs", icon: Coins },
   ];
