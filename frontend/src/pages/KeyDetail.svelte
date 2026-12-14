@@ -1,6 +1,6 @@
 <script lang="ts">
+  import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import Ban from "@lucide/svelte/icons/ban";
-  import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import Pencil from "@lucide/svelte/icons/pencil";
   import RotateCw from "@lucide/svelte/icons/rotate-cw";
   import Bar from "../components/Bar.svelte";
@@ -94,9 +94,27 @@
   }
 </script>
 
-<nav class="small crumbs" aria-label="Breadcrumb">
-  <a href="/">Virtual keys</a><ChevronRight size={14} aria-hidden="true" /><span aria-current="page">{name}</span>
-</nav>
+<div class="titlerow">
+  <div>
+    <h1>{key?.name ?? name}</h1>
+    {#if key}
+      <div class="sub">
+        <Tone tone={statusTone(key.status)} label={statusLabel(key.status)} />
+        · {key.cost_center || "no cost centre"}
+        {#if created}· created by {created.actor} on {formatDate(created.time)}{/if}
+        {#if !key.managed}· not from portal{/if}
+      </div>
+    {/if}
+  </div>
+  <div class="row">
+    {#if key?.managed && list.data}
+      <button type="button" class="btn" onclick={() => (dialog = "edit")}><Pencil size={16} />Edit</button>
+      <button type="button" class="btn" onclick={() => (dialog = "rotate")}><RotateCw size={16} />Rotate</button>
+      <button type="button" class="btn bad" onclick={() => (dialog = "revoke")}><Ban size={16} />Revoke</button>
+    {/if}
+    <a class="btn" href="/"><ArrowLeft size={16} />All keys</a>
+  </div>
+</div>
 
 <Status
   loading={detail.loading}
@@ -106,31 +124,11 @@
 />
 
 {#if detail.status === 404}
-  <h1>{name}</h1>
-  <div class="card" role="alert">
+  <div class="card notice" role="alert">
     <strong>There is no key named {name}.</strong>
     <span>It may have been revoked. <a href={withQuery("/audit", { key: name })}>Its revisions are in the audit log.</a></span>
   </div>
 {:else if key}
-  <div class="titlerow">
-    <div>
-      <h1>{key.name}</h1>
-      <div class="sub">
-        <Tone tone={statusTone(key.status)} label={statusLabel(key.status)} />
-        · {key.cost_center || "no cost centre"}
-        {#if created}· created by {created.actor} on {formatDate(created.time)}{/if}
-        {#if !key.managed}· not from portal{/if}
-      </div>
-    </div>
-    {#if key.managed && list.data}
-      <div class="row">
-        <button type="button" class="btn" onclick={() => (dialog = "edit")}><Pencil size={16} />Edit</button>
-        <button type="button" class="btn" onclick={() => (dialog = "rotate")}><RotateCw size={16} />Rotate</button>
-        <button type="button" class="btn bad" onclick={() => (dialog = "revoke")}><Ban size={16} />Revoke</button>
-      </div>
-    {/if}
-  </div>
-
   {#if conflict}
     <div class="card notice" role="alert">
       <strong>This key was changed by someone else since you opened it.</strong>
@@ -139,25 +137,25 @@
     </div>
   {/if}
 
-  <div class="grid3">
-    <section class="card" aria-label="Spend in {month}">
-      <span class="label">Spend in {month}</span>
+  <div class="tiles">
+    <section class="card tile" aria-label="Spend in {month}">
+      <span class="label muted">Spend in {month}</span>
       <span class="big">{usage ? formatEuro(usage.spend) : "–"}</span>
       {#if !usage}
-        <span class="small">not available: the journal cannot be read</span>
+        <span class="hint">not available: the journal cannot be read</span>
       {:else if key.monthly_budget}
         <Bar percent={key.used_percent} />
-        <span class="small">
+        <span class="hint">
           of {formatEuro(key.monthly_budget)} · resets {formatDayTime(nextMonthStart(now).toISOString())} UTC
         </span>
       {:else}
-        <span class="small">no budget</span>
+        <span class="hint">no budget</span>
       {/if}
     </section>
-    <section class="card" aria-label="Calls in {month}">
-      <span class="label">Calls in {month}</span>
+    <section class="card tile" aria-label="Calls in {month}">
+      <span class="label muted">Calls in {month}</span>
       <span class="big">{usage ? formatCount(usage.calls) : "–"}</span>
-      <span class="small">
+      <span class="hint">
         {#if usage}
           last call {formatRecent(key.last_call, now)}{#if usage.last_client}&nbsp;· {usage.last_client}{/if}
         {:else}
@@ -165,17 +163,17 @@
         {/if}
       </span>
     </section>
-    <section class="card" aria-label="Tokens in {month}">
-      <span class="label">Tokens in {month}</span>
+    <section class="card tile" aria-label="Tokens in {month}">
+      <span class="label muted">Tokens in {month}</span>
       <span class="big">{usage ? formatTokens(tokens) : "–"}</span>
-      <span class="small">{usage ? parts || "no tokens yet" : "not available"}</span>
+      <span class="hint">{usage ? parts || "no tokens yet" : "not available"}</span>
     </section>
   </div>
 
-  <div class="grid2">
-    <section class="card" aria-labelledby="details">
-      <h2 id="details">Details</h2>
-      <dl>
+  <section class="card titled" aria-labelledby="details">
+    <h2 id="details" class="card-head">Details</h2>
+    <div class="card-body">
+      <dl class="desc">
         <dt>Purpose</dt>
         <dd>{key.purpose || "–"}</dd>
         <dt>Models</dt>
@@ -223,14 +221,17 @@
           </dd>
         {/if}
       </dl>
-    </section>
-    <section class="card" aria-labelledby="by-model">
-      <h2 id="by-model">Spend by model</h2>
+    </div>
+  </section>
+
+  <section class="card titled" aria-labelledby="by-model">
+    <h2 id="by-model" class="card-head">Spend by model</h2>
+    <div class="card-body">
       {#if !usage}
         <p class="muted none">Not available: the journal cannot be read right now.</p>
-      {:else if usage.by_model.length}
+      {:else}
         <div class="scroll">
-          <table>
+          <table class="small">
             <thead>
               <tr>
                 <SortHeader label="Model" column="model" {sort} onsort={sortBy} />
@@ -259,44 +260,46 @@
                   <td class="num">{formatTokens(m.tokens)}</td>
                   <td class="num">{formatEuro(m.cost)}</td>
                 </tr>
+              {:else}
+                <tr><td colspan="5" class="empty-cell">No calls in {month} yet.</td></tr>
               {/each}
             </tbody>
           </table>
         </div>
-      {:else}
-        <p class="muted none">No calls in {month} yet.</p>
       {/if}
-    </section>
-  </div>
+    </div>
+  </section>
 
-  <section class="card" aria-labelledby="revisions">
-    <h2 id="revisions">Revisions</h2>
-    {#if revisions.length}
-      <ol class="tl">
-        {#each revisions as rev (rev.revision)}
-          {@const d = describe(rev)}
-          {@const n = repeats(rev)}
-          <li class="ev">
-            <span class="rev">v{rev.revision}</span>
-            <div>
-              <b>{d.title}</b>
-              {#if d.detail.length}<Segments parts={d.detail} />{/if}
-              · {rev.actor} · {formatDateTime(rev.time)}
-              {#if rev.result !== "done"}
-                · <Tone tone={resultTone(rev.result)} label={resultLabel(rev.result)} />
-                {#if rev.message}<span class="small">{rev.message}</span>{/if}
-                {#if n > 1}<span class="small">· {n} times, last {formatDateTime(rev.last_time ?? rev.time)}</span>{/if}
-              {/if}
-              {#if rev.reason}<div class="small">“{rev.reason}”</div>{/if}
-            </div>
-          </li>
-        {/each}
-      </ol>
-    {:else}
-      <p class="muted none">
-        {key.managed ? "No revisions." : "This key was not created in the portal and has no revisions."}
-      </p>
-    {/if}
+  <section class="card titled" aria-labelledby="revisions">
+    <h2 id="revisions" class="card-head">Revisions</h2>
+    <div class="card-body">
+      {#if revisions.length}
+        <ol class="tl">
+          {#each revisions as rev (rev.revision)}
+            {@const d = describe(rev)}
+            {@const n = repeats(rev)}
+            <li class="ev">
+              <span class="rev">v{rev.revision}</span>
+              <div>
+                <b>{d.title}</b>
+                {#if d.detail.length}<Segments parts={d.detail} />{/if}
+                · {rev.actor} · {formatDateTime(rev.time)}
+                {#if rev.result !== "done"}
+                  · <Tone tone={resultTone(rev.result)} label={resultLabel(rev.result)} />
+                  {#if rev.message}<span class="small">{rev.message}</span>{/if}
+                  {#if n > 1}<span class="small">· {n} times, last {formatDateTime(rev.last_time ?? rev.time)}</span>{/if}
+                {/if}
+                {#if rev.reason}<div class="small">“{rev.reason}”</div>{/if}
+              </div>
+            </li>
+          {/each}
+        </ol>
+      {:else}
+        <p class="muted none">
+          {key.managed ? "No revisions." : "This key was not created in the portal and has no revisions."}
+        </p>
+      {/if}
+    </div>
   </section>
 
   {#if list.data && dialog === "edit" && detail.data}
@@ -323,37 +326,13 @@
   {/if}
 {/if}
 
-<style>
-  .crumbs {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    margin-bottom: -8px;
-  }
 
+<style>
   .sub {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 0 6px;
-  }
-
-  dl {
-    display: grid;
-    grid-template-columns: 170px 1fr;
-    gap: 10px 16px;
-    margin: 0;
-  }
-
-  dt {
-    color: var(--muted);
-    font-size: 14px;
-  }
-
-  dd {
-    margin: 0;
-    min-width: 0;
-    overflow-wrap: anywhere;
   }
 
   .none {
@@ -363,7 +342,7 @@
   .tl {
     display: flex;
     flex-direction: column;
-    margin: 0;
+    margin: -10px 0;
     padding: 0;
     list-style: none;
   }
@@ -385,16 +364,5 @@
     font-size: 13px;
     color: var(--muted);
     padding-top: 2px;
-  }
-
-  @media (max-width: 560px) {
-    dl {
-      grid-template-columns: 1fr;
-      gap: 2px;
-    }
-
-    dd {
-      margin-bottom: 8px;
-    }
   }
 </style>

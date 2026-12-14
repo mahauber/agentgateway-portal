@@ -53,15 +53,15 @@ test("the filters narrow the list and stay in the address", async ({ page }) => 
   await expect(rows.nth(1)).toContainText("jira-summaries");
   await expect(page).toHaveURL(/status=budget_used/);
 
-  await page.getByLabel("Status").selectOption({ label: "All" });
+  await page.getByLabel("Status").selectOption({ label: "All statuses" });
   await page.getByLabel("Cost centre").selectOption("CC-1001");
   await expect(rows).toHaveCount(3);
   await page.getByLabel("Model").selectOption("high");
   await expect(rows).toHaveCount(2);
   await expect(rows.nth(1)).toContainText("opencode-team-alpha");
 
-  await page.getByLabel("Cost centre").selectOption({ label: "All" });
-  await page.getByLabel("Model").selectOption({ label: "All" });
+  await page.getByLabel("Cost centre").selectOption({ label: "All cost centres" });
+  await page.getByLabel("Model").selectOption({ label: "All models" });
   await page.getByLabel("Search").fill("nightly");
   await expect(rows).toHaveCount(3);
   await page.getByLabel("Search").fill("nothing-like-this");
@@ -318,4 +318,33 @@ test("the new key form opens in a drawer that keeps the focus", async ({ page })
   await drawer.getByRole("button", { name: "Close" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "New key" })).toBeFocused();
+});
+
+test("the navigation sits in a sidebar on the left that collapses to icons", async ({ page }) => {
+  await openKeys(page);
+  const sidebar = nav(page);
+  const box = await sidebar.boundingBox();
+  expect(box && Math.round(box.x)).toBe(0);
+  expect(box && Math.round(box.width)).toBe(239);
+  const collapse = page.getByRole("button", { name: "Collapse sidebar" });
+  await expect(collapse).toHaveAttribute("aria-expanded", "true");
+  await collapse.click();
+  const expand = page.getByRole("button", { name: "Expand sidebar" });
+  await expect(expand).toHaveAttribute("aria-expanded", "false");
+  expect((await sidebar.boundingBox())?.width).toBeLessThan(68);
+  await expect(sidebar.getByRole("link", { name: "Audit log" })).toHaveAttribute("title", "Audit log");
+  await sidebar.getByRole("link", { name: "Audit log" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Audit log" })).toBeVisible();
+  await expand.click();
+  await expect(sidebar.getByText("Audit log")).toBeVisible();
+});
+
+test.describe("on a window narrower than 992 pixels", () => {
+  test.use({ viewport: { width: 900, height: 800 } });
+
+  test("the sidebar starts collapsed", async ({ page }) => {
+    await openKeys(page);
+    await expect(page.getByRole("button", { name: "Expand sidebar" })).toBeVisible();
+    await expect(nav(page).getByRole("link", { name: "Keys" })).toHaveAttribute("aria-current", "page");
+  });
 });

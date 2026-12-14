@@ -30,12 +30,12 @@ test("the audit log lists the writes of the month and filters them", async ({ pa
     "/api/v1/audit.csv?month=2026-12&action=revoked",
   );
 
-  await page.getByLabel("Action").selectOption({ label: "All" });
+  await page.getByLabel("Action").selectOption({ label: "All actions" });
   await page.getByLabel("By").selectOption("system");
   await expect(rows).toHaveCount(2);
   await expect(rows.nth(1)).toContainText("legacy-batch");
 
-  await page.getByLabel("By").selectOption({ label: "All" });
+  await page.getByLabel("By").selectOption({ label: "Everyone" });
   await page.getByLabel("Month").selectOption({ label: "November 2026" });
   await expect(rows).toHaveCount(3);
 });
@@ -124,7 +124,7 @@ test("the preview shows rows while the filters change quickly and every export s
   expect(await page.evaluate((path) => fetch(path).then((res) => res.status), href)).toBe(429);
 
   const callers = page.getByLabel("Callers");
-  for (const label of ["People", "Agents", "Virtual keys", "Machines", "All kinds", "People"]) {
+  for (const label of ["People", "Agents", "Virtual keys", "Machines", "All kinds of callers", "People"]) {
     await callers.selectOption({ label });
   }
   await page.getByLabel("Cost centre").pressSequentially("CC-1002");

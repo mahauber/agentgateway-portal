@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import Header from "./components/Header.svelte";
+  import Sidebar from "./components/Sidebar.svelte";
   import Status from "./components/Status.svelte";
   import { api } from "./lib/api";
   import { Resource } from "./lib/resource.svelte";
@@ -40,32 +41,37 @@
 <svelte:document onclick={interceptLinks} />
 
 <a class="skip" href="#main">Skip to content</a>
-<Header me={me.data} {section} title={TITLES[section as keyof typeof TITLES] ?? title} />
-<main id="main" class="main" tabindex="-1" bind:this={main}>
-  {#if !me.data}
-    <Status loading={me.loading} error={me.status === 401 ? "" : me.error} hasData={false} what="Your account" />
-  {:else if !me.data.admin}
-    <NotAllowed name={me.data.name} />
-  {:else}
-    {#key router.path}
-      {#if route.page === "keys"}
-        <KeyList />
-      {:else if route.page === "key"}
-        <KeyDetail name={route.name} />
-      {:else if route.page === "audit"}
-        <Audit />
-      {:else if route.page === "costs"}
-        <Costs />
+<Header me={me.data} title={TITLES[section as keyof typeof TITLES] ?? title} />
+<div class="shell">
+  {#if me.data?.admin}<Sidebar {section} />{/if}
+  <div class="content">
+    <main id="main" class="main" tabindex="-1" bind:this={main}>
+      {#if !me.data}
+        <Status loading={me.loading} error={me.status === 401 ? "" : me.error} hasData={false} what="Your account" />
+      {:else if !me.data.admin}
+        <NotAllowed name={me.data.name} />
       {:else}
-        <NotFound />
+        {#key router.path}
+          {#if route.page === "keys"}
+            <KeyList />
+          {:else if route.page === "key"}
+            <KeyDetail name={route.name} />
+          {:else if route.page === "audit"}
+            <Audit />
+          {:else if route.page === "costs"}
+            <Costs />
+          {:else}
+            <NotFound />
+          {/if}
+        {/key}
       {/if}
-    {/key}
-  {/if}
-</main>
-<footer class="foot">
-  {PRODUCT} is not affiliated with or endorsed by the agentgateway or kagent projects. agentgateway™ is a trademark of
-  LF Projects, LLC.
-</footer>
+    </main>
+    <footer class="foot">
+      {PRODUCT} is not affiliated with or endorsed by the agentgateway or kagent projects. agentgateway™ is a trademark of
+      LF Projects, LLC.
+    </footer>
+  </div>
+</div>
 
 <style>
   .skip {
@@ -81,6 +87,18 @@
 
   .skip:focus {
     top: 8px;
+  }
+
+  .shell {
+    flex: 1;
+    display: flex;
+  }
+
+  .content {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
   }
 
   .foot {

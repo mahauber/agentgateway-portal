@@ -142,7 +142,7 @@ test("the cost data page sums the seeded journal and downloads FOCUS", async ({ 
   const downloading = page.waitForEvent("download");
   await page.getByRole("link", { name: "Download" }).click();
   const callers = page.getByLabel("Callers");
-  for (const label of ["People", "Agents", "Virtual keys", "Machines", "All kinds", "People"]) {
+  for (const label of ["People", "Agents", "Virtual keys", "Machines", "All kinds of callers", "People"]) {
     await callers.selectOption({ label });
   }
   await page.getByLabel("Cost centre").pressSequentially("CC-1002");

@@ -65,97 +65,89 @@
     <h1>Cost data</h1>
     <div class="sub">Every model call at the gateway, from the journal · FOCUS 1.5 with the FOCUS for AI conventions</div>
   </div>
+  {#if valid}
+    <a class="primary" {href} download={focusFileName(query)}><Download size={16} />Download</a>
+  {/if}
 </div>
 
-<section class="card" aria-label="Export">
-  <div class="row">
-    <div class="field">
-      <label class="label strong" for="c-from">From</label>
-      <input id="c-from" class="input w170" type="date" bind:value={from} max={to} />
-    </div>
-    <div class="field">
-      <label class="label strong" for="c-to">To</label>
-      <input id="c-to" class="input w170" type="date" bind:value={to} min={from} />
-    </div>
-    <div class="field">
-      <label class="label strong" for="c-kind">Callers</label>
-      <select id="c-kind" class="input w190" bind:value={callerKind}>
-        <option value="">All kinds</option>
-        {#each CALLER_KINDS as k (k.value)}<option value={k.value}>{k.label}</option>{/each}
-      </select>
-    </div>
-    <div class="field">
-      <label class="label strong" for="c-cc">Cost centre</label>
-      <input id="c-cc" class="input w150" list="c-cc-list" placeholder="All" autocomplete="off" bind:value={costCenter} />
-      <datalist id="c-cc-list">
-        {#each costCenters as cc (cc)}<option value={cc}></option>{/each}
-      </datalist>
-    </div>
-    <div class="field">
-      <span class="label strong" aria-hidden="true">Format</span>
-      <Segmented
-        label="Format"
-        options={[
-          { value: "csv", label: "CSV" },
-          { value: "parquet", label: "Parquet" },
-        ]}
-        bind:value={format}
-      />
-    </div>
-    <div class="spacer"></div>
-    {#if valid}
-      <a class="primary" {href} download={focusFileName(query)}><Download size={16} />Download</a>
-    {/if}
+<div class="toolbar" role="group" aria-label="Export">
+  <div class="range">
+    <label for="c-from">From</label>
+    <input id="c-from" class="input w170" type="date" bind:value={from} max={to} />
+    <label for="c-to">To</label>
+    <input id="c-to" class="input w170" type="date" bind:value={to} min={from} />
   </div>
-  {#if !valid}
-    <p class="error-text" role="alert">Choose a From date that is not after the To date.</p>
-  {:else if summary.data}
-    <div class="small">
-      One row per day, caller, model and token direction · {formatCount(summary.data.rows)} rows · {formatEuro(
-        summary.data.cost,
-      )} · {summary.data.currency}
-    </div>
-  {/if}
-</section>
+  <select id="c-kind" class="input w190" aria-label="Callers" bind:value={callerKind}>
+    <option value="">All kinds of callers</option>
+    {#each CALLER_KINDS as k (k.value)}<option value={k.value}>{k.label}</option>{/each}
+  </select>
+  <input
+    id="c-cc"
+    class="input w190"
+    aria-label="Cost centre"
+    list="c-cc-list"
+    placeholder="All cost centres"
+    autocomplete="off"
+    bind:value={costCenter}
+  />
+  <datalist id="c-cc-list">
+    {#each costCenters as cc (cc)}<option value={cc}></option>{/each}
+  </datalist>
+  <Segmented
+    label="Format"
+    options={[
+      { value: "csv", label: "CSV" },
+      { value: "parquet", label: "Parquet" },
+    ]}
+    bind:value={format}
+  />
+</div>
+{#if !valid}
+  <p class="error-text none" role="alert">Choose a From date that is not after the To date.</p>
+{:else if summary.data}
+  <div class="small">
+    One row per day, caller, model and token direction · {formatCount(summary.data.rows)} rows · {formatEuro(
+      summary.data.cost,
+    )} · {summary.data.currency}
+  </div>
+{/if}
 
 <Status loading={summary.loading} error={summary.error} hasData={summary.data !== null} what="The summary" />
 
 {#if summary.data && valid}
   {@const s = summary.data}
-  <div class="grid3">
-    <section class="card" aria-label="Total">
-      <span class="label">{monthTitle ? `${monthTitle} total` : "Total"}</span>
+  <div class="tiles">
+    <section class="card tile" aria-label="Total">
+      <span class="label muted">{monthTitle ? `${monthTitle} total` : "Total"}</span>
       <span class="big">{formatEuro(s.cost)}</span>
-      <span class="small">{formatCount(s.calls)} calls · {formatTokens(s.tokens)} tokens</span>
+      <span class="hint">{formatCount(s.calls)} calls · {formatTokens(s.tokens)} tokens</span>
     </section>
-    <section class="card" aria-label="By caller kind">
-      <span class="label">By caller kind</span>
-      <div class="small">
+    <section class="card tile" aria-label="By caller kind">
+      <span class="label muted">By caller kind</span>
+      <span class="hint">
         {s.by_caller_kind.length
           ? s.by_caller_kind.map((k) => `${callerKindLabel(k.caller_kind)} ${formatEuro(k.cost)}`).join(" · ")
           : "No calls"}
-      </div>
+      </span>
     </section>
-    <section class="card" aria-label="Without a price">
-      <span class="label">Without a price</span>
-      <div class="small">
+    <section class="card tile" aria-label="Without a price">
+      <span class="label muted">Without a price</span>
+      <span class="hint">
         {formatCount(s.unpriced_calls)}
         {s.unpriced_calls === 1 ? "call" : "calls"} at €0, tagged <code>agentgateway/unpriced</code>
         {#if s.journal_start}· journal complete since {formatDate(s.journal_start)}{/if}
-      </div>
+      </span>
     </section>
   </div>
 {/if}
 
-<section class="card list" aria-labelledby="preview">
-  <h2 id="preview" class="preview-title">Preview</h2>
-  <Status loading={preview.loading} error={preview.error} hasData={preview.data !== null} what="The preview" />
-  {#if preview.data && valid}
-    {#if preview.data.length === 0}
-      <p class="muted none">No rows in this range.</p>
-    {:else}
+<section class="card titled" aria-labelledby="preview">
+  <h2 id="preview" class="card-head">Preview</h2>
+  <div class="card-body">
+    <Status loading={preview.loading} error={preview.error} hasData={preview.data !== null} what="The preview" />
+    {#if preview.data && valid}
       <div class="scroll">
-        <table class="mono preview">
+        <table class="small mono preview">
           <thead>
             <tr>
               <th>ChargePeriodStart</th>
@@ -185,25 +177,29 @@
                 <td>{row.tokenCacheAction}</td>
                 <td>{row.tags}</td>
               </tr>
+            {:else}
+              <tr><td colspan="9" class="empty-cell">No rows in this range.</td></tr>
             {/each}
           </tbody>
         </table>
       </div>
     {/if}
-  {/if}
-  <div class="small note">
-    TokenDirection, TokenCacheAction and ModelId are keys of <code>SkuPriceDetails</code>; shown as columns here. Also:
-    <code>BillingCurrency</code>
-    {summary.data?.currency ?? "EUR"}, <code>ChargeCategory</code> Usage, <code>ServiceCategory</code> AI and Machine
-    Learning, <code>ListCost</code> = <code>EffectiveCost</code> = <code>BilledCost</code>. Columns follow FOCUS 1.5;
-    add <code>version=1.4</code> to the address for FOCUS 1.4.
+    <div class="small">
+      TokenDirection, TokenCacheAction and ModelId are keys of <code>SkuPriceDetails</code>; shown as columns here.
+      Also: <code>BillingCurrency</code>
+      {summary.data?.currency ?? "EUR"}, <code>ChargeCategory</code> Usage, <code>ServiceCategory</code> AI and Machine
+      Learning, <code>ListCost</code> = <code>EffectiveCost</code> = <code>BilledCost</code>. Columns follow FOCUS 1.5;
+      add <code>version=1.4</code> to the address for FOCUS 1.4.
+    </div>
   </div>
 </section>
 
-<section class="card" aria-labelledby="fetch">
-  <h2 id="fetch">Fetch it from a tool</h2>
-  <pre class="pre">{curl}</pre>
-  <div class="small">Needs a token with the admin role.</div>
+<section class="card titled" aria-labelledby="fetch">
+  <h2 id="fetch" class="card-head">Fetch it from a tool</h2>
+  <div class="card-body">
+    <pre class="pre">{curl}</pre>
+    <div class="small">Needs a token with the admin role.</div>
+  </div>
 </section>
 
 <style>
@@ -215,28 +211,22 @@
     width: 190px;
   }
 
-  .w150 {
-    width: 150px;
+  .range {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
   }
 
-  .spacer {
-    flex: 1;
-  }
-
-  .preview-title {
-    padding: 16px 16px 4px;
+  .range label {
+    color: var(--muted);
   }
 
   .preview {
     font-size: 12.5px;
   }
 
-  .note {
-    padding: 10px 16px 0;
-  }
-
   .none {
     margin: 0;
-    padding: 0 16px;
   }
 </style>
