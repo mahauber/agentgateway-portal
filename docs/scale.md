@@ -179,6 +179,95 @@ same) and fails when a p95 is over 10 s for a portal query, 2 s for a chart, 60 
 runs it on every pull request that touches Go or Superset, and the full size, without limits, every
 Monday; its report is in the job's summary.
 
+## Sizing
+
+Three sizes for the portal's Postgres, each with the default `journal.eventRetentionMonths` of 1
+and, as an option, 13 months of single calls; the daily and monthly sums are kept 13 months in
+both (`journal.dailyRetentionMonths`).
+
+The calls a day follow the load test's ratio of about 17 calls per active person, keys, machines
+and agents included.
+
+| Size | Active people a day | Calls a day |
+|---|--:|--:|
+| Small | about 1,000 | about 17,000 |
+| Medium | about 10,000 | about 170,000 |
+| Enterprise | about 30,000 of 100,000 | about 500,000 |
+
+**Measured** is only the enterprise size of the setup above: 4 CPUs and 4 GiB with
+`shared_buffers=1GB` met the proposed limits (the cost page's 30 s excepted, see "Not done here")
+with 13 months of daily sums and two weeks of single calls. The sizes of the three relations at
+that size are measured too (see "Sizes"). **Extrapolated** is everything else: single calls of a
+whole month from two weeks, linear in the calls; small and medium as a thirtieth and a third of
+enterprise, linear in the active people; CPU, memory and `shared_buffers` beyond the measured
+point by judgement, not by a run. The load test runs only at the enterprise size and a tenth of
+it, so treat small and medium as starting points and watch the database.
+
+Data in Postgres, from 2.6 GiB of `journal_event` with its primary key and caller index plus
+1.6 GiB of the call log's indexes per two weeks, that is about 9 GiB per month of single calls at
+enterprise size. At 1 month the journal holds at most two months of single calls (the whole
+previous month and, at the end of a month, nearly the whole current one); at 13 it holds up to 14:
+
+| Size | `journal_daily` | `journal_monthly` | Single calls, 1 month | Single calls, 13 months | Total, 1 month | Total, 13 months |
+|---|--:|--:|--:|--:|--:|--:|
+| Small | 0.3 GiB | 0.05 GiB | 0.6 GiB | 4.2 GiB | 1 GiB | 5 GiB |
+| Medium | 3.1 GiB | 0.5 GiB | 6 GiB | 42 GiB | 10 GiB | 46 GiB |
+| Enterprise | 9.4 GiB (measured) | 1.5 GiB (measured) | 18 GiB | 126 GiB | 29 GiB | 137 GiB |
+
+Proposed resources for the primary. Requests equal the memory limit, so the database is not
+evicted first under memory pressure; the CPU limit leaves room for migrations and exports. The PVC
+leaves room for the WAL (`max_wal_size=4GB` above), for a migration that rebuilds `journal_daily`
+(012 did) and for temporary files of the FOCUS export:
+
+| Size, retention | CPU request / limit | Memory request / limit | `shared_buffers` | PVC |
+|---|--:|--:|--:|--:|
+| Small, 1 month | 1 / 2 | 2 / 2 GiB | 512MB | 10 GiB |
+| Small, 13 months | 1 / 2 | 2 / 2 GiB | 512MB | 20 GiB |
+| Medium, 1 month | 2 / 4 | 4 / 4 GiB | 1GB | 32 GiB |
+| Medium, 13 months | 2 / 4 | 8 / 8 GiB | 2GB | 80 GiB |
+| Enterprise, 1 month | 4 / 8 | 8 / 8 GiB | 2GB | 64 GiB |
+| Enterprise, 13 months | 4 / 8 | 16 / 16 GiB | 4GB | 200 GiB |
+
+Keep the other settings of the setup above in proportion: `effective_cache_size` about three
+quarters of the memory, `work_mem=32MB`, `maintenance_work_mem` 512MB from medium on and
+`random_page_cost=1.1` on SSDs. At 13 months of single calls, a migration that builds an index on
+`journal_event` takes ten minutes or more at enterprise size (see "Call log"); plan the upgrade
+window for it.
+
+**Read replica for Superset** at medium and enterprise size, as
+[superset.md](superset.md#5-in-production) describes: the dashboard reads only `usage_monthly`,
+but its queries on the primary halved the journal's write throughput in the measurement above. A
+streaming replica holds the same data, so give it the same PVC as the primary; 1 CPU and 2 GiB
+(medium) or 2 CPUs and 4 GiB (enterprise) are enough for the shipped charts, which read the
+monthly sums (extrapolated). At small size Superset may read the primary.
+
+## Backup
+
+Back up:
+
+- the Postgres database `portal`: the journal (single calls, daily sums), the sessions and the
+  schema's migration state;
+- the key Secrets `vk-<name>-<generation>` and the revision ConfigMaps `vk-<name>.v<N>` of the keys
+  namespace of every gateway, in remote clusters too. They are the keys and the audit log; the
+  Secrets hold hashes of the keys, not the key values, which the portal shows once and never stores.
+
+Derived, no backup of their own:
+
+- the counters of the rate limit store: they hold the spend of the current month and the
+  per-minute windows. Nothing rebuilds them from the journal; after their loss every budget counts
+  from zero for the rest of the month, while the journal keeps the true spend.
+- the FOCUS views `focus_v1_5` and `focus_v1_4`, computed from `journal_daily` on every read;
+- the monthly sums `journal_monthly` and `usage_monthly`, kept from `journal_daily` by triggers.
+  They are in the database `portal` and come back with it.
+
+Backing up Postgres is the operator's job; the chart runs no database and takes no backups. With
+CloudNativePG, for example, archive the WAL and take base backups to object storage
+(`spec.backup.barmanObjectStore` or the Barman Cloud plugin), which allows a restore to a point in
+time. The key Secrets and ConfigMaps go with the cluster's backup of Kubernetes objects (etcd or a
+tool such as Velero); in the keys namespaces, the Secrets carry the label
+`app.kubernetes.io/managed-by: agentgateway-portal` and the ConfigMaps
+`agentgateway-portal.dev/revision: "true"`.
+
 ## Not done here
 
 - The cost page computes the FOCUS view for the whole month twice, for the row count and for the
