@@ -11,6 +11,17 @@ without it.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-14
+
+Several gateways in one portal, a call log, soft and throttled budgets, revoking the previous key
+of a rotation, warnings for lost prices, monthly sums and a Superset dashboard for large
+installations. Read the entries marked **Breaking** before upgrading from 0.1.0: the default
+retention of single calls drops to one month, calls to models without a price are no longer
+refused, a metric reason and the meaning of a cost summary field change, and the new migrations
+rule out a downgrade without a database backup. The image is
+`ghcr.io/mahauber/agentgateway-portal:0.2.0`, the chart
+`oci://ghcr.io/mahauber/charts/agentgateway-portal` version 0.2.0.
+
 ### Added
 
 - One portal manages the keys and records the costs of several gateways, in its own cluster or in
@@ -68,7 +79,6 @@ without it.
   `budget_modes`, `default_throttle_requests_per_minute` and `budget_warnings` in `limits`;
   `POST /api/v1/keys` and `PATCH /api/v1/keys/{name}` take `budget_mode` and
   `throttle_requests_per_minute`.
-
 - The cost data page and the key page warn when a model lost its price: it had a price within the
   last 7 days, and calls without one followed its last priced call, as when agentgateway falls
   back to its built-in price catalog because it cannot parse the configured one. The warning names
@@ -79,7 +89,6 @@ without it.
   `AgentgatewayPortalUnpricedCalls` on `journal_records_unpriced_total`, for the series of its
   ServiceMonitor. [docs/gateway.md](docs/gateway.md#a-price-catalog-that-fails-to-parse) describes
   the failure mode and how to check the catalog after a change.
-
 - The chart's `values.yaml` describes every key; its README lists them in a table from helm-docs.
 - `mise run demo` brings up a demo with seeded keys and model calls on the kind cluster
   `agp-demo`, from the working tree or with `--release <version>` from a published release;
@@ -136,7 +145,7 @@ without it.
 
 ### Changed
 
-- Breaking: `journal.eventRetentionMonths` (`JOURNAL_EVENT_RETENTION_MONTHS`) defaults to 1
+- **Breaking**: `journal.eventRetentionMonths` (`JOURNAL_EVENT_RETENTION_MONTHS`) defaults to 1
   instead of 13. The journal keeps the single calls of the current and of the whole previous
   calendar month in UTC, the months it still accepts records for
   ([docs/design.md](docs/design.md#journal-and-focus)). **Warning**: an installation that did not
@@ -146,44 +155,43 @@ without it.
   (`journal.dailyRetentionMonths`, still 13), the cost data page, the key pages, the FOCUS export
   and the Superset dashboards are unaffected. The call log reaches back to the start of the
   previous month; `GET /api/v1/calls` names that time as `kept_from`, and the Calls page says so
-  when the chosen range starts earlier.
-- Migration 012 adds `gateway` to the primary keys of `journal_daily` and `journal_monthly` and
-  rebuilds both, while the journal's writes wait; at the size of `mise run test:scale -- --ci`
-  (about 2.4 million daily sums) migrations 010 to 012 of this change, now numbered 010, 012 and 013, took 14 s together, the full size was not
-  measured. The previous release cannot write the journal after it: during
-  the rolling upgrade its pods answer the OTLP intake with 503, which the gateway retries, until
-  they are replaced. A downgrade needs the database from before the upgrade.
+  when the chosen range starts earlier. [docs/scale.md](docs/scale.md#sizing) sizes Postgres for
+  both settings.
+- **Breaking**: a call to a model without a price in agentgateway's model catalog is no longer
+  refused: it passes, costs nothing, does not count on any budget and is journalled at 0 marked
+  unpriced. Set a price in the model catalog (`AgentgatewayParameters.spec.modelCatalog`) for
+  every model that should cost something, and an explicit price of 0 for a deliberately free one;
+  which models a key calls is decided by its model list. See also "Removed".
+- **Breaking**: the reason `unpriced` of `journal_records_ignored_total` is renamed `no_cost` and
+  counts only records without a model and failed calls without a cost. Alerts and dashboards on
+  `journal_records_ignored_total{reason="unpriced"}` must move to `reason="no_cost"`, or to
+  `journal_records_unpriced_total` for the calls without a price.
+- **Breaking**: `unpriced` in `GET /api/v1/costs/summary` counts the calls without a price this
+  process received and recorded at 0, no longer the records it ignored.
+- **Breaking**: the database migrations 008 to 013 are new (journal: 008, 010, 011, 012; FOCUS
+  views: 009, 013). A downgrade to 0.1.0 needs the database restored from a backup taken before
+  the upgrade ([docs/scale.md](docs/scale.md#backup)); 0.1.0 also drops a key's `budget_mode` and
+  `throttle_requests_per_minute` when it edits or rotates that key.
+- **Breaking**: during the rolling upgrade, pods of 0.1.0 cannot write the journal once migration
+  012 has run: they answer the OTLP intake with 503, which the gateway retries, until they are
+  replaced. The journal's writes also wait while these migrations run:
+  - 010 sums `journal_daily` once into `journal_monthly`: about 144 s at 25 million daily sums
+    ([docs/scale.md](docs/scale.md)).
+  - 011 adds `journal_event.duration_ms` and builds four indexes on `journal_event` for the call
+    log: up to about 90 s at two weeks of 500,000 calls a day, ten minutes or more at 13 months of
+    such calls. The indexes take about 1.6 GiB per 6.8 million calls and slow the journal's writes
+    ([docs/scale.md](docs/scale.md#call-log-issue-90)).
+  - 012 adds `gateway` to the primary keys of `journal_daily` and `journal_monthly` and rebuilds
+    both. At the size of `mise run test:scale -- --ci` (about 2.4 million daily sums) migrations
+    010, 012 and 013 took 14 s together; the full size was not measured.
 - The chart's key policy gives the budget descriptor's `limitOverride` a condition on
   `apiKey.budget_mode`; a key without it is counted and refused as before. A policy of your own
   honours the new modes only with the same change (docs/gateway.md, "Budget modes"); until then a
-  soft or throttled key is refused like a hard one. A release before budget modes drops a key's
-  `budget_mode` and `throttle_requests_per_minute` when it edits or rotates that key after a
-  downgrade.
-
+  soft or throttled key is refused like a hard one.
 - The released chart runs the image of its own release by digest: the release workflow sets
   `image.digest` to the digest of the image it built and signed in the same run (the release
   asset `image-digest.txt`) and names `<image>:<version>@<digest>` in `artifacthub.io/images`. To
   run another tag, set `image.digest` to that image's digest or to `""`.
-- A call to a model without a price in agentgateway's model catalog is no longer refused: it
-  passes, costs nothing, does not count on any budget and is journalled at 0 marked unpriced. Set
-  a price in the model catalog (`AgentgatewayParameters.spec.modelCatalog`) for every model that
-  should cost something, and an explicit price of 0 for a deliberately free one; which models a
-  key calls is decided by its model list.
-- Breaking: the reason `unpriced` of `journal_records_ignored_total` is renamed `no_cost` and
-  counts only records without a model and failed calls without a cost. Alerts and dashboards on
-  `journal_records_ignored_total{reason="unpriced"}` must move to `reason="no_cost"`, or to
-  `journal_records_unpriced_total` for the calls without a price.
-- Breaking: `unpriced` in `GET /api/v1/costs/summary` counts the calls without a price this
-  process received and recorded at 0, no longer the records it ignored.
-- Migration 011 is new: it adds `journal_event.duration_ms` and builds four indexes on
-  `journal_event` for the call log, and the journal's writes wait until it is done: up to about
-  90 s at two weeks of 500,000 calls a day, ten minutes or more at 13 months of such calls
-  ([docs/scale.md](docs/scale.md#call-log-issue-90)). The indexes take about 1.6 GiB per 6.8 million
-  calls and slow the journal's writes ([docs/scale.md](docs/scale.md#call-log-issue-90)).
-- Migrations 008, 009 and 010 are new; a downgrade to 0.1.0 needs the database restored from
-  before the upgrade. Migration 010 sums `journal_daily` once and blocks the journal's writes while
-  it does: about 144 s at 25 million daily sums ([docs/scale.md](docs/scale.md)); writes wait
-  until it is done.
 - The Superset charts read `usage_monthly` through a second dataset instead of `focus_v1_5`, whose
   dataset stays for charts of your own; the dashboard filters by month, and its cost centre filter
   searches all values. `superset/focus-reader.sql` also grants `usage_monthly` and sets a connection
@@ -205,10 +213,12 @@ without it.
   bold table headers that sort the key list, the audit log and the
   spend by model (the order stays in the address as `sort` and `dir`), and the new key and edit
   forms in a side drawer instead of a centred dialog.
+- The image is built with `github.com/go-logr/logr` 1.4.4 and `github.com/prometheus/common`
+  0.74.0.
 
 ### Removed
 
-- The chart's gateway policy no longer sets `traffic.transformation`: the 403 with the error
+- **Breaking**: the chart's gateway policy no longer sets `traffic.transformation`: the 403 with the error
   `model_not_priced` for a virtual-key call to a model without a price is gone, and the policy no
   longer owns `traffic.transformation` of its listener.
 
@@ -217,6 +227,9 @@ without it.
 - The key page's card `Tokens in <month>` counted the cache tokens twice, once inside the input
   tokens and once on their own; it now equals the sum of the spend-by-model rows, and its
   breakdown names the input without the cache as uncached input.
+- The OpenID provider of the demo and the kind test (`internal/oidctest`, not part of the image)
+  redirected the browser to any `redirect_uri` and `post_logout_redirect_uri` on `localhost` or
+  `127.0.0.1`; it now redirects only to the URIs registered at its start.
 
 ## [0.1.0] - 2026-12-11
 

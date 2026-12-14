@@ -2,8 +2,8 @@ apiVersion: v2
 name: agentgateway-portal
 description: Virtual keys and cost data for agentgateway in Kubernetes mode
 type: application
-version: 0.1.0
-appVersion: 0.1.0
+version: 0.2.0
+appVersion: 0.2.0
 home: https://github.com/mahauber/agentgateway-portal
 sources:
   - https://github.com/mahauber/agentgateway-portal
@@ -29,22 +29,36 @@ annotations:
         - linux/arm64
   artifacthub.io/changes: |
     - kind: added
-      description: Virtual keys as labelled Secrets that admins issue, edit, rotate, revoke and expire, with an audit log of every write
+      description: One portal manages the keys and records the costs of several gateways, in its own cluster or in others
     - kind: added
-      description: A monthly budget in euro and optional requests and tokens per minute per key, counted by the gateway's rate limit service
+      description: A call log of every model call with filters and trace links, without prompts or answers
     - kind: added
-      description: The journal, which records every priced model call from agentgateway's OTLP access log with its cost per token direction
+      description: Budget modes per key (hard, soft and throttle) and budget warnings at configurable thresholds
     - kind: added
-      description: FOCUS 1.5 and 1.4 export as CSV or Parquet, with a preview of its first rows
+      description: Revoke the previous key of a rotation before its overlap ends
     - kind: added
-      description: OpenID Connect sign-in for admins that returns to the page it started from, and bearer tokens for tools
+      description: Revoked keys in the key list with their spend of the month, and the month's total of all keys
     - kind: added
-      description: Optional AgentgatewayPolicies for one Gateway listener with key authentication, budgets and the access log to the portal
+      description: A warning when a model loses its price, and an optional PrometheusRule for calls without a price
     - kind: added
-      description: Example values for the chart's policies on a dedicated listener and for the portal alone
-    - kind: security
-      description: RBAC limited to the keys namespace and a ValidatingAdmissionPolicy that lets the portal write only its own key Secrets and revisions
-    - kind: security
-      description: The chart's key policy refuses calls to models without a price and cannot be widened by policies on the listener's HTTPRoutes
-    - kind: security
-      description: Limits on the size and concurrency of the OTLP intake and on concurrent FOCUS exports
+      description: Monthly sums in the view usage_monthly and a FOCUS cost dashboard for Apache Superset as code
+    - kind: added
+      description: PostgreSQL 18 is supported besides 19
+    - kind: changed
+      description: journal.eventRetentionMonths defaults to 1, so single calls of the current and the previous month are kept; set 13 to keep more
+    - kind: changed
+      description: Calls to models without a price pass at no cost and are journalled as unpriced instead of being refused
+    - kind: changed
+      description: The reason unpriced of journal_records_ignored_total is renamed no_cost
+    - kind: changed
+      description: Migrations 008 to 013 are new; a downgrade to 0.1.0 needs a database backup from before the upgrade
+    - kind: changed
+      description: The key list and key page read the monthly sums and stay fast at thousands of keys
+    - kind: changed
+      description: The UI is named Portal for agentgateway and follows the look and layout of the kagent UI
+    - kind: changed
+      description: The released chart runs the image of its own release by digest
+    - kind: removed
+      description: The key policy's 403 model_not_priced for calls to models without a price
+    - kind: fixed
+      description: The key page counted the cache tokens twice in its token total
