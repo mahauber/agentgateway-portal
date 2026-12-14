@@ -1,4 +1,4 @@
-# agentgateway-portal v1: design
+# Portal for agentgateway v1: design
 
 Approved by the owner on 2026-12-11 and brought in line with the decisions the owner made during
 the build and with the code on `main`. A change to this design needs the owner's word; the reasons
@@ -302,13 +302,26 @@ and none over http; `hstsMaxAge: 0s` turns it off.
 ## UI
 
 Screens, from the approved HTML mock: key list (attention box, filters, table with budget bars,
-gateway status line), empty state with gateway check, new key dialog (budget prefilled with the
+gateway status line), empty state with gateway check, new key form (budget prefilled with the
 configured default, with optional requests per minute and tokens per minute fields), one-time key
-display, key detail (spend, calls, tokens, details, spend by model, revisions), rotate dialog,
-revoke dialog (type the name to confirm), audit log, cost data (FOCUS export, summary, preview,
-curl example), phone list, and a page for signed-in people who are not admins. Look and tokens
-from the platform's portal (its `app.css`): Inter and Space Grotesk, blue, plus a dark mode. The
-UI works under `default-src 'self'` without `'unsafe-inline'`.
+display, key detail (spend, calls, tokens, details, spend by model, revisions), edit form, rotate
+dialog, revoke dialog (type the name to confirm), audit log, cost data (FOCUS export, summary,
+preview, curl example), phone list, and a page for signed-in people who are not admins.
+
+The UI carries the display name "Portal for agentgateway" and its own logo, and a footer line that
+it is not affiliated with or endorsed by the agentgateway or kagent projects. Look and layout follow
+the kagent UI at v1.0.2 (`ui/src/theme/theme.ts`, `ui/src/components/Structure/`): its purple
+primary and its light and dark colour tokens as CSS variables in `app.css`, a dark mode that follows
+the system, corner radii of 8, 10 and 12 px, the system font stack, lucide icons
+(`@lucide/svelte`), a sticky full-width header with the logo, the name and the navigation, and the
+page title with its description and actions on the right. Tables have bold headers; the key list,
+the audit log and the spend by model sort by a column (a button in the header, `aria-sort` on it,
+ascending, descending, then the original order, kept in the address as `sort` and `dir`). The new
+key and edit forms open in a drawer on the right, rotate and revoke in a centred dialog; both are
+modal `<dialog>` elements that keep the focus inside, close with Escape and the close button
+unless a key is shown that is not yet marked as stored, and return the focus to the button that
+opened them. No kagent or agentgateway logo, image or code is used. The UI works under
+`default-src 'self'` without `'unsafe-inline'`.
 
 ## Quality bar
 
