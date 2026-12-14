@@ -128,9 +128,14 @@ keys:
   # budgets of existing keys.
   unitsPerEuro: 100000
 
-# -- The Gateway, listener and AgentgatewayPolicy whose keys the portal manages.
+# -- The Gateway, listener and AgentgatewayPolicy whose keys the portal manages: the default
+# gateway, named `default` in the API, the journal and FOCUS, in the portal's own cluster.
 # @default -- see below
 gateway:
+  # -- Name of the default gateway in the UI's gateway switch, which shows with more than one
+  # gateway (`GATEWAY_DISPLAY_NAME`); empty shows `default`.
+  displayName: ""
+  # displayName: Production
   # -- Name of the AgentgatewayPolicy with `apiKeyAuthentication` in the keys namespace
   # (`GATEWAY_POLICY_NAME`); with `gatewayPolicy.enabled`, the chart renders it under this name.
   policyName: agentgateway-portal-keys
@@ -152,6 +157,27 @@ gateway:
   # (`GATEWAY_BASE_URL`).
   baseURL: ""
   # baseURL: https://ai.example.org/v1
+
+# -- Further gateways beside `gateway`, in this cluster or in another one (docs/remote-gateways.md).
+# Each has a `name` (1 to 32 characters of a-z, 0-9 and `-`, not `default`; it names the gateway in
+# the API, in the journal and in the FOCUS tag `agentgateway/gateway`, so keep it), a `displayName`,
+# `keysNamespace`, `gatewayNamespace`, `gatewayName`, and optionally `listener`, `modelNamespace`,
+# `baseURL`, `policyName` (default `gateway.policyName`) and `kubeconfigSecret` (`name` and `key`,
+# default `kubeconfig`), a Secret in the release namespace with the kubeconfig of another cluster;
+# without it the gateway is in this cluster and the chart grants the portal its keys namespace. Its
+# access log policy adds the attribute `portal.gateway` with the gateway's name. Key settings,
+# the selector and the limits are those of `keys`.
+gateways: []
+# gateways:
+#   - name: staging
+#     displayName: Staging
+#     kubeconfigSecret:
+#       name: agentgateway-portal-staging
+#     keysNamespace: ai-gateway
+#     gatewayNamespace: ai-gateway
+#     gatewayName: agentgateway
+#     listener: virtual-keys
+#     baseURL: https://ai.staging.example.org/v1
 
 # -- Retention of the journal and limits of its OTLP intake.
 # @default -- see below

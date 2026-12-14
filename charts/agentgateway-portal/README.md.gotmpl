@@ -89,6 +89,7 @@ plugin. Cilium, for one, matches neither pods nor nodes by CIDR unless its
 | Role in the keys namespace | `secrets`, `configmaps` | list, create, update, delete | key Secrets and revision ConfigMaps, read through the API server, not a cache |
 | | `leases` | get, create, update | leader election |
 | | `events` (core and `events.k8s.io`) | create, patch | leader election events |
+| Role in the keys namespace of each further gateway of this cluster (`gateways` without `kubeconfigSecret`) | `secrets`, `configmaps` | list, create, update, delete | its key Secrets and revision ConfigMaps |
 | ClusterRole | `agentgatewaymodels` | list | the models of the listener |
 | | `agentgatewaypolicies` | get, list | the status of the key policy; the policies on the listener's routes |
 | | `httproutes` (`gateway.networking.k8s.io`) | list | the routes of the listener |
@@ -97,6 +98,11 @@ There is no `get`, `watch` or `patch` on Secrets: the portal lists them by label
 one by name. `list` still returns every Secret of the namespace with its data, so the portal's
 service account can read whatever else lives there. Anyone who can write Secrets in the keys
 namespace can create keys the gateway accepts; keep that right to the portal and cluster admins.
+
+A gateway in another cluster (`gateways` with `kubeconfigSecret`) gets its rights there from a
+ServiceAccount of that cluster, not from this chart; see
+[docs/remote-gateways.md](https://github.com/mahauber/agentgateway-portal/blob/main/docs/remote-gateways.md)
+and `hack/remote-gateway.sh`.
 
 ### Admission policy (`admissionPolicy.enabled`)
 
@@ -147,6 +153,18 @@ gateway-certificates}]`. agentgateway 1.8.0 resolves such a reference only when 
 allows it (`buildTLS` in `controller/pkg/agentgateway/translator/conversion.go` at tag
 v1.8.0, read, not tried). cert-manager then writes the certificate into that namespace, not the
 keys namespace.
+
+## Several gateways (`gateways`)
+
+`gateway` and `keys.namespace` describe the gateway `default` in the portal's own cluster. Each
+entry of `gateways` adds one more, in this cluster or, with a `kubeconfigSecret`, in another one;
+the UI then shows a gateway switch. The chart writes the list into the ConfigMap
+`<fullname>-gateways` and mounts each kubeconfig Secret whole, so the files it names beside it,
+such as the token, are read from there.
+[docs/remote-gateways.md](https://github.com/mahauber/agentgateway-portal/blob/main/docs/remote-gateways.md)
+shows the values, the objects of a remote cluster and its policies. The chart renders the
+AgentgatewayPolicies of `gatewayPolicy` for the default gateway only; its access log policy sets
+the attribute `portal.gateway` to `"default"`.
 
 ## Gateway policies (`gatewayPolicy.enabled`)
 

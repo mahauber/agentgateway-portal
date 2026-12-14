@@ -89,6 +89,7 @@ plugin. Cilium, for one, matches neither pods nor nodes by CIDR unless its
 | Role in the keys namespace | `secrets`, `configmaps` | list, create, update, delete | key Secrets and revision ConfigMaps, read through the API server, not a cache |
 | | `leases` | get, create, update | leader election |
 | | `events` (core and `events.k8s.io`) | create, patch | leader election events |
+| Role in the keys namespace of each further gateway of this cluster (`gateways` without `kubeconfigSecret`) | `secrets`, `configmaps` | list, create, update, delete | its key Secrets and revision ConfigMaps |
 | ClusterRole | `agentgatewaymodels` | list | the models of the listener |
 | | `agentgatewaypolicies` | get, list | the status of the key policy; the policies on the listener's routes |
 | | `httproutes` (`gateway.networking.k8s.io`) | list | the routes of the listener |
@@ -97,6 +98,11 @@ There is no `get`, `watch` or `patch` on Secrets: the portal lists them by label
 one by name. `list` still returns every Secret of the namespace with its data, so the portal's
 service account can read whatever else lives there. Anyone who can write Secrets in the keys
 namespace can create keys the gateway accepts; keep that right to the portal and cluster admins.
+
+A gateway in another cluster (`gateways` with `kubeconfigSecret`) gets its rights there from a
+ServiceAccount of that cluster, not from this chart; see
+[docs/remote-gateways.md](https://github.com/mahauber/agentgateway-portal/blob/main/docs/remote-gateways.md)
+and `hack/remote-gateway.sh`.
 
 ### Admission policy (`admissionPolicy.enabled`)
 
@@ -147,6 +153,18 @@ gateway-certificates}]`. agentgateway 1.8.0 resolves such a reference only when 
 allows it (`buildTLS` in `controller/pkg/agentgateway/translator/conversion.go` at tag
 v1.8.0, read, not tried). cert-manager then writes the certificate into that namespace, not the
 keys namespace.
+
+## Several gateways (`gateways`)
+
+`gateway` and `keys.namespace` describe the gateway `default` in the portal's own cluster. Each
+entry of `gateways` adds one more, in this cluster or, with a `kubeconfigSecret`, in another one;
+the UI then shows a gateway switch. The chart writes the list into the ConfigMap
+`<fullname>-gateways` and mounts each kubeconfig Secret whole, so the files it names beside it,
+such as the token, are read from there.
+[docs/remote-gateways.md](https://github.com/mahauber/agentgateway-portal/blob/main/docs/remote-gateways.md)
+shows the values, the objects of a remote cluster and its policies. The chart renders the
+AgentgatewayPolicies of `gatewayPolicy` for the default gateway only; its access log policy sets
+the attribute `portal.gateway` to `"default"`.
 
 ## Gateway policies (`gatewayPolicy.enabled`)
 
@@ -311,13 +329,15 @@ and runs `promtool test rules` against series that rise, stay flat or belong to 
 | keys.removeAfter | string | `"720h"` | How long after its expiry a key generation is deleted, a duration (`KEYS_REMOVE_AFTER`). |
 | keys.auditRetentionMonths | int | `13` | Months revisions are kept; the newest revision of each key name and its newest successful one stay (`AUDIT_RETENTION_MONTHS`). |
 | keys.unitsPerEuro | int | `100000` | Budget units per euro in the key metadata and the rate limit cost expression (`BUDGET_UNITS_PER_EURO`). A key stores its budget in units, so a change rescales the euro budgets of existing keys. |
-| gateway | object | see below | The Gateway, listener and AgentgatewayPolicy whose keys the portal manages. |
+| gateway | object | see below | The Gateway, listener and AgentgatewayPolicy whose keys the portal manages: the default gateway, named `default` in the API, the journal and FOCUS, in the portal's own cluster. |
+| gateway.displayName | string | `""` | Name of the default gateway in the UI's gateway switch, which shows with more than one gateway (`GATEWAY_DISPLAY_NAME`); empty shows `default`. |
 | gateway.policyName | string | `"agentgateway-portal-keys"` | Name of the AgentgatewayPolicy with `apiKeyAuthentication` in the keys namespace (`GATEWAY_POLICY_NAME`); with `gatewayPolicy.enabled`, the chart renders it under this name. |
 | gateway.namespace | string | `""` | Namespace of the Gateway (`GATEWAY_NAMESPACE`). Required. |
 | gateway.name | string | `""` | Name of the Gateway (`GATEWAY_NAME`). Required. |
 | gateway.listener | string | `""` | Listener (`sectionName`) of the Gateway; empty means the whole Gateway (`GATEWAY_LISTENER`). |
 | gateway.modelNamespace | string | `""` | Namespace of the AgentgatewayModels offered to keys; empty lists every namespace (`GATEWAY_MODEL_NAMESPACE`). |
 | gateway.baseURL | string | `""` | Public OpenAI base URL of the gateway, shown with the keys; empty shows a placeholder (`GATEWAY_BASE_URL`). |
+| gateways | list | `[]` | Further gateways beside `gateway`, in this cluster or in another one (docs/remote-gateways.md). Each has a `name` (1 to 32 characters of a-z, 0-9 and `-`, not `default`; it names the gateway in the API, in the journal and in the FOCUS tag `agentgateway/gateway`, so keep it), a `displayName`, `keysNamespace`, `gatewayNamespace`, `gatewayName`, and optionally `listener`, `modelNamespace`, `baseURL`, `policyName` (default `gateway.policyName`) and `kubeconfigSecret` (`name` and `key`, default `kubeconfig`), a Secret in the release namespace with the kubeconfig of another cluster; without it the gateway is in this cluster and the chart grants the portal its keys namespace. Its access log policy adds the attribute `portal.gateway` with the gateway's name. Key settings, the selector and the limits are those of `keys`. |
 | journal | object | see below | Retention of the journal and limits of its OTLP intake. |
 | journal.eventRetentionMonths | int | `13` | Months the single calls are kept (`JOURNAL_EVENT_RETENTION_MONTHS`). |
 | journal.dailyRetentionMonths | int | `13` | Months the daily sums are kept (`JOURNAL_DAILY_RETENTION_MONTHS`). |
