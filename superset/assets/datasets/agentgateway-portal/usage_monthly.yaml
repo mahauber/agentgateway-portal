@@ -1,0 +1,252 @@
+table_name: usage_monthly
+schema: public
+description: >-
+  Monthly sums of the journal of Portal for agentgateway, one row per month, caller, cost centre, model,
+  upstream model and client, kept exact with every write. Read through the role focus_reader.
+main_dttm_col: month
+default_endpoint: null
+offset: 0
+cache_timeout: null
+sql: null
+params: null
+template_params: null
+filter_select_enabled: true
+fetch_values_predicate: null
+extra: null
+normalize_columns: false
+always_filter_main_dttm: false
+uuid: 2ca1eba8-a557-49bf-ada7-60a58a75d207
+database_uuid: 4a54ec62-9d3b-40cf-83a6-8320e0cfdf45
+version: 1.0.0
+metrics:
+  - metric_name: cost
+    verbose_name: Cost
+    metric_type: sum
+    expression: SUM(cost)
+    description: Sum of the cost in the currency of the gateway's prices
+    d3format: ",.4f"
+    warning_text: null
+    extra: {}
+  - metric_name: tokens
+    verbose_name: Tokens
+    metric_type: sum
+    expression: SUM(input_tokens + output_tokens)
+    description: Sum of input and output tokens; the input tokens include those read from or written to the prompt cache
+    d3format: ",d"
+    warning_text: null
+    extra: {}
+  - metric_name: calls
+    verbose_name: Calls
+    metric_type: sum
+    expression: SUM(calls)
+    description: Number of model calls
+    d3format: ",d"
+    warning_text: null
+    extra: {}
+  - metric_name: unpriced_calls
+    verbose_name: Calls without a price
+    metric_type: sum
+    expression: SUM(unpriced_calls)
+    description: Number of calls to a model without a price, recorded at 0
+    d3format: ",d"
+    warning_text: null
+    extra: {}
+columns:
+  - column_name: month
+    verbose_name: Month
+    type: DATE
+    is_dttm: true
+    is_active: true
+    groupby: true
+    filterable: true
+    expression: null
+    description: First day of the calendar month (UTC) of the calls
+    python_date_format: null
+    extra: {}
+  - column_name: caller_kind
+    verbose_name: Caller kind
+    type: TEXT
+    is_dttm: false
+    is_active: true
+    groupby: true
+    filterable: true
+    expression: null
+    description: virtual_key, person, machine or agent
+    python_date_format: null
+    extra: {}
+  - column_name: caller
+    verbose_name: Caller
+    type: TEXT
+    is_dttm: false
+    is_active: true
+    groupby: true
+    filterable: true
+    expression: null
+    description: The key name, agent namespace or subject of the caller
+    python_date_format: null
+    extra: {}
+  - column_name: cost_center
+    verbose_name: Cost centre
+    type: TEXT
+    is_dttm: false
+    is_active: true
+    groupby: true
+    filterable: true
+    expression: null
+    description: The cost centre of the calls, empty when they had none
+    python_date_format: null
+    extra: {}
+  - column_name: model
+    verbose_name: Model
+    type: TEXT
+    is_dttm: false
+    is_active: true
+    groupby: true
+    filterable: true
+    expression: null
+    description: The model name the caller asked for
+    python_date_format: null
+    extra: {}
+  - column_name: real_model
+    verbose_name: Upstream model
+    type: TEXT
+    is_dttm: false
+    is_active: true
+    groupby: true
+    filterable: true
+    expression: null
+    description: The model the upstream answered with
+    python_date_format: null
+    extra: {}
+  - column_name: client
+    verbose_name: Client
+    type: TEXT
+    is_dttm: false
+    is_active: true
+    groupby: true
+    filterable: true
+    expression: null
+    description: The client of the calls, from their User-Agent
+    python_date_format: null
+    extra: {}
+  - column_name: calls
+    verbose_name: Calls
+    type: BIGINT
+    is_dttm: false
+    is_active: true
+    groupby: false
+    filterable: true
+    expression: null
+    description: Number of calls
+    python_date_format: null
+    extra: {}
+  - column_name: unpriced_calls
+    verbose_name: Calls without a price
+    type: BIGINT
+    is_dttm: false
+    is_active: true
+    groupby: false
+    filterable: true
+    expression: null
+    description: Calls to a model without a price, recorded at 0
+    python_date_format: null
+    extra: {}
+  - column_name: input_tokens
+    verbose_name: Input tokens
+    type: BIGINT
+    is_dttm: false
+    is_active: true
+    groupby: false
+    filterable: true
+    expression: null
+    description: Input tokens, those read from or written to the prompt cache included
+    python_date_format: null
+    extra: {}
+  - column_name: output_tokens
+    verbose_name: Output tokens
+    type: BIGINT
+    is_dttm: false
+    is_active: true
+    groupby: false
+    filterable: true
+    expression: null
+    description: Output tokens
+    python_date_format: null
+    extra: {}
+  - column_name: cache_read_tokens
+    verbose_name: Cache read tokens
+    type: BIGINT
+    is_dttm: false
+    is_active: true
+    groupby: false
+    filterable: true
+    expression: null
+    description: Input tokens read from the prompt cache
+    python_date_format: null
+    extra: {}
+  - column_name: cache_write_tokens
+    verbose_name: Cache write tokens
+    type: BIGINT
+    is_dttm: false
+    is_active: true
+    groupby: false
+    filterable: true
+    expression: null
+    description: Input tokens written to the prompt cache
+    python_date_format: null
+    extra: {}
+  - column_name: cost
+    verbose_name: Cost
+    type: NUMERIC
+    is_dttm: false
+    is_active: true
+    groupby: false
+    filterable: true
+    expression: null
+    description: Cost of the calls
+    python_date_format: null
+    extra: {}
+  - column_name: cost_input
+    verbose_name: Input cost
+    type: NUMERIC
+    is_dttm: false
+    is_active: true
+    groupby: false
+    filterable: true
+    expression: null
+    description: Cost of the uncached input tokens; 0 for calls without a cost per direction, whose cost is in cost alone
+    python_date_format: null
+    extra: {}
+  - column_name: cost_output
+    verbose_name: Output cost
+    type: NUMERIC
+    is_dttm: false
+    is_active: true
+    groupby: false
+    filterable: true
+    expression: null
+    description: Cost of the output tokens
+    python_date_format: null
+    extra: {}
+  - column_name: cost_cache_read
+    verbose_name: Cache read cost
+    type: NUMERIC
+    is_dttm: false
+    is_active: true
+    groupby: false
+    filterable: true
+    expression: null
+    description: Cost of the input tokens read from the prompt cache
+    python_date_format: null
+    extra: {}
+  - column_name: cost_cache_write
+    verbose_name: Cache write cost
+    type: NUMERIC
+    is_dttm: false
+    is_active: true
+    groupby: false
+    filterable: true
+    expression: null
+    description: Cost of the input tokens written to the prompt cache
+    python_date_format: null
+    extra: {}

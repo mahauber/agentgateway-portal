@@ -383,14 +383,17 @@ function rows(output: string): string[][] {
 }
 
 export async function supersetChecks(kind: Kind, check: Check, superset: () => Superset, prefix: string) {
-  await check("focus_reader reads the FOCUS views and not the journal", async () => {
-    const counts = await asReader(kind, "SELECT (SELECT count(*) FROM focus_v1_5), (SELECT count(*) FROM focus_v1_4)");
+  await check("focus_reader reads the FOCUS views and usage_monthly and not the journal", async () => {
+    const counts = await asReader(
+      kind,
+      "SELECT (SELECT count(*) FROM focus_v1_5), (SELECT count(*) FROM focus_v1_4), (SELECT count(*) FROM usage_monthly)",
+    );
     const views = rows(counts.output);
     const journal = await asReader(kind, "SELECT count(*) FROM journal_event");
     const refused = journal.code !== 0 && journal.output.includes("permission denied");
     return [
-      counts.code === 0 && Number(views[0]?.[0]) > 0 && refused,
-      `focus_v1_5 ${views[0]?.[0]} rows, focus_v1_4 ${views[0]?.[1]} rows; journal_event: ${journal.output.trim().split("\n")[0]}`,
+      counts.code === 0 && Number(views[0]?.[0]) > 0 && Number(views[0]?.[2]) > 0 && refused,
+      `focus_v1_5 ${views[0]?.[0]} rows, focus_v1_4 ${views[0]?.[1]} rows, usage_monthly ${views[0]?.[2]} rows; journal_event: ${journal.output.trim().split("\n")[0]}`,
     ];
   });
 
@@ -418,7 +421,7 @@ export async function supersetChecks(kind: Kind, check: Check, superset: () => S
     return [charts.length === 5 && answers.every((a) => a.includes("HTTP 200")), answers.join("; ")];
   });
 
-  await check("chart Cost per key returns the FOCUS rows of the test data", async () => {
+  await check("chart Cost per key on usage_monthly equals the FOCUS rows of the test data", async () => {
     const chart = charts.find((c) => c.slice_name === "Cost per key");
     if (!chart) return [false, "no chart Cost per key on the dashboard"];
     const data = await admin.chartData(chart.id);
@@ -449,7 +452,7 @@ export async function supersetChecks(kind: Kind, check: Check, superset: () => S
     ];
   });
 
-  await check("chart Calls without a price returns the unpriced FOCUS rows of the test data", async () => {
+  await check("chart Calls without a price on usage_monthly equals the unpriced FOCUS rows of the test data", async () => {
     const chart = charts.find((c) => c.slice_name === "Calls without a price");
     if (!chart) return [false, "no chart Calls without a price on the dashboard"];
     const data = await admin.chartData(chart.id);
@@ -466,7 +469,7 @@ export async function supersetChecks(kind: Kind, check: Check, superset: () => S
       ]),
     );
     const got = new Map(
-      data.rows.map((r) => [`${r.caller} ${r.ResourceName}`, `${Number(r.tokens)}/${Number(r.cost)}`]),
+      data.rows.map((r) => [`${r.caller} ${r.model}`, `${Number(r.tokens)}/${Number(r.cost)}`]),
     );
     const problems = [...new Set([...want.keys(), ...got.keys()])]
       .filter((k) => want.get(k) !== got.get(k))

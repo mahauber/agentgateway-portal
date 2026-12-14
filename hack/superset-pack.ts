@@ -10,9 +10,9 @@ const PASSWORD_MASK = "XXXXXXXXXX";
 const HELP = `Usage: bun run hack/superset-pack.ts [--database-uri <uri>] [--output <file>]
 
 Packs the Superset assets of superset/assets into a ZIP for Superset's asset import
-(POST /api/v1/assets/import/): the database connection, the dataset on focus_v1_5, the charts and the
-dashboard. Parses every YAML file and checks that each reference (dataset to database, chart to dataset,
-dashboard to chart and dataset) names an asset of the bundle.
+(POST /api/v1/assets/import/): the database connection, the datasets on focus_v1_5 and
+usage_monthly, the charts and the dashboard. Parses every YAML file and checks that each reference
+(dataset to database, chart to dataset, dashboard to chart and dataset) names an asset of the bundle.
 
 --database-uri  SQLAlchemy URI of the portal's database for the role focus_reader, without a password,
                 such as postgresql+psycopg2://focus_reader@postgres.example.org:5432/portal; the

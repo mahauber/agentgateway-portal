@@ -123,6 +123,29 @@ version is a patch and is named in `CHANGELOG.md`. Support for a newer FOCUS ver
 new view in a minor release, offered by the export beside the older ones; an older view stays
 until the next major release.
 
+### Monthly sums
+
+The view `usage_monthly` (migration 010) is the journal summed per calendar month in UTC, caller
+kind, caller, cost centre, model, upstream model and client, for dashboards and reports that do not
+need the FOCUS columns; the Superset dashboard reads it ([superset.md](superset.md)). Stable within a
+major version:
+
+- the columns `month` (`date`, the first day of the month), `caller_kind`, `caller`, `cost_center`
+  (empty when the calls had none), `model`, `real_model`, `client` (`text`), `calls`,
+  `unpriced_calls`, `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`
+  (`bigint`) and `cost`, `cost_input`, `cost_output`, `cost_cache_read`, `cost_cache_write`
+  (`numeric`, in the currency of the gateway's prices), one row per distinct combination of the
+  first seven;
+- the meaning of each: the exact sums of the journal's daily sums of that month, so `cost` per
+  month, caller and model equals the sum of `BilledCost` of the FOCUS views over the same rows,
+  and `input_tokens + output_tokens` the sum of `ConsumedQuantity` wherever the input tokens include
+  the cache tokens, as agentgateway logs them; `cost_input` and the other parts are 0 for calls
+  without a cost per direction, whose cost is in `cost` alone. A row reflects every call once the
+  journal's write of it has committed.
+
+New columns come at the end, in a minor release. Renaming or removing a column or changing its type
+or meaning is a major change.
+
 ### Journal schema and migrations
 
 - Migrations only go forward. A released migration is never edited: a fix is a new migration.
@@ -132,7 +155,8 @@ until the next major release.
   views included: 004 creates `focus_v1_4`, 006 the shared view `focus_token_charge` and
   `focus_v1_4` again on top of it, 007 `focus_v1_5`, 008 the columns `journal_event.unpriced`
   and `journal_daily.unpriced_requests`, 009 `focus_token_charge` again with the tag
-  `agentgateway/unpriced`.
+  `agentgateway/unpriced`, 010 the table `journal_monthly`, kept equal to the daily sums summed per
+  month by triggers on `journal_daily`, and the view `usage_monthly` on it.
 - A binary refuses to start on a database whose schema is newer than its own migrations
   ("schema is at version N, newer than the M migrations of this binary"). A downgrade across a
   release that added a migration therefore needs the database restored from before the upgrade.

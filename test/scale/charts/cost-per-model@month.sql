@@ -1,4 +1,4 @@
-SELECT "ResourceName" AS "ResourceName", SUM("BilledCost") AS cost, SUM("ConsumedQuantity") AS tokens 
-FROM public.focus_v1_5 
-WHERE "ChargePeriodStart" >= TO_TIMESTAMP('{{month}} 00:00:00.000000', 'YYYY-MM-DD HH24:MI:SS.US') AND "ChargePeriodStart" < TO_TIMESTAMP('{{next_month}} 00:00:00.000000', 'YYYY-MM-DD HH24:MI:SS.US') GROUP BY "ResourceName" ORDER BY cost DESC 
+SELECT model AS model, SUM(cost) AS cost, SUM(input_tokens + output_tokens) AS tokens 
+FROM public.usage_monthly 
+WHERE month >= TO_DATE('{{month}}', 'YYYY-MM-DD') AND month < TO_DATE('{{next_month}}', 'YYYY-MM-DD') GROUP BY model ORDER BY cost DESC 
  LIMIT 1000;

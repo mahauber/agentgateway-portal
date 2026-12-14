@@ -1,10 +1,11 @@
 # FOCUS dashboards in Apache Superset
 
 The FOCUS rows of Portal for agentgateway can be read by any SQL tool through the views
-`focus_v1_5` and `focus_v1_4`. For Apache Superset this repository carries a dashboard as code: the
-database connection, a dataset on `focus_v1_5`, five charts and the dashboard `FOCUS costs`, in the
-format of Superset's asset import. The decision and its alternatives are in
-[ADR-002](decisions/ADR-002-focus-dashboards-for-superset-as-code.md).
+`focus_v1_5` and `focus_v1_4`, and the journal's monthly sums through the view `usage_monthly`. For
+Apache Superset this repository carries a dashboard as code: the database connection, a dataset on
+`usage_monthly` that the five charts read, a dataset on `focus_v1_5` for charts of your own, and the
+dashboard `FOCUS costs`, in the format of Superset's asset import. The decision and its
+alternatives are in [ADR-002](decisions/ADR-002-focus-dashboards-for-superset-as-code.md).
 
 What the repository ships is the assets under `superset/assets`, the role's SQL
 `superset/focus-reader.sql` and this page. Superset itself, the Superset Kubernetes Operator and
@@ -17,27 +18,42 @@ and PostgreSQL 19 ([supported-versions.md](supported-versions.md)).
 
 ## What the dashboard shows
 
-| Chart | Type | Reads |
+| Chart | Type | Reads from `usage_monthly` |
 |---|---|---|
-| Cost per month | bar chart | `SUM("BilledCost")` per calendar month of `ChargePeriodStart` (UTC) |
-| Cost per cost centre | donut | the same per tag `agentgateway/cost_center`; calls without one form an empty slice |
-| Cost per model | table | cost and tokens per `ResourceName`, the model name the caller asked for |
-| Cost per key | table | cost and tokens per virtual key: tag `agentgateway/caller` of the rows whose `agentgateway/caller_kind` is `virtual_key` |
-| Calls without a price | table | tokens and cost per caller and model of the rows tagged `agentgateway/unpriced`: daily sums with at least one call to a model without a price, which the journal records at 0 |
+| Cost per month | bar chart | `SUM(cost)` per calendar month (UTC) |
+| Cost per cost centre | donut | the same per `cost_center`; calls without one form an empty slice |
+| Cost per model | table | cost and tokens per `model`, the model name the caller asked for |
+| Cost per key | table | cost and tokens per `caller` of the rows whose `caller_kind` is `virtual_key` |
+| Calls without a price | table | tokens and cost per caller and model of the monthly sums with at least one call to a model without a price, which the journal records at 0 |
 
-The dashboard filters by charge period and cost centre. The dataset offers the metrics `cost`
+The charts read `usage_monthly`, the journal summed per month, caller, cost centre, model, upstream
+model and client and kept exact with every write
+([compatibility.md](compatibility.md#monthly-sums)), and not the FOCUS view: at 100,000 people a
+chart over 13 months of `focus_v1_5` took 14 s to over a minute, over `usage_monthly` under a second
+([scale.md](scale.md)). Their sums of cost and tokens equal those of `focus_v1_5`. The dashboard
+filters by month and cost centre; a time range counts whole months whose first day lies in it. The
+dataset `usage_monthly` offers the metrics `cost` (`SUM(cost)`), `tokens` (`SUM(input_tokens +
+output_tokens)`), `calls` and `unpriced_calls` and every column of the view. The dataset
+`focus_v1_5` stays for charts of your own on the FOCUS rows: it offers the metrics `cost`
 (`SUM("BilledCost")`) and `tokens` (`SUM("ConsumedQuantity")`), every column of the view, and the
 calculated columns `caller`, `caller_kind`, `cost_center`, `client`, `unpriced`, `model_id` and
-`token_direction` from `Tags` and `SkuPriceDetails`, for charts of your own.
+`token_direction` from `Tags` and `SkuPriceDetails`. Such a chart computes the view for every row it
+reads; give it a time range of a month or two, not "No filter".
 
 ## 1. A role that reads only the views
 
 [`superset/focus-reader.sql`](../superset/focus-reader.sql) creates the login role `focus_reader`,
-or updates it when it exists, and grants it `SELECT` on `focus_v1_5` and `focus_v1_4` and `USAGE` on
-their schema; nothing else. The views run with the rights of their owner, the portal's login, so the
-role reads the FOCUS rows without any right on the journal's tables. Its transactions are read-only
-by default (`default_transaction_read_only`); the grants, not that setting, are what keeps it from
-writing.
+or updates it when it exists, and grants it `SELECT` on `focus_v1_5`, `focus_v1_4` and
+`usage_monthly` and `USAGE` on their schema; nothing else. The views run with the rights of their
+owner, the portal's login, so the role reads them without any right on the journal's tables. Its
+transactions are read-only by default (`default_transaction_read_only`); the grants, not that
+setting, are what keeps it from writing. It may hold at most 10 connections at once (`CONNECTION
+LIMIT`) and Postgres cancels any of its statements after 60 seconds (`statement_timeout`), so that a
+chart or a query in SQL Lab cannot hold the journal's database for long; `--set
+connection_limit=<n>` and `--set statement_timeout=<duration>` choose other values. Superset holds a
+connection for each query it runs at once, in its web workers and, with asynchronous queries, its
+Celery workers; size the limit to that, and keep it plus the portal's pools (`pool_max_conns` per
+replica) below the server's `max_connections`.
 
 Run it in the portal's database as a role that may create roles and owns the views (or grant the
 views as their owner in a second step):
@@ -171,6 +187,45 @@ Authlib validates the ID token against the provider's keys and puts its claims i
 readers of the dashboard who should not administer Superset, create a role with access to the
 dataset and the dashboard and map a group to it.
 
+## 5. In production
+
+What follows was read in the defaults of Superset 6.1.0 (`superset/config.py` of the image) and
+measured with the load test of [scale.md](scale.md); it is advice, the repository configures none of
+it.
+
+**A read replica.** Superset should not read from the database the journal writes to. With
+CloudNativePG, give the cluster a replica (`instances: 2` or more) and point the connection at the
+read-only Service `<cluster>-ro` instead of `<cluster>-rw`; any streaming replica works the same way.
+The role `focus_reader`, its password, its settings and the views reach the replica with the WAL, so
+`superset/focus-reader.sql` runs on the primary only. A replica lags by its replication delay, and a
+long query there is cancelled when replay needs rows it still sees (`canceling statement due to
+conflict with recovery`, after `max_standby_streaming_delay`, 30 seconds by default). Set
+`hot_standby_feedback: "on"` on the replica (CloudNativePG: `spec.postgresql.parameters`), or raise
+`max_standby_streaming_delay` above the role's `statement_timeout`. Pack the assets with the
+replica's host in `--database-uri`.
+
+**Results cache.** Superset 6.1 caches no chart data by default (`DATA_CACHE_CONFIG` is
+`NullCache`): every dashboard view runs every chart query again. Give it a Redis cache, for example
+`DATA_CACHE_CONFIG = {"CACHE_TYPE": "RedisCache", "CACHE_DEFAULT_TIMEOUT": 600, "CACHE_KEY_PREFIX":
+"superset_data_", "CACHE_REDIS_URL": "redis://<host>:6379/1"}`. The monthly sums change with every
+call, so a timeout of minutes shows new calls late by at most that much; `cache_timeout` on the
+dataset or a chart overrides it for them.
+
+**Row limits.** A chart returns at most `ROW_LIMIT` rows (50,000 by default) and SQL Lab at most
+`SQL_MAX_ROW` (100,000); a chart's own `row_limit` is lower (100 to 10,000 in the shipped charts),
+and a native filter loads at most `NATIVE_FILTER_DEFAULT_ROW_LIMIT` values (1,000); with 10,000 cost
+centres the shipped cost centre filter therefore searches all values as you type (`searchAllOptions:
+true`, "Dynamically search all filter values" in the filter's settings). A row limit bounds what
+Superset receives, not what Postgres reads: the role's `statement_timeout` is what stops a query
+that reads too much. SQL Lab's own timeout (`SQLLAB_TIMEOUT`, 30 seconds) and the web server's
+(`SUPERSET_WEBSERVER_TIMEOUT`, 60 seconds) cut the request, not the query; keep `statement_timeout`
+at or below the latter. The connection carries `expose_in_sqllab: true`; turn it off in the asset
+when people with SQL Lab rights should not run their own queries.
+
+**Connections.** Superset 6.1 opens a new connection for every query on an analytics database
+(`NullPool` in `superset/models/core.py`), so the role's connection limit is the cap on queries that
+run at once; a dashboard with five charts runs five.
+
 ## Caveats
 
 - The Superset Kubernetes Operator is at `v1alpha1`; its maintainers say that CRD schemas and
@@ -178,8 +233,8 @@ dataset and the dashboard and map a group to it.
 - The `-dev` image is large: about 1.45 GB compressed for amd64 and arm64 together, 2.6 GB unpacked
   on arm64. It is the official image that carries a Postgres driver and Authlib; for production,
   an image of the lean variant with only those added is smaller.
-- The dashboard reads `focus_v1_5`. A future FOCUS version comes as a new view with a dataset of its
-  own; `focus_v1_5` stays until the next major release of the portal
-  ([compatibility.md](compatibility.md#focus-export)).
+- The dashboard reads `usage_monthly`, the dataset `focus_v1_5` the FOCUS 1.5 view. A future FOCUS
+  version comes as a new view with a dataset of its own; `focus_v1_5` stays until the next major
+  release of the portal ([compatibility.md](compatibility.md#focus-export)).
 - The assets carry no cache settings; Superset caches query results as configured in its
   `DATA_CACHE_CONFIG`, so new calls may show up only after that timeout.

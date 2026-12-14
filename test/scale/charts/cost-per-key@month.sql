@@ -1,4 +1,4 @@
-SELECT "Tags" ->> 'agentgateway/caller' AS caller, SUM("BilledCost") AS cost, SUM("ConsumedQuantity") AS tokens 
-FROM public.focus_v1_5 
-WHERE "ChargePeriodStart" >= TO_TIMESTAMP('{{month}} 00:00:00.000000', 'YYYY-MM-DD HH24:MI:SS.US') AND "ChargePeriodStart" < TO_TIMESTAMP('{{next_month}} 00:00:00.000000', 'YYYY-MM-DD HH24:MI:SS.US') AND "Tags" ->> 'agentgateway/caller_kind' = 'virtual_key' GROUP BY "Tags" ->> 'agentgateway/caller' ORDER BY cost DESC 
+SELECT caller AS caller, SUM(cost) AS cost, SUM(input_tokens + output_tokens) AS tokens 
+FROM public.usage_monthly 
+WHERE month >= TO_DATE('{{month}}', 'YYYY-MM-DD') AND month < TO_DATE('{{next_month}}', 'YYYY-MM-DD') AND caller_kind = 'virtual_key' GROUP BY caller ORDER BY cost DESC 
  LIMIT 1000;

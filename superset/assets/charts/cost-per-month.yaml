@@ -1,16 +1,16 @@
 slice_name: Cost per month
-description: BilledCost per calendar month (UTC) over every model and caller.
+description: Cost per calendar month (UTC) of usage_monthly over every model and caller.
 viz_type: echarts_timeseries_bar
 cache_timeout: null
 certified_by: null
 certification_details: null
 uuid: 15c85297-9a9d-44dc-8780-f646ae00e737
-dataset_uuid: 4e0b3ebb-7114-410f-b592-6c1d4c009d77
+dataset_uuid: 2ca1eba8-a557-49bf-ada7-60a58a75d207
 version: 1.0.0
 params:
   datasource: 1__table
   viz_type: echarts_timeseries_bar
-  x_axis: ChargePeriodStart
+  x_axis: month
   time_grain_sqla: P1M
   metrics:
     - cost
@@ -20,7 +20,7 @@ params:
       comparator: No filter
       expressionType: SIMPLE
       operator: TEMPORAL_RANGE
-      subject: ChargePeriodStart
+      subject: month
   row_limit: 10000
   order_desc: true
   orientation: vertical
@@ -34,12 +34,12 @@ params:
   extra_form_data: {}
 query_context: |-
   {"datasource": {"id": 1, "type": "table"}, "force": false,
-   "queries": [{"filters": [{"col": "ChargePeriodStart", "op": "TEMPORAL_RANGE", "val": "No filter"}],
+   "queries": [{"filters": [{"col": "month", "op": "TEMPORAL_RANGE", "val": "No filter"}],
      "extras": {"having": "", "where": ""}, "applied_time_extras": {},
-     "columns": [{"timeGrain": "P1M", "columnType": "BASE_AXIS", "sqlExpression": "ChargePeriodStart", "label": "ChargePeriodStart", "expressionType": "SQL"}],
+     "columns": [{"timeGrain": "P1M", "columnType": "BASE_AXIS", "sqlExpression": "month", "label": "month", "expressionType": "SQL"}],
      "metrics": ["cost"], "orderby": [["cost", false]], "annotation_layers": [], "row_limit": 10000,
      "series_columns": [], "series_limit": 0, "order_desc": true, "url_params": {}, "custom_params": {},
      "custom_form_data": {}, "time_offsets": [],
-     "post_processing": [{"operation": "pivot", "options": {"index": ["ChargePeriodStart"], "columns": [], "aggregates": {"cost": {"operator": "mean"}}, "drop_missing_columns": false}}, {"operation": "flatten"}]}],
-   "form_data": {"datasource": "1__table", "viz_type": "echarts_timeseries_bar", "x_axis": "ChargePeriodStart", "time_grain_sqla": "P1M", "metrics": ["cost"], "groupby": [], "row_limit": 10000},
+     "post_processing": [{"operation": "pivot", "options": {"index": ["month"], "columns": [], "aggregates": {"cost": {"operator": "mean"}}, "drop_missing_columns": false}}, {"operation": "flatten"}]}],
+   "form_data": {"datasource": "1__table", "viz_type": "echarts_timeseries_bar", "x_axis": "month", "time_grain_sqla": "P1M", "metrics": ["cost"], "groupby": [], "row_limit": 10000},
    "result_format": "json", "result_type": "full"}

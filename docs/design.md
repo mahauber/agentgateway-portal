@@ -217,6 +217,11 @@ since a key lists exact names.
   `ChargeDescription` of that day's rows says so.
 - Retention: `journal.eventRetentionMonths` for single calls and
   `journal.dailyRetentionMonths` for the daily sums (default 13 each).
+- Monthly sums (migration 010): `journal_monthly`, one row per month, caller, cost centre, model,
+  upstream model and client, kept equal to the daily sums of that month by triggers on
+  `journal_daily` and read through the view `usage_monthly` by the Superset dashboard; the key list
+  and key page read the month from it. Sized and measured at 100,000 people in
+  [scale.md](scale.md).
 - FOCUS views over `journal_daily` (through the shared view `focus_token_charge`): one row per
   day, caller, model and token direction (uncached input, output, cache read, cache write); a row
   is written when it has tokens or cost, the uncached input row always. Both versions return the
