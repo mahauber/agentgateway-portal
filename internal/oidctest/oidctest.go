@@ -33,7 +33,8 @@ type User struct {
 	Roles    []string
 }
 
-// Users returns the people of the tests: admin1 and admin2 hold AdminRole, employee1 does not.
+// Users returns the people of the tests: admin1 and admin2 hold AdminRole, employee1 does not. Their
+// tokens carry the roles twice, in realm_access.roles and in groups.
 func Users() []User {
 	return []User{
 		{Subject: "0b6f3c1e-admin1", Username: "admin1", Roles: []string{AdminRole}},
@@ -253,7 +254,7 @@ func (i *Issuer) claims(u User, audience string, lifetime time.Duration) map[str
 
 	return map[string]any{
 		"iss": i.url, "aud": audience, "sub": u.Subject, "iat": now.Unix(), "exp": now.Add(lifetime).Unix(),
-		"preferred_username": u.Username, "realm_access": map[string]any{"roles": u.Roles},
+		"preferred_username": u.Username, "realm_access": map[string]any{"roles": u.Roles}, "groups": u.Roles,
 	}
 }
 
