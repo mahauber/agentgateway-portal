@@ -1,13 +1,14 @@
-# agentgateway-portal
+# Portal for agentgateway
 
 [![Licence](https://img.shields.io/github/license/mahauber/agentgateway-portal)](LICENSE)
 [![Latest release](https://img.shields.io/github/v/release/mahauber/agentgateway-portal)](https://github.com/mahauber/agentgateway-portal/releases/latest)
 [![ci](https://github.com/mahauber/agentgateway-portal/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mahauber/agentgateway-portal/actions/workflows/ci.yml)
 [![OpenSSF Scorecard](https://github.com/mahauber/agentgateway-portal/actions/workflows/scorecard.yml/badge.svg?branch=main)](https://github.com/mahauber/agentgateway-portal/actions/workflows/scorecard.yml)
 
-Virtual keys and FOCUS cost data for [agentgateway](https://agentgateway.dev) in Kubernetes mode:
-a web portal for the admins who run the gateway, one Go binary with an embedded UI, installed with
-a Helm chart.
+Portal for agentgateway: virtual keys and FOCUS cost data for
+[agentgateway](https://agentgateway.dev)™ in Kubernetes mode, a web portal for the admins who run
+the gateway, one Go binary with an embedded UI, installed with a Helm chart. The repository, image
+and chart are named `agentgateway-portal`.
 
 ![The key list: seven virtual keys with status, cost centre, models, budget used this month, expiry and last call, a notice for keys that need attention, and the gateway check below](docs/images/keys.png)
 
@@ -40,7 +41,7 @@ design is in [docs/design.md](docs/design.md).
 
 ```mermaid
 flowchart LR
-  admin([Admin]) -- "sign-in, UI" --> portal[agentgateway-portal]
+  admin([Admin]) -- "sign-in, UI" --> portal[Portal for agentgateway]
   portal -- "writes" --> secrets[(Key Secrets)]
   secrets -- "secretSelector" --> agw[agentgateway]
   tool([Tool with a virtual key]) --> agw
@@ -64,7 +65,7 @@ The screenshots show invented sample data. `mise run screenshots` renders them a
 
 ### New key
 
-![The dialog for a new virtual key with name, purpose, cost centre, monthly budget, expiry, models and an optional limit of requests per minute](docs/images/new-key.png)
+![The drawer for a new virtual key with name, purpose, cost centre, monthly budget, expiry, models and an optional limit of requests per minute](docs/images/new-key.png)
 
 ### The key value, shown once
 
@@ -137,7 +138,8 @@ cluster. `mise run demo:down` deletes it.
 
 The screenshots below are taken by hand from `mise run demo -- --release 0.1.0`, the portal
 against a real agentgateway; the ones under [Screenshots](#screenshots) are rendered from fixtures
-by `mise run screenshots`.
+by `mise run screenshots`. They show the look of release 0.1.0, before the UI followed kagent's,
+until they are retaken from the next release.
 
 <details>
 <summary>Key list, audit log and cost data of the demo</summary>
@@ -428,3 +430,6 @@ Every pull request closes an issue. A change to a contract of
 
 Apache-2.0, see [LICENSE](LICENSE). Report vulnerabilities as described in
 [SECURITY.md](SECURITY.md).
+
+Portal for agentgateway is not affiliated with or endorsed by the agentgateway or kagent projects.
+agentgateway™ is a trademark of LF Projects, LLC.

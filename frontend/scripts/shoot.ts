@@ -19,7 +19,7 @@ interface Shot {
 }
 
 async function newKey(page: Page) {
-  await page.getByRole("button", { name: "+ New key" }).first().click();
+  await page.getByRole("button", { name: "New key" }).first().click();
   const dialog = page.getByRole("dialog", { name: "New virtual key" });
   await dialog.getByLabel("Name").fill("opencode-team-beta");
   await dialog

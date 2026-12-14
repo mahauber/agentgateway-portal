@@ -22,7 +22,7 @@ test("on a phone the keys are cards and a floating button adds one", async ({ pa
   await page.getByLabel("Search").fill("jira");
   await expect(cards).toHaveCount(1);
 
-  const fab = page.getByRole("button", { name: "+ New key" });
+  const fab = page.getByRole("button", { name: "New key" });
   await expect(fab).toBeVisible();
   const box = await fab.boundingBox();
   expect(box && box.height >= 44 && box.x + box.width > 380).toBe(true);

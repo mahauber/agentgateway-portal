@@ -30,14 +30,27 @@ test("the audit log lists the writes of the month and filters them", async ({ pa
     "/api/v1/audit.csv?month=2026-12&action=revoked",
   );
 
-  await page.getByLabel("Action").selectOption({ label: "All" });
+  await page.getByLabel("Action").selectOption({ label: "All actions" });
   await page.getByLabel("By").selectOption("system");
   await expect(rows).toHaveCount(2);
   await expect(rows.nth(1)).toContainText("legacy-batch");
 
-  await page.getByLabel("By").selectOption({ label: "All" });
+  await page.getByLabel("By").selectOption({ label: "Everyone" });
   await page.getByLabel("Month").selectOption({ label: "November 2026" });
   await expect(rows).toHaveCount(3);
+});
+
+test("the audit log sorts by key and keeps the filters", async ({ page, api }) => {
+  await page.goto("/audit?action=created");
+  const table = page.getByRole("region", { name: "Audit log" }).getByRole("table");
+  const keys = table.getByRole("columnheader", { name: "Key" });
+  await keys.getByRole("button").click();
+  await expect(keys).toHaveAttribute("aria-sort", "ascending");
+  await expect(page).toHaveURL("/audit?action=created&sort=key");
+  const names = await table.locator("tbody tr td:nth-child(2)").allTextContents();
+  expect(names).toEqual([...names].sort());
+  expect(api.calls.filter((c) => c.path === "/audit")).toHaveLength(1);
+  await expect(table.getByRole("columnheader", { name: "Change" }).getByRole("button")).toHaveCount(0);
 });
 
 test("the cost data page exports FOCUS and previews the first rows", async ({ page }) => {
@@ -111,7 +124,7 @@ test("the preview shows rows while the filters change quickly and every export s
   expect(await page.evaluate((path) => fetch(path).then((res) => res.status), href)).toBe(429);
 
   const callers = page.getByLabel("Callers");
-  for (const label of ["People", "Agents", "Virtual keys", "Machines", "All kinds", "People"]) {
+  for (const label of ["People", "Agents", "Virtual keys", "Machines", "All kinds of callers", "People"]) {
     await callers.selectOption({ label });
   }
   await page.getByLabel("Cost centre").pressSequentially("CC-1002");

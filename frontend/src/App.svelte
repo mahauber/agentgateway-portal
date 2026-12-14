@@ -1,11 +1,13 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import Header from "./components/Header.svelte";
+  import Sidebar from "./components/Sidebar.svelte";
   import Status from "./components/Status.svelte";
   import { api } from "./lib/api";
   import { Resource } from "./lib/resource.svelte";
   import { interceptLinks, router } from "./lib/router.svelte";
-  import { matchRoute, navSection, TITLES } from "./lib/routes";
+  import { documentTitle, matchRoute, navSection, PRODUCT, TITLES } from "./lib/routes";
+  import type { Theme } from "./lib/theme";
   import type { Me } from "./lib/types";
   import Audit from "./pages/Audit.svelte";
   import Costs from "./pages/Costs.svelte";
@@ -13,6 +15,8 @@
   import KeyList from "./pages/KeyList.svelte";
   import NotAllowed from "./pages/NotAllowed.svelte";
   import NotFound from "./pages/NotFound.svelte";
+
+  let { theme }: { theme: Theme } = $props();
 
   const me = new Resource<Me>();
   me.load(() => api.me());
@@ -24,7 +28,7 @@
   let firstPath = true;
 
   $effect(() => {
-    document.title = `${route.page === "key" ? route.name : title} · agentgateway portal`;
+    document.title = documentTitle(route.page === "key" ? route.name : title);
   });
 
   $effect(() => {
@@ -40,28 +44,37 @@
 <svelte:document onclick={interceptLinks} />
 
 <a class="skip" href="#main">Skip to content</a>
-<Header me={me.data} {section} title={TITLES[section as keyof typeof TITLES] ?? title} />
-<main id="main" class="main" tabindex="-1" bind:this={main}>
-  {#if !me.data}
-    <Status loading={me.loading} error={me.status === 401 ? "" : me.error} hasData={false} what="Your account" />
-  {:else if !me.data.admin}
-    <NotAllowed name={me.data.name} />
-  {:else}
-    {#key router.path}
-      {#if route.page === "keys"}
-        <KeyList />
-      {:else if route.page === "key"}
-        <KeyDetail name={route.name} />
-      {:else if route.page === "audit"}
-        <Audit />
-      {:else if route.page === "costs"}
-        <Costs />
+<Header me={me.data} title={TITLES[section as keyof typeof TITLES] ?? title} />
+<div class="shell">
+  {#if me.data?.admin}<Sidebar {section} {theme} />{/if}
+  <div class="content">
+    <main id="main" class="main" tabindex="-1" bind:this={main}>
+      {#if !me.data}
+        <Status loading={me.loading} error={me.status === 401 ? "" : me.error} hasData={false} what="Your account" />
+      {:else if !me.data.admin}
+        <NotAllowed name={me.data.name} />
       {:else}
-        <NotFound />
+        {#key router.path}
+          {#if route.page === "keys"}
+            <KeyList />
+          {:else if route.page === "key"}
+            <KeyDetail name={route.name} />
+          {:else if route.page === "audit"}
+            <Audit />
+          {:else if route.page === "costs"}
+            <Costs />
+          {:else}
+            <NotFound />
+          {/if}
+        {/key}
       {/if}
-    {/key}
-  {/if}
-</main>
+    </main>
+    <footer class="foot">
+      {PRODUCT} is not affiliated with or endorsed by the agentgateway or kagent projects. agentgateway™ is a trademark of
+      LF Projects, LLC.
+    </footer>
+  </div>
+</div>
 
 <style>
   .skip {
@@ -71,11 +84,36 @@
     padding: 10px 14px;
     background: var(--surface);
     border: 1px solid var(--control);
-    border-radius: 6px;
-    z-index: 1;
+    border-radius: var(--radius);
+    z-index: 3;
   }
 
   .skip:focus {
     top: 8px;
+  }
+
+  .shell {
+    flex: 1;
+    display: flex;
+  }
+
+  .content {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .foot {
+    padding: 16px 24px;
+    border-top: 1px solid var(--line);
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  @media (max-width: 560px) {
+    .foot {
+      padding: 16px 16px 96px;
+    }
   }
 </style>

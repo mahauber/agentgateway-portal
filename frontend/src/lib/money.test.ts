@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compareAmounts, formatEuro, parseBudget, sumAmounts } from "./money";
+import { amountOrder, compareAmounts, formatEuro, parseBudget, sumAmounts } from "./money";
 
 describe("formatEuro", () => {
   it("formats decimal strings as euro with two decimals", () => {
@@ -58,5 +58,15 @@ describe("parseBudget", () => {
     expect(parseBudget("1.000001")).toBeNull();
     expect(parseBudget("ten")).toBeNull();
     expect(parseBudget("")).toBeNull();
+  });
+});
+
+describe("amountOrder", () => {
+  it("orders amounts of any scale exactly", () => {
+    expect(amountOrder("2.5") > amountOrder("2.05")).toBe(true);
+    expect(amountOrder("15") > amountOrder("9.99999")).toBe(true);
+    expect(amountOrder("0.00001") > amountOrder("0")).toBe(true);
+    expect(amountOrder("-1") < amountOrder("0")).toBe(true);
+    expect(amountOrder("9007199254740993.1")).toBeGreaterThan(amountOrder("9007199254740993"));
   });
 });

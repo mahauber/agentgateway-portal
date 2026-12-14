@@ -53,6 +53,13 @@ export function sumAmounts(amounts: string[]): string {
   return `${negative ? "-" : ""}${whole}${scale ? `.${fraction}` : ""}`;
 }
 
+export function amountOrder(amount: string): bigint {
+  const match = DECIMAL.exec(amount);
+  if (!match) return 0n;
+  const value = BigInt(match[2] + (match[3] ?? "").slice(0, 18).padEnd(18, "0"));
+  return match[1] ? -value : value;
+}
+
 export function compareAmounts(a: string, b: string): number {
   const scale = scaleOf([a, b]);
   const x = scaled(a, scale);
