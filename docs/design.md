@@ -312,9 +312,19 @@ The UI carries the display name "Portal for agentgateway" and its own logo, and 
 it is not affiliated with or endorsed by the agentgateway or kagent projects. Look and layout follow
 the kagent UI at v1.0.2 (`ui/src/theme/theme.ts`, `ui/src/components/Structure/`): its purple
 primary and its light and dark colour tokens as CSS variables in `app.css`, a dark mode that follows
-the system, corner radii of 8, 10 and 12 px, the system font stack, lucide icons
-(`@lucide/svelte`), a sticky full-width header with the logo, the name and the navigation, and the
-page title with its description and actions on the right. Tables have bold headers; the key list,
+the system, corner radii of 8, 10 and 12 px, the system font stack and lucide icons
+(`@lucide/svelte`). The shell is kagent's: a sticky full-width header of 56 px with the logo, the
+name, the person and sign-out; below it a sticky sidebar on the left with the pages and their icons
+(240 px, the current page highlighted), collapsed to a 68 px rail of icons below 992 px and by its
+Collapse button; the content uses the full width with 24 px padding. Every page starts with
+kagent's page header: title, description and the page's actions on the right. The key list and the
+audit log follow kagent's list pages (`ModelsPage`, `AgentsPage`): a toolbar with a search field,
+filters and a count, then the table, whose empty text sits in the table; the empty key list keeps
+its first-key panel and gateway check. The key detail follows kagent's detail pages
+(`EgressPolicyDetailsPage`, the stat tiles of `DashboardPage`): actions and a way back in the page
+header, then stat tiles, and titled cards for the details (a bordered description list), the spend
+by model and the revisions. The cost data page puts its filters in the toolbar, the download in the
+page header, then stat tiles and titled cards. Tables have bold headers; the key list,
 the audit log and the spend by model sort by a column (a button in the header, `aria-sort` on it,
 ascending, descending, then the original order, kept in the address as `sort` and `dir`). The new
 key and edit forms open in a drawer on the right, rotate and revoke in a centred dialog; both are

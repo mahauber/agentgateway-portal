@@ -59,7 +59,9 @@ without it.
   agentgateway or kagent projects.
 - The UI follows the look and layout of the kagent UI (v1.0.2): its purple and its light and dark
   colours, its corner radius, the system font stack instead of Inter and Space Grotesk, lucide
-  icons, a full-width header, bold table headers that sort the key list, the audit log and the
+  icons, a full-width header with the pages in a collapsible sidebar on the left, its page header,
+  list pages with a toolbar of search and filters, the key detail as stat tiles and titled cards,
+  bold table headers that sort the key list, the audit log and the
   spend by model (the order stays in the address as `sort` and `dir`), and the new key and edit
   forms in a side drawer instead of a centred dialog.
 
