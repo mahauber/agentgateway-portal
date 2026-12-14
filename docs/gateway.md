@@ -60,6 +60,7 @@ spec:
 | `gen_ai.usage.cache_read.input_tokens` | cache read tokens | |
 | `gen_ai.usage.cache_creation.input_tokens` | cache write tokens | |
 | `http.response.status_code`, else `http.status` | HTTP status | |
+| `duration` | duration | the time from the request to the end of the response as `<n>ms` (`telemetry/log.rs`, line 2259 at v1.8.0 and v1.8.1, read); shown in the call log, a record without it or with another form is recorded without a duration |
 | `jwt.sub` | caller of a person or machine | the subject of the validated JWT |
 
 ## Caller attributes

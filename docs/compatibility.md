@@ -72,7 +72,11 @@ stands for several refusals as one.
 parameters, new response fields, new values of documented enumerations (a key's `status`, a
 revision's `action`). Entries that an earlier client would not expect come only behind a new query
 parameter: `GET /keys` lists keys without a Secret, with the statuses `revoked` and `removed`, only
-with `revoked=true`, and `GET /keys/{name}` answers such a name with 200 instead of 404 only then.
+with `revoked=true`, and `GET /keys/{name}` answers such a name with 200 instead of 404 only then;
+`GET /calls` returns rows of `type` `model` only, and rows of another type (such as tool calls)
+only when a request names that type. The `cursor` of `GET /calls` is opaque: a client passes back
+the `next_cursor` it got and never builds or reads one; its form may change in any release, and a
+cursor from an older release may answer 400.
 A client must ignore response fields it does not know. `/api/v1/audit.csv` adds columns only at the
 end, so a reader that picks columns by header or by position keeps working. Removing or renaming a route or a field,
 changing a type, making an optional request field required, or changing the meaning of a status
@@ -156,7 +160,8 @@ or meaning is a major change.
   `focus_v1_4` again on top of it, 007 `focus_v1_5`, 008 the columns `journal_event.unpriced`
   and `journal_daily.unpriced_requests`, 009 `focus_token_charge` again with the tag
   `agentgateway/unpriced`, 010 the table `journal_monthly`, kept equal to the daily sums summed per
-  month by triggers on `journal_daily`, and the view `usage_monthly` on it.
+  month by triggers on `journal_daily`, and the view `usage_monthly` on it, 011 the column
+  `journal_event.duration_ms` and the indexes of the call log on `journal_event`.
 - A binary refuses to start on a database whose schema is newer than its own migrations
   ("schema is at version N, newer than the M migrations of this binary"). A downgrade across a
   release that added a migration therefore needs the database restored from before the upgrade.
