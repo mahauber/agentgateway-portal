@@ -13,6 +13,17 @@ without it.
 
 ### Added
 
+- A call log: the page "Calls" lists every model call of the journal, newest first, 50 at a time
+  with "Load more", filtered by time range, caller, kind of caller, cost centre, model, client and
+  calls without a price, all kept in the address; a call opens in a drawer with its tokens and cost
+  per direction, status, duration, request and trace id. The key page shows the key's newest 10
+  calls with a link to the call log filtered to it. No prompt, answer or body is recorded or shown.
+  The new route `GET /api/v1/calls` (admin only) serves the log with cursor paging
+  ([docs/design.md](docs/design.md#api)).
+- The chart value `tracing.urlTemplate` (`TRACE_URL_TEMPLATE`), off by default, links each call to
+  its trace in a tracing UI such as Tempo or Grafana, with `{traceId}` in the template.
+- The journal records the duration of each call from the access log's `duration` attribute
+  (migration 011: `journal_event.duration_ms`); calls recorded before have none.
 - Budget modes per virtual key: `hard` refuses calls once the monthly budget is used up, as
   before and still the default; `soft` never refuses calls for the budget and only warns;
   `throttle` lets calls go on at the key's requests per minute until the month ends. The gateway
@@ -117,6 +128,11 @@ without it.
   `journal_records_unpriced_total` for the calls without a price.
 - Breaking: `unpriced` in `GET /api/v1/costs/summary` counts the calls without a price this
   process received and recorded at 0, no longer the records it ignored.
+- Migration 011 is new: it adds `journal_event.duration_ms` and builds four indexes on
+  `journal_event` for the call log, and the journal's writes wait until it is done: up to about
+  90 s at two weeks of 500,000 calls a day, ten minutes or more at 13 months of such calls
+  ([docs/scale.md](docs/scale.md#call-log-issue-90)). The indexes take about 1.6 GiB per 6.8 million
+  calls and slow the journal's writes ([docs/scale.md](docs/scale.md#call-log-issue-90)).
 - Migrations 008, 009 and 010 are new; a downgrade to 0.1.0 needs the database restored from
   before the upgrade. Migration 010 sums `journal_daily` once and blocks the journal's writes while
   it does: about 144 s at 25 million daily sums ([docs/scale.md](docs/scale.md)); writes wait

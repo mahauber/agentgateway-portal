@@ -1,4 +1,5 @@
 import type {
+  Call,
   CostSummary,
   FocusRecord,
   Gateway,
@@ -27,6 +28,7 @@ export interface Fixtures {
   summary: CostSummary;
   focusRows: FocusRecord[];
   focusCsv: string;
+  calls: () => Call[];
   newKey: string;
   rotatedKey: string;
 }
@@ -556,6 +558,150 @@ export const FIXTURES: Fixtures = {
   summary: SUMMARY,
   focusRows: FOCUS_ROWS,
   focusCsv: focusCsv(FOCUS_ROWS),
+  calls,
   newKey: NEW_KEY,
   rotatedKey: ROTATED_KEY,
 };
+
+const TRACE_UI = "https://grafana.example.org/explore?traceId=";
+
+export interface CallSeed {
+  minutesAgo: number;
+  kind: Call["caller_kind"];
+  caller: string;
+  costCenter: string;
+  model: string;
+  realModel: string;
+  client: string;
+  input: number;
+  output: number;
+  cost: string;
+  status?: number | null;
+  durationMs?: number | null;
+  unpriced?: boolean;
+  cacheRead?: number;
+  noTrace?: boolean;
+}
+
+function hex(n: number, width: number): string {
+  let out = "";
+  let x = n * 2654435761;
+  while (out.length < width) {
+    x = (x * 1103515245 + 12345) % 2147483648;
+    out += x.toString(16).padStart(8, "0");
+  }
+  return out.slice(0, width);
+}
+
+export function callFrom(seed: CallSeed, i: number, now: string): Call {
+  const trace = hex(i + 1, 32);
+  const id = seed.noTrace ? `sha256-${hex(i + 7, 32)}` : `${trace}-${hex(i + 3, 16)}`;
+  const cacheRead = seed.cacheRead ?? 0;
+  return {
+    type: "model",
+    time: new Date(Date.parse(now) - seed.minutesAgo * 60_000 - i * 1000).toISOString(),
+    request_id: id,
+    trace_id: seed.noTrace ? null : trace,
+    trace_url: seed.noTrace ? null : `${TRACE_UI}${trace}`,
+    caller_kind: seed.kind,
+    caller: seed.caller,
+    cost_center: seed.costCenter,
+    client: seed.client,
+    status: seed.status === undefined ? 200 : seed.status,
+    duration_ms: seed.durationMs === undefined ? 600 + ((i * 137) % 2400) : seed.durationMs,
+    model: seed.model,
+    real_model: seed.realModel,
+    tokens: { input: seed.input, output: seed.output, cache_read: cacheRead, cache_write: 0 },
+    cost: seed.cost,
+    cost_by_direction: seed.unpriced
+      ? { input: "0", output: "0", cache_read: "0", cache_write: "0" }
+      : { input: seed.cost, output: "0", cache_read: "0", cache_write: "0" },
+    unpriced: seed.unpriced ?? false,
+  };
+}
+
+export function calls(): Call[] {
+  const seeds: CallSeed[] = [
+    {
+      minutesAgo: 8,
+      kind: "virtual_key",
+      caller: "opencode-team-alpha",
+      costCenter: "CC-1001",
+      model: "medium",
+      realModel: "claude-sonnet",
+      client: "opencode",
+      input: 12_400,
+      output: 820,
+      cost: "0.0496",
+      cacheRead: 10_000,
+      durationMs: 4210,
+    },
+    {
+      minutesAgo: 20,
+      kind: "person",
+      caller: "6f1c2b9e-0d7a-4c55-9a51-2f4e8c1d3b70",
+      costCenter: "CC-2002",
+      model: "low",
+      realModel: "spark-base",
+      client: "claude-cli",
+      input: 1834,
+      output: 212,
+      cost: "0.002046",
+    },
+    {
+      minutesAgo: 35,
+      kind: "virtual_key",
+      caller: "grafana-assistant",
+      costCenter: "CC-4001",
+      model: "chat-large",
+      realModel: "chat-large",
+      client: "python-httpx",
+      input: 900,
+      output: 120,
+      cost: "0",
+      unpriced: true,
+    },
+    {
+      minutesAgo: 52,
+      kind: "agent",
+      caller: "it-helpdesk",
+      costCenter: "",
+      model: "low",
+      realModel: "spark-base",
+      client: "agent",
+      input: 3100,
+      output: 400,
+      cost: "0.0031",
+      status: 429,
+      durationMs: null,
+      noTrace: true,
+    },
+  ];
+  const filler: CallSeed[] = Array.from({ length: 58 }, (_, i) => ({
+    minutesAgo: 60 + i * 15,
+    kind: "virtual_key",
+    caller: i % 2 ? "ci-report-generator" : "opencode-team-alpha",
+    costCenter: i % 2 ? "CC-3001" : "CC-1001",
+    model: i % 3 ? "low" : "medium",
+    realModel: i % 3 ? "spark-base" : "claude-sonnet",
+    client: i % 2 ? "python-requests" : "opencode",
+    input: 800 + i * 37,
+    output: 60 + i * 3,
+    cost: `0.00${String(100 + i * 7).padStart(4, "0")}`,
+  }));
+  const older: CallSeed[] = [
+    {
+      minutesAgo: 3 * 24 * 60,
+      kind: "machine",
+      caller: "batch-job",
+      costCenter: "CC-3001",
+      model: "low",
+      realModel: "spark-base",
+      client: "python-requests",
+      input: 400,
+      output: 30,
+      cost: "0.00043",
+    },
+  ];
+  return [...seeds, ...filler, ...older].map((seed, i) => callFrom(seed, i, NOW));
+}

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/mahauber/agentgateway-portal/internal/budget"
+	"github.com/mahauber/agentgateway-portal/internal/callsapi"
 	"github.com/mahauber/agentgateway-portal/internal/focus"
 	"github.com/mahauber/agentgateway-portal/internal/gateway"
 	"github.com/mahauber/agentgateway-portal/internal/journal"
@@ -53,6 +54,7 @@ type Config struct {
 	JournalRetention journal.Retention
 	JournalIntake    journal.Limits
 	FOCUS            focus.Options
+	Calls            callsapi.Options
 
 	LeaderElectionID string
 }
@@ -121,6 +123,13 @@ func Load(getenv func(string) string, readFile func(string) ([]byte, error)) (Co
 	cfg.DefaultThrottleRequestsPerMinute = int64(r.integer("KEYS_DEFAULT_THROTTLE_REQUESTS_PER_MINUTE", 2, 1, keys.MaxThrottleRequestsPerMinute))
 	cfg.BudgetWarnings = r.thresholds("KEYS_BUDGET_WARNINGS", "80,100")
 	cfg.Gateway = r.gateway(cfg.Keys)
+	cfg.Calls = callsapi.Options{TraceURL: r.getenv("TRACE_URL_TEMPLATE")}
+
+	if cfg.Calls.TraceURL != "" {
+		if err := callsapi.CheckTraceURL(cfg.Calls.TraceURL); err != nil {
+			r.fail("TRACE_URL_TEMPLATE", err)
+		}
+	}
 
 	if cfg.SessionMaxAge < time.Minute {
 		r.fail("SESSION_MAX_AGE", errors.New("must be at least 1m"))

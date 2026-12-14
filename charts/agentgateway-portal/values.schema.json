@@ -303,6 +303,18 @@
         }
       }
     },
+    "tracing": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Links from the call log to a tracing UI.",
+      "properties": {
+        "urlTemplate": {
+          "type": "string",
+          "pattern": "^$|^https?://.*\\{traceId\\}",
+          "description": "URL of one trace in the tracing UI, with {traceId} where the call's trace id goes, such as Tempo's or Grafana's trace view; empty shows the trace id without a link (TRACE_URL_TEMPLATE)."
+        }
+      }
+    },
     "leaderElectionId": {
       "type": "string",
       "minLength": 1,

@@ -1,5 +1,5 @@
-import type { FocusRecord, Key, Revision, Usage } from "../../src/lib/types.ts";
-import { emptyUsage, type Fixtures, focusCsv, NOW } from "./data.ts";
+import type { Call, FocusRecord, Key, Revision, Usage } from "../../src/lib/types.ts";
+import { type CallSeed, callFrom, emptyUsage, type Fixtures, focusCsv, NOW } from "./data.ts";
 
 const NAMESPACE = "ai-gateway";
 const ADMIN = { name: "admin1", admin: true };
@@ -344,6 +344,97 @@ const FOCUS_ROWS: FocusRecord[] = [
   focusRow(2, "team-search", "CC-4100", "medium", "output", 140_250, "0.2103750"),
 ];
 
+const CALLERS: Omit<CallSeed, "minutesAgo" | "input" | "output" | "cost">[] = [
+  {
+    kind: "virtual_key",
+    caller: "team-search",
+    costCenter: "CC-4100",
+    model: "medium",
+    realModel: "base-model",
+    client: "opencode",
+  },
+  {
+    kind: "person",
+    caller: "3c9e1f52-7a4d-4b8e-9f21-6d0c5a7e8b13",
+    costCenter: "CC-4100",
+    model: "high",
+    realModel: "big-model",
+    client: "claude-cli",
+  },
+  {
+    kind: "agent",
+    caller: "support-agents",
+    costCenter: "CC-6100",
+    model: "low",
+    realModel: "small-model",
+    client: "agent",
+  },
+  {
+    kind: "virtual_key",
+    caller: "docs-assistant",
+    costCenter: "CC-4200",
+    model: "low",
+    realModel: "small-model",
+    client: "python-httpx",
+  },
+  {
+    kind: "person",
+    caller: "a71b0d4e-2c58-4f63-8e9a-15b7c3d2f604",
+    costCenter: "CC-2300",
+    model: "medium",
+    realModel: "base-model",
+    client: "librechat",
+  },
+  {
+    kind: "virtual_key",
+    caller: "support-triage",
+    costCenter: "CC-6100",
+    model: "low",
+    realModel: "small-model",
+    client: "python-httpx",
+  },
+  {
+    kind: "virtual_key",
+    caller: "ci-nightly",
+    costCenter: "CC-5300",
+    model: "medium",
+    realModel: "base-model",
+    client: "python-httpx",
+  },
+  {
+    kind: "machine",
+    caller: "report-builder",
+    costCenter: "CC-5300",
+    model: "low",
+    realModel: "small-model",
+    client: "go-http-client",
+  },
+];
+
+const PRICE: Record<string, [number, number]> = { low: [0.1, 0.4], medium: [0.3, 1.5], high: [3, 15] };
+
+function showcaseCalls(): Call[] {
+  return Array.from({ length: 64 }, (_, i) => {
+    const who = CALLERS[(i * 5 + (i >> 2)) % CALLERS.length];
+    const input = 600 + ((i * 7919) % 14_000);
+    const output = 40 + ((i * 104_729) % 1_800);
+    const [pin, pout] = PRICE[who.model];
+    const cost = ((input * pin + output * pout) / 1_000_000).toFixed(6);
+    const seed: CallSeed = {
+      ...who,
+      minutesAgo: 8 + i * 7 + (i % 3),
+      input,
+      output,
+      cost,
+      cacheRead: i % 4 ? 0 : Math.floor(input * 0.6),
+    };
+    if (i === 5)
+      return callFrom({ ...seed, model: "chat-preview", realModel: "chat-preview", cost: "0", unpriced: true }, i, NOW);
+    if (i === 9) return callFrom({ ...seed, status: 429, cost: "0.000412" }, i, NOW);
+    return callFrom(seed, i, NOW);
+  });
+}
+
 export const SHOWCASE: Fixtures = {
   now: NOW,
   namespace: NAMESPACE,
@@ -407,6 +498,7 @@ export const SHOWCASE: Fixtures = {
   },
   focusRows: FOCUS_ROWS,
   focusCsv: focusCsv(FOCUS_ROWS),
+  calls: showcaseCalls,
   newKey: ["vk-example", "_only_not_a_real_key", "_shown_once_0000"].join(""),
   rotatedKey: ["vk-example", "_only_not_a_real_key", "_rotated_0000000"].join(""),
 };

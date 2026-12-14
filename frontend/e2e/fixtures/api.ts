@@ -1,6 +1,7 @@
 import type { Page, Request, Route } from "@playwright/test";
 import { sumAmounts } from "../../src/lib/money.ts";
 import type {
+  Call,
   FocusRecord,
   Issued,
   Key,
@@ -24,6 +25,7 @@ export interface Scenario {
   noBudgetLimit?: boolean;
   routeOverride?: boolean;
   priceLoss?: boolean;
+  callsDown?: boolean;
 }
 
 export interface Recorded {
@@ -182,6 +184,7 @@ export class MockApi {
         },
       });
     }
+    if (path === "/calls") return this.callList(route, url.searchParams);
     if (path === "/focus") return this.export(route);
     if (path === "/focus/preview") return this.preview(route, url.searchParams);
     if (revoked && !keyMatch?.[2] && method === "GET") return route.fulfill({ json: this.detail(revoked) });
@@ -224,6 +227,31 @@ export class MockApi {
       )
       .slice(0, Number(q.get("limit") ?? 10));
     return route.fulfill({ json: { version: q.get("version") ?? "1.5", rows } });
+  }
+
+  private callList(route: Route, q: URLSearchParams) {
+    if (this.scenario.callsDown) return error(route, 503, "unavailable", "The journal cannot be read right now.");
+    const to = q.get("to") ?? this.data.now;
+    const from = q.get("from") ?? new Date(Date.parse(to) - 86_400_000).toISOString();
+    const matches = (c: Call) =>
+      Date.parse(c.time) >= Date.parse(from) &&
+      Date.parse(c.time) < Date.parse(to) &&
+      (!q.get("caller_kind") || c.caller_kind === q.get("caller_kind")) &&
+      (!q.get("caller") || c.caller === q.get("caller")) &&
+      (!q.get("cost_center") || c.cost_center === q.get("cost_center")) &&
+      (!q.get("model") || c.model === q.get("model")) &&
+      (!q.get("client") || c.client === q.get("client")) &&
+      (q.get("unpriced") !== "true" || c.unpriced);
+    const all = this.data
+      .calls()
+      .filter(matches)
+      .sort((a, b) => b.time.localeCompare(a.time) || b.request_id.localeCompare(a.request_id));
+    if (q.get("dir") === "asc") all.reverse();
+    const start = q.get("cursor") ? Number(atob(q.get("cursor") ?? "")) : 0;
+    const limit = Number(q.get("limit") ?? 50);
+    const page = all.slice(start, start + limit);
+    const next = start + limit < all.length ? btoa(String(start + limit)) : null;
+    return route.fulfill({ json: { from, to, calls: page, next_cursor: next } });
   }
 
   private create(route: Route, input: NewKey) {

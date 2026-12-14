@@ -3,9 +3,10 @@ import { keyPath, loginPath, shouldIntercept, withQuery } from "./links";
 import { documentTitle, matchRoute, navSection } from "./routes";
 
 describe("matchRoute", () => {
-  it("knows the four screens", () => {
+  it("knows the five screens", () => {
     expect(matchRoute("/")).toEqual({ page: "keys" });
     expect(matchRoute("/audit")).toEqual({ page: "audit" });
+    expect(matchRoute("/calls")).toEqual({ page: "calls" });
     expect(matchRoute("/audit/")).toEqual({ page: "audit" });
     expect(matchRoute("/costs")).toEqual({ page: "costs" });
     expect(matchRoute("/keys/opencode-team-alpha")).toEqual({ page: "key", name: "opencode-team-alpha" });

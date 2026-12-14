@@ -376,6 +376,7 @@ func TestReturnPath(t *testing.T) {
 		{name: "start", input: "/", expected: "/"},
 		{name: "audit", input: "/audit", expected: "/audit"},
 		{name: "costs", input: "/costs", expected: "/costs"},
+		{name: "calls", input: "/calls?key=team-a-batch&range=7d", expected: "/calls?key=team-a-batch&range=7d"},
 		{name: "key", input: "/keys/team-a-batch", expected: "/keys/team-a-batch"},
 		{name: "query", input: "/audit?month=2026-11&action=created&actor=admin1", expected: "/audit?month=2026-11&action=created&actor=admin1"},
 		{name: "encoded query", input: "/costs?caller=a%40b.example&from=2026-11-01", expected: "/costs?caller=a%40b.example&from=2026-11-01"},

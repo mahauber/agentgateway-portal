@@ -61,7 +61,11 @@ type Entry struct {
 	CacheWrite   int64
 	CostEUR      string
 	HTTPStatus   int64
-	Client       string
+	// Duration is how long the gateway took for the call, from the request to the end of the
+	// response; HasDuration says whether the record carried it.
+	Duration    time.Duration
+	HasDuration bool
+	Client      string
 	// Split is the cost per token direction. Its parts add up to CostEUR, or are all empty when
 	// the record carries no usable cost per direction.
 	Split Split
@@ -195,8 +199,11 @@ func (m Mapping) entry(rec *logspb.LogRecord, res *resourcepb.Resource, attrs ma
 
 	at, atErr := occurredAt(rec)
 	id, idErr := requestID(rec, res)
+	took, timed := duration(attrs, m.Duration)
 
 	return Entry{
+		Duration:     took,
+		HasDuration:  timed,
 		OccurredAt:   at,
 		RequestID:    id,
 		CostCenter:   costCenter,
@@ -350,6 +357,24 @@ func count(attrs map[string]*commonpb.AnyValue, names []string, highest int64) (
 	}
 
 	return n, nil
+}
+
+var milliseconds = regexp.MustCompile(`^[0-9]{1,9}ms$`)
+
+func duration(attrs map[string]*commonpb.AnyValue, names []string) (time.Duration, bool) {
+	v, ok := lookup(attrs, names)
+	if !ok {
+		return 0, false
+	}
+
+	s := v.GetStringValue()
+	if !milliseconds.MatchString(s) {
+		return 0, false
+	}
+
+	n, err := strconv.ParseInt(strings.TrimSuffix(s, "ms"), 10, 64)
+
+	return time.Duration(n) * time.Millisecond, err == nil
 }
 
 func costOf(attrs map[string]*commonpb.AnyValue, names []string) (string, error) {

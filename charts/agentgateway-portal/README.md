@@ -350,6 +350,8 @@ and runs `promtool test rules` against series that rise, stay flat or belong to 
 | focus.providerName | string | `"agentgateway"` | Provider and invoice issuer names (`FOCUS_PROVIDER_NAME`). |
 | focus.maxRangeDays | int | `92` | Longest range of days of one export (`FOCUS_MAX_RANGE_DAYS`). |
 | focus.maxConcurrentExports | int | `2` | Most exports running at once per pod, not counting previews, each holding a database connection; more get 429 (`FOCUS_MAX_CONCURRENT_EXPORTS`). Keep it below the pool size of the database URL (`pool_max_conns`). |
+| tracing | object | see below | Links from the call log to a tracing UI. |
+| tracing.urlTemplate | string | `""` | URL of one trace in the tracing UI, with `{traceId}` where the call's trace id goes, such as Tempo's or Grafana's trace view; empty shows the trace id without a link (`TRACE_URL_TEMPLATE`). |
 | leaderElectionId | string | `"agentgateway-portal"` | Name of the Lease in the keys namespace (`LEADER_ELECTION_ID`). |
 | serviceAccount | object | see below | ServiceAccount of the pods. |
 | serviceAccount.create | bool | `true` | Create the ServiceAccount; when false, `name` must name an existing one. |

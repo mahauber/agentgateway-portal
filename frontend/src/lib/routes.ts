@@ -3,6 +3,7 @@ export const PRODUCT = "Portal for agentgateway";
 export type Route =
   | { page: "keys" }
   | { page: "key"; name: string }
+  | { page: "calls" }
   | { page: "audit" }
   | { page: "costs" }
   | { page: "notFound" };
@@ -10,6 +11,7 @@ export type Route =
 export const TITLES: Record<Route["page"], string> = {
   keys: "Keys",
   key: "Key",
+  calls: "Calls",
   audit: "Audit log",
   costs: "Cost data",
   notFound: "Not found",
@@ -17,6 +19,7 @@ export const TITLES: Record<Route["page"], string> = {
 
 const SIMPLE: Record<string, Route> = {
   "/": { page: "keys" },
+  "/calls": { page: "calls" },
   "/audit": { page: "audit" },
   "/costs": { page: "costs" },
 };

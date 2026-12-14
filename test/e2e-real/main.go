@@ -268,6 +268,7 @@ func startPortal(ctx context.Context, binary, tmp, kubeconfig, issuer, dbURL str
 		"GATEWAY_LISTENER=direct",
 		"GATEWAY_MODEL_NAMESPACE=" + gatewayNamespace,
 		"GATEWAY_BASE_URL=https://ai.example.org/v1",
+		"TRACE_URL_TEMPLATE=https://tempo.example.org/trace/{traceId}",
 	}
 
 	if err := p.cmd.Start(); err != nil {

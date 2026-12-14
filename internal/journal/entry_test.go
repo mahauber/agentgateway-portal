@@ -129,6 +129,7 @@ func TestMappingDecide(t *testing.T) {
 
 	m := DefaultMapping()
 	at := testNow.Add(-time.Minute)
+	took := 2140 * time.Millisecond
 
 	tests := []struct {
 		name     string
@@ -141,7 +142,7 @@ func TestMappingDecide(t *testing.T) {
 			expected: Decision{Entry: Entry{
 				OccurredAt: at, RequestID: "4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7",
 				CallerKind: usage.Agent, CallerID: "it-helpdesk", Model: "spark-base", RealModel: "spark-base",
-				InputTokens: 1834, OutputTokens: 212, CostEUR: "0.0020460", HTTPStatus: 200, Client: "agent",
+				InputTokens: 1834, OutputTokens: 212, CostEUR: "0.0020460", HTTPStatus: 200, Duration: took, HasDuration: true, Client: "agent",
 			}, Unsplit: true},
 		},
 		{
@@ -151,7 +152,7 @@ func TestMappingDecide(t *testing.T) {
 				OccurredAt: at, RequestID: "4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7",
 				CallerKind: usage.Person, CallerID: "6f1c2b9e-0d7a-4c55-9a51-2f4e8c1d3b70", CostCenter: "4711",
 				Model: "low", RealModel: "spark-base", InputTokens: 1834, OutputTokens: 212, CostEUR: "0.0020460",
-				HTTPStatus: 200, Client: "claude-cli",
+				HTTPStatus: 200, Duration: took, HasDuration: true, Client: "claude-cli",
 			}, Unsplit: true},
 		},
 		{
@@ -161,7 +162,7 @@ func TestMappingDecide(t *testing.T) {
 				OccurredAt: at, RequestID: "4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7",
 				CallerKind: usage.Machine, CallerID: "6f1c2b9e-0d7a-4c55-9a51-2f4e8c1d3b70",
 				Model: "spark-base", RealModel: "spark-base", InputTokens: 1834, OutputTokens: 212,
-				CostEUR: "0.0020460", HTTPStatus: 200, Client: "unknown",
+				CostEUR: "0.0020460", HTTPStatus: 200, Duration: took, HasDuration: true, Client: "unknown",
 			}, Unsplit: true},
 		},
 		{
@@ -171,7 +172,7 @@ func TestMappingDecide(t *testing.T) {
 				OccurredAt: at, RequestID: "4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7",
 				CallerKind: usage.Agent, CallerID: "it-helpdesk", Model: "spark-base", RealModel: "spark-base",
 				InputTokens: 1834, OutputTokens: 212, CacheRead: 1500, CacheWrite: 200, CostEUR: "0.0020460",
-				HTTPStatus: 200, Client: "agent",
+				HTTPStatus: 200, Duration: took, HasDuration: true, Client: "agent",
 			}, Unsplit: true},
 		},
 		{
@@ -181,7 +182,7 @@ func TestMappingDecide(t *testing.T) {
 				OccurredAt: at, RequestID: "4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7",
 				CallerKind: usage.VirtualKey, CallerID: "team-a", CostCenter: "CC-1001",
 				Model: "spark-base", RealModel: "spark-base", InputTokens: 1834, OutputTokens: 212,
-				CostEUR: "0.0020460", HTTPStatus: 200, Client: "openai",
+				CostEUR: "0.0020460", HTTPStatus: 200, Duration: took, HasDuration: true, Client: "openai",
 			}, Unsplit: true},
 		},
 		{name: "virtual key call without the key name", rec: &logspb.LogRecord{Attributes: without(keyCall().GetAttributes(), "virtual_key")}, expected: Decision{Reason: ReasonNoCaller}},
@@ -245,6 +246,7 @@ func TestMappingDecide_unpriced(t *testing.T) {
 
 	m := DefaultMapping()
 	at := testNow.Add(-time.Minute)
+	took := 2140 * time.Millisecond
 
 	tests := []struct {
 		name     string
@@ -257,7 +259,7 @@ func TestMappingDecide_unpriced(t *testing.T) {
 			expected: Decision{Entry: Entry{
 				OccurredAt: at, RequestID: "4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7",
 				CallerKind: usage.VirtualKey, CallerID: "team-a", Model: "spark-base", RealModel: "spark-base",
-				InputTokens: 1834, OutputTokens: 212, CostEUR: "0", HTTPStatus: 200, Client: "openai",
+				InputTokens: 1834, OutputTokens: 212, CostEUR: "0", HTTPStatus: 200, Duration: took, HasDuration: true, Client: "openai",
 				Split: Split{Input: "0", Output: "0", CacheRead: "0", CacheWrite: "0"}, Unpriced: true,
 			}},
 		},
@@ -417,6 +419,43 @@ func TestMappingDecide_requestIDWithoutSpan(t *testing.T) {
 
 	if id := m.Decide(other, res, testWindow).Entry.RequestID; id == first {
 		t.Errorf("two different records got the same request id %q", id)
+	}
+}
+
+func TestMappingDecide_duration(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		value    *commonpb.KeyValue
+		expected time.Duration
+		timed    bool
+	}{
+		{name: "milliseconds", value: str("duration", "2140ms"), expected: 2140 * time.Millisecond, timed: true},
+		{name: "zero", value: str("duration", "0ms"), timed: true},
+		{name: "longest", value: str("duration", "999999999ms"), expected: 999_999_999 * time.Millisecond, timed: true},
+		{name: "too long", value: str("duration", "1000000000ms")},
+		{name: "seconds", value: str("duration", "2s")},
+		{name: "negative", value: str("duration", "-5ms")},
+		{name: "fraction", value: str("duration", "1.5ms")},
+		{name: "number", value: num("duration", 2140)},
+		{name: "empty", value: str("duration", "")},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			d := DefaultMapping().Decide(replaced(agentCall(), tt.value), &resourcepb.Resource{}, testWindow)
+			if d.Reason != "" || d.Entry.Duration != tt.expected || d.Entry.HasDuration != tt.timed {
+				t.Errorf("Decide() = %s, %v, %v; want %v, %v and the call recorded", d.Reason, d.Entry.Duration, d.Entry.HasDuration, tt.expected, tt.timed)
+			}
+		})
+	}
+
+	d := DefaultMapping().Decide(&logspb.LogRecord{ObservedTimeUnixNano: agentCall().GetObservedTimeUnixNano(), Attributes: without(agentCall().GetAttributes(), "duration")}, &resourcepb.Resource{}, testWindow)
+	if d.Reason != "" || d.Entry.HasDuration {
+		t.Errorf("Decide() without duration = %s, %v; want the call recorded without one", d.Reason, d.Entry.HasDuration)
 	}
 }
 

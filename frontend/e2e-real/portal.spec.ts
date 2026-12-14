@@ -169,6 +169,41 @@ test("the cost data page sums the seeded journal and downloads FOCUS", async ({ 
   expect(text).toContain("agentgateway/caller");
 });
 
+test("the call log lists the seeded calls with their trace links, for admins only", async ({ page, playwright }) => {
+  await signIn(page, "admin1");
+  await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Calls" }).click();
+  const rows = page.getByRole("region", { name: "Calls" }).locator("tbody tr");
+  await expect(rows.first()).toContainText("e2e-alpha");
+  await page.getByLabel("Time range").selectOption({ label: "Last 90 days" });
+  await expect(rows).toHaveCount(4);
+  await expect(rows.first()).toHaveText(
+    /e2e-alpha\s*Key · CC-1001\s*high\s*opencode\s*800 \/ 100\s*€0.40\s*200\s*1.23 s/,
+  );
+  await expect(rows.first().getByRole("link", { name: /^Trace of the call/ })).toHaveAttribute(
+    "href",
+    /^https:\/\/tempo\.example\.org\/trace\/[0-9a-f]{32}$/,
+  );
+  await page.getByLabel("Callers").selectOption({ label: "Agents" });
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText("it-helpdesk");
+
+  const request = await playwright.request.newContext({ baseURL: process.env.PORTAL_URL });
+  const path = "/api/v1/calls?limit=1&from=2000-01-01T00:00:00Z";
+  const admin = await request.get(path, { headers: { Authorization: `Bearer ${process.env.E2E_BEARER_TOKEN}` } });
+  expect(admin.status()).toBe(200);
+  const first = (await admin.json()) as { calls: { duration_ms: number; cost: string }[]; next_cursor: string };
+  expect(first.calls).toHaveLength(1);
+  expect(first.calls[0].duration_ms).toBe(1234);
+  const next = await request.get(`${path}&cursor=${first.next_cursor}`, {
+    headers: { Authorization: `Bearer ${process.env.E2E_BEARER_TOKEN}` },
+  });
+  expect(((await next.json()) as { calls: { cost: string }[] }).calls[0].cost).not.toBe(first.calls[0].cost);
+  const employee = await request.get(path, { headers: { Authorization: `Bearer ${process.env.E2E_EMPLOYEE_TOKEN}` } });
+  expect(employee.status()).toBe(403);
+  expect((await request.get(path)).status()).toBe(401);
+  await request.dispose();
+});
+
 test("a tool reads the FOCUS export and its preview with a bearer token of an admin only", async ({ playwright }) => {
   const { from, to } = lastMonth();
   const request = await playwright.request.newContext({ baseURL: process.env.PORTAL_URL });

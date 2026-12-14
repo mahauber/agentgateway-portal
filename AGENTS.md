@@ -36,11 +36,12 @@ FOCUS 1.5 or 1.4. One Go binary with an embedded Svelte 5 frontend.
 | `internal/gateway/` | reads the AgentgatewayPolicy status, the AgentgatewayModels on the configured listener and the AgentgatewayPolicies on the listener's HTTPRoutes that override the key policy (unstructured, no generated types); `testdata/crds/` holds the agentgateway 1.8.0 CRDs and the Gateway API v1.7.0 `HTTPRoute` CRD for envtest |
 | `internal/keysapi/` | `net/http` handlers of `/api/v1/keys…`, `/audit`, `/audit.csv`, `/models` and `/gateway`; `Register(mux, Deps)`; `WarningCollector`, the gauge `keys_budget_warning` |
 | `internal/kubetest/` | starts envtest for the tests of the packages above; `ClientAs` impersonates a ServiceAccount, so RBAC and admission policies apply |
-| `internal/journal/` | the journal, ported from the platform this portal was extracted from: OTLP/HTTP intake `Ingest` for `/v1/logs` with its `Limits`, the mapping of access log attributes (`DefaultMapping`), `Store` with the write statement, partitions, retention, migrations in `migrations/` (010: the monthly sums `journal_monthly`, kept by triggers on `journal_daily`, and the view `usage_monthly`) and `usage.Source` (`Totals`, `Detail`, `PriceLosses`), and the counters `Metrics` |
+| `internal/journal/` | the journal, ported from the platform this portal was extracted from: OTLP/HTTP intake `Ingest` for `/v1/logs` with its `Limits`, the mapping of access log attributes (`DefaultMapping`), `Store` with the write statement, partitions, retention, migrations in `migrations/` (010: the monthly sums `journal_monthly`, kept by triggers on `journal_daily`, and the view `usage_monthly`; 011: `journal_event.duration_ms` and the call log's indexes), `usage.Source` (`Totals`, `Detail`, `PriceLosses`), the single calls of the call log (`Calls`), and the counters `Metrics` |
 | `internal/focus/` | FOCUS 1.4 and 1.5: the views `focus_v1_4` and `focus_v1_5` on `focus_token_charge` over `journal_daily` (migrations 004, 006 and 007 in `migrations/`), and the `Exporter` that streams a range of either as CSV or Parquet, `Options.MaxConcurrent` exports at once, and returns its first rows for the preview (`Preview`, `Record`); `testdata/` holds the golden view rows and CSV of each version |
+| `internal/callsapi/` | the admin-only call log `GET /api/v1/calls` on `journal.Store.Calls` (filters, cursor paging, the trace link of `TRACE_URL_TEMPLATE`); `New(journal, options, log).Register(mux)` |
 | `internal/costsapi/` | the admin-only routes `GET /api/v1/focus` (`version` 1.4 or 1.5, default 1.5), `GET /api/v1/focus/preview` (the same filters, the first `limit` rows as JSON) and `GET /api/v1/costs/summary`; `New(journal, exporter, metrics, log).Register(mux)` |
 | `hack/` | scripts behind mise tasks, hooks and workflows: `test-db.sh` runs a command against a throwaway Postgres container (memory, CPUs and server settings as options), `test-scale.sh` runs `test/scale` against one with the resources of `docs/scale.md`, `test-focus.sh` writes sample FOCUS exports of both versions and `focus-validate.ts` validates them, `test-offline.sh` runs the Go tests in a container without network, `fuzz.sh` runs every fuzz target, `licenses.sh` holds the licence allowlist and its exceptions, `versions.sh` prints the images of `test/versions` and the envtest version derived from its kind node, `ci-changes.sh` tells CI which classes of files changed (Go, frontend, chart, Superset) and whether the hooks may run on the changed files alone, `security-diff.ts` compares the weekly scan with the previous one, `release-notes.sh` checks a version and prints its section of `CHANGELOG.md`, `test-e2e-real.sh` runs `test/e2e-real`, `test-kind.ts` runs the end-to-end test on kind and `demo.ts` the demo of `mise run demo`, both on `kind.ts` (the cluster, the stack with the images of `test/versions`, the portal from the working tree or a verified release, the API client), `superset-kind.ts` the Superset part of the kind test and the demo with its pins, `superset-pack.ts` packs `superset/assets` into a ZIP, `superset-import.ts` imports one through Superset's API, `validate-chart.sh` lints and validates the chart with the schemas `crd-schemas.ts` builds from `internal/gateway/testdata/crds` |
-| `frontend/` | Svelte 5 + Vite + TypeScript; `npm run build` writes into `cmd/agentgateway-portal/dist`. `src/lib/api.ts` is the client of every `/api/v1` route with the types of `src/lib/types.ts`, `src/lib/router.svelte.ts` routes `/`, `/keys/:name`, `/audit` and `/costs` with the History API, `src/pages/` holds one component per screen, `src/components/` the dialogs and parts; `e2e/` the Playwright tests, with the API answered by `e2e/fixtures/api.ts` from the data in `e2e/fixtures/data.ts`; `e2e-real/` the Playwright tests against the real binary (`playwright.real.config.ts`); `scripts/shoot.ts` takes the screenshots named like the mock's, `scripts/screenshots.ts` those of `docs/images/` with the invented data of `e2e/fixtures/showcase.ts`, both through `scripts/preview.ts` |
+| `frontend/` | Svelte 5 + Vite + TypeScript; `npm run build` writes into `cmd/agentgateway-portal/dist`. `src/lib/api.ts` is the client of every `/api/v1` route with the types of `src/lib/types.ts`, `src/lib/router.svelte.ts` routes `/`, `/keys/:name`, `/calls`, `/audit` and `/costs` with the History API, `src/pages/` holds one component per screen, `src/components/` the dialogs and parts; `e2e/` the Playwright tests, with the API answered by `e2e/fixtures/api.ts` from the data in `e2e/fixtures/data.ts`; `e2e-real/` the Playwright tests against the real binary (`playwright.real.config.ts`); `scripts/shoot.ts` takes the screenshots named like the mock's, `scripts/screenshots.ts` those of `docs/images/` with the invented data of `e2e/fixtures/showcase.ts`, both through `scripts/preview.ts` |
 | `docs/` | `design.md`, `gateway.md` (the access log attributes the gateway exports for the journal, with their CEL expressions), the ADRs in `decisions/`, `compatibility.md` (what stays stable, semver rules), `scale.md` (the load test's numbers before and after the monthly sums, the hardware and the limits) and `supported-versions.md` (agentgateway, Kubernetes, Gateway API, PostgreSQL and what tests them) |
 | `docs/images/` | the screenshots of the README from fixtures, written by `mise run screenshots`; never edited by hand |
 | `docs/images/demo/` | screenshots taken by hand from `mise run demo`, not regenerated by `mise run screenshots`; retake them when a page they show changes. The `demo-*.jpg` are from release 0.1.0 and show the look before kagent's; retake them from the next release and drop that remark here and in the README. `superset.jpg` is the dashboard `focus-costs` from `mise run demo -- --superset`, signed in as admin1 |
@@ -165,7 +166,8 @@ macOS).
 against it (`hack/test-e2e-real.sh`, `test/e2e-real`): envtest with the agentgateway CRDs, a
 Postgres container through `hack/test-db.sh`, the provider of `internal/oidctest` and the binary,
 each on a free port of `127.0.0.1`. The driver seeds a policy, three models and, over the real OTLP
-port, four journal records (three in the previous month, one of the key `e2e-alpha` now), passes
+port, four journal records (three in the previous month, one of the key `e2e-alpha` now, each
+with a duration of 1234 ms), starts the binary with a trace URL template, passes
 the bearer tokens of admin1 and employee1 to the tests, and removes everything at the end; the
 portal's log is printed when a test fails. It needs Docker.
 
@@ -213,7 +215,9 @@ expired, disallowed and over-budget keys through the HTTPRoute `widening` (403, 
 without a price (200 on a key with a budget of €0.00001 without counting on it: a priced call
 afterwards gets 200, the next 429; journal rows of 0 € marked unpriced) and one with the price 0
 (200, a journal row of 0 € not marked), the journal row of a call with its cost per direction
-(read with `psql` in the Postgres pod), the FOCUS 1.5 export rows of that key, and a revoked key
+(read with `psql` in the Postgres pod), the key's calls in `GET /api/v1/calls` with status 200 and a
+duration; the stack configures no tracing, so its log records carry no trace id (seen
+2026-12-14), and the check does not ask for one, the FOCUS 1.5 export rows of that key, and a revoked key
 (401 within 10 seconds). It prints `PASS` or `FAIL` per check, writes pods, events, the agentgateway resources
 and the logs to `--logs` (default under the temporary folder) when one fails, and deletes the
 cluster and its kubeconfig at the end unless `--keep`. Key names carry the run's time, so a kept
@@ -278,7 +282,7 @@ removed with its volumes at the end. It writes the schema up to migration 009, 1
 synthetic daily sums (100,000 people of whom 30,000 call a day, 10,000 cost centres, 2,000 keys,
 500 machines, 50 agents, six models, six clients) and the current month's single calls in SQL that
 sums as the journal's write statement does, runs the later migrations (timed), then measures the
-portal's cost summary, FOCUS preview, key list and key detail through `journal.Store` and
+portal's cost summary, FOCUS preview, key list, key detail and call log through `journal.Store` and
 `focus.Exporter`, every query of `test/scale/charts`, the FOCUS 1.5 export of one month as CSV and
 Parquet, and `journal.Store.Write` with four writers alone and with two dashboard readers; it prints
 a Markdown report (`-out <file>` writes it too) and runs `test/scale/checks`. The full size needs
@@ -405,6 +409,16 @@ package cannot be made private again.
 - The key list, the audit log and the key detail keep the order of their table in the address as
   `sort` and `dir`; a filter or other parameter of those pages must not use either name. The audit
   log reloads only when one of its filters changes, not when the order does.
+- The call log sorts on the server, by time only: `sort=time` in its address means oldest first,
+  no `sort` newest first. Its other filters are exact values; a filter on a value without calls
+  reads only an index, but a filter the indexes of migration 011 do not cover reads the range's
+  calls until a page is full. Add an index with a new filter and measure it with `mise run
+  test:scale`.
+- The call log's "Load more" passes back the `from` and `to` of the first page with the cursor; a
+  new `now` (Refresh, a changed filter) starts at the first page again.
+- The journal keeps a call whose `duration` attribute is missing or not `<n>ms` without a
+  duration instead of refusing it, unlike every other attribute it reads: the cost must not be
+  lost over a field the cost does not need.
 - The key value lives only in the state of the dialog that shows it and is dropped on Done or
   close; never put it into storage, the URL or a log. The tests check that it is gone from the DOM
   and that local storage holds nothing but the theme choice under `theme` and session storage
@@ -656,7 +670,7 @@ package cannot be made private again.
   provider or database makes it exit, and the pod restarts. `/readyz` waits for Postgres and the
   Kubernetes cache.
 - `/auth/login?return=<path>` keeps the page to return to in the flow cookie, and `/auth/callback`
-  sends the browser there. Only `/`, `/audit`, `/costs` and `/keys/<name>` with an optional query
+  sends the browser there. Only `/`, `/audit`, `/calls`, `/costs` and `/keys/<name>` with an optional query
   pass (`returnPathPattern` in `internal/auth`); anything else lands on `/`. A new route of the
   frontend's router returns to `/` until that pattern admits it.
 - An AgentgatewayPolicy targets a Gateway of its own namespace and reads key Secrets of that

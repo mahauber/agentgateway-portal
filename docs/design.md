@@ -233,6 +233,14 @@ since a key lists exact names.
   counted as `journal_records_unsplit_total`; its whole cost, like that of every call recorded
   before migration 005, stays on the row of the uncached input tokens, and the
   `ChargeDescription` of that day's rows says so.
+- **No content**: the journal records who called which model, when, with which client, tokens,
+  cost, HTTP status and duration, never a prompt, an answer or a body; the content stays in the
+  gateway's traces, if it keeps them. The call log links each call to its trace by trace id.
+- Migration 011 adds the duration of each call (`journal_event.duration_ms`, from the access log's
+  `duration`, which agentgateway 1.8 writes as `<n>ms`; a record without it or with another form is
+  recorded without a duration) and the indexes the call log filters by: cost centre, model and
+  client, each with time and request identity, and the calls without a price. The HTTP status was
+  recorded from the start (`journal_event.http_status`).
 - Retention: `journal.eventRetentionMonths` for single calls and
   `journal.dailyRetentionMonths` for the daily sums (default 13 each).
 - Monthly sums (migration 010): `journal_monthly`, one row per month, caller, cost centre, model,
@@ -294,6 +302,7 @@ on GET and HEAD only; a bearer that fails its checks answers 401.
 | `GET /models` | | offered models `[{name, resource, virtual, accepted}]` (see Gateway side) |
 | `GET /gateway` | | policy status: `policy`, `found`, `accepted`, `attached`, `message`, `gateway`, `listener`, `selector`, `selector_matches`, `key_entries`, `budget_descriptor`, `budget_mode_warnings` (an offered mode that no descriptor of the policy reads: `apiKey.budget_mode` for soft and throttle, `apiKey.throttle_requests_per_minute` for throttle), `checked_at`, `base_url`, `ancestors[]` |
 | `GET /costs/summary?from=&to=` | | `{from, to, currency, cost, calls, tokens, rows, by_caller_kind[], unpriced, unpriced_calls, journal_start}`; `unpriced_calls` is the stored number of calls without a price in the range, recorded at 0 and included in `calls`; `unpriced` counts the calls without a price this process received since it started (`journal_records_unpriced_total`); `price_losses` lists the price losses of every caller, independent of `from` and `to` (see "Price losses" below) |
+| `GET /calls` | `from`, `to` (RFC 3339; default the 24 hours before now), `caller_kind`, `caller`, `key` (shorthand for `caller_kind=virtual_key&caller=<key>`), `cost_center`, `model`, `client` (each an exact value), `unpriced` (`true` for the calls without a price only), `type` (`model`, the default and the only type yet), `dir` (`desc`, the default, newest first, or `asc`), `limit` (1 to 200, default 50), `cursor` | `{from, to, calls[], next_cursor}`; see "Call log" below |
 | `GET /focus` | see above | CSV or Parquet stream |
 | `GET /focus/preview` | the filters and `version` of `/focus`, `limit` (1 to 100, default 10) | `{version, rows[]}`, the first `limit` rows of that export in its order, each an object keyed by FOCUS column: decimals and text as strings, times in RFC 3339, `SkuPriceDetails`, `Tags` and `RequesterDetails` as JSON objects, empty columns null; not counted against the export limit |
 
@@ -316,6 +325,22 @@ unpriced_calls}`: the time of that last call with a price, the first call withou
 and how many followed; the newest loss comes first, an empty list means none. A model priced at
 0 has a price and never appears, nor does a model that never had a price in those 7 days.
 
+**Call log.** `GET /calls` returns the journal's single calls in the range, `from` included and
+`to` excluded, ordered by time and then by request identity, one page of `limit` calls. Each call:
+`type` (`model`), `time` (RFC 3339 with microseconds), `request_id` (the record's trace and span id
+as `<trace>-<span>`, or `sha256-…` for a record without them), `trace_id` (null without one),
+`trace_url` (the configured `tracing.urlTemplate` with the trace id, null without a template or a
+trace id), `caller_kind`, `caller` (a key's name, a person's or machine's subject, an agent's
+namespace), `cost_center` (empty when the call had none), `client`, `status` and `duration_ms`
+(null when the record carried none), `model` (as the caller named it), `real_model`, `tokens`
+`{input, output, cache_read, cache_write}` (input includes the cache tokens, as agentgateway logs
+them), `cost` (the exact decimal), `cost_by_direction` `{input, output, cache_read, cache_write}`
+(null when the record carried no usable cost per direction) and `unpriced`. `next_cursor` is
+opaque and null on the last page; passed back as `cursor` with the same filters and the `from` and
+`to` of the answer, it continues after the last call of the page, so calls written meanwhile do not
+shift the pages. A row of another `type` (tool calls, issue #106) will come only behind a new
+value of `type`, so a client that does not ask sees model calls only.
+
 Money: decimal strings in JSON, `numeric` in SQL. Errors: `{error: {code, message}}`. An export
 that fails before its first byte answers 503; one that fails later breaks the download.
 
@@ -328,7 +353,7 @@ first, and is never extended.
 the UI sends the browser there with the page it was on (path and query, URL-encoded, left out on
 `/`). The login keeps the target with state, nonce and PKCE verifier in the flow cookie (ten
 minutes), and a successful `/auth/callback` answers 302 to it. A target passes only with at most
-1024 characters, the path `/`, `/audit`, `/costs` or `/keys/<name>` (`a-z`, `0-9` and `-`, 1 to
+1024 characters, the path `/`, `/audit`, `/calls`, `/costs` or `/keys/<name>` (`a-z`, `0-9` and `-`, 1 to
 63 characters), and an optional query of URL characters that parses as one: no fragment, scheme
 or host. Anything else, a missing `return` included, returns to `/`. A failed callback answers
 with an error and sends the browser nowhere. A new route of the UI returns to `/` until that
@@ -347,9 +372,10 @@ Screens, from the approved HTML mock: key list (attention box, filters, table wi
 gateway status line), empty state with gateway check, new key form (budget prefilled with the
 configured default, with optional requests per minute and tokens per minute fields, and the budget
 mode with the throttle rate when more than one mode is offered), one-time key
-display, key detail (spend, calls, tokens, details, spend by model, revisions), edit form, rotate
-dialog, revoke dialog (type the name to confirm), audit log, cost data (FOCUS export, summary,
-preview, curl example), phone list, and a page for signed-in people who are not admins. The cost
+display, key detail (spend, calls, tokens, details, spend by model, the newest 10 calls with a link
+to the call log filtered to the key, revisions), edit form, rotate dialog, revoke dialog (type the
+name to confirm), call log, audit log, cost data (FOCUS export, summary, preview, curl example),
+phone list, and a page for signed-in people who are not admins. The cost
 data page and the key detail warn about price losses above their stat tiles, the key detail about
 those of its own calls: which model had a price until when, how many calls since have none, and
 to check the gateway's price catalog. The key list's attention box and the key detail warn about
@@ -380,7 +406,14 @@ revoked keys"); the empty key list says so too when revoked keys spent in the mo
 (`EgressPolicyDetailsPage`, the stat tiles of `DashboardPage`): actions and a way back in the page
 header, then stat tiles, and titled cards for the details (a bordered description list), the spend
 by model and the revisions. The cost data page puts its filters in the toolbar, the download in the
-page header, then stat tiles and titled cards. Tables have bold headers; the key list,
+page header, then stat tiles and titled cards. The call log, between Keys and Audit log in the sidebar, follows the
+list pages: a toolbar with the caller (an exact ID or key name), the time range (last hour, 24
+hours, 7, 30 or 90 days, any time), the kind of caller, cost centre, model and client, and "Without
+a price", all kept in the address (`caller`, `range`, `caller_kind`, `cost_center`, `model`,
+`client`, `unpriced=1`); a table of 50 calls, newest first, whose time column turns to oldest first
+on the server (`sort=time`); "Load more" for the next page; the empty text in the table. A call's
+time opens a drawer with all its fields and the note that prompts and answers are not recorded; the
+trace column links to the tracing UI when a template is configured. Tables have bold headers; the key list,
 the audit log and the spend by model sort by a column (a button in the header, `aria-sort` on it,
 ascending, descending, then the original order, kept in the address as `sort` and `dir`). The new
 key and edit forms open in a drawer on the right, rotate and revoke in a centred dialog; both are
