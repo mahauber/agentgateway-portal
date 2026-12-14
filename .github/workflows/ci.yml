@@ -54,6 +54,8 @@ jobs:
       go: ${{ steps.detect.outputs.go }}
       frontend: ${{ steps.detect.outputs.frontend }}
       chart: ${{ steps.detect.outputs.chart }}
+      postgres: ${{ steps.versions.outputs.postgres }}
+      agentgateway: ${{ steps.versions.outputs.agentgateway }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -62,6 +64,12 @@ jobs:
           persist-credentials: false
       - id: detect
         run: hack/ci-changes.sh "${BASE}" >>"$GITHUB_OUTPUT"
+      - id: versions
+        run: |
+          {
+            echo "postgres=$(hack/versions.sh tags postgres | cut -d. -f1 | jq -R . | jq -cs .)"
+            echo "agentgateway=$(hack/versions.sh tags agentgateway-controller | sed 's/^v//' | jq -R . | jq -cs .)"
+          } >>"$GITHUB_OUTPUT"
 
   test:
     if: github.event_name != 'push'
@@ -95,7 +103,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        postgres: ["18", "19"]
+        postgres: ${{ fromJSON(needs.changes.outputs.postgres) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -157,7 +165,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        agentgateway: ["1.8.0", "1.8.1"]
+        agentgateway: ${{ fromJSON(needs.changes.outputs.agentgateway) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -27,9 +27,10 @@ Runs the portal end to end against a real agentgateway on a kind cluster of its 
 cluster <name> (default agp-e2e) with a kubeconfig file of its own under the system's temporary
 folder, or reuses it when it exists, and never reads or changes any other kubeconfig or cluster.
 Installs the Gateway API CRDs, agentgateway's CRDs and controller at the given version (default
-${NEWEST}; supported: ${Object.keys(VERSIONS).join(", ")}), Postgres, Valkey with Envoy's rate limit
-service, a price catalog, the stub model upstream and OpenID provider of test/kind, and the portal with
-its gateway policy: by default from charts/agentgateway-portal with an image built from the working tree
+${NEWEST}; supported: ${Object.keys(VERSIONS).join(", ")}; the node image, the agentgateway images and Postgres
+come from test/versions through hack/versions.sh), Postgres, Valkey with Envoy's rate limit service, a
+price catalog, the stub model upstream and OpenID provider of test/kind, and the portal with its gateway
+policy: by default from charts/agentgateway-portal with an image built from the working tree
 and loaded into kind; with --release, the published chart and image of that release (such as 0.1.0),
 both verified with cosign against the release workflow's identity first, the image pulled by digest.
 Then checks through the gateway, with a key issued through the portal's API, that a call succeeds, a
