@@ -21,6 +21,8 @@ image:
   digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
 serviceMonitor:
   enabled: true
+prometheusRule:
+  enabled: true
 networkPolicy:
   ingress:
     http:

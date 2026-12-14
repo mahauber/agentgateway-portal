@@ -2,8 +2,8 @@
 
 Installs Portal for agentgateway: one Deployment (two replicas by default, one of them holding the
 leader Lease for the cleanup loop), three Services, RBAC, a NetworkPolicy, a PodDisruptionBudget,
-optionally a ServiceMonitor, a ValidatingAdmissionPolicy for the portal's own writes, and optionally
-the AgentgatewayPolicies of a Gateway listener.
+optionally a ServiceMonitor and a PrometheusRule, a ValidatingAdmissionPolicy for the portal's own
+writes, and optionally the AgentgatewayPolicies of a Gateway listener.
 
 ![The portal's key list with invented sample data: virtual keys with status, cost centre, models, budget used this month, expiry and last call](https://raw.githubusercontent.com/mahauber/agentgateway-portal/v0.1.1/docs/images/keys.png)
 
@@ -241,6 +241,25 @@ gateway line of the key list. With `strategy.inheritance: Override` on the key p
 none. It does not look at GRPCRoutes, ListenerSets, policies on a Service or on the whole Gateway,
 or other policies on the listener.
 
+## Alert on calls without a price (`prometheusRule.enabled`)
+
+The PrometheusRule holds one alert, `AgentgatewayPortalUnpricedCalls`. It fires when the journal
+received model calls without a price in the last 15 minutes and that stayed true for
+`prometheusRule.for` (default 5 minutes):
+
+```promql
+sum by (namespace, job) (increase(journal_records_unpriced_total{namespace="<release namespace>", job="<fullname>-metrics"}[15m])) > 0
+```
+
+It reads the series that the chart's ServiceMonitor scrapes, whose job is the metrics Service;
+enable `serviceMonitor` with it, or the alert never sees a series. A model meant to be free has
+the price 0 in the gateway's catalog: its calls are priced at 0 and never counted. Every call
+counted comes from a model without a price, either one that never had one or one that lost it,
+for example because agentgateway fell back to its built-in catalog
+([docs/gateway.md](https://github.com/mahauber/agentgateway-portal/blob/main/docs/gateway.md#a-price-catalog-that-fails-to-parse)).
+The counter has no model label; the portal's cost page names the models that lost their price,
+and the key pages show which models of a key had calls without one.
+
 ## Checks
 
 `hack/validate-chart.sh` runs `helm lint --strict` and `kubeconform -strict` on the output of each
@@ -248,6 +267,7 @@ or other policies on the listener.
 `internal/gateway/testdata/crds` by `hack/crd-schemas.ts`. It also checks that the NetworkPolicy of
 `ci/minimal-values.yaml` has no `0.0.0.0/0`, and that the schema refuses an empty
 `apiServer.cidrs`, `postgres.to` or `oidc.to` while the NetworkPolicy is enabled and accepts them
-while it is disabled.
+while it is disabled. `test/chart` renders the PrometheusRule, checks it with `promtool check rules`
+and runs `promtool test rules` against series that rise, stay flat or belong to another job.
 
 {{ template "chart.valuesSection" . }}

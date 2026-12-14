@@ -1,0 +1,29 @@
+{{- if .Values.prometheusRule.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "agp.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agp.labels" . | nindent 4 }}
+    {{- with .Values.prometheusRule.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  groups:
+    - name: agentgateway-portal
+      rules:
+        - alert: AgentgatewayPortalUnpricedCalls
+          expr: sum by (namespace, job) (increase(journal_records_unpriced_total{namespace="{{ .Release.Namespace }}", job="{{ include "agp.fullname" . }}-metrics"}[15m])) > 0
+          for: {{ .Values.prometheusRule.for }}
+          labels:
+            {{- toYaml .Values.prometheusRule.alertLabels | nindent 12 }}
+          annotations:
+            summary: Model calls without a price reach the journal.
+            description: >-
+              The journal of {{ include "agp.fullname" . }} in {{ .Release.Namespace }} recorded model
+              calls without a price in the last 15 minutes, at 0 and on no budget. A model meant to be
+              free has the price 0 and is not counted. Check the gateway's price catalog: agentgateway
+              falls back to its built-in catalog when it cannot parse the configured one. The portal's
+              cost page names the models that lost their price.
+{{- end }}
