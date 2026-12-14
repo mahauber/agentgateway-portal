@@ -1,5 +1,6 @@
 <script lang="ts">
   import Download from "@lucide/svelte/icons/download";
+  import PriceLosses from "../components/PriceLosses.svelte";
   import Segmented from "../components/Segmented.svelte";
   import Status from "../components/Status.svelte";
   import { api } from "../lib/api";
@@ -116,6 +117,7 @@
 
 {#if summary.data && valid}
   {@const s = summary.data}
+  <PriceLosses losses={s.price_losses} />
   <div class="tiles">
     <section class="card tile" aria-label="Total">
       <span class="label muted">{monthTitle ? `${monthTitle} total` : "Total"}</span>

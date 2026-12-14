@@ -362,31 +362,6 @@
 
 
 <style>
-  .attention {
-    padding: 16px 24px;
-  }
-
-  .alert-row {
-    display: flex;
-    gap: 12px;
-    align-items: flex-start;
-  }
-
-  .alert-row :global(.lucide) {
-    margin-top: 4px;
-  }
-
-  .alert-text {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
-
-  .attention h2 {
-    font-size: 16px;
-    margin-bottom: 4px;
-  }
-
   .compact {
     padding: 14px 16px;
     gap: 6px;

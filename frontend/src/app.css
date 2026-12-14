@@ -530,6 +530,31 @@ a.btn {
   border-color: var(--bad-line);
 }
 
+.attention {
+  padding: 16px 24px;
+}
+
+.alert-row {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.alert-row > .lucide {
+  margin-top: 4px;
+}
+
+.alert-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.attention h2 {
+  font-size: 16px;
+  margin-bottom: 4px;
+}
+
 .okline {
   display: flex;
   flex-wrap: wrap;

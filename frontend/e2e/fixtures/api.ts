@@ -11,8 +11,9 @@ import type {
   Revision,
   Revoked,
   Updated,
+  Usage,
 } from "../../src/lib/types.ts";
-import { FIXTURES, type Fixtures } from "./data.ts";
+import { FIXTURES, type Fixtures, PRICE_LOSS } from "./data.ts";
 
 export interface Scenario {
   me?: Me | "signed-out";
@@ -22,6 +23,7 @@ export interface Scenario {
   journalDown?: boolean;
   noBudgetLimit?: boolean;
   routeOverride?: boolean;
+  priceLoss?: boolean;
 }
 
 export interface Recorded {
@@ -118,9 +120,15 @@ export class MockApi {
   private detail(key: Key): KeyDetail {
     return {
       key,
-      usage: this.scenario.journalDown ? null : this.data.usage(key),
+      usage: this.scenario.journalDown ? null : this.usage(key),
       revisions: this.revisions.filter((r) => r.name === key.name),
     };
+  }
+
+  private usage(key: Key): Usage {
+    const usage = this.data.usage(key);
+    if (!this.scenario.priceLoss || key.name !== PRICE_LOSS.key) return usage;
+    return { ...usage, by_model: [...usage.by_model, ...PRICE_LOSS.byModel], price_losses: PRICE_LOSS.usage };
   }
 
   private async handle(route: Route, request: Request) {
@@ -160,7 +168,12 @@ export class MockApi {
     }
     if (path === "/costs/summary") {
       return route.fulfill({
-        json: { ...this.data.summary, from: url.searchParams.get("from"), to: url.searchParams.get("to") },
+        json: {
+          ...this.data.summary,
+          from: url.searchParams.get("from"),
+          to: url.searchParams.get("to"),
+          price_losses: this.scenario.priceLoss ? PRICE_LOSS.summary : this.data.summary.price_losses,
+        },
       });
     }
     if (path === "/focus") return this.export(route);
