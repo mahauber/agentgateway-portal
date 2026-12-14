@@ -169,16 +169,23 @@ the attribute `portal.gateway` to `"default"`.
 ## Gateway policies (`gatewayPolicy.enabled`)
 
 Off by default. When on, the chart renders two AgentgatewayPolicies in the keys namespace that
-target `gateway.name`, listener `gateway.listener`:
+target `gateway.name`, listener `gateway.listener`, and a third while `throttle` is offered:
 
 - `<gateway.policyName>`: `apiKeyAuthentication` with the key selector (mode
   `gatewayPolicy.apiKeyMode`, default `Strict`), the authorization rule with the action `Require`
   `("*" in apiKey.models || llm.requestModel in apiKey.models) && request.startTime < timestamp(apiKey.expires)`,
   and a global rate limit with the descriptor `virtual_key = apiKey.name`, unit `Tokens`, cost
-  `int(math.round(llm.cost.total * <keys.unitsPerEuro>.0))` and the `limitOverride`
-  `{"unit": "month", "requestsPerUnit": int(apiKey.monthly_budget_units)}`. Optional
-  descriptors count requests and tokens per minute with the key's `requests_per_minute` and
-  `tokens_per_minute`; a key without them gets `unlimited`.
+  `int(math.round(llm.cost.total * <keys.unitsPerEuro>.0))` and a `limitOverride` of the key's
+  `monthly_budget_units` per month, or of 4,294,967,295 units for a key whose `budget_mode` is
+  `soft` or `throttle`. Optional descriptors count requests and tokens per minute with the key's
+  `requests_per_minute` and `tokens_per_minute`; a key without them gets `unlimited`. While
+  `keys.budgetModes` offers `throttle`, two more descriptors of unit `Requests` throttle a key in
+  that mode once its budget is used up: `gatewayPolicy.rateLimit.throttleDescriptor` per minute
+  with the key's `throttle_requests_per_minute`, and the budget descriptor again with a cost of 0.
+- `<gateway.policyName>-retry-after`: in the phase `PreRouting`, a response transformation that
+  sets `Retry-After` of a throttled key's 429 to `x-ratelimit-reset`, the end of the minute;
+  agentgateway 1.8 would say the end of the month. Every other answer keeps its header. It owns
+  `traffic.transformation` of the listener's `PreRouting` phase.
 - `<gateway.policyName>-access-log`: the access log of the listener as OTLP/HTTP to
   `<fullname>-otlp` on `/v1/logs`, with the attributes of `gatewayPolicy.accessLog.attributes`,
   by default the caller attributes and the cost per direction of `docs/gateway.md`.
@@ -212,6 +219,14 @@ Rules that come with them:
   model added to the listener later, priced or not.
 - The rate limit service must know the domain and the descriptors; the per-key limits come from
   `limitOverride`.
+- Budget modes (`keys.budgetModes`, by default all three while this template is on): `soft` works
+  with any rate limit service. `throttle` needs
+  envoyproxy/ratelimit from commit `e91c104` (2026-11-21) on, with `quota_mode: true` on the
+  descriptor keys `budgetDescriptor` and `throttleDescriptor` in its configuration; without it a
+  throttled key is refused like a hard one once its budget is used up. The portal cannot see the
+  rate limit service's configuration or image, so it does not warn about either; check both before
+  offering `throttle`, or set `keys.budgetModes: [hard, soft]`. `docs/gateway.md`, "Budget
+  modes", has the configuration, how to check the service, and what was read and tried.
 
 The rendered policies pass the CRDs' schemas and CEL rules of agentgateway 1.8.0 (checked with a
 server-side dry run against envtest). `mise run test:kind` installs them on a running agentgateway

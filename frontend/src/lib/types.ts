@@ -6,12 +6,16 @@ export interface Me {
 export type KeyStatus =
   | "active"
   | "budget_used"
+  | "over_budget"
+  | "throttled"
   | "rotating"
   | "expiring"
   | "expired"
   | "foreign"
   | "revoked"
   | "removed";
+
+export type BudgetMode = "hard" | "soft" | "throttle";
 
 export interface Generation {
   generation: number;
@@ -25,6 +29,9 @@ export interface Key {
   cost_center?: string | null;
   models: string[];
   monthly_budget?: string | null;
+  budget_mode: BudgetMode;
+  throttle_requests_per_minute?: number | null;
+  budget_warning: number | null;
   requests_per_minute?: number | null;
   tokens_per_minute?: number | null;
   expires?: string | null;
@@ -46,6 +53,9 @@ export interface KeyLimits {
   max_lifetime_days: number;
   remove_after_days: number;
   rotation_overlaps: number[];
+  budget_modes: BudgetMode[];
+  default_throttle_requests_per_minute: number;
+  budget_warnings: number[];
 }
 
 export interface KeyList {
@@ -102,6 +112,8 @@ export interface KeyFields {
   purpose?: string | null;
   models?: string[] | null;
   monthly_budget?: string | null;
+  budget_mode?: BudgetMode | null;
+  throttle_requests_per_minute?: number | null;
   expires?: string | null;
   cost_center?: string | null;
   requests_per_minute?: number | null;
@@ -146,6 +158,8 @@ export interface NewKey {
   expires: string;
   requests_per_minute?: number;
   tokens_per_minute?: number;
+  budget_mode: BudgetMode;
+  throttle_requests_per_minute?: number;
 }
 
 export interface KeyPatch {
@@ -155,6 +169,8 @@ export interface KeyPatch {
   expires?: string;
   cost_center?: string;
   limits?: { requests_per_minute: number | null; tokens_per_minute: number | null };
+  budget_mode?: BudgetMode;
+  throttle_requests_per_minute?: number;
   reason: string;
 }
 
@@ -212,6 +228,7 @@ export interface Gateway {
   base_url?: string | null;
   ancestors: Ancestor[];
   warnings?: string[];
+  budget_mode_warnings?: string[];
 }
 
 export interface GatewayInfo {

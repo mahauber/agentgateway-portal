@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mahauber/agentgateway-portal/internal/budget"
 	"github.com/mahauber/agentgateway-portal/internal/gateway"
 	"github.com/mahauber/agentgateway-portal/internal/identity"
 	"github.com/mahauber/agentgateway-portal/internal/keys"
@@ -34,13 +35,17 @@ type Gateway struct {
 
 // Deps are what the handlers use. Gateways lists every gateway, the default first; a request
 // without the query parameter gateway is served by the default. DefaultMonthlyBudget is the budget
-// the new-key dialog suggests. Now defaults to time.Now.
+// the new-key dialog suggests, DefaultThrottleRequestsPerMinute the rate it suggests for the budget
+// mode throttle; BudgetWarnings are the shares of a key's budget at which a key is marked. Now
+// defaults to time.Now.
 type Deps struct {
-	Gateways             []Gateway
-	Usage                usage.Source
-	Log                  *slog.Logger
-	DefaultMonthlyBudget money.Units
-	Now                  func() time.Time
+	Gateways                         []Gateway
+	Usage                            usage.Source
+	Log                              *slog.Logger
+	DefaultMonthlyBudget             money.Units
+	DefaultThrottleRequestsPerMinute int64
+	BudgetWarnings                   budget.Thresholds
+	Now                              func() time.Time
 }
 
 type handler struct {

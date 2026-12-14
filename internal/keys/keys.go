@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/mahauber/agentgateway-portal/internal/budget"
 	"github.com/mahauber/agentgateway-portal/internal/money"
 )
 
@@ -69,7 +70,9 @@ func (e *ValidationError) Error() string {
 }
 
 // Options configures the service. Zero fields take their defaults, except Namespace, which must
-// be set. A MaxMonthlyBudget of zero sets no upper limit on a key's monthly budget. WriteTimeout
+// be set. A MaxMonthlyBudget of zero sets no upper limit on a key's monthly budget. BudgetModes are
+// the modes a new key or an edit may choose; a key keeps a mode that is no longer offered until an
+// edit changes it. WriteTimeout
 // bounds a write action from its first write on; the action no longer follows the caller's
 // cancellation from there.
 type Options struct {
@@ -79,6 +82,7 @@ type Options struct {
 	MaxLifetime          time.Duration
 	MaxMonthlyBudget     money.Units
 	RotationOverlaps     []time.Duration
+	BudgetModes          []budget.Mode
 	RemoveAfter          time.Duration
 	AuditRetentionMonths int
 	UnitsPerEuro         int64
@@ -103,6 +107,10 @@ func (o Options) withDefaults() (Options, error) {
 
 	if o.RotationOverlaps == nil {
 		o.RotationOverlaps = []time.Duration{0, day, 7 * day, 14 * day}
+	}
+
+	if o.BudgetModes == nil {
+		o.BudgetModes = []budget.Mode{budget.Hard}
 	}
 
 	if o.Now == nil {

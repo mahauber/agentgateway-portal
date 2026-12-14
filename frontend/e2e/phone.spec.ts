@@ -13,9 +13,9 @@ test("on a phone the keys are cards and a floating button adds one", async ({ pa
   await expect(cards.first()).toContainText("CC-1001 · €20.00 · until 1 Mar 2027");
   await expect(cards.nth(3)).toContainText("CC-3002 · €2.00 · old key until 18 Dec");
 
-  const attention = page.getByRole("region", { name: "Needs attention · 3" });
+  const attention = page.getByRole("region", { name: "Needs attention · 4" });
   await expect(attention).toContainText(
-    "jira-summaries over budget · grafana-assistant rotating · manual-test not from portal",
+    "opencode-team-alpha 80 % of budget · jira-summaries over budget · grafana-assistant rotating · manual-test not from portal",
   );
   await expect(page.getByLabel("Status")).toBeHidden();
 

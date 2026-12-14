@@ -11,6 +11,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/mahauber/agentgateway-portal/internal/budget"
 	"github.com/mahauber/agentgateway-portal/internal/money"
 )
 
@@ -41,6 +42,7 @@ type Bounds struct {
 	MaxLifetime      time.Duration
 	RemoveAfter      time.Duration
 	RotationOverlaps []time.Duration
+	BudgetModes      []budget.Mode
 }
 
 // Bounds returns the namespace and limits of the service.
@@ -51,6 +53,7 @@ func (s *Service) Bounds() Bounds {
 		MaxLifetime:      s.opts.MaxLifetime,
 		RemoveAfter:      s.opts.RemoveAfter,
 		RotationOverlaps: slices.Clone(s.opts.RotationOverlaps),
+		BudgetModes:      slices.Clone(s.opts.BudgetModes),
 	}
 }
 
@@ -238,15 +241,25 @@ func (s *Service) settingsOf(g generation, next Settings, expires time.Time) Met
 	units, _ := s.budgetUnits(next.MonthlyBudget)
 
 	return Metadata{
-		Name:               g.meta.Name,
-		Models:             next.Models,
-		Issued:             g.meta.Issued,
-		Expires:            expires,
-		CostCenter:         next.CostCenter,
-		MonthlyBudgetUnits: units,
-		RequestsPerMinute:  next.RequestsPerMinute,
-		TokensPerMinute:    next.TokensPerMinute,
+		Name:                      g.meta.Name,
+		Models:                    next.Models,
+		Issued:                    g.meta.Issued,
+		Expires:                   expires,
+		CostCenter:                next.CostCenter,
+		MonthlyBudgetUnits:        units,
+		RequestsPerMinute:         next.RequestsPerMinute,
+		TokensPerMinute:           next.TokensPerMinute,
+		BudgetMode:                metadataMode(next.BudgetMode),
+		ThrottleRequestsPerMinute: next.ThrottleRequestsPerMinute,
 	}
+}
+
+func metadataMode(m budget.Mode) string {
+	if m == budget.Hard {
+		return ""
+	}
+
+	return string(m)
 }
 
 func (s *Service) updateGeneration(ctx context.Context, g generation, change func(*corev1.Secret, *Metadata)) (generation, error) {

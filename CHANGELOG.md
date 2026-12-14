@@ -35,6 +35,26 @@ without it.
   migration 012 adds the tag `agentgateway/gateway` to every row of `focus_v1_5` and `focus_v1_4`.
 - `mise run test:kind` runs a second gateway reached through a kubeconfig Secret, and with
   `--second-cluster` in a second kind cluster `agp-e2e-2`.
+- Budget modes per virtual key: `hard` refuses calls once the monthly budget is used up, as
+  before and still the default; `soft` never refuses calls for the budget and only warns;
+  `throttle` lets calls go on at the key's requests per minute until the month ends. The gateway
+  enforces them from the key metadata `budget_mode` and `throttle_requests_per_minute` (new,
+  absent for `hard`). The chart value `keys.budgetModes` names the modes the form offers, by
+  default all three while the chart renders the key policy (`gatewayPolicy.enabled`) and `hard`
+  alone otherwise; the gateway line warns when an offered mode is one the key policy does not read; `throttle` needs the rate limit service's `quota_mode` on the budget and
+  throttle descriptors and an image from 2026-11-21 or later (docs/gateway.md, "Budget modes"),
+  and `gatewayPolicy.rateLimit.throttleDescriptor` names its per-minute descriptor. While
+  `throttle` is offered, the chart renders the policy `<gateway.policyName>-retry-after`, which
+  gives a throttled key's 429 a `Retry-After` of the end of the minute instead of the end of the
+  month. A change of the mode is a revision like any edit.
+- Budget warnings: the key list's attention box and the key page warn when a key's spend in the
+  month reaches a threshold of `keys.budgetWarnings` (default 80 and 100 %) and say what its mode
+  does at 100 %; the gauge `keys_budget_warning` counts the keys per gateway, threshold and mode. The key
+  list gains the statuses `over_budget` (soft) and `throttled`; `GET /api/v1/keys` gains
+  `budget_mode`, `throttle_requests_per_minute` and `budget_warning` per key and
+  `budget_modes`, `default_throttle_requests_per_minute` and `budget_warnings` in `limits`;
+  `POST /api/v1/keys` and `PATCH /api/v1/keys/{name}` take `budget_mode` and
+  `throttle_requests_per_minute`.
 
 - The cost data page and the key page warn when a model lost its price: it had a price within the
   last 7 days, and calls without one followed its last priced call, as when agentgateway falls
@@ -102,6 +122,12 @@ without it.
   journal's writes wait meanwhile. The previous release cannot write the journal after it: during
   the rolling upgrade its pods answer the OTLP intake with 503, which the gateway retries, until
   they are replaced. A downgrade needs the database from before the upgrade.
+- The chart's key policy gives the budget descriptor's `limitOverride` a condition on
+  `apiKey.budget_mode`; a key without it is counted and refused as before. A policy of your own
+  honours the new modes only with the same change (docs/gateway.md, "Budget modes"); until then a
+  soft or throttled key is refused like a hard one. A release before budget modes drops a key's
+  `budget_mode` and `throttle_requests_per_minute` when it edits or rotates that key after a
+  downgrade.
 
 - The released chart runs the image of its own release by digest: the release workflow sets
   `image.digest` to the digest of the image it built and signed in the same run (the release

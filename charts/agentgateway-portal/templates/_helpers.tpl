@@ -73,3 +73,13 @@ helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version }}
 {{- end }}
 {{- toJson $out }}
 {{- end }}
+
+{{- define "agp.budgetModes" -}}
+{{- if .Values.keys.budgetModes -}}
+{{- join "," .Values.keys.budgetModes -}}
+{{- else if .Values.gatewayPolicy.enabled -}}
+hard,soft,throttle
+{{- else -}}
+hard
+{{- end -}}
+{{- end }}

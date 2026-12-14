@@ -11,6 +11,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/mahauber/agentgateway-portal/internal/budget"
 	"github.com/mahauber/agentgateway-portal/internal/identity"
 	"github.com/mahauber/agentgateway-portal/internal/money"
 )
@@ -31,10 +32,12 @@ func (s *Service) Create(ctx context.Context, actor identity.Actor, in CreateInp
 	now := s.now()
 	in.Expires = in.Expires.UTC()
 	in.Models = slices.Clone(in.Models)
+	in.Settings = in.normalized()
 	rev := s.newRevision(actor, in.Name, ActionCreated, "")
 	rev.Change.After = stateOf(in.Settings)
 
-	if err := invalid(append(s.checkSettings(in.Settings), s.checkExpires(in.Expires, now)...)); err != nil {
+	problems := append(s.checkSettings(in.Settings), s.checkOffered(in.BudgetMode)...)
+	if err := invalid(append(problems, s.checkExpires(in.Expires, now)...)); err != nil {
 		return Key{}, Value{}, s.refuse(ctx, rev, err)
 	}
 
@@ -64,14 +67,16 @@ func (s *Service) Create(ctx context.Context, actor identity.Actor, in CreateInp
 
 	units, _ := s.budgetUnits(in.MonthlyBudget)
 	meta := Metadata{
-		Name:               in.Name,
-		Models:             in.Models,
-		Issued:             now,
-		Expires:            in.Expires,
-		CostCenter:         in.CostCenter,
-		MonthlyBudgetUnits: units,
-		RequestsPerMinute:  in.RequestsPerMinute,
-		TokensPerMinute:    in.TokensPerMinute,
+		Name:                      in.Name,
+		Models:                    in.Models,
+		Issued:                    now,
+		Expires:                   in.Expires,
+		CostCenter:                in.CostCenter,
+		MonthlyBudgetUnits:        units,
+		RequestsPerMinute:         in.RequestsPerMinute,
+		TokensPerMinute:           in.TokensPerMinute,
+		BudgetMode:                metadataMode(in.BudgetMode),
+		ThrottleRequestsPerMinute: in.ThrottleRequestsPerMinute,
 	}
 	hash := Hash(value.Reveal())
 
@@ -103,20 +108,23 @@ type Limits struct {
 	TokensPerMinute   int64
 }
 
-// EditInput changes a key. Nil fields stay as they are.
+// EditInput changes a key. Nil fields stay as they are. A ThrottleRequestsPerMinute applies in
+// the budget mode budget.Throttle only.
 type EditInput struct {
-	Purpose       *string
-	CostCenter    *string
-	Models        []string
-	MonthlyBudget *money.Units
-	Expires       *time.Time
-	Limits        *Limits
-	Reason        string
+	Purpose                   *string
+	CostCenter                *string
+	Models                    []string
+	MonthlyBudget             *money.Units
+	BudgetMode                *budget.Mode
+	ThrottleRequestsPerMinute *int64
+	Expires                   *time.Time
+	Limits                    *Limits
+	Reason                    string
 }
 
 func (in EditInput) isEmpty() bool {
 	return in.Purpose == nil && in.CostCenter == nil && in.Models == nil && in.MonthlyBudget == nil &&
-		in.Expires == nil && in.Limits == nil
+		in.BudgetMode == nil && in.ThrottleRequestsPerMinute == nil && in.Expires == nil && in.Limits == nil
 }
 
 func (in EditInput) apply(v Settings) Settings {
@@ -138,6 +146,14 @@ func (in EditInput) apply(v Settings) Settings {
 		v.MonthlyBudget = *in.MonthlyBudget
 	}
 
+	if in.BudgetMode != nil {
+		v.BudgetMode = *in.BudgetMode
+	}
+
+	if in.ThrottleRequestsPerMinute != nil {
+		v.ThrottleRequestsPerMinute = *in.ThrottleRequestsPerMinute
+	}
+
 	if in.Expires != nil {
 		v.Expires = in.Expires.UTC()
 	}
@@ -146,7 +162,7 @@ func (in EditInput) apply(v Settings) Settings {
 		v.RequestsPerMinute, v.TokensPerMinute = in.Limits.RequestsPerMinute, in.Limits.TokensPerMinute
 	}
 
-	return v
+	return v.normalized()
 }
 
 // Edit changes a key whose newest generation has resourceVersion. Older generations get the same
@@ -167,6 +183,10 @@ func (s *Service) Edit(ctx context.Context, actor identity.Actor, name, resource
 	rev.Change.Before, rev.Change.After = stateOf(cur.Settings), stateOf(next)
 
 	problems := append(checkReason(in.Reason), s.checkSettings(next)...)
+	if next.BudgetMode != cur.BudgetMode {
+		problems = append(problems, s.checkOffered(next.BudgetMode)...)
+	}
+
 	if in.isEmpty() {
 		problems = append(problems, "nothing to change")
 	}
