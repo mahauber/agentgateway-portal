@@ -71,8 +71,9 @@ statement.
 | `journal_event` (two weeks) | 7.0 million | 2.6 GiB, of it 583 MiB primary key and 656 MiB `journal_event_caller` |
 | `journal_monthly` | 4.2 million | 1.5 GiB, of it 602 MiB primary key and 129 MiB `journal_monthly_caller` |
 
-13 months of single calls at this rate would be about 60 GiB; the dashboard and the portal's pages
-read only the current and the previous month of them.
+13 months of single calls at this rate would be about 73 GiB (2.6 GiB per two weeks, linear in the
+calls), before the call log's indexes; the dashboard and the portal's pages read only the current
+and the previous month of them.
 
 ## The design and why
 
