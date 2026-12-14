@@ -24,6 +24,7 @@ import (
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
 	"github.com/mahauber/agentgateway-portal/internal/auth"
+	"github.com/mahauber/agentgateway-portal/internal/callsapi"
 	"github.com/mahauber/agentgateway-portal/internal/config"
 	"github.com/mahauber/agentgateway-portal/internal/costsapi"
 	"github.com/mahauber/agentgateway-portal/internal/focus"
@@ -199,6 +200,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 			Keys: keySvc, Gateway: checker, Usage: store, Log: log, DefaultMonthlyBudget: cfg.DefaultMonthlyBudget,
 		})
 		costsapi.New(store, exporter, journalMetrics, log).Register(mux)
+		callsapi.New(store, cfg.Calls, log).Register(mux)
 	}
 
 	ui := server.Handler(server.Options{

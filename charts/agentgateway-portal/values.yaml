@@ -191,6 +191,14 @@ focus:
   # database URL (`pool_max_conns`).
   maxConcurrentExports: 2
 
+# -- Links from the call log to a tracing UI.
+# @default -- see below
+tracing:
+  # -- URL of one trace in the tracing UI, with `{traceId}` where the call's trace id goes, such as
+  # Tempo's or Grafana's trace view; empty shows the trace id without a link (`TRACE_URL_TEMPLATE`).
+  urlTemplate: ""
+  # urlTemplate: https://grafana.example.org/explore?left={"datasource":"tempo","queries":[{"query":"{traceId}"}]}
+
 # -- Name of the Lease in the keys namespace (`LEADER_ELECTION_ID`).
 leaderElectionId: agentgateway-portal
 
