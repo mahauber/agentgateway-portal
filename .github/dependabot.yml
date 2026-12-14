@@ -54,8 +54,12 @@ updates:
       day: "sunday"
     cooldown:
       default-days: 7
+    ignore:
+      - dependency-name: "agentgateway/controller"
+        versions: [">= 2.0.0"]
+      - dependency-name: "agentgateway/agentgateway"
+        versions: [">= 2.0.0"]
     groups:
       agentgateway:
         patterns:
-          - "controller"
-          - "agentgateway"
+          - "agentgateway/*"
