@@ -48,6 +48,15 @@ without it.
   `mise run superset:pack` packs the assets for `POST /api/v1/assets/import/`
   ([docs/superset.md](docs/superset.md), ADR-002). `mise run test:kind -- --superset` checks them on
   kind with Superset 6.1.0 and the Superset Kubernetes Operator 0.4.0.
+- The view `usage_monthly` (migration 010): the journal summed per month, caller, cost centre,
+  model, upstream model and client, a stable contract beside the FOCUS views
+  ([docs/compatibility.md](docs/compatibility.md#monthly-sums)). Its table `journal_monthly` is kept
+  exact by triggers on `journal_daily`, so every writer of the daily sums keeps it current.
+- `mise run test:scale` fills a throwaway Postgres with a synthetic journal of 100,000 people over
+  13 months and measures the journal's writes, the portal's cost and key queries, the FOCUS export
+  and every Superset chart query; CI runs a tenth of that size with limits on every pull request that
+  touches Go or Superset, and the full size on Mondays. The numbers are in
+  [docs/scale.md](docs/scale.md).
 - `mise run demo -- --superset` adds Superset with that dashboard to the demo at
   `http://localhost:31083`, signed in through the demo's OpenID provider; the demo seeds calls to a
   model without a price, so every chart has data. The README shows a screenshot of the dashboard.
@@ -69,8 +78,18 @@ without it.
   `journal_records_unpriced_total` for the calls without a price.
 - Breaking: `unpriced` in `GET /api/v1/costs/summary` counts the calls without a price this
   process received and recorded at 0, no longer the records it ignored.
-- Migrations 008 and 009 are new; a downgrade to 0.1.0 needs the database restored from before the
-  upgrade.
+- Migrations 008, 009 and 010 are new; a downgrade to 0.1.0 needs the database restored from
+  before the upgrade. Migration 010 sums `journal_daily` once and blocks the journal's writes while
+  it does: about 144 s at 25 million daily sums ([docs/scale.md](docs/scale.md)); writes wait
+  until it is done.
+- The Superset charts read `usage_monthly` through a second dataset instead of `focus_v1_5`, whose
+  dataset stays for charts of your own; the dashboard filters by month, and its cost centre filter
+  searches all values. `superset/focus-reader.sql` also grants `usage_monthly` and sets a connection
+  limit (10) and a `statement_timeout` (60 s) on `focus_reader`; run it again and import the assets
+  again.
+- The key list and key page read the month's sums from `journal_monthly` and look up each caller's
+  newest call through the index instead of reading every call of the month: at 2,000 keys the key
+  list took 3.1 s at p95 before and 1.2 s after, the key page up to 57 s before and 4 ms after.
 - The UI and the documentation call the portal "Portal for agentgateway". The repository, Go
   module, image, chart, Helm release names, metrics, labels and URLs keep `agentgateway-portal`.
   The UI footer and the README say that the portal is not affiliated with or endorsed by the
