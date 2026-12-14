@@ -13,6 +13,24 @@ without it.
 
 ### Added
 
+- Budget modes per virtual key: `hard` refuses calls once the monthly budget is used up, as
+  before and still the default; `soft` never refuses calls for the budget and only warns;
+  `throttle` lets calls go on at the key's requests per minute until the month ends. The gateway
+  enforces them from the key metadata `budget_mode` and `throttle_requests_per_minute` (new,
+  absent for `hard`). The chart value `keys.budgetModes` (default `hard` and `soft`) names the
+  modes the form offers; `throttle` needs the rate limit service's `quota_mode` on the budget and
+  throttle descriptors and an image from 2026-11-21 or later (docs/gateway.md, "Budget modes"),
+  and `gatewayPolicy.rateLimit.throttleDescriptor` names its per-minute descriptor. A change of
+  the mode is a revision like any edit.
+- Budget warnings: the key list's attention box and the key page warn when a key's spend in the
+  month reaches a threshold of `keys.budgetWarnings` (default 80 and 100 %) and say what its mode
+  does at 100 %; the gauge `keys_budget_warning` counts the keys per threshold and mode. The key
+  list gains the statuses `over_budget` (soft) and `throttled`; `GET /api/v1/keys` gains
+  `budget_mode`, `throttle_requests_per_minute` and `budget_warning` per key and
+  `budget_modes`, `default_throttle_requests_per_minute` and `budget_warnings` in `limits`;
+  `POST /api/v1/keys` and `PATCH /api/v1/keys/{name}` take `budget_mode` and
+  `throttle_requests_per_minute`.
+
 - The cost data page and the key page warn when a model lost its price: it had a price within the
   last 7 days, and calls without one followed its last priced call, as when agentgateway falls
   back to its built-in price catalog because it cannot parse the configured one. The warning names
@@ -73,6 +91,13 @@ without it.
   model without a price, so every chart has data. The README shows a screenshot of the dashboard.
 
 ### Changed
+
+- The chart's key policy gives the budget descriptor's `limitOverride` a condition on
+  `apiKey.budget_mode`; a key without it is counted and refused as before. A policy of your own
+  honours the new modes only with the same change (docs/gateway.md, "Budget modes"); until then a
+  soft or throttled key is refused like a hard one. A release before budget modes drops a key's
+  `budget_mode` and `throttle_requests_per_minute` when it edits or rotates that key after a
+  downgrade.
 
 - The released chart runs the image of its own release by digest: the release workflow sets
   `image.digest` to the digest of the image it built and signed in the same run (the release

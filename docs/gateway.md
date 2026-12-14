@@ -198,3 +198,105 @@ Check the catalog after every change:
    portal: the model
    must not be marked "no price", and neither the key page nor the cost data page may warn that a
    model lost its price.
+
+## Budget modes
+
+A key's metadata says what happens once its monthly budget is used up (`budget_mode`): `hard`
+(the key has no `budget_mode`) refuses calls with 429 until the month ends, `soft` never refuses
+calls for the budget, and `throttle` lets calls go on at `throttle_requests_per_minute` requests
+per minute. The gateway enforces the mode; the portal only writes the metadata, as for every other
+limit, and warns in the UI and with the gauge `keys_budget_warning` when a key's spend in the
+journal reaches a threshold of `KEYS_BUDGET_WARNINGS` (chart value `keys.budgetWarnings`, default
+80 and 100 %). The chart's key policy renders what follows; a policy of your own needs the same.
+
+### Soft
+
+The budget descriptor's `limitOverride` gives keys in another mode than `hard` the largest limit
+`requestsPerUnit` takes, 4,294,967,295 units (a `u32` in agentgateway, `DescriptorLimitOverride`
+in `crates/agentgateway/src/http/remoteratelimit.rs`, and in the rate limit service's
+`RateLimitOverride`), so the counter keeps counting and never refuses below €42,949.67 at the
+default 100,000 units per euro:
+
+```yaml
+- entries:
+    - name: virtual_key
+      expression: apiKey.name
+  unit: Tokens
+  cost: 'int(math.round(llm.cost.total * 100000.0))'
+  limitOverride: '{"unit": "month", "requestsPerUnit": default(apiKey.budget_mode, "hard") == "hard" ? int(apiKey.monthly_budget_units) : 4294967295}'
+```
+
+The counter is the same in every mode (its key is the domain, the entries and the month, not the
+limit), so a key that changes its mode within a month keeps what it spent.
+
+### Throttle
+
+agentgateway 1.8 has no condition on a counter: CEL does not see the state of the rate limit
+service, and every descriptor counts on its own. What makes throttling work is the rate limit
+service's quota mode (`quota_mode` of envoyproxy/ratelimit; groups since commit `63c7e9c` of
+2026-09-28, kept for a request with `limitOverride` since `e91c104` of 2026-11-21): it answers `OVER_LIMIT` for a request only when every group of
+quota-mode descriptors in it is over its limit, and descriptors with different entries form
+different groups (`shouldRateLimitWorker` and `quotaGroupKey` in `src/service/ratelimit.go`,
+`GetLimit` in `src/config/config_impl.go`, which keeps a configured `quota_mode` when the request
+carries an override; read at `372004f3`, the commit of the kind test's image). Two more
+descriptors of unit `Requests`, which agentgateway sends together in one request before the call
+(`build_request` filters the descriptors by unit):
+
+```yaml
+- entries:
+    - name: virtual_key_throttle
+      expression: apiKey.name
+  unit: Requests
+  limitOverride: '{"unit": "minute", "requestsPerUnit": default(apiKey.budget_mode, "hard") == "throttle" ? int(apiKey.throttle_requests_per_minute) : -1}'
+- entries:
+    - name: virtual_key
+      expression: apiKey.name
+  unit: Requests
+  cost: "0"
+  limitOverride: '{"unit": "month", "requestsPerUnit": default(apiKey.budget_mode, "hard") == "throttle" ? int(apiKey.monthly_budget_units) : -1}'
+```
+
+- The first counts every call of a throttled key per minute. The second reads the budget counter
+  with a cost of 0: it has the same entries and unit as the budget descriptor and so the same
+  counter key, and its limit is the key's budget.
+- For other keys both overrides are -1, which is not a `u32`; agentgateway then drops the
+  descriptor without an error (`eval_limit_override` fails, `build_request` skips it).
+- With `quota_mode` on both descriptor keys, a call of a throttled key is refused only when its
+  budget is used up and it is over its requests of the minute. Below the budget the per-minute
+  counter does not refuse. The budget descriptor of unit `Tokens` gives a throttled key the large
+  limit of a soft one, so it never refuses.
+
+The rate limit service needs `quota_mode` on both keys, with a `rate_limit` of any size (the
+override replaces it):
+
+```yaml
+domain: agentgateway-portal
+descriptors:
+  - key: virtual_key
+    quota_mode: true
+    rate_limit: {unit: month, requests_per_unit: 1000000000}
+  - key: virtual_key_throttle
+    quota_mode: true
+    rate_limit: {unit: minute, requests_per_unit: 1000000000}
+```
+
+Without `quota_mode`, or with an image of the rate limit service from before 2026-11-21, a
+throttled key is refused like a hard one once its budget is used up (read). `quota_mode` on the
+budget key changes nothing for hard and soft keys: their budget descriptor is the only quota-mode
+descriptor in its request. Never set the global `QUOTA_MODE`: it puts every descriptor in quota
+mode, and the per-minute limits of a key would then no longer refuse on their own.
+
+Tried on kind with agentgateway 1.8.1 and the rate limit service at `372004f3`, a budget of
+€0.02 and calls of €0.0098: a hard key answered 200 three times, then 429; a soft key answered 200
+every time; a throttled key with 2 requests per minute answered 200 three times within its budget,
+then 429 within the same minute, and in the next minute 200 twice and 429. The refusal of a
+throttled key carries `x-ratelimit-limit: 2` and `x-ratelimit-reset` up to the end of the minute,
+but `Retry-After` up to the end of the month: agentgateway takes the longest reset of every
+descriptor over its limit, and the budget is one of them (`process_ratelimit_status_headers`). A
+client that waits as long as `Retry-After` says waits for the month.
+
+The throttle counts calls, not tokens or cost: a throttled key spends its per-minute calls at the
+price of each call, and the budget counter and the journal go on counting what it spends. The
+per-minute counter counts each call when it starts; the budget counter is debited only after the
+response, so calls that start before the call that uses up the budget has answered still pass
+unthrottled, as they pass a hard budget.
