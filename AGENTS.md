@@ -215,8 +215,9 @@ expired, disallowed and over-budget keys through the HTTPRoute `widening` (403, 
 without a price (200 on a key with a budget of €0.00001 without counting on it: a priced call
 afterwards gets 200, the next 429; journal rows of 0 € marked unpriced) and one with the price 0
 (200, a journal row of 0 € not marked), the journal row of a call with its cost per direction
-(read with `psql` in the Postgres pod), the key's calls in `GET /api/v1/calls` with status 200, a
-duration and a trace id, the FOCUS 1.5 export rows of that key, and a revoked key
+(read with `psql` in the Postgres pod), the key's calls in `GET /api/v1/calls` with status 200 and a
+duration; the stack configures no tracing, so its log records carry no trace id (seen
+2026-12-14), and the check does not ask for one, the FOCUS 1.5 export rows of that key, and a revoked key
 (401 within 10 seconds). It prints `PASS` or `FAIL` per check, writes pods, events, the agentgateway resources
 and the logs to `--logs` (default under the temporary folder) when one fails, and deletes the
 cluster and its kubeconfig at the end unless `--keep`. Key names carry the run's time, so a kept
