@@ -16,12 +16,13 @@ import {
   until,
   VERSIONS,
 } from "./kind.ts";
+import { createReader, installSuperset, SUPERSET, SUPERSET_DUMPS, Superset, supersetChecks } from "./superset-kind.ts";
 
 const PRICED = { input: "0.005", output: "0.002", cacheRead: "0.0003", cacheWrite: "0.0025", total: "0.0098" };
 const TOKENS = { input: 1000, output: 100, cacheRead: 300, cacheWrite: 200 };
 const BUDGET = "0.02";
 
-const HELP = `Usage: bun run hack/test-kind.ts [--agentgateway-version <version>] [--release <version>] [--cluster <name>] [--keep] [--logs <dir>]
+const HELP = `Usage: bun run hack/test-kind.ts [--agentgateway-version <version>] [--release <version>] [--superset] [--cluster <name>] [--keep] [--logs <dir>]
 
 Runs the portal end to end against a real agentgateway on a kind cluster of its own. Creates the
 cluster <name> (default agp-e2e) with a kubeconfig file of its own under the system's temporary
@@ -37,7 +38,11 @@ Then checks through the gateway, with a key issued through the portal's API, tha
 model the key does not name is refused, an expired generation is refused, the budget answers 429, a
 model without a price works, does not count on the budget and is journalled at 0 marked unpriced, a
 free one works, a revoked key gets 401 within seconds, and that the access log reaches the journal
-with the cost per direction and the FOCUS 1.5 export. Prints
+with the cost per direction and the FOCUS 1.5 export. With --superset it also installs the Superset
+Kubernetes Operator ${SUPERSET.operatorVersion} and Superset (${SUPERSET.tag.split("@")[0]}) with sign-in
+through the OpenID provider, creates the role focus_reader of superset/focus-reader.sql, imports the
+assets of superset/assets with a Job and checks that a chart of the dashboard returns the FOCUS rows of
+the keys and the calls without a price, read as admin1, and that employee1 may not read it. Prints
 PASS or FAIL per check on stdout, writes the cluster's state and logs to <dir> (default under the
 system's temporary folder) when a check fails, and deletes the cluster at the end unless --keep.
 Needs Docker; kind, kubectl, helm and cosign come from mise.`;
@@ -47,6 +52,7 @@ const { values } = parseArgs({
   options: {
     "agentgateway-version": { type: "string", default: NEWEST },
     release: { type: "string" },
+    superset: { type: "boolean", default: false },
     cluster: { type: "string", default: "agp-e2e" },
     keep: { type: "boolean", default: false },
     logs: { type: "string" },
@@ -137,7 +143,7 @@ async function waitJournal(caller: string, model: string, count: number): Promis
   return rows;
 }
 
-async function checks(portal: Portal, gateway: string) {
+async function checks(portal: Portal, gateway: string): Promise<string> {
   const run = Date.now().toString(36);
   const main = `e2e-${run}-main`;
   const expiry = `e2e-${run}-expiry`;
@@ -362,6 +368,7 @@ async function checks(portal: Portal, gateway: string) {
     );
     return [r.status === 401, `HTTP ${r.status} ${r.ms} ms after the revoke`];
   });
+  return `e2e-${run}-`;
 }
 
 async function cleanup() {
@@ -386,26 +393,40 @@ async function main(): Promise<number> {
     await kind.load(fixtures);
     if (source.image) await kind.load(source.image);
     await kind.installStack(version, fixtures, IN_CLUSTER_ISSUER);
+    const superset = values.superset
+      ? installSuperset(kind, IN_CLUSTER_ISSUER, "agentgateway-portal").then(
+          () => undefined,
+          (error: Error) => error,
+        )
+      : undefined;
     const portalPort = await freePort();
     await kind.installPortal(source, `http://127.0.0.1:${portalPort}`, IN_CLUSTER_ISSUER);
     const portalURL = await kind.forward("agentgateway-portal", "agentgateway-portal", 8080, portalPort);
     const gateway = await kind.forward("ai-gateway", "agentgateway", 8080, await freePort());
     const issuer = await kind.forward("agp-fixtures", "fixtures", 8080, await freePort());
     kind.say(`running the checks against agentgateway ${version} and the portal from ${source.describe}`);
-    await checks(new Portal(portalURL, issuer), gateway);
+    const prefix = await checks(new Portal(portalURL, issuer), gateway);
+    if (superset) {
+      kind.say("waiting for Superset");
+      const error = await superset;
+      if (error) throw error;
+      await createReader(kind);
+      const supersetURL = await kind.forward("superset", "superset-web-server", 8088, await freePort());
+      await supersetChecks(kind, check, () => new Superset(supersetURL, issuer), prefix);
+    }
     failed = results.some((r) => !r.ok);
   } catch (error) {
     console.log(`FAIL setup: ${(error as Error).message}`);
     failed = true;
   }
   try {
-    if (failed) await kind.collectLogs(logs);
+    if (failed) await kind.collectLogs(logs, values.superset ? SUPERSET_DUMPS : []);
   } finally {
     await cleanup();
   }
   const passed = results.filter((r) => r.ok).length;
   console.log(
-    `${failed ? "FAILED" : "PASSED"}: agentgateway ${version}, portal ${values.release ?? "working tree"}, ${passed} of ${results.length} checks passed in ${Math.round((Date.now() - started) / 1000)} s`,
+    `${failed ? "FAILED" : "PASSED"}: agentgateway ${version}, portal ${values.release ?? "working tree"}${values.superset ? ", Superset" : ""}, ${passed} of ${results.length} checks passed in ${Math.round((Date.now() - started) / 1000)} s`,
   );
   return failed ? 1 : 0;
 }

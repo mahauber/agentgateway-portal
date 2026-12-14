@@ -1,0 +1,66 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: superset-import
+  namespace: superset
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 300
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: import
+          image: ${BUN_IMAGE}
+          args:
+            - run
+            - /import/superset-import.ts
+            - --url=http://superset-web-server.superset.svc.cluster.local:8088
+            - --bundle=/import/assets.zip
+            - --username=importer
+            - --password-file=/secrets/importer-password
+            - --database-password-file=/secrets/focus-reader-password
+          env:
+            - name: HOME
+              value: /tmp
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: import
+              mountPath: /import
+              readOnly: true
+            - name: secrets
+              mountPath: /secrets
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: import
+          configMap:
+            name: superset-import
+        - name: secrets
+          secret:
+            secretName: superset
+            items:
+              - key: importer-password
+                path: importer-password
+              - key: focus-reader-password
+                path: focus-reader-password
+        - name: tmp
+          emptyDir: {}
