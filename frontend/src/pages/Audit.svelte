@@ -9,6 +9,7 @@
   import { api } from "../lib/api";
   import { formatRecent, monthLabel, monthOf, recentMonths } from "../lib/format";
   import { AUDIT_ACTIONS, actionLabel, describe, distinct, repeats, resultLabel, resultTone } from "../lib/keys";
+  import { gateways } from "../lib/gateways.svelte";
   import { keyPath } from "../lib/links";
   import { Resource } from "../lib/resource.svelte";
   import { router } from "../lib/router.svelte";
@@ -24,7 +25,8 @@
   const action = $derived(router.param("action"));
   const actor = $derived(router.param("actor"));
   const key = $derived(router.param("key"));
-  const filter = $derived({ month, action, actor, key });
+  const gateway = gateways.selected;
+  const filter = $derived({ month, action, actor, key, gateway });
 
   const sortKeys: SortKeys<Revision> = {
     time: (r) => r.time,
@@ -37,7 +39,7 @@
   const shown = $derived(sortRows(rows.data ?? [], sort, sortKeys));
 
   $effect(() => {
-    const f = { month, action, actor, key };
+    const f = { month, action, actor, key, gateway };
     rows.load(() => api.audit(f));
   });
 
@@ -60,7 +62,9 @@
 <div class="titlerow">
   <div>
     <h1>Audit log</h1>
-    <div class="sub">Every write to a key, done or refused · kept 13 months</div>
+    <div class="sub">
+      {#if gateways.several}<strong>{gateways.label}</strong>{" · "}{/if}Every write to a key, done or refused · kept 13 months
+    </div>
   </div>
   <a class="btn" href={api.auditCsvUrl(filter)} download><Download size={16} />Download CSV</a>
 </div>
@@ -134,7 +138,7 @@
             {@const n = repeats(rev)}
             <tr>
               <td class="nowrap">{formatRecent(rev.time, now)}</td>
-              <td><a href={keyPath(rev.name)}>{rev.name}</a></td>
+              <td><a href={gateways.href(keyPath(rev.name))}>{rev.name}</a></td>
               <td>{d.title}</td>
               <td>{rev.actor}</td>
               <td>

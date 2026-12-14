@@ -39,7 +39,7 @@
     tokenParts,
     tokenTotal,
   } from "../lib/keys";
-  import { withQuery } from "../lib/links";
+  import { gateways } from "../lib/gateways.svelte";
   import { amountOrder, formatEuro } from "../lib/money";
   import { Resource } from "../lib/resource.svelte";
   import { router } from "../lib/router.svelte";
@@ -53,9 +53,10 @@
   const detail = new Resource<{ detail: KeyDetail; etag: string }>();
   const list = new Resource<KeyList>();
   const gateway = new Resource<Gateway>();
-  detail.load(() => api.key(name));
-  list.load(() => api.keys());
-  gateway.load(() => api.gateway());
+  const gw = gateways.selected;
+  detail.load(() => api.key(name, gw));
+  list.load(() => api.keys(gw));
+  gateway.load(() => api.gateway(gw));
 
   let dialog: "edit" | "rotate" | "revoke" | null = $state(null);
   let conflict = $state(false);
@@ -88,7 +89,7 @@
   }
 
   function reload() {
-    detail.load(() => api.key(name));
+    detail.load(() => api.key(name, gw));
   }
 
   function reloadAfterConflict() {
@@ -106,6 +107,7 @@
         · {key.cost_center || "no cost centre"}
         {#if created}· created by {created.actor} on {formatDate(created.time)}{/if}
         {#if !key.managed}· not from portal{/if}
+        {#if gateways.several}· gateway {gateways.label}{/if}
       </div>
     {/if}
   </div>
@@ -115,7 +117,7 @@
       <button type="button" class="btn" onclick={() => (dialog = "rotate")}><RotateCw size={16} />Rotate</button>
       <button type="button" class="btn bad" onclick={() => (dialog = "revoke")}><Ban size={16} />Revoke</button>
     {/if}
-    <a class="btn" href="/"><ArrowLeft size={16} />All keys</a>
+    <a class="btn" href={gateways.href("/")}><ArrowLeft size={16} />All keys</a>
   </div>
 </div>
 
@@ -129,7 +131,7 @@
 {#if detail.status === 404}
   <div class="card notice" role="alert">
     <strong>There is no key named {name}.</strong>
-    <span><a href={withQuery("/audit", { key: name })}>Look for it in the audit log.</a></span>
+    <span><a href={gateways.href("/audit", { key: name })}>Look for it in the audit log.</a></span>
   </div>
 {:else if key}
   {#if gone}
@@ -343,7 +345,7 @@
       onrotated={reload}
     />
   {:else if dialog === "revoke"}
-    <RevokeDialog name={key.name} onclose={() => (dialog = null)} onrevoked={() => router.go("/")} />
+    <RevokeDialog name={key.name} onclose={() => (dialog = null)} onrevoked={() => router.go(gateways.href("/"))} />
   {/if}
 {/if}
 

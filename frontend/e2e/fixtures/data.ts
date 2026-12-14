@@ -2,6 +2,7 @@ import type {
   CostSummary,
   FocusRecord,
   Gateway,
+  GatewayInfo,
   Key,
   KeyLimits,
   Me,
@@ -95,6 +96,43 @@ export const GATEWAY: Gateway = {
   ],
   warnings: [],
 };
+
+export const GATEWAYS: GatewayInfo[] = [
+  { name: "default", display_name: "Production", default: true },
+  { name: "staging", display_name: "Staging", default: false },
+];
+
+export const STAGING_NAMESPACE = "ai-staging-keys";
+
+export const STAGING_GATEWAY: Gateway = {
+  ...GATEWAY,
+  gateway: "ai-staging/agentgateway",
+  key_entries: 1,
+  base_url: "https://ai-staging.example.com/v1",
+  ancestors: [],
+};
+
+export function stagingKeys(): Key[] {
+  return [
+    {
+      name: "staging-smoke",
+      status: "active",
+      cost_center: "CC-2001",
+      models: ["low"],
+      monthly_budget: "5.00",
+      expires: "2027-02-01T00:00:00Z",
+      generations: [{ generation: 1, expires: "2027-02-01T00:00:00Z", secret: "vk-staging-smoke-1" }],
+      spend_month: "0.40",
+      used_percent: 8,
+      last_call: "2026-12-11T13:40:00Z",
+      managed: true,
+      purpose: "Smoke tests of the staging gateway.",
+      issued: "2026-12-01T09:00:00Z",
+      created_by: "admin1",
+      resource_version: "7001",
+    },
+  ];
+}
 
 export const ROUTE_OVERRIDE =
   "the AgentgatewayPolicy ai-gateway/chat-limits on the HTTPRoute ai-gateway/chat sets traffic.rateLimit.global, which replaces the budget and per-minute limits for that route";
@@ -499,6 +537,7 @@ const ALPHA_TAGS = {
   "agentgateway/caller_kind": "virtual_key",
   "agentgateway/caller": "opencode-team-alpha",
   "agentgateway/client": "opencode",
+  "agentgateway/gateway": "default",
 };
 
 export const FOCUS_ROWS: FocusRecord[] = [
@@ -515,10 +554,24 @@ export const FOCUS_ROWS: FocusRecord[] = [
       "agentgateway/caller_kind": "person",
       "agentgateway/caller": "employee2",
       "agentgateway/client": "curl",
+      "agentgateway/gateway": "default",
       "agentgateway/unpriced": true,
     },
   ),
   focusRow("low", 9_120, "0.0091", { TokenDirection: "Output" }, ALPHA_TAGS),
+  focusRow(
+    "low",
+    4_210,
+    "0.0042",
+    { TokenDirection: "Input" },
+    {
+      "agentgateway/cost_center": "CC-2001",
+      "agentgateway/caller_kind": "virtual_key",
+      "agentgateway/caller": "staging-smoke",
+      "agentgateway/client": "curl",
+      "agentgateway/gateway": "staging",
+    },
+  ),
 ];
 
 export function focusCsv(rows: FocusRecord[]): string {

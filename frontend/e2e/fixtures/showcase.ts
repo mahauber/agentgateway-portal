@@ -319,6 +319,7 @@ function focusRow(
       "agentgateway/caller_kind": "virtual_key",
       "agentgateway/client": caller === "team-search" ? "opencode" : "python-httpx",
       "agentgateway/cost_center": costCenter,
+      "agentgateway/gateway": "default",
     },
   };
 }

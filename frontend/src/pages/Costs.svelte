@@ -15,9 +15,12 @@
     previewRows,
   } from "../lib/focus";
   import { formatCount, formatDate, formatTokens, previousMonthRange, wholeMonth } from "../lib/format";
+  import { gatewayLabel } from "../lib/gateways";
+  import { gateways } from "../lib/gateways.svelte";
   import { distinct } from "../lib/keys";
   import { formatEuro } from "../lib/money";
   import { Resource } from "../lib/resource.svelte";
+  import { router } from "../lib/router.svelte";
   import type { CallerKind, CostSummary, KeyList } from "../lib/types";
 
   const PREVIEW_ROWS = 4;
@@ -31,13 +34,27 @@
 
   const summary = new Resource<CostSummary>();
   const preview = new Resource<PreviewRow[]>();
-  const keys = new Resource<KeyList>();
-  keys.load(() => api.keys());
+  const keys = new Resource<KeyList[]>();
+
+  const gateway = $derived(gateways.selected);
+  const several = $derived(gateways.several);
+
+  $effect(() => {
+    const names = gateway ? [gateway] : several ? gateways.list.map((g) => g.name) : [""];
+    keys.load(() => Promise.all(names.map((name) => api.keys(name))));
+  });
 
   const valid = $derived(/^\d{4}-\d{2}-\d{2}$/.test(from) && /^\d{4}-\d{2}-\d{2}$/.test(to) && from <= to);
-  const query: FocusQuery = $derived({ from, to, format, caller_kind: callerKind, cost_center: costCenter });
+  const query: FocusQuery = $derived({
+    from,
+    to,
+    format,
+    caller_kind: callerKind,
+    cost_center: costCenter,
+    gateway,
+  });
   const href = $derived(focusPath(query));
-  const costCenters = $derived(distinct((keys.data?.keys ?? []).map((k) => k.cost_center)));
+  const costCenters = $derived(distinct((keys.data ?? []).flatMap((list) => list.keys.map((k) => k.cost_center))));
   const monthTitle = $derived(wholeMonth(from, to));
   const curl = $derived(
     `curl -H "Authorization: Bearer $TOKEN" \\\n  "${location.origin}${focusPath({ ...query, format: "parquet" })}" -o ${focusFileName({ ...query, format: "parquet" })}`,
@@ -51,13 +68,15 @@
     if (!valid) return;
     const f = from;
     const t = to;
-    summary.load(() => api.costSummary(f, t));
+    const g = gateway;
+    summary.load(() => api.costSummary(f, t, g));
   });
 
   $effect(() => {
     if (!valid) return;
-    const q: FocusQuery = { from, to, format: "csv", caller_kind: callerKind, cost_center: costCenter };
-    preview.load(async () => previewRows((await api.focusPreview(q, PREVIEW_ROWS)).rows));
+    const q: FocusQuery = { from, to, format: "csv", caller_kind: callerKind, cost_center: costCenter, gateway };
+    const tagged = several;
+    preview.load(async () => previewRows((await api.focusPreview(q, PREVIEW_ROWS)).rows, tagged));
   });
 </script>
 
@@ -78,6 +97,18 @@
     <label for="c-to">To</label>
     <input id="c-to" class="input w170" type="date" bind:value={to} min={from} />
   </div>
+  {#if several}
+    <select
+      id="c-gateway"
+      class="input w190"
+      aria-label="Gateway of the costs"
+      value={gateway}
+      onchange={(e) => router.update({ gateway: e.currentTarget.value })}
+    >
+      <option value="">All gateways</option>
+      {#each gateways.list as g (g.name)}<option value={g.name}>{g.display_name || g.name}</option>{/each}
+    </select>
+  {/if}
   <select id="c-kind" class="input w190" aria-label="Callers" bind:value={callerKind}>
     <option value="">All kinds of callers</option>
     {#each CALLER_KINDS as k (k.value)}<option value={k.value}>{k.label}</option>{/each}
@@ -132,6 +163,16 @@
           : "No calls"}
       </span>
     </section>
+    {#if several && !gateway && s.by_gateway}
+      <section class="card tile" aria-label="By gateway">
+        <span class="label muted">By gateway</span>
+        <span class="hint">
+          {s.by_gateway.length
+            ? s.by_gateway.map((g) => `${gatewayLabel(gateways.list, g.gateway)} ${formatEuro(g.cost)}`).join(" · ")
+            : "No calls"}
+        </span>
+      </section>
+    {/if}
     <section class="card tile" aria-label="Without a price">
       <span class="label muted">Without a price</span>
       <span class="hint">
@@ -160,7 +201,7 @@
               <th class="num">BilledCost</th>
               <th>TokenDirection</th>
               <th>TokenCacheAction</th>
-              <th>Tags (cost_center · caller_kind · caller)</th>
+              <th>Tags ({several ? "gateway · " : ""}cost_center · caller_kind · caller)</th>
             </tr>
           </thead>
           <tbody>

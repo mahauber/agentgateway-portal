@@ -68,6 +68,7 @@ const SHOTS: Shot[] = [
   },
   { name: "audit", path: "/audit", fullPage: true },
   { name: "gateway-check", path: "/", scenario: { empty: true } },
+  { name: "gateway-switch", path: "/", scenario: { gateways: true } },
 ];
 
 async function shoot(browser: Browser, shot: Shot): Promise<boolean> {
