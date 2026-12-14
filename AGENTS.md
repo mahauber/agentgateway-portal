@@ -26,7 +26,7 @@ FOCUS 1.5 or 1.4. One Go binary with an embedded Svelte 5 frontend.
 | `internal/server/` | the handler of `:8080` (middleware, `/api/v1/me`, the SPA), of `:4318` (`/v1/logs`) and of `:9090` (`/metrics`, `/healthz`, `/readyz`), the HTTP metrics and `Serve` with graceful shutdown |
 | `test/e2e-real/` | the driver of `mise run test:e2e-real`: envtest, the test provider, the binary, the seeded journal and Playwright; not in the image |
 | `test/chart/` | tests only: renders the chart's RBAC and admission policy with `helm template`, applies them to envtest and checks what they refuse and that the keys service, the gateway checker and the Lease writes pass as the portal's service account |
-| `test/versions/` | the versions the tests run against: `Dockerfile` holds the newest supported image of each system (stages `postgres`, `kind-node`, `agentgateway-controller`, `agentgateway-proxy`), one `FROM <image>:<tag>@sha256:<digest> AS <stage>` each, and is what Dependabot updates; `older.txt` holds the older supported ones in the same form, out of Dependabot's sight; `hack/versions.sh` reads both; not an image that is built |
+| `test/versions/` | the versions the tests run against: `Dockerfile` holds the newest supported image of each system (stages `postgres`, `kind-node`, `agentgateway-controller`, `agentgateway-proxy`, and `superset` and `bun` for `mise run test:kind -- --superset` only), one `FROM <image>:<tag>@sha256:<digest> AS <stage>` each, and is what Dependabot updates; `older.txt` holds the older supported ones in the same form, out of Dependabot's sight; `hack/versions.sh` reads both; not an image that is built |
 | `test/kind/` | the fixtures of `mise run test:kind` and `mise run demo`: `main.go`, the stub model upstream (fixed usage, never a real model) and the provider of `internal/oidctest` under the in-cluster issuer URL, built with its own `Dockerfile`; `superset.yaml` (the `Superset` resource) and `superset-import.yaml` (the import Job) for `--superset`; `cluster.yaml` (one node), `stack.yaml` (namespaces, Postgres, Valkey, the rate limit service, the price catalog, the Gateway and its models, and the HTTPRoute `widening` with a route policy that tries to widen the key policy), `portal-values.yaml`, and for `mise run demo` `demo.yaml` (NodePort Services for portal, provider and gateway, three demo models and the price catalog with their prices), with `${…}` filled in by the scripts; not in the image |
 | `superset/` | `focus-reader.sql`, the read-only role `focus_reader` (psql variables `password` and `schema`), and `assets/`, the Superset dashboard as code in the format of Superset's asset import: the connection without a password, the dataset on `focus_v1_5`, five charts with their saved queries and the dashboard `focus-costs` ([docs/superset.md](docs/superset.md), ADR-002) |
 | `charts/agentgateway-portal/` | the Helm chart; `ci/*-values.yaml` are the values the chart check renders; `README.md` describes the optional AgentgatewayPolicies and what they own; helm-docs generates it from `README.md.gotmpl`, so edit the template, and its values table from the `# --` comment that every key of `values.yaml` needs, kept in step with the `description` in `values.schema.json` |
@@ -212,17 +212,22 @@ cluster and its kubeconfig at the end unless `--keep`. Key names carry the run's
 cluster can run it again. It needs Docker and network access to the registries; a run on a cluster
 with cached images took about two minutes.
 
-`mise run test:kind -- --superset` adds Superset to the same run. Right after the stack it installs
+`mise run test:kind -- --superset` adds Superset to the same run. Superset, its operator and Bun
+are used by this test only; the repository ships the assets, the role's SQL and the docs, nothing
+that runs them. The Superset and Bun images come from `test/versions`, which Dependabot updates; the
+operator's chart and image digests are pinned in `SUPERSET` of `hack/superset-kind.ts`, which
+Dependabot does not read; move them by hand. Right after the stack it installs
 the Superset Kubernetes Operator 0.4.0 (chart and image by digest) into `superset-operator-system`,
 creates the database `superset` in the fixtures' Postgres for Superset's metadata, the Secret
 `superset` (secret key, metadata URI, the test provider's client secret, random passwords of the
 user `importer` and of `focus_reader`; kept when it exists, since Superset encrypts the connection
 password with the secret key) and the `Superset` resource of `test/kind/superset.yaml` in the
-namespace `superset` (PSA `restricted`, image `apache/superset:6.1.0-dev` by digest, every pod at
-1 GiB memory), whose `superset init` Job also creates `importer`. Superset signs people in through
-the test provider with the portal's client and maps the group `platform-admin` to `Admin`. After the
+namespace `superset` (PSA `restricted`, the image of the stage `superset`, every pod at 1 GiB
+memory), whose `superset init` Job also creates `importer`. Superset signs people in through the
+test provider with the portal's client and maps the group `platform-admin` to `Admin`; the reused
+client and the local user `importer` are test shortcuts, not a pattern for an installation. After the
 portal's checks it runs `superset/focus-reader.sql`, packs the assets with the in-cluster database
-URI, starts the Job of `test/kind/superset-import.yaml` (`oven/bun` distroless by digest, the script
+URI, starts the Job of `test/kind/superset-import.yaml` (the image of the stage `bun`, the script
 and the ZIP from the ConfigMap `superset-import`) and checks: `focus_reader` reads both views and
 gets `permission denied` on `journal_event`; the import answers `OK`; admin1 signs in through the
 code flow and has `Admin`; each chart of the dashboard answers `GET /api/v1/chart/<id>/data/`; the
@@ -277,15 +282,17 @@ the classes `go`, `frontend`, `chart` and `superset`:
 | `test-db (postgres <major>)` per PostgreSQL major of `test/versions`, `test-offline` | when `go` | skipped | yes |
 | `test-e2e` | when `frontend` | skipped | yes |
 | `kind (agentgateway <version>)` per agentgateway version of `test/versions` | when `go` or `chart`: `mise run test:kind`; on failure the logs as `kind-logs-<version>` | skipped | yes |
-| `kind (Superset)` (`kind-superset`) | when `go`, `chart` or `superset`: `mise run test:kind -- --superset` with the newest agentgateway; on failure the logs as `kind-logs-superset` | skipped | yes |
+| `kind (Superset)` (`kind-superset`) | when `superset`: `mise run test:kind -- --superset` with the newest agentgateway; on failure the logs as `kind-logs-superset` | skipped | yes |
 | `cache` | skipped | fills the Go module and build cache, Playwright's browsers and mise's tools | skipped |
 | `ci-ok` | always: fails when a job it needs failed or was cancelled, passes when they passed or were skipped | always | always |
 
 Documentation alone (`*.md`, `docs/`) sets no class, so such a pull request runs only the hooks
 for those files and betterleaks. `chart` is set by `charts/` (the README template
 `README.md.gotmpl` too) and the scripts of the chart check and the kind test; `superset` by
-`superset/`, `hack/superset-*.ts` and `test/kind/superset*.yaml`; `go` by everything else that is
-not documentation or `frontend/`. Superseded runs on a branch are cancelled, runs on
+`superset/`, `hack/superset-*.ts`, `test/kind/superset*.yaml`, `internal/focus/` (the FOCUS views
+and their migrations, which set `go` too) and `test/versions/`; `go` by everything else that is not
+documentation or `frontend/`. A change to `hack/kind.ts`, `hack/test-kind.ts` or the test provider
+alone does not run `kind-superset`; the weekly run does. Superseded runs on a branch are cancelled, runs on
 `main` never. A push to `main` checks nothing; the pull request's run covers the merged tree
 because the ruleset `main` requires branches to be up to date. The caches are keyed on the Go version and `go.sum`, and on `frontend/package-lock.json`;
 pull requests restore those of `main` and save their own only when the key is missing.
@@ -685,3 +692,8 @@ package cannot be made private again.
   Superset's OIDC client keeps the keys it fetched first; after the fixtures pod restarts, Superset
   answers every sign-in with `bad_signature` until its web server restarts. On a reused cluster the
   kind test therefore deletes the web server pod after applying the `Superset` resource.
+- Dependabot compares Docker tags only with the same suffix, so `superset` stays on `-dev` and `bun`
+  on `-distroless`. It treats a tag with `dev` in it as a pre-release and then keeps pre-release
+  candidates; Superset's release candidates (`7.0.0rc3-dev`) do not parse as a version with a suffix
+  and are skipped (`docker/lib/dependabot/docker/tag.rb` and `update_checker.rb` of dependabot-core,
+  read on 2026-12-14, not tried). Both images are on Docker Hub, so the 7-day cooldown applies.

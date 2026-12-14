@@ -1,11 +1,15 @@
 # FOCUS dashboards in Apache Superset
 
-The portal's FOCUS rows can be read by any SQL tool through the views `focus_v1_5` and
-`focus_v1_4`. For Apache Superset this repository carries a dashboard as code: the database
-connection, a dataset on `focus_v1_5`, five charts and the dashboard `FOCUS costs`, in the format of
-Superset's asset import. Installing Superset is not part of the portal; this page assumes one that
-runs. The decision and its alternatives are in
+The FOCUS rows of Portal for agentgateway can be read by any SQL tool through the views
+`focus_v1_5` and `focus_v1_4`. For Apache Superset this repository carries a dashboard as code: the
+database connection, a dataset on `focus_v1_5`, five charts and the dashboard `FOCUS costs`, in the
+format of Superset's asset import. The decision and its alternatives are in
 [ADR-002](decisions/ADR-002-focus-dashboards-for-superset-as-code.md).
+
+What the repository ships is the assets under `superset/assets`, the role's SQL
+`superset/focus-reader.sql` and this page. Superset itself, the Superset Kubernetes Operator and
+the Bun image of the import Job appear only in the kind test (`mise run test:kind -- --superset`);
+installing Superset is the job of whoever runs the platform, and this page assumes one that runs.
 
 Tested with Superset 6.1.0 (`apache/superset:6.1.0-dev`) on the Superset Kubernetes Operator 0.4.0
 and PostgreSQL 19 ([supported-versions.md](supported-versions.md)).
@@ -108,6 +112,12 @@ bun run hack/superset-import.ts --url "$SUPERSET" --bundle bin/superset-focus-as
 The user needs the right to import, which Superset's role `Admin` has, and a password: the login
 API accepts users of Superset's own database (`provider: db`) also when people sign in through
 OAuth. Create one with `superset fab create-admin` where sign-in goes through OIDC only.
+
+The kind test takes two shortcuts that an installation should not copy: Superset signs in with the
+portal's own OIDC client of the test provider, and the import runs as a local admin `importer`
+whose password the `superset init` Job sets. A real installation registers a client of its own for
+Superset at its identity provider, and gives the import credentials of their own, kept in its secret
+store and limited to what the import needs.
 
 ## 4. Sign-in and roles through OIDC
 

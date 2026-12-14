@@ -114,7 +114,9 @@ The portal's chart and image do not change; Superset is not part of a release.
 ## Consequences
 
 - The operator's API is `v1alpha1`. An operator upgrade may change the `Superset` resource of the
-  kind test (`test/kind/superset.yaml`); its pins live in `hack/superset-kind.ts`.
+  kind test (`test/kind/superset.yaml`). The Superset and Bun images are stages of
+  `test/versions/Dockerfile`, which Dependabot updates; the operator's chart and image digests are
+  pinned in `hack/superset-kind.ts` and moved by hand.
 - The `-dev` image is about 1.45 GB compressed for both architectures together and 2.6 GB
   unpacked on arm64; the kind job `kind-superset` pulls it on every run. A real installation
   should use an image with only the driver and Authlib it needs.
