@@ -27,14 +27,27 @@ without it.
   cover all gateways without it; the summary gains `by_gateway`, and a price loss names its
   `gateway`, since each gateway prices with its own catalog.
 - The UI shows a gateway switch with more than one gateway; key pages and the audit log follow
-  it, the cost data page filters by gateway or shows all.
+  it, the call log and the cost data page filter by gateway or show all. `GET /api/v1/calls` takes
+  `gateway` as a filter and names each call's `gateway`; migration 012 adds the index the filter
+  reads.
 - The journal records the gateway of each call from the access log attribute `portal.gateway`,
   which the chart's access log policy sets to `default`; a record without it counts under
-  `default`. Migration 011 adds the column `gateway` to `journal_event`, `journal_daily`,
+  `default`. Migration 012 adds the column `gateway` to `journal_event`, `journal_daily`,
   `journal_monthly` and, as the last column, `usage_monthly`, with `default` on existing rows;
-  migration 012 adds the tag `agentgateway/gateway` to every row of `focus_v1_5` and `focus_v1_4`.
+  migration 013 adds the tag `agentgateway/gateway` to every row of `focus_v1_5` and `focus_v1_4`.
 - `mise run test:kind` runs a second gateway reached through a kubeconfig Secret, and with
   `--second-cluster` in a second kind cluster `agp-e2e-2`.
+- A call log: the page "Calls" lists every model call of the journal, newest first, 50 at a time
+  with "Load more", filtered by time range, caller, kind of caller, cost centre, model, client and
+  calls without a price, all kept in the address; a call opens in a drawer with its tokens and cost
+  per direction, status, duration, request and trace id. The key page shows the key's newest 10
+  calls with a link to the call log filtered to it. No prompt, answer or body is recorded or shown.
+  The new route `GET /api/v1/calls` (admin only) serves the log with cursor paging
+  ([docs/design.md](docs/design.md#api)).
+- The chart value `tracing.urlTemplate` (`TRACE_URL_TEMPLATE`), off by default, links each call to
+  its trace in a tracing UI such as Tempo or Grafana, with `{traceId}` in the template.
+- The journal records the duration of each call from the access log's `duration` attribute
+  (migration 011: `journal_event.duration_ms`); calls recorded before have none.
 - Budget modes per virtual key: `hard` refuses calls once the monthly budget is used up, as
   before and still the default; `soft` never refuses calls for the budget and only warns;
   `throttle` lets calls go on at the key's requests per minute until the month ends. The gateway
@@ -117,9 +130,9 @@ without it.
 
 ### Changed
 
-- Migration 011 adds `gateway` to the primary keys of `journal_daily` and `journal_monthly` and
+- Migration 012 adds `gateway` to the primary keys of `journal_daily` and `journal_monthly` and
   rebuilds both, while the journal's writes wait; at the size of `mise run test:scale -- --ci`
-  (about 2.4 million daily sums) migrations 010 to 012 took 14 s together, the full size was not
+  (about 2.4 million daily sums) migrations 010 to 012 of this change, now numbered 010, 012 and 013, took 14 s together, the full size was not
   measured. The previous release cannot write the journal after it: during
   the rolling upgrade its pods answer the OTLP intake with 503, which the gateway retries, until
   they are replaced. A downgrade needs the database from before the upgrade.
@@ -145,6 +158,11 @@ without it.
   `journal_records_unpriced_total` for the calls without a price.
 - Breaking: `unpriced` in `GET /api/v1/costs/summary` counts the calls without a price this
   process received and recorded at 0, no longer the records it ignored.
+- Migration 011 is new: it adds `journal_event.duration_ms` and builds four indexes on
+  `journal_event` for the call log, and the journal's writes wait until it is done: up to about
+  90 s at two weeks of 500,000 calls a day, ten minutes or more at 13 months of such calls
+  ([docs/scale.md](docs/scale.md#call-log-issue-90)). The indexes take about 1.6 GiB per 6.8 million
+  calls and slow the journal's writes ([docs/scale.md](docs/scale.md#call-log-issue-90)).
 - Migrations 008, 009 and 010 are new; a downgrade to 0.1.0 needs the database restored from
   before the upgrade. Migration 010 sums `journal_daily` once and blocks the journal's writes while
   it does: about 144 s at 25 million daily sums ([docs/scale.md](docs/scale.md)); writes wait

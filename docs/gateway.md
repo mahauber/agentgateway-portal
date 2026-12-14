@@ -60,7 +60,15 @@ spec:
 | `gen_ai.usage.cache_read.input_tokens` | cache read tokens | |
 | `gen_ai.usage.cache_creation.input_tokens` | cache write tokens | |
 | `http.response.status_code`, else `http.status` | HTTP status | |
+| `duration` | duration | the time from the request to the end of the response as `<n>ms` (`telemetry/log.rs`, line 2259 at v1.8.0 and v1.8.1, read; recorded on kind with 1.8.0 and 1.8.1); shown in the call log, a record without it or with another form is recorded without a duration |
 | `jwt.sub` | caller of a person or machine | the subject of the validated JWT |
+
+The journal identifies a call by the trace and span id of its log record, which the call log shows
+as the trace id and links to the tracing UI of `tracing.urlTemplate`. On the kind test's stack,
+which configures no tracing, every record came without them (agentgateway 1.8.1, tried
+2026-12-14): the journal identified the calls by a hash of the record, and the call log showed no
+trace id and no link. Trace links need the gateway's tracing; that it then fills the record's trace
+and span id was not tried.
 
 ## Caller attributes
 

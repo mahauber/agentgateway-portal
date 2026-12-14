@@ -108,6 +108,56 @@ with two dashboard queries running all the time); a read replica for Superset
 The migration sums `journal_daily` once, after creating the triggers, which takes a lock that makes
 the journal's writes wait until the migration commits: 144 s at 25 million daily sums here.
 
+## Call log (issue #90)
+
+The call log reads `journal_event` page by page: `ORDER BY occurred_at, request_id` with a limit of
+the page size plus one, the filters as equality conditions written only when set, and the cursor as
+a row comparison on `(occurred_at, request_id)`. Migration 011 adds the indexes the filters need,
+each ending in `occurred_at, request_id` so that a page is read in index order: `cost_center`,
+`model`, `client`, and the calls without a price as a partial index. A caller or key uses the
+existing `journal_event_caller`, the time range alone the primary key.
+
+Measured at the full size above on 2026-12-14, one run of `mise run test:scale` with ten runs per
+query, while other jobs loaded the host (load average about 12 on 14 cores; the unchanged queries
+took 1.2 to 1.5 times as long as in the table above, the FOCUS export 1.4 to 1.8 times):
+
+| Call log query | p50 | p95 |
+|---|--:|--:|
+| First page of the last 24 hours, newest first | 1.9 ms | 52 ms |
+| The page after the 10,000 newest calls of the last 24 hours | 2.2 ms | 65 ms |
+| First page of the last 24 hours, oldest first | 2.5 ms | 20 ms |
+| Busiest key, any time | 2.3 ms | 4.2 ms |
+| Newest 10 calls of the quietest key, any time (key page) | 1.0 ms | 8.0 ms |
+| Busiest person, last 30 days | 1.1 ms | 9.0 ms |
+| One cost centre, last 24 hours / any time | 1.2 / 1.0 ms | 3.6 / 1.1 ms |
+| One model, last 24 hours | 2.6 ms | 23 ms |
+| One client, last 24 hours | 1.9 ms | 6.7 ms |
+| One model and client, last 30 days | 1.6 ms | 23 ms |
+| Calls without a price, last 24 hours / any time | 0.7 / 1.6 ms | 4.1 / 20 ms |
+| A cost centre, model or client without calls, any time | 0.8 to 1.1 ms | 2.4 to 5.2 ms |
+
+Without the four indexes, at a tenth of the size (0.96 million calls), the same queries took under
+25 ms where a page filled quickly, but a cost centre, model or client without calls in the range
+read every call of it: 0.26 to 0.74 s at p95, so about 2 to 5 s for the two weeks of the full size
+and minutes for 13 months of single calls.
+
+What the indexes cost:
+
+- **Size**: 558 MiB (`cost_center`), 522 MiB (`model`), 519 MiB (`client`) and 2.5 MiB (calls
+  without a price) beside 565 MiB for the primary key, at 6.8 million calls; about 1.6 GiB more per
+  two weeks, so about 45 GiB more for 13 months of single calls at this rate.
+- **Writes**: at a tenth of the size, four writers wrote 12,901 entries a second instead of 15,768
+  (-18 %), and 7,526 instead of 13,054 with two dashboard readers. At the full size on the loaded
+  host: 700 entries a second alone (the first phase, with the new indexes not yet in the cache;
+  3,021 in the table above) and 1,075 with two dashboard readers (1,357 above), one write of 512 at
+  1.8 s p50 and 3.9 s p95 while dashboards read. Both are within the limits below, the throughput
+  barely.
+- **Migration**: migration 011 adds the column (no rewrite) and builds the four indexes, which
+  makes the journal's writes wait until it commits. Migrations 010 and 011 together took 234 s at
+  the full size on the loaded host (010 alone 144 s on a quiet one); at a tenth of the size the
+  indexes added about 3 s. Building them scales with the single calls kept: for 13 months of them
+  at this rate expect ten minutes or more, over the 5 minutes proposed below.
+
 ## Limits proposed
 
 For the owner to agree, at the size above on a database of 4 CPUs and 4 GiB:
@@ -116,6 +166,7 @@ For the owner to agree, at the size above on a database of 4 CPUs and 4 GiB:
 |---|--:|
 | A chart of the shipped dashboard, any time range or cost centre | 3 s |
 | Key list and key page | 2 s |
+| Call log page, any filter and time range | 2 s |
 | Cost page: summary, row count and preview together | 30 s now, 3 s after the follow-up below |
 | FOCUS export of one month | 120 s |
 | One journal write of 512 entries while dashboards read | 5 s |

@@ -3,6 +3,12 @@ import type { GatewayInfo } from "./types";
 
 export const GATEWAY_PARAM = "gateway";
 
+export const DEFAULT_GATEWAY = "default";
+
+export function keyHref(path: string, gateway: string): string {
+  return gatewayHref(path, gateway === DEFAULT_GATEWAY ? "" : gateway);
+}
+
 export function gatewayLabel(list: GatewayInfo[], name: string): string {
   const found = name ? list.find((g) => g.name === name) : list.find((g) => g.default);
   return found?.display_name || found?.name || name;

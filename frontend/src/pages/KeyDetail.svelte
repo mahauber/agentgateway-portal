@@ -4,6 +4,8 @@
   import Pencil from "@lucide/svelte/icons/pencil";
   import RotateCw from "@lucide/svelte/icons/rotate-cw";
   import Bar from "../components/Bar.svelte";
+  import CallDrawer from "../components/CallDrawer.svelte";
+  import CallTable from "../components/CallTable.svelte";
   import EditDialog from "../components/EditDialog.svelte";
   import PriceLosses from "../components/PriceLosses.svelte";
   import RevokeDialog from "../components/RevokeDialog.svelte";
@@ -41,24 +43,43 @@
     tokenParts,
     tokenTotal,
   } from "../lib/keys";
+  import { DEFAULT_GATEWAY } from "../lib/gateways";
   import { gateways } from "../lib/gateways.svelte";
+  import { rangeStart } from "../lib/calls";
+  import { withQuery } from "../lib/links";
   import { amountOrder, formatEuro } from "../lib/money";
   import { Resource } from "../lib/resource.svelte";
   import { router } from "../lib/router.svelte";
   import { nextSort, parseSort, type SortKeys, sortParams, sortRows } from "../lib/sort";
-  import type { Gateway, KeyDetail, KeyList, ModelUsage } from "../lib/types";
+  import type { Call, CallList, Gateway, KeyDetail, KeyList, ModelUsage } from "../lib/types";
 
   let { name }: { name: string } = $props();
 
+  const RECENT_CALLS = 10;
   const now = new Date();
   const month = monthName(now);
   const detail = new Resource<{ detail: KeyDetail; etag: string }>();
   const list = new Resource<KeyList>();
   const gateway = new Resource<Gateway>();
   const gw = gateways.selected;
+  const recentGateway = gateways.several ? gw || DEFAULT_GATEWAY : "";
+  const allCalls = $derived(withQuery("/calls", { caller_kind: "virtual_key", caller: name, range: "all", gateway: recentGateway }));
+  const recent = new Resource<CallList>();
   detail.load(() => api.key(name, gw));
   list.load(() => api.keys(gw));
   gateway.load(() => api.gateway(gw));
+  recent.load(() =>
+    api.calls({
+      from: rangeStart("all", now),
+      to: now.toISOString(),
+      caller_kind: "virtual_key",
+      caller: name,
+      gateway: recentGateway,
+      limit: RECENT_CALLS,
+    }),
+  );
+
+  let openCall: Call | null = $state(null);
 
   let dialog: "edit" | "rotate" | "revoke" | null = $state(null);
   let conflict = $state(false);
@@ -304,6 +325,26 @@
     </div>
   </section>
 
+  <section class="card titled" aria-labelledby="recent-calls">
+    <div class="card-head">
+      <h2 id="recent-calls" class="head-title">Recent calls</h2>
+      <a class="small" href={allCalls}>All calls of this key</a>
+    </div>
+    <div class="card-body">
+      {#if recent.error}
+        <p class="muted none">Not available: {recent.error}</p>
+      {:else if recent.data}
+        <div class="scroll">
+          <CallTable calls={recent.data.calls} {now} compact onopen={(c) => (openCall = c)}>
+            {#snippet empty()}No calls recorded for this key.{/snippet}
+          </CallTable>
+        </div>
+      {:else}
+        <p class="muted none" role="status">Loading…</p>
+      {/if}
+    </div>
+  </section>
+
   <section class="card titled" aria-labelledby="revisions">
     <h2 id="revisions" class="card-head">Revisions</h2>
     <div class="card-body">
@@ -335,6 +376,10 @@
       {/if}
     </div>
   </section>
+
+  {#if openCall}
+    <CallDrawer call={openCall} {now} onclose={() => (openCall = null)} />
+  {/if}
 
   {#if list.data && dialog === "edit" && detail.data}
     <EditDialog
@@ -371,6 +416,12 @@
 
   .none {
     margin: 0;
+  }
+
+  .head-title {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 600;
   }
 
   .tl {

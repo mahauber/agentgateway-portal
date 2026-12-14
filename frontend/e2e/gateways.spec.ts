@@ -11,6 +11,10 @@ test("with one gateway there is no switch and no gateway parameter", async ({ pa
   await expect(page.getByLabel("Gateway", { exact: true })).toHaveCount(0);
   await expect(page.getByLabel("Gateway of the costs")).toHaveCount(0);
   await expect(page.getByRole("region", { name: "By gateway" })).toHaveCount(0);
+  await page.goto("/calls");
+  await expect(page.getByRole("heading", { level: 1, name: "Calls" })).toBeVisible();
+  await expect(page.getByLabel("Gateway of the calls")).toHaveCount(0);
+  await expect(page.getByRole("columnheader", { name: "Gateway" })).toHaveCount(0);
   expect(api.calls.filter((c) => c.query.has("gateway"))).toEqual([]);
 });
 
@@ -110,6 +114,17 @@ test.describe("with two gateways", () => {
     await nav(page).getByRole("link", { name: "Keys" }).click();
     await expect(page).toHaveURL(/\/\?gateway=staging$/);
     await expect(page.getByText("Staging · 1 key in ai-staging-keys")).toBeVisible();
+  });
+
+  test("the call log shows the gateway of each call and filters by one", async ({ page, api }) => {
+    await page.goto("/calls");
+    await expect(page.getByRole("columnheader", { name: "Gateway" })).toBeVisible();
+    await expect(page.getByRole("cell", { name: "Production" }).first()).toBeVisible();
+    await page.getByLabel("Gateway of the calls").selectOption({ label: "Staging" });
+    await expect(page).toHaveURL(/\/calls\?gateway=staging$/);
+    await expect(page.getByText("match the filters")).toBeVisible();
+    await expect(page.getByRole("columnheader", { name: "Gateway" })).toHaveCount(0);
+    expect(api.calls.some((c) => c.path === "/calls" && c.query.get("gateway") === "staging")).toBe(true);
   });
 
   test("the collapsed sidebar shows the gateway and expands to switch", async ({ page }) => {

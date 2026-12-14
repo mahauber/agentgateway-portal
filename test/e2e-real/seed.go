@@ -122,6 +122,7 @@ func record(c call) *logspb.LogRecord {
 		num("gen_ai.usage.input_tokens", c.in),
 		num("gen_ai.usage.output_tokens", c.out),
 		num("http.response.status_code", 200),
+		str("duration", "1234ms"),
 		str("user_agent", c.userAgent),
 	}
 

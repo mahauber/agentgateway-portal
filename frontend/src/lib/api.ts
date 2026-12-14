@@ -1,6 +1,7 @@
 import { type FocusQuery, focusPreviewPath } from "./focus";
 import { loginPath, type Params, withQuery } from "./links";
 import type {
+  CallList,
   CostSummary,
   FocusPreview,
   Gateway,
@@ -100,6 +101,7 @@ export const api = {
   auditCsvUrl: (filter: AuditFilter) => withQuery(`${BASE}/audit.csv`, filter),
   models: (gateway?: string) => call<Model[]>("GET", at("/models", gateway)),
   gateway: (gateway?: string) => call<Gateway>("GET", at("/gateway", gateway)),
+  calls: (params: Params) => call<CallList>("GET", withQuery("/calls", params)),
   costSummary: (from: string, to: string, gateway?: string) =>
     call<CostSummary>("GET", withQuery("/costs/summary", { from, to, gateway })),
   focusPreview: (query: FocusQuery, limit: number) =>

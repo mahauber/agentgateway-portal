@@ -285,10 +285,7 @@ func measurePortal(ctx context.Context, pool *pgxpool.Pool, store *journal.Store
 		return fmt.Errorf("busiest person: %w", err)
 	}
 
-	queries := []struct {
-		name, comment string
-		run           func(context.Context) (int64, error)
-	}{
+	queries := []portalQuery{
 		{"cost summary: sums", "Summary of the previous month", func(ctx context.Context) (int64, error) {
 			s, err := store.Summary(ctx, lastMonth.From, lastMonth.To, "")
 
@@ -324,6 +321,13 @@ func measurePortal(ctx context.Context, pool *pgxpool.Pool, store *journal.Store
 		}},
 	}
 
+	calls, err := callLogQueries(ctx, pool, store, c.today, busiestKey, busiestPerson)
+	if err != nil {
+		return err
+	}
+
+	queries = append(queries, calls...)
+
 	for _, q := range queries {
 		t, err := timed(ctx, c.runs, c.slow, c.timeout, q.run)
 		if err != nil {
@@ -336,6 +340,69 @@ func measurePortal(ctx context.Context, pool *pgxpool.Pool, store *journal.Store
 	}
 
 	return nil
+}
+
+type portalQuery struct {
+	name, comment string
+	run           func(context.Context) (int64, error)
+}
+
+const callPage = 50
+
+func callLogQueries(ctx context.Context, pool *pgxpool.Pool, store *journal.Store, today time.Time, busiestKey, busiestPerson string) ([]portalQuery, error) {
+	day := journal.CallQuery{From: today.Add(-24 * time.Hour), To: today, Limit: callPage + 1}
+	anyTime := journal.CallQuery{From: time.Date(2000, time.January, 1, 0, 0, 0, 0, time.UTC), To: today, Limit: callPage + 1}
+	month := journal.CallQuery{From: today.AddDate(0, 0, -30), To: today, Limit: callPage + 1}
+
+	var (
+		quietKey string
+		deep     journal.CallPosition
+	)
+
+	if err := pool.QueryRow(ctx, `SELECT caller_id FROM journal_daily WHERE caller_kind = 'virtual_key' AND day >= $1
+		GROUP BY caller_id ORDER BY sum(requests), caller_id LIMIT 1`, monthOf(today)).Scan(&quietKey); err != nil {
+		return nil, fmt.Errorf("quietest key: %w", err)
+	}
+
+	if err := pool.QueryRow(ctx, `SELECT occurred_at, request_id FROM journal_event WHERE occurred_at >= $1 AND occurred_at < $2
+		ORDER BY occurred_at DESC, request_id DESC OFFSET 10000 LIMIT 1`, day.From, day.To).Scan(&deep.At, &deep.RequestID); err != nil {
+		return nil, fmt.Errorf("deep cursor: %w", err)
+	}
+
+	with := func(q journal.CallQuery, change func(*journal.CallQuery)) journal.CallQuery {
+		change(&q)
+
+		return q
+	}
+
+	list := func(name, comment string, q journal.CallQuery) portalQuery {
+		return portalQuery{"call log: " + name, comment, func(ctx context.Context) (int64, error) {
+			calls, err := store.Calls(ctx, q)
+
+			return int64(len(calls)), err
+		}}
+	}
+
+	return []portalQuery{
+		list("newest", "First page of the last 24 hours", day),
+		list("page 201", "The page after the 10,000 newest calls of the last 24 hours", with(day, func(q *journal.CallQuery) { q.After = &deep })),
+		list("oldest", "First page of the last 24 hours, oldest first", with(day, func(q *journal.CallQuery) { q.Oldest = true })),
+		list("busiest key", "Busiest key, any time", with(anyTime, func(q *journal.CallQuery) { q.CallerKind, q.Caller = usage.VirtualKey, busiestKey })),
+		list("key page", "Newest 10 calls of the quietest key, any time", with(anyTime, func(q *journal.CallQuery) {
+			q.CallerKind, q.Caller, q.Limit = usage.VirtualKey, quietKey, 10
+		})),
+		list("busiest person", "Busiest person, last 30 days", with(month, func(q *journal.CallQuery) { q.CallerKind, q.Caller = usage.Person, busiestPerson })),
+		list("cost centre, a day", "One cost centre, last 24 hours", with(day, func(q *journal.CallQuery) { q.CostCenter = "cc-00042" })),
+		list("cost centre, any time", "One cost centre, any time", with(anyTime, func(q *journal.CallQuery) { q.CostCenter = "cc-00042" })),
+		list("model", "One model, last 24 hours", with(day, func(q *journal.CallQuery) { q.Model = "small" })),
+		list("client", "One client, last 24 hours", with(day, func(q *journal.CallQuery) { q.Client = "codex" })),
+		list("model and client", "One model and client, last 30 days", with(month, func(q *journal.CallQuery) { q.Model, q.Client = "large", "opencode" })),
+		list("unpriced, a day", "Calls without a price, last 24 hours", with(day, func(q *journal.CallQuery) { q.Unpriced = true })),
+		list("unpriced, any time", "Calls without a price, any time", with(anyTime, func(q *journal.CallQuery) { q.Unpriced = true })),
+		list("no match, cost centre", "A cost centre without calls, any time", with(anyTime, func(q *journal.CallQuery) { q.CostCenter = "cc-none" })),
+		list("no match, model", "A model without calls, any time", with(anyTime, func(q *journal.CallQuery) { q.Model = "none" })),
+		list("no match, client", "A client without calls, any time", with(anyTime, func(q *journal.CallQuery) { q.Client = "none" })),
+	}, nil
 }
 
 func measureCharts(ctx context.Context, log *slog.Logger, pool *pgxpool.Pool, charts []chart, c config, rep *report) error {

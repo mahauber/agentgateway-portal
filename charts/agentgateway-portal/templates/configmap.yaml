@@ -72,6 +72,9 @@ data:
   FOCUS_PROVIDER_NAME: {{ .Values.focus.providerName | quote }}
   FOCUS_MAX_RANGE_DAYS: {{ .Values.focus.maxRangeDays | quote }}
   FOCUS_MAX_CONCURRENT_EXPORTS: {{ .Values.focus.maxConcurrentExports | quote }}
+  {{- with .Values.tracing.urlTemplate }}
+  TRACE_URL_TEMPLATE: {{ . | quote }}
+  {{- end }}
   LEADER_ELECTION_ID: {{ .Values.leaderElectionId | quote }}
 {{- if .Values.gateways }}
 ---

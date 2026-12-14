@@ -124,7 +124,7 @@ func TestMigrate_gatewayKeepsExistingRows(t *testing.T) {
 		}
 
 		for _, name := range names {
-			if n, _ := strconv.Atoi(name[:3]); n > 10 {
+			if n, _ := strconv.Atoi(name[:3]); n > 11 {
 				continue
 			}
 

@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed
+Accepted (2026-12-14, the owner's decision)
 
 ## Date
 
@@ -65,15 +65,15 @@ What holds, read or tried on the versions named:
   the cleanup loops of all gateways run on the one leader.
 - **The API takes the gateway as a parameter.** Every route of keys, audit, models and the
   gateway check takes `gateway=<name>`, the default gateway without it; an unknown name answers
-  404 `unknown_gateway`. `GET /api/v1/gateways` lists them. The cost routes take `gateway` as a
-  filter, all gateways without it.
+  404 `unknown_gateway`. `GET /api/v1/gateways` lists them. The cost routes and the call log take
+  `gateway` as a filter, all gateways without it, and the call log names each call's gateway.
 - **The journal records the gateway of each call** from the access log attribute
   `portal.gateway`, which each gateway's access log policy sets to the gateway's name; a record
   without it belongs to `default`, so the policies of existing installations need no change.
-  Migration 011 adds `gateway` to `journal_event`, `journal_daily`, `journal_monthly` (both keys
+  Migration 012 adds `gateway` to `journal_event`, `journal_daily`, `journal_monthly` (both keys
   included) and, as the last column, to `usage_monthly`; existing rows get `default`.
   Price losses are found per gateway, since each gateway prices with its own catalog.
-- **FOCUS carries the gateway as the tag `agentgateway/gateway`** (migration 012), on every row.
+- **FOCUS carries the gateway as the tag `agentgateway/gateway`** (migration 013), on every row.
   `SubAccountId` and `SubAccountName` fit a gateway as FOCUS 1.5 describes them, but adding them
   changes the frozen column list of both views; they wait for the next view version.
 - **The UI has a gateway switch** in the sidebar, shown with more than one gateway; the key pages
@@ -113,7 +113,7 @@ The portal manages several keys namespaces of its own cluster, nothing outside.
 - An existing installation sees no change in its values. Its journal gains the column `gateway`
   with `default` on every row, its FOCUS rows the tag `agentgateway/gateway: default`, and the chart's
   access log policy the attribute `portal.gateway`.
-- Migration 011 changes the primary keys of `journal_daily` and `journal_monthly`. A binary of an
+- Migration 012 changes the primary keys of `journal_daily` and `journal_monthly`. A binary of an
   earlier release cannot write the journal once the migration ran: its write names the old key.
   During the rolling upgrade, until the old pods are gone, their intake answers 503, and the gateway
   retries the batch within its export timeout. The migration rebuilds both keys, which takes time

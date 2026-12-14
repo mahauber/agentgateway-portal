@@ -26,6 +26,10 @@ and chart are named `agentgateway-portal`.
 - **A journal from the access log.** The portal receives the gateway's access log over OTLP/HTTP
   and records every priced model call in PostgreSQL with its exact cost per token direction
   (input, output, cache read, cache write), for virtual keys, people, machines and agents.
+- **A call log without content.** Admins page through every model call of the journal, newest
+  first, filtered by time, caller, key, cost centre, model, client or missing price, with tokens,
+  cost per direction, status and duration, and a link to the call's trace when a tracing UI is
+  configured. Prompts and answers are never recorded; they stay in the gateway's traces.
 - **FOCUS export.** The daily sums of the journal export as FOCUS 1.5 (the default) or FOCUS 1.4,
   as CSV or Parquet, in the UI with a preview of the first rows, or for tools with a bearer token.
   BI tools read the FOCUS views through a read-only role; a cost dashboard for Apache Superset
@@ -67,7 +71,7 @@ reads.
 The screenshots show invented sample data. `mise run screenshots` renders them again.
 
 <details>
-<summary>New key, key detail, rotation, cost data, audit log, gateway check</summary>
+<summary>New key, key detail, rotation, call log, cost data, audit log, gateway check</summary>
 
 ### New key
 
@@ -79,11 +83,17 @@ The screenshots show invented sample data. `mise run screenshots` renders them a
 
 ### Key detail with revisions
 
-![The detail of the key team-search: spend, calls and tokens this month, its details, spend by model, and its revisions with a rotation and a refused budget raise](docs/images/key-detail.png)
+![The detail of the key team-search: spend, calls and tokens this month, its details, spend by model, its newest calls, and its revisions with a rotation and a refused budget raise](docs/images/key-detail.png)
 
 ### Rotation
 
 ![The rotate dialog with the choice of how long the old key keeps working and a reason](docs/images/rotate-key.png)
+
+### Call log
+
+![The call log of the last 24 hours: the toolbar with caller, time range, kind of caller, cost centre, model, client and a filter for calls without a price, and a table of calls newest first with caller, model, client, tokens, cost, status, duration and a link to the trace](docs/images/calls.png)
+
+![The drawer of one call with its time, caller, cost centre, client, model and the model that served it, status, duration, tokens by direction, cost by direction, request and trace id, and the note that prompts and answers are not recorded](docs/images/call-detail.png)
 
 ### Cost data and FOCUS export
 

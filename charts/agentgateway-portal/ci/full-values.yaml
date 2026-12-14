@@ -18,6 +18,8 @@ gateway:
   listener: direct
   modelNamespace: ai-gateway
   baseURL: https://ai.example.org/v1
+tracing:
+  urlTemplate: https://grafana.example.org/explore?left={"datasource":"tempo","queries":[{"query":"{traceId}"}]}
 image:
   tag: 0.1.0
   digest: sha256:0000000000000000000000000000000000000000000000000000000000000000

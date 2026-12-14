@@ -66,6 +66,15 @@ const SHOTS: Shot[] = [
       await page.getByRole("table").waitFor();
     },
   },
+  { name: "calls", path: "/calls" },
+  {
+    name: "call-detail",
+    path: "/calls",
+    before: async (page) => {
+      await page.getByRole("region", { name: "Calls" }).locator("tbody tr").first().getByRole("button").click();
+      await page.getByRole("dialog").waitFor();
+    },
+  },
   { name: "audit", path: "/audit", fullPage: true },
   { name: "gateway-check", path: "/", scenario: { empty: true } },
   { name: "gateway-switch", path: "/", scenario: { gateways: true } },

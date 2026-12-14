@@ -22,6 +22,7 @@ type Mapping struct {
 	CostCacheRead  []string
 	CostCacheWrite []string
 	HTTPStatus     []string
+	Duration       []string
 	UserAgent      []string
 	Gateway        []string
 }
@@ -51,6 +52,7 @@ func DefaultMapping() Mapping {
 			"agw.ai.usage.cost.cache_write_details.12h",
 		},
 		HTTPStatus: []string{"http.response.status_code", "http.status"},
+		Duration:   []string{"duration"},
 		UserAgent:  []string{"user_agent"},
 		Gateway:    []string{"portal.gateway"},
 	}

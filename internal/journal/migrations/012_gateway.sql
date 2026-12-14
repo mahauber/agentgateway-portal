@@ -1,5 +1,7 @@
 ALTER TABLE journal_event ADD COLUMN gateway text NOT NULL DEFAULT 'default';
 
+CREATE INDEX journal_event_gateway ON journal_event (gateway, occurred_at, request_id);
+
 ALTER TABLE journal_daily ADD COLUMN gateway text NOT NULL DEFAULT 'default';
 
 ALTER TABLE journal_daily

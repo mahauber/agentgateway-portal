@@ -115,6 +115,7 @@ func TestLoad_defaults(t *testing.T) {
 		{"intake", []int{cfg.JournalIntake.MaxBodyBytes, cfg.JournalIntake.MaxRecords, cfg.JournalIntake.MaxConcurrent}, []int{4 << 20, 2048, 4}},
 		{"focus", []any{cfg.FOCUS.Currency, cfg.FOCUS.MaxRangeDays, cfg.FOCUS.MaxConcurrent}, []any{"EUR", 92, 2}},
 		{"lease", cfg.LeaderElectionID, "agentgateway-portal"},
+		{"trace url", cfg.Calls.TraceURL, ""},
 	}
 
 	for _, c := range checks {
@@ -178,6 +179,7 @@ func TestLoad_values(t *testing.T) {
 		"OTLP_MAX_RECORDS":                          "512",
 		"OTLP_MAX_CONCURRENT_REQUESTS":              "2",
 		"FOCUS_MAX_CONCURRENT_EXPORTS":              "1",
+		"TRACE_URL_TEMPLATE":                        "https://tempo.example.org/trace/{traceId}",
 	}))
 	if err != nil {
 		t.Fatalf("Load: %v", err)
@@ -205,6 +207,7 @@ func TestLoad_values(t *testing.T) {
 		{"listener", cfg.Gateway.ListenerName, "direct"},
 		{"intake", []int{cfg.JournalIntake.MaxBodyBytes, cfg.JournalIntake.MaxRecords, cfg.JournalIntake.MaxConcurrent}, []int{8 << 20, 512, 2}},
 		{"exports", cfg.FOCUS.MaxConcurrent, 1},
+		{"trace url", cfg.Calls.TraceURL, "https://tempo.example.org/trace/{traceId}"},
 	}
 
 	for _, c := range checks {
@@ -387,6 +390,8 @@ func TestLoad_rejects(t *testing.T) {
 		{"intake body", map[string]string{"OTLP_MAX_BODY_MIB": "65"}, "OTLP_MAX_BODY_MIB"},
 		{"intake records", map[string]string{"OTLP_MAX_RECORDS": "0"}, "OTLP_MAX_RECORDS"},
 		{"intake requests", map[string]string{"OTLP_MAX_CONCURRENT_REQUESTS": "many"}, "OTLP_MAX_CONCURRENT_REQUESTS"},
+		{"trace url without id", map[string]string{"TRACE_URL_TEMPLATE": "https://tempo.example.org/trace/"}, "TRACE_URL_TEMPLATE: must contain {traceId}"},
+		{"trace url relative", map[string]string{"TRACE_URL_TEMPLATE": "/trace/{traceId}"}, "TRACE_URL_TEMPLATE: must be an absolute"},
 	}
 
 	for _, tt := range tests {
