@@ -26,6 +26,15 @@ const (
 	AdminRole    = "platform-admin"
 )
 
+// Client holds the URIs registered for the client ClientID. The issuer sends the browser back only
+// to one of them, compared as exact strings.
+type Client struct {
+	// RedirectURIs are the redirect_uri values the authorization endpoint accepts.
+	RedirectURIs []string
+	// PostLogoutRedirectURIs are the post_logout_redirect_uri values the end-session endpoint accepts.
+	PostLogoutRedirectURIs []string
+}
+
 // User is a person the issuer signs in.
 type User struct {
 	Subject  string
@@ -58,6 +67,7 @@ type Issuer struct {
 	key    *rsa.PrivateKey
 	srv    *http.Server
 	url    string
+	client Client
 	mu     sync.Mutex
 	codes  map[string]grant
 	users  []User
@@ -71,20 +81,21 @@ var chooser = template.Must(template.New("chooser").Parse(`<!doctype html>
 </ul></body></html>
 `))
 
-// Start serves the issuer on listener ln until Close, under the URL http:// and the listener's address.
-func Start(ln net.Listener) *Issuer {
-	return StartAt(ln, "http://"+ln.Addr().String())
+// Start serves the issuer for client on listener ln until Close, under the URL http:// and the
+// listener's address.
+func Start(ln net.Listener, client Client) *Issuer {
+	return StartAt(ln, "http://"+ln.Addr().String(), client)
 }
 
-// StartAt serves the issuer on listener ln until Close, under issuerURL, the address its clients
-// reach it at.
-func StartAt(ln net.Listener, issuerURL string) *Issuer {
+// StartAt serves the issuer for client on listener ln until Close, under issuerURL, the address its
+// clients reach it at.
+func StartAt(ln net.Listener, issuerURL string, client Client) *Issuer {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		panic(err)
 	}
 
-	i := &Issuer{key: key, codes: map[string]grant{}, users: Users(), RefreshExpiresIn: 7200, url: issuerURL}
+	i := &Issuer{key: key, codes: map[string]grant{}, users: Users(), RefreshExpiresIn: 7200, url: issuerURL, client: client}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /.well-known/openid-configuration", i.discovery)
@@ -127,10 +138,21 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-func local(raw string) (*url.URL, bool) {
-	u, err := url.Parse(raw)
+func registered(uris []string, requested string) (string, *url.URL, bool) {
+	for _, uri := range uris {
+		if uri != requested {
+			continue
+		}
 
-	return u, err == nil && (u.Hostname() == "127.0.0.1" || u.Hostname() == "localhost")
+		back, err := url.Parse(uri)
+		if err != nil {
+			return "", nil, false
+		}
+
+		return uri, back, true
+	}
+
+	return "", nil, false
 }
 
 func (i *Issuer) discovery(w http.ResponseWriter, _ *http.Request) {
@@ -162,9 +184,9 @@ func (i *Issuer) user(name string) (User, bool) {
 func (i *Issuer) authorize(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 
-	back, ok := local(q.Get("redirect_uri"))
+	redirect, back, ok := registered(i.client.RedirectURIs, q.Get("redirect_uri"))
 	if !ok || q.Get("client_id") != ClientID || q.Get("code_challenge_method") != "S256" || q.Get("response_type") != "code" {
-		http.Error(w, "unknown client, a redirect that is not local, or no PKCE", http.StatusBadRequest)
+		http.Error(w, "unknown client, a redirect URI that is not registered, or no PKCE", http.StatusBadRequest)
 
 		return
 	}
@@ -196,11 +218,11 @@ func (i *Issuer) authorize(w http.ResponseWriter, r *http.Request) {
 	code := random()
 
 	i.mu.Lock()
-	i.codes[code] = grant{user: u, nonce: q.Get("nonce"), challenge: q.Get("code_challenge"), redirect: q.Get("redirect_uri")}
+	i.codes[code] = grant{user: u, nonce: q.Get("nonce"), challenge: q.Get("code_challenge"), redirect: redirect}
 	i.mu.Unlock()
 
 	back.RawQuery = url.Values{"code": {code}, "state": {q.Get("state")}}.Encode()
-	http.Redirect(w, r, back.String(), http.StatusFound) //nolint:gosec // the test issuer redirects to loopback addresses only
+	http.Redirect(w, r, back.String(), http.StatusFound)
 }
 
 func (i *Issuer) clientOK(r *http.Request) bool {
@@ -299,9 +321,9 @@ func (i *Issuer) jwks(w http.ResponseWriter, _ *http.Request) {
 func (i *Issuer) endSession(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 
-	back, ok := local(q.Get("post_logout_redirect_uri"))
+	_, back, ok := registered(i.client.PostLogoutRedirectURIs, q.Get("post_logout_redirect_uri"))
 	if !ok || q.Get("client_id") != ClientID || q.Get("id_token_hint") == "" {
-		http.Error(w, "unknown client, no ID token hint, or a redirect that is not local", http.StatusBadRequest)
+		http.Error(w, "unknown client, no ID token hint, or a redirect URI that is not registered", http.StatusBadRequest)
 
 		return
 	}
@@ -310,5 +332,5 @@ func (i *Issuer) endSession(w http.ResponseWriter, r *http.Request) {
 	i.logout = append(i.logout, q.Get("id_token_hint"))
 	i.mu.Unlock()
 
-	http.Redirect(w, r, back.String(), http.StatusFound) //nolint:gosec // the test issuer redirects to loopback addresses only
+	http.Redirect(w, r, back.String(), http.StatusFound)
 }

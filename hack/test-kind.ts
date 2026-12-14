@@ -9,6 +9,7 @@ import {
   Kind,
   NEWEST,
   Portal,
+  portalClient,
   root,
   settle,
   sleep,
@@ -16,7 +17,15 @@ import {
   until,
   VERSIONS,
 } from "./kind.ts";
-import { createReader, installSuperset, SUPERSET, SUPERSET_DUMPS, Superset, supersetChecks } from "./superset-kind.ts";
+import {
+  createReader,
+  installSuperset,
+  SUPERSET,
+  SUPERSET_DUMPS,
+  Superset,
+  supersetChecks,
+  supersetRedirectURI,
+} from "./superset-kind.ts";
 
 const PRICED = { input: "0.005", output: "0.002", cacheRead: "0.0003", cacheWrite: "0.0025", total: "0.0098" };
 const TOKENS = { input: 1000, output: 100, cacheRead: 300, cacheWrite: 200 };
@@ -392,14 +401,17 @@ async function main(): Promise<number> {
     kind.say("loading the images into kind");
     await kind.load(fixtures);
     if (source.image) await kind.load(source.image);
-    await kind.installStack(version, fixtures, IN_CLUSTER_ISSUER);
+    const portalPort = await freePort();
+    const supersetPort = values.superset ? await freePort() : 0;
+    const client = portalClient(`http://127.0.0.1:${portalPort}`);
+    if (values.superset) client.redirectURIs.push(supersetRedirectURI(`http://127.0.0.1:${supersetPort}`));
+    await kind.installStack(version, fixtures, IN_CLUSTER_ISSUER, client);
     const superset = values.superset
       ? installSuperset(kind, IN_CLUSTER_ISSUER, "agentgateway-portal").then(
           () => undefined,
           (error: Error) => error,
         )
       : undefined;
-    const portalPort = await freePort();
     await kind.installPortal(source, `http://127.0.0.1:${portalPort}`, IN_CLUSTER_ISSUER);
     const portalURL = await kind.forward("agentgateway-portal", "agentgateway-portal", 8080, portalPort);
     const gateway = await kind.forward("ai-gateway", "agentgateway", 8080, await freePort());
@@ -411,7 +423,7 @@ async function main(): Promise<number> {
       const error = await superset;
       if (error) throw error;
       await createReader(kind);
-      const supersetURL = await kind.forward("superset", "superset-web-server", 8088, await freePort());
+      const supersetURL = await kind.forward("superset", "superset-web-server", 8088, supersetPort);
       await supersetChecks(kind, check, () => new Superset(supersetURL, issuer), prefix);
     }
     failed = results.some((r) => !r.ok);

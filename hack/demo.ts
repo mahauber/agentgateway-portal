@@ -3,8 +3,16 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { chat, freePort, Kind, NEWEST, Portal, root, settle, sleep, until, VERSIONS } from "./kind.ts";
-import { createReader, importAssets, installSuperset, SUPERSET, SUPERSET_DUMPS, Superset } from "./superset-kind.ts";
+import { chat, freePort, Kind, NEWEST, Portal, portalClient, root, settle, sleep, until, VERSIONS } from "./kind.ts";
+import {
+  createReader,
+  importAssets,
+  installSuperset,
+  SUPERSET,
+  SUPERSET_DUMPS,
+  Superset,
+  supersetRedirectURI,
+} from "./superset-kind.ts";
 
 const CLUSTER = "agp-demo";
 const PORTAL_PORT = 31080;
@@ -403,7 +411,9 @@ async function up(): Promise<number> {
   kind.say("loading the images into kind");
   await kind.load(fixtures);
   if (source.image) await kind.load(source.image);
-  await kind.installStack(version, fixtures, ISSUER_URL, {
+  const client = portalClient(PORTAL_URL);
+  client.redirectURIs.push(supersetRedirectURI(SUPERSET_URL));
+  await kind.installStack(version, fixtures, ISSUER_URL, client, {
     path: "test/kind/demo.yaml",
     vars: { PORTAL_PORT: String(PORTAL_PORT), ISSUER_PORT: String(ISSUER_PORT), GATEWAY_PORT: String(GATEWAY_PORT) },
   });
