@@ -161,16 +161,17 @@ Limits configured in the values: `keys.maxLifetime` (default 8760h), `keys.maxMo
 (euro; empty, the default, sets no upper limit), `keys.defaultMonthlyBudget` (euro, default 500,
 the budget the new-key dialog suggests; at most `keys.maxMonthlyBudget` when that is set),
 `keys.rotationOverlapDays`, `keys.budgetModes` (the modes a new key or an edit may choose, the
-first preselected; default `hard` and `soft`, `throttle` only where the rate limit service
-supports it, see Gateway side; a key keeps a mode that is no longer offered until an edit changes
-it), `keys.defaultThrottleRequestsPerMinute` (default 2) and `keys.budgetWarnings` (shares of the
+first preselected; by default all three while the chart renders the key policy and `hard` alone
+otherwise; `throttle` works only where the rate limit service has quota mode, see Gateway side;
+a key keeps a mode that is no longer offered until an edit changes it), `keys.defaultThrottleRequestsPerMinute` (default 2) and `keys.budgetWarnings` (shares of the
 budget in percent at which the UI and the gauge `keys_budget_warning` warn, default 80 and 100).
 
 ## Gateway side
 
 Shipped as an optional template in the chart (`gatewayPolicy.enabled`, off by default) and
 documented as snippets in the chart's README and in [gateway.md](gateway.md). Two
-AgentgatewayPolicies in the keys namespace on the configured Gateway listener:
+AgentgatewayPolicies in the keys namespace on the configured Gateway listener, and a third while
+`throttle` is offered:
 
 - `<gateway.policyName>`:
   - `apiKeyAuthentication: {mode: <gatewayPolicy.apiKeyMode, default Strict>, secretSelector: {matchLabels: <selector>}}`
@@ -181,12 +182,16 @@ AgentgatewayPolicies in the keys namespace on the configured Gateway listener:
     `apiKey.monthly_budget_units` (unit month), or 4,294,967,295 units for a key whose
     `budget_mode` is `soft` or `throttle`; optional `Requests` per minute and `Tokens` per
     minute descriptors with overrides from the key's limits, a large `unlimited` value for keys
-    without them; while `keys.budgetModes` lists `throttle`, a `Requests` descriptor per minute
+    without them; while `keys.budgetModes` offers `throttle`, a `Requests` descriptor per minute
     with `apiKey.throttle_requests_per_minute` and the budget descriptor again as `Requests` with
     a cost of 0, both for throttled keys only. With `quota_mode` on both in the rate limit
     service, a throttled key is refused only when its budget is used up and it is over its rate
     ([gateway.md](gateway.md#budget-modes)). The gateway enforces every mode; the portal only
     writes the key's metadata.
+- `<gateway.policyName>-retry-after`: a `PreRouting` response transformation that sets
+  `Retry-After` of a throttled key's 429 to `x-ratelimit-reset`, the end of the minute, instead of
+  the end of the month that agentgateway 1.8 takes from the budget check; every other answer keeps
+  its header ([gateway.md](gateway.md#retry-after-of-a-throttled-refusal)).
 - `<gateway.policyName>-access-log`: the access log as OTLP/HTTP to the portal's OTLP Service,
   with the attributes the journal reads: caller kind, `virtual_key`, cost centre, user agent and
   the cost per direction from `llm.cost.*` ([gateway.md](gateway.md)).
@@ -287,7 +292,7 @@ on GET and HEAD only; a bearer that fails its checks answers 401.
 | `GET /audit?month=YYYY-MM&action=&actor=&key=` | | revisions, newest first, each with its key `name` and the fields of `revision.json`; `actor` matches the display name |
 | `GET /audit.csv` | same filters | revisions as CSV with the columns `time`, `key`, `revision`, `actor`, `action`, `result`, `reason`, `change`, `actor_subject`, `actor_issuer`, `count` (1 for a single action) and `last_time` |
 | `GET /models` | | offered models `[{name, resource, virtual, accepted}]` (see Gateway side) |
-| `GET /gateway` | | policy status: `policy`, `found`, `accepted`, `attached`, `message`, `gateway`, `listener`, `selector`, `selector_matches`, `key_entries`, `budget_descriptor`, `checked_at`, `base_url`, `ancestors[]` |
+| `GET /gateway` | | policy status: `policy`, `found`, `accepted`, `attached`, `message`, `gateway`, `listener`, `selector`, `selector_matches`, `key_entries`, `budget_descriptor`, `budget_mode_warnings` (an offered mode that no descriptor of the policy reads: `apiKey.budget_mode` for soft and throttle, `apiKey.throttle_requests_per_minute` for throttle), `checked_at`, `base_url`, `ancestors[]` |
 | `GET /costs/summary?from=&to=` | | `{from, to, currency, cost, calls, tokens, rows, by_caller_kind[], unpriced, unpriced_calls, journal_start}`; `unpriced_calls` is the stored number of calls without a price in the range, recorded at 0 and included in `calls`; `unpriced` counts the calls without a price this process received since it started (`journal_records_unpriced_total`); `price_losses` lists the price losses of every caller, independent of `from` and `to` (see "Price losses" below) |
 | `GET /focus` | see above | CSV or Parquet stream |
 | `GET /focus/preview` | the filters and `version` of `/focus`, `limit` (1 to 100, default 10) | `{version, rows[]}`, the first `limit` rows of that export in its order, each an object keyed by FOCUS column: decimals and text as strings, times in RFC 3339, `SkuPriceDetails`, `Tags` and `RequesterDetails` as JSON objects, empty columns null; not counted against the export limit |

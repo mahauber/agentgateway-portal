@@ -205,7 +205,8 @@ issues keys through `/api/v1/keys` and checks through the gateway: a call with a
 model the key does not name (403), the old generation after a rotation with overlap 0 (403), the
 budget `limitOverride` (429 after the third call of €0.0098 on a budget of €0.02), a key with a
 soft budget (200 past it), a throttled key with 2 requests per minute (in the minute after its
-budget is used up 200, 200, 429, 429; the check waits for that minute, up to 63 s), both marked
+budget is used up 200, 200, 429, 429 with a `Retry-After` of at most 60 s, while the hard key's
+429 says more than 60 s; the check waits for that minute, up to 63 s), both marked
 `over_budget` and `throttled` with the warning 100 in the key list once the journal has their
 calls, the same
 expired, disallowed and over-budget keys through the HTTPRoute `widening` (403, 403, 429), a model
@@ -777,13 +778,18 @@ package cannot be made private again.
   on the descriptor keys of the budget and of the throttle in the service's configuration, and an
   image from commit `e91c104` (2026-11-21) on, which keeps `quota_mode` for a request with
   `limitOverride`. Without either, a throttled key is refused like a hard one once its budget is
-  used up; nothing in the portal or the gateway check notices. `test/kind/stack.yaml` sets both
+  used up; the gateway check reads only the policy, not the service (docs/gateway.md, "Checking
+  the rate limit service"). `test/kind/stack.yaml` sets both
   keys. Never set the service's global `QUOTA_MODE` instead: the per-minute limits would no
   longer refuse on their own (`shouldRateLimitWorker` in `src/service/ratelimit.go`, read).
-- A throttled refusal carries `Retry-After` up to the end of the month: agentgateway 1.8.1 takes
-  the longest reset of every descriptor over its limit, and the budget check is one of them
-  (`process_ratelimit_status_headers` in `remoteratelimit.rs`; seen on kind: 1595218 s, with
-  `x-ratelimit-limit: 2` and `x-ratelimit-reset: 58` of the throttle).
+- agentgateway 1.8 gives a throttled refusal a `Retry-After` up to the end of the month, from the
+  budget check (`process_ratelimit_status_headers` in `remoteratelimit.rs`). The chart's policy
+  `<gateway.policyName>-retry-after` sets it to `x-ratelimit-reset` for 429s of throttled keys
+  only. It must stay in the phase `PreRouting`: a route-phase transformation is taken after the
+  rate limit and never runs on its refusal. Its other answers must keep their header through
+  `default(response.headers["retry-after"], null)`; `set` with null removes a header. The order of
+  the throttle descriptor before the second budget descriptor makes `x-ratelimit-reset` the
+  throttle's; keep it.
 - The throttle descriptor and the second budget descriptor are skipped for keys in another mode
   because their `limitOverride` yields -1, which is not a `u32`; agentgateway drops a descriptor
   whose override fails without an error (`eval_limit_override`, `build_request`). The second

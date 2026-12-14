@@ -17,11 +17,14 @@ without it.
   before and still the default; `soft` never refuses calls for the budget and only warns;
   `throttle` lets calls go on at the key's requests per minute until the month ends. The gateway
   enforces them from the key metadata `budget_mode` and `throttle_requests_per_minute` (new,
-  absent for `hard`). The chart value `keys.budgetModes` (default `hard` and `soft`) names the
-  modes the form offers; `throttle` needs the rate limit service's `quota_mode` on the budget and
+  absent for `hard`). The chart value `keys.budgetModes` names the modes the form offers, by
+  default all three while the chart renders the key policy (`gatewayPolicy.enabled`) and `hard`
+  alone otherwise; the gateway line warns when an offered mode is one the key policy does not read; `throttle` needs the rate limit service's `quota_mode` on the budget and
   throttle descriptors and an image from 2026-11-21 or later (docs/gateway.md, "Budget modes"),
-  and `gatewayPolicy.rateLimit.throttleDescriptor` names its per-minute descriptor. A change of
-  the mode is a revision like any edit.
+  and `gatewayPolicy.rateLimit.throttleDescriptor` names its per-minute descriptor. While
+  `throttle` is offered, the chart renders the policy `<gateway.policyName>-retry-after`, which
+  gives a throttled key's 429 a `Retry-After` of the end of the minute instead of the end of the
+  month. A change of the mode is a revision like any edit.
 - Budget warnings: the key list's attention box and the key page warn when a key's spend in the
   month reaches a threshold of `keys.budgetWarnings` (default 80 and 100 %) and say what its mode
   does at 100 %; the gauge `keys_budget_warning` counts the keys per threshold and mode. The key

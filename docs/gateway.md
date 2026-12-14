@@ -289,11 +289,64 @@ mode, and the per-minute limits of a key would then no longer refuse on their ow
 Tried on kind with agentgateway 1.8.1 and the rate limit service at `372004f3`, a budget of
 €0.02 and calls of €0.0098: a hard key answered 200 three times, then 429; a soft key answered 200
 every time; a throttled key with 2 requests per minute answered 200 three times within its budget,
-then 429 within the same minute, and in the next minute 200 twice and 429. The refusal of a
-throttled key carries `x-ratelimit-limit: 2` and `x-ratelimit-reset` up to the end of the minute,
-but `Retry-After` up to the end of the month: agentgateway takes the longest reset of every
-descriptor over its limit, and the budget is one of them (`process_ratelimit_status_headers`). A
-client that waits as long as `Retry-After` says waits for the month.
+then 429 within the same minute, and in the next minute 200 twice and 429.
+
+### Retry-After of a throttled refusal
+
+agentgateway 1.8 sets `Retry-After` of a rate limit refusal to the longest reset of every
+descriptor over its limit (`process_ratelimit_status_headers` in `remoteratelimit.rs`). For a
+throttled key the budget check is one of them, so `Retry-After` says the end of the month, while
+`x-ratelimit-limit` and `x-ratelimit-reset` describe the throttle: they come from the descriptor
+with the fewest requests left, the first in the policy when several have none, and the throttle
+descriptor comes before the second budget descriptor. A client that waited as long as
+`Retry-After` says would wait for the month.
+
+A response transformation puts it right, but only in the phase `PreRouting`: a refusal of the
+rate limit returns before the policies of the listener's routes set their response transformation
+(`apply_request_policies` in `crates/agentgateway/src/proxy/httpproxy.rs` takes the
+transformation after the rate limit), while the transformation of a `PreRouting` policy is taken
+before and runs on every answer, refusals and direct responses included (`apply_gateway_policies`,
+`ResponsePolicies::apply`). While `throttle` is offered, the chart renders a third policy
+`<gateway.policyName>-retry-after` on the same listener:
+
+```yaml
+spec:
+  traffic:
+    phase: PreRouting
+    transformation:
+      response:
+        set:
+          - name: retry-after
+            value: 'response.code == 429 && default(apiKey.budget_mode, "hard") == "throttle" && "x-ratelimit-reset" in response.headers ? response.headers["x-ratelimit-reset"] : default(response.headers["retry-after"], null)'
+```
+
+Every other answer keeps its `Retry-After`, or has none: `set` with null removes a header, and
+`default(…, null)` gives back the one that is there. The response CEL sees `apiKey` from the
+request snapshot taken when the refusal is answered. `PreRouting` policies of a listener merge
+field by field like the others, so this policy owns `traffic.transformation` of that phase; a
+`PreRouting` transformation of your own on the same listener needs this rule in it instead.
+Tried on kind with 1.8.1: a throttled refusal answered `Retry-After: 22` with
+`x-ratelimit-reset: 22`, a hard key's refusal kept the end of the month (1,593,440 s), and the
+answers with 200 kept their `Content-Type` and got no `Retry-After`. `mise run test:kind` checks
+it on 1.8.0 and 1.8.1.
+
+### Checking the rate limit service
+
+The portal reads the AgentgatewayPolicy but not the rate limit service: it has no rights outside
+the keys namespace, and the service's configuration is the operator's file. The gateway line warns
+(`budget_mode_warnings` of `GET /api/v1/gateway`) when an offered mode is one no descriptor of
+the key policy reads, `apiKey.budget_mode` for `soft` and `throttle`, and
+`apiKey.throttle_requests_per_minute` for `throttle`. Check the service by hand before offering
+`throttle`:
+
+```sh
+kubectl get configmap -n <namespace> <rate limit config> -o yaml | grep -B2 quota_mode
+kubectl get deployment -n <namespace> <rate limit service> -o jsonpath='{.spec.template.spec.containers[*].image}'
+```
+
+Both descriptor keys need `quota_mode: true`, and the image tag, a commit of envoyproxy/ratelimit,
+must contain `e91c104` (2026-11-21): `git merge-base --is-ancestor e91c104 <commit>` in a clone of
+it. A throttled key of a service without them is refused like a hard one.
 
 The throttle counts calls, not tokens or cost: a throttled key spends its per-minute calls at the
 price of each call, and the budget counter and the journal go on counting what it spends. The
