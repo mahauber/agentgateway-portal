@@ -56,12 +56,14 @@ export interface PreviewRow {
   tokenDirection: string;
   tokenCacheAction: string;
   tags: string;
+  unpriced: boolean;
 }
 
 const TAG = {
   costCenter: "agentgateway/cost_center",
   callerKind: "agentgateway/caller_kind",
   caller: "agentgateway/caller",
+  unpriced: "agentgateway/unpriced",
 };
 
 function object(value: unknown): Record<string, unknown> {
@@ -90,6 +92,7 @@ export function previewRows(rows: FocusRecord[]): PreviewRow[] {
       tokenDirection: text(sku.TokenDirection ?? sku.x_TokenDirection),
       tokenCacheAction: text(sku.TokenCacheAction ?? sku.x_TokenCacheAction),
       tags: [tags[TAG.costCenter], tags[TAG.callerKind], tags[TAG.caller]].map(text).join(" · "),
+      unpriced: tags[TAG.unpriced] === true,
     };
   });
 }

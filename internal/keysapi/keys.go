@@ -69,11 +69,12 @@ type limitsJSON struct {
 }
 
 type modelSpendJSON struct {
-	Model     string      `json:"model"`
-	RealModel string      `json:"real_model"`
-	Calls     int64       `json:"calls"`
-	Tokens    int64       `json:"tokens"`
-	Cost      money.Units `json:"cost"`
+	Model         string      `json:"model"`
+	RealModel     string      `json:"real_model"`
+	Calls         int64       `json:"calls"`
+	Tokens        int64       `json:"tokens"`
+	Cost          money.Units `json:"cost"`
+	UnpricedCalls int64       `json:"unpriced_calls"`
 }
 
 type usageJSON struct {
@@ -230,7 +231,9 @@ func detailJSON(d usage.Detail) *usageJSON {
 	}
 
 	for _, m := range d.ByModel {
-		out.ByModel = append(out.ByModel, modelSpendJSON{Model: m.Model, RealModel: m.RealModel, Calls: m.Calls, Tokens: m.Tokens, Cost: m.Spend})
+		out.ByModel = append(out.ByModel, modelSpendJSON{
+			Model: m.Model, RealModel: m.RealModel, Calls: m.Calls, Tokens: m.Tokens, Cost: m.Spend, UnpricedCalls: m.Unpriced,
+		})
 	}
 
 	return out

@@ -1,7 +1,7 @@
 # agentgateway-portal
 
 A portal for agentgateway (>= 1.8.0) in Kubernetes mode: admins manage virtual keys, and every
-priced model call from the gateway's OTLP access log is recorded in Postgres and exported as
+model call from the gateway's OTLP access log is recorded in Postgres and exported as
 FOCUS 1.5 or 1.4. One Go binary with an embedded Svelte 5 frontend.
 
 - Tool versions are pinned in `mise.toml` and `mise.lock`. Run tools through mise from inside the
@@ -188,10 +188,11 @@ issues keys through `/api/v1/keys` and checks through the gateway: a call with a
 model the key does not name (403), the old generation after a rotation with overlap 0 (403), the
 budget `limitOverride` (429 after the third call of €0.0098 on a budget of €0.02), the same
 expired, disallowed and over-budget keys through the HTTPRoute `widening` (403, 403, 429), a model
-without a price (403 `model_not_priced`, no journal row) and one with the price 0 (200, a journal
-row of 0 €), the journal row of a call with its cost per direction (read with `psql` in the
-Postgres pod), the FOCUS 1.5 export rows of that key, and a revoked key (401 within 10
-seconds). It prints `PASS` or `FAIL` per check, writes pods, events, the agentgateway resources
+without a price (200 on a key with a budget of €0.00001 without counting on it: a priced call
+afterwards gets 200, the next 429; journal rows of 0 € marked unpriced) and one with the price 0
+(200, a journal row of 0 € not marked), the journal row of a call with its cost per direction
+(read with `psql` in the Postgres pod), the FOCUS 1.5 export rows of that key, and a revoked key
+(401 within 10 seconds). It prints `PASS` or `FAIL` per check, writes pods, events, the agentgateway resources
 and the logs to `--logs` (default under the temporary folder) when one fails, and deletes the
 cluster and its kubeconfig at the end unless `--keep`. Key names carry the run's time, so a kept
 cluster can run it again. It needs Docker and network access to the registries; a run on a cluster
@@ -417,9 +418,15 @@ package cannot be made private again.
   carries the exact `numeric` text. A cost of 10^20 or more fails the Parquet export. CSV text
   cells that start with `=`, `+`, `-`, `@`, a tab or a carriage return get a leading `'`; decimals
   and times never do.
-- `unpriced` in `/api/v1/costs/summary` is the counter of this process since it started
-  (`journal.Metrics`), not a stored number: it starts at 0 after every restart, and each replica
-  counts only the records it received.
+- `unpriced` in `/api/v1/costs/summary` is the counter `journal_records_unpriced_total` of this
+  process since it started (`journal.Metrics`), not a stored number: it starts at 0 after every
+  restart, and each replica counts only the calls it received, duplicates included.
+  `unpriced_calls` is the stored number from `journal_daily.unpriced_requests`. The ignored reason
+  `unpriced` of `journal_records_ignored_total` is now `no_cost` and covers only records without a
+  model and failed calls without a cost.
+- The journal records a call without a cost at 0 only when its HTTP status is 2xx. A record without
+  `http.response.status_code` or `http.status` counts as failed, so a call without a price then is
+  ignored as `no_cost`.
 - The OTLP intake answers 413 to a request whose body is larger than `OTLP_MAX_BODY_MIB`
   compressed or decoded, or that holds more than `OTLP_MAX_RECORDS` log records or more than 128
   protobuf messages (records, attributes, values) per allowed record, and 400 to values nested more
@@ -566,15 +573,13 @@ package cannot be made private again.
   response (`hits_addend` in `crates/agentgateway/src/http/remoteratelimit.rs` at v1.8.1), so a
   call passes while the counter is at or below the limit: a key overspends by up to one call. On
   kind, a budget of €0.02 let three calls of €0.0098 through.
-- The chart refuses a virtual-key call to a model without a price on the response, with a
-  `traffic.transformation` that sets `:status` 403 and the body when `llm.costRates` is missing.
-  agentgateway 1.8 projects the price catalog only onto the response's CEL context
-  (`LLMContext::from_llm_info`), so no request-phase rule can see it: the upstream has already
-  answered the refused call. A streamed call passes, because `process_streaming` builds its context
-  without the catalog; the rule skips `llm.streaming` so that streamed calls to priced models keep
-  working (read at v1.8.1, not tried). The decision is computed once into the response metadata
-  `agentgatewayPortalUnpriced`: the `set` entries run in order, and after `:status` is 403 a second
-  `response.code < 300` would be false.
+- The chart does not refuse calls to a model without a price (issue #64): agentgateway 1.8 has no
+  `llm.cost` for it, the budget descriptor debits nothing, and the journal records the call at 0
+  marked unpriced. A key with `*` calls every model of the listener, priced or not. Do not bring a
+  refusal back as a policy rule: agentgateway 1.8 projects the model catalog only onto the
+  response's CEL context (`LLMContext::from_llm_info`), so a rule could refuse only after the
+  upstream has answered, and streamed calls build their context without the catalog
+  (`process_streaming`, read at v1.8.1).
 - The chart's key policy needs both `strategy.inheritance: Override` and the action `Require`. A
   traffic policy on an HTTPRoute of the listener with an Allow rule `true` and a global rate limit
   of its own let expired, disallowed and over-budget keys through without them; `Require` alone
