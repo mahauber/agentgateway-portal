@@ -1,16 +1,18 @@
 import { randomBytes } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { clientSecret, type Kind, root } from "./kind.ts";
+import { clientSecret, imageRefs, type Kind, root } from "./kind.ts";
+
+const SUPERSET_IMAGE = imageRefs("superset")[0];
 
 export const SUPERSET = {
-  image: "docker.io/apache/superset",
-  tag: "6.1.0-dev@sha256:be6a6d4938aeb7888bd29cd4b84fa37c6d071c36ae19fef8b929024bf6d5ab8f",
+  image: SUPERSET_IMAGE.ref.slice(0, SUPERSET_IMAGE.ref.lastIndexOf(`:${SUPERSET_IMAGE.tag}@`)),
+  tag: `${SUPERSET_IMAGE.tag}@${SUPERSET_IMAGE.digest}`,
   operatorChart: "oci://ghcr.io/apache/superset-kubernetes-operator/charts/superset-operator",
   operatorVersion: "0.4.0",
   operatorChartDigest: "sha256:0e26dab533e667f376618f12976f4d51951a95a16f6a857ffb3f2412d2ec8a18",
   operatorImageDigest: "sha256:d74ad7abf0c8b06badfe75c946fc9103359833546f2c34effda59000d7b385f3",
-  bun: "docker.io/oven/bun:1.4.5-distroless@sha256:3a210956422ad81cf7532e1fc1f2eb9275d6ef4c2337a9d25d530f798e80726a",
+  bun: imageRefs("bun")[0].ref,
 };
 const NAMESPACE = "superset";
 const OPERATOR_NAMESPACE = "superset-operator-system";
@@ -156,6 +158,7 @@ export async function installSuperset(kind: Kind, issuerURL: string, clientID: s
       ])
     ).code === 0;
   await kind.applyTemplate("test/kind/superset.yaml", {
+    SUPERSET_REPOSITORY: SUPERSET.image,
     SUPERSET_TAG: SUPERSET.tag,
     ISSUER_URL: issuerURL,
     CLIENT_ID: clientID,

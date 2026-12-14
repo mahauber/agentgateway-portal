@@ -7,7 +7,7 @@ import { join, resolve } from "node:path";
 
 export const root = resolve(import.meta.dir, "..");
 
-function imageRefs(stage: string): { ref: string; tag: string; digest: string }[] {
+export function imageRefs(stage: string): { ref: string; tag: string; digest: string }[] {
   const out = execFileSync(join(root, "hack/versions.sh"), ["refs", stage], { encoding: "utf8" });
   return out
     .split("\n")

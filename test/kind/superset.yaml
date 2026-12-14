@@ -5,7 +5,7 @@ metadata:
   namespace: superset
 spec:
   image:
-    repository: docker.io/apache/superset
+    repository: ${SUPERSET_REPOSITORY}
     tag: ${SUPERSET_TAG}
   secretKeyFrom:
     name: superset
