@@ -23,12 +23,13 @@ type Mapping struct {
 	CostCacheWrite []string
 	HTTPStatus     []string
 	UserAgent      []string
+	Gateway        []string
 }
 
 // DefaultMapping returns the attribute names that agentgateway 1.8 writes into its access log,
-// with the caller attributes and the cost per direction that the gateway policy adds
-// (docs/gateway.md). In 1.8 the input tokens include the tokens read from and written to the prompt
-// cache, which are logged once more on their own.
+// with the caller attributes, the cost per direction and the gateway's name that the gateway
+// policy adds (docs/gateway.md). In 1.8 the input tokens include the tokens read from and written
+// to the prompt cache, which are logged once more on their own.
 func DefaultMapping() Mapping {
 	return Mapping{
 		AgentNamespace: []string{"agent_namespace"},
@@ -51,5 +52,6 @@ func DefaultMapping() Mapping {
 		},
 		HTTPStatus: []string{"http.response.status_code", "http.status"},
 		UserAgent:  []string{"user_agent"},
+		Gateway:    []string{"portal.gateway"},
 	}
 }

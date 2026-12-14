@@ -20,6 +20,8 @@ import (
 	"k8s.io/klog/v2"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/cluster"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
@@ -31,6 +33,7 @@ import (
 	"github.com/mahauber/agentgateway-portal/internal/journal"
 	"github.com/mahauber/agentgateway-portal/internal/keys"
 	"github.com/mahauber/agentgateway-portal/internal/keysapi"
+	"github.com/mahauber/agentgateway-portal/internal/kubeconfig"
 	"github.com/mahauber/agentgateway-portal/internal/redact"
 	"github.com/mahauber/agentgateway-portal/internal/server"
 )
@@ -168,12 +171,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		return err
 	}
 
-	keySvc, err := keys.New(mgr.GetClient(), mgr.GetAPIReader(), cfg.Keys)
-	if err != nil {
-		return err
-	}
-
-	checker, err := gateway.New(mgr.GetAPIReader(), cfg.Gateway)
+	gateways, err := newGateways(mgr, cfg.Gateways, log)
 	if err != nil {
 		return err
 	}
@@ -188,7 +186,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 
 		return nil
 	})
-	if err := errors.Join(mgr.Add(keys.NewCleaner(keySvc, log)), mgr.Add(maintain)); err != nil {
+	if err := mgr.Add(maintain); err != nil {
 		return fmt.Errorf("manager: %w", err)
 	}
 
@@ -196,7 +194,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	metrics := server.NewMetrics()
 	register := func(mux *http.ServeMux) {
 		keysapi.Register(mux, keysapi.Deps{
-			Keys: keySvc, Gateway: checker, Usage: store, Log: log, DefaultMonthlyBudget: cfg.DefaultMonthlyBudget,
+			Gateways: gateways, Usage: store, Log: log, DefaultMonthlyBudget: cfg.DefaultMonthlyBudget,
 		})
 		costsapi.New(store, exporter, journalMetrics, log).Register(mux)
 	}
@@ -215,6 +213,59 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 
 	return runUntilStopped(ctx, mgr, log,
 		server.New(cfg.HTTPAddr, ui, log), server.New(cfg.OTLPAddr, otlp, log), server.New(cfg.MetricsAddr, probes, log))
+}
+
+func newGateways(mgr manager.Manager, list []config.Gateway, log *slog.Logger) ([]keysapi.Gateway, error) {
+	out := make([]keysapi.Gateway, 0, len(list))
+
+	for _, g := range list {
+		c, r, err := clusterOf(mgr, g)
+		if err != nil {
+			return nil, fmt.Errorf("gateway %s: %w", g.Name, err)
+		}
+
+		keySvc, err := keys.New(c, r, g.Keys)
+		if err != nil {
+			return nil, fmt.Errorf("gateway %s: %w", g.Name, err)
+		}
+
+		checker, err := gateway.New(r, g.Check)
+		if err != nil {
+			return nil, fmt.Errorf("gateway %s: %w", g.Name, err)
+		}
+
+		if err := mgr.Add(keys.NewCleaner(keySvc, log.With("gateway", g.Name))); err != nil {
+			return nil, fmt.Errorf("manager: %w", err)
+		}
+
+		out = append(out, keysapi.Gateway{Name: g.Name, DisplayName: g.DisplayName, Keys: keySvc, Checker: checker})
+	}
+
+	return out, nil
+}
+
+func clusterOf(mgr manager.Manager, g config.Gateway) (client.Client, client.Reader, error) {
+	if g.Kubeconfig == "" {
+		return mgr.GetClient(), mgr.GetAPIReader(), nil
+	}
+
+	rest, err := kubeconfig.Load(g.Kubeconfig)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	remote, err := cluster.New(rest, func(o *cluster.Options) {
+		o.Cache.DefaultNamespaces = map[string]cache.Config{g.Keys.Namespace: {}}
+	})
+	if err != nil {
+		return nil, nil, fmt.Errorf("cluster: %w", err)
+	}
+
+	if err := mgr.Add(remote); err != nil {
+		return nil, nil, fmt.Errorf("manager: %w", err)
+	}
+
+	return remote.GetClient(), remote.GetAPIReader(), nil
 }
 
 func runUntilStopped(ctx context.Context, mgr manager.Manager, log *slog.Logger, servers ...*http.Server) error {

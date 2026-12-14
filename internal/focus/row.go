@@ -128,7 +128,8 @@ func names(cols []column) []string {
 const whereSQL = `
 WHERE "ChargePeriodStart" >= $1 AND "ChargePeriodStart" < $2
     AND ($3 = '' OR "Tags"->>'agentgateway/caller_kind' = $3)
-    AND ($4 = '' OR "Tags"->>'agentgateway/cost_center' = $4)`
+    AND ($4 = '' OR "Tags"->>'agentgateway/cost_center' = $4)
+    AND ($5 = '' OR "Tags"->>'agentgateway/gateway' = $5)`
 
 const countSQL = `SELECT count(*) FROM focus_v1_5` + whereSQL
 
@@ -140,7 +141,7 @@ const settingsSQL = `SELECT set_config('agentgateway_portal.billing_currency', $
 var previewSQL = func() map[Version]string {
 	out := map[Version]string{}
 	for v, q := range selectSQL {
-		out[v] = q + "\nLIMIT $5"
+		out[v] = q + "\nLIMIT $6"
 	}
 
 	return out
@@ -162,7 +163,8 @@ var selectSQL = func() map[Version]string {
 
 		out[v] = `SELECT ` + strings.Join(list, ", ") + ` FROM ` + view + whereSQL + `
 ORDER BY "ChargePeriodStart", "Tags"->>'agentgateway/caller_kind', "Tags"->>'agentgateway/caller',
-    "Tags"->>'agentgateway/cost_center', "ResourceId", "Tags"->>'agentgateway/client', "SkuPriceId"`
+    "Tags"->>'agentgateway/cost_center', "ResourceId", "Tags"->>'agentgateway/client', "Tags"->>'agentgateway/gateway',
+    "SkuPriceId"`
 	}
 
 	return out

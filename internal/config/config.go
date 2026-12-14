@@ -3,10 +3,14 @@
 package config
 
 import (
+	"bytes"
+	"cmp"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
 	"net/url"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,6 +21,7 @@ import (
 	"github.com/mahauber/agentgateway-portal/internal/journal"
 	"github.com/mahauber/agentgateway-portal/internal/keys"
 	"github.com/mahauber/agentgateway-portal/internal/money"
+	"github.com/mahauber/agentgateway-portal/internal/usage"
 )
 
 const (
@@ -42,16 +47,32 @@ type Config struct {
 	OIDC          OIDC
 	SessionMaxAge time.Duration
 
+	// Keys and Gateway are the settings of the default gateway, the first of Gateways.
 	Keys                 keys.Options
 	DefaultMonthlyBudget money.Units
 
 	Gateway gateway.Options
+
+	// Gateways lists every gateway whose keys the portal manages, the default gateway in the
+	// portal's own cluster first, then those of GATEWAYS_FILE in its order.
+	Gateways []Gateway
 
 	JournalRetention journal.Retention
 	JournalIntake    journal.Limits
 	FOCUS            focus.Options
 
 	LeaderElectionID string
+}
+
+// Gateway is one gateway whose keys the portal manages: its name in the API, the journal and the
+// FOCUS tag agentgateway/gateway, the name shown in the UI, the cluster it runs in and the
+// settings of its keys and of its check. An empty Kubeconfig is the portal's own cluster.
+type Gateway struct {
+	Name        string
+	DisplayName string
+	Kubeconfig  string
+	Keys        keys.Options
+	Check       gateway.Options
 }
 
 // OIDC names the identity provider, the portal's client and the claims the portal reads.
@@ -116,6 +137,12 @@ func Load(getenv func(string) string, readFile func(string) ([]byte, error)) (Co
 	cfg.OIDC = r.oidc(cfg.PublicURL)
 	cfg.Keys, cfg.DefaultMonthlyBudget = r.keys()
 	cfg.Gateway = r.gateway(cfg.Keys)
+	cfg.Gateways = append([]Gateway{{
+		Name:        usage.DefaultGateway,
+		DisplayName: r.text("GATEWAY_DISPLAY_NAME", usage.DefaultGateway),
+		Keys:        cfg.Keys,
+		Check:       cfg.Gateway,
+	}}, r.gateways(cfg.Keys, cfg.Gateway)...)
 
 	if cfg.SessionMaxAge < time.Minute {
 		r.fail("SESSION_MAX_AGE", errors.New("must be at least 1m"))
@@ -222,6 +249,111 @@ func (r *reader) gateway(k keys.Options) gateway.Options {
 	}
 
 	return o
+}
+
+type gatewayEntry struct {
+	Name             string `json:"name"`
+	DisplayName      string `json:"displayName"`
+	Kubeconfig       string `json:"kubeconfig"`
+	KeysNamespace    string `json:"keysNamespace"`
+	PolicyName       string `json:"policyName"`
+	GatewayNamespace string `json:"gatewayNamespace"`
+	GatewayName      string `json:"gatewayName"`
+	Listener         string `json:"listener"`
+	ModelNamespace   string `json:"modelNamespace"`
+	BaseURL          string `json:"baseURL"`
+}
+
+const gatewaysFile = "GATEWAYS_FILE"
+
+func (r *reader) gateways(k keys.Options, g gateway.Options) []Gateway {
+	path := r.getenv(gatewaysFile)
+	if path == "" {
+		return nil
+	}
+
+	b, err := r.readFile(path)
+	if err != nil {
+		r.fail(gatewaysFile, errors.New("cannot read the file it names"))
+
+		return nil
+	}
+
+	var entries []gatewayEntry
+
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+
+	if err := dec.Decode(&entries); err != nil || dec.More() {
+		r.fail(gatewaysFile, errors.New("must hold a JSON list of gateways"))
+
+		return nil
+	}
+
+	seen := map[string]bool{usage.DefaultGateway: true}
+	out := make([]Gateway, 0, len(entries))
+
+	for i, e := range entries {
+		gw, problems := gatewayOf(e, k, g)
+
+		switch {
+		case !usage.ValidGateway(e.Name):
+			problems = append(problems, "name must be 1 to 32 characters of a-z, 0-9 and -, starting and ending with a letter or digit")
+		case seen[e.Name]:
+			problems = append(problems, fmt.Sprintf("name %q is taken", e.Name))
+		}
+
+		seen[e.Name] = true
+
+		for _, p := range problems {
+			r.fail(fmt.Sprintf("%s: gateway %d", gatewaysFile, i+1), errors.New(p))
+		}
+
+		out = append(out, gw)
+	}
+
+	return out
+}
+
+func gatewayOf(e gatewayEntry, k keys.Options, g gateway.Options) (Gateway, []string) {
+	var problems []string
+
+	k.Namespace = e.KeysNamespace
+	check := gateway.Options{
+		PolicyNamespace:  e.KeysNamespace,
+		PolicyName:       cmp.Or(e.PolicyName, g.PolicyName),
+		GatewayNamespace: e.GatewayNamespace,
+		GatewayName:      e.GatewayName,
+		ListenerName:     e.Listener,
+		ModelNamespace:   e.ModelNamespace,
+		SelectorKey:      g.SelectorKey,
+		SelectorValue:    g.SelectorValue,
+		BaseURL:          e.BaseURL,
+	}
+
+	for field, v := range map[string]string{"keysNamespace": e.KeysNamespace, "gatewayNamespace": e.GatewayNamespace, "gatewayName": e.GatewayName} {
+		if v == "" {
+			problems = append(problems, field+" must be set")
+		}
+	}
+
+	if e.Kubeconfig != "" && !filepath.IsAbs(e.Kubeconfig) {
+		problems = append(problems, "kubeconfig must be an absolute path")
+	}
+
+	if e.BaseURL != "" && !absolute(e.BaseURL) {
+		problems = append(problems, "baseURL must be an absolute http or https URL")
+	}
+
+	slices.Sort(problems)
+
+	return Gateway{
+		Name:        e.Name,
+		DisplayName: cmp.Or(e.DisplayName, e.Name),
+		Kubeconfig:  e.Kubeconfig,
+		Keys:        k,
+		Check:       check,
+	}, problems
 }
 
 type reader struct {
@@ -396,12 +528,17 @@ func (r *reader) absoluteURL(name, fallback string) string {
 		return ""
 	}
 
-	u, err := url.Parse(v)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
+	if !absolute(v) {
 		r.fail(name, errors.New("must be an absolute http or https URL"))
 	}
 
 	return v
+}
+
+func absolute(v string) bool {
+	u, err := url.Parse(v)
+
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != "" && u.User == nil
 }
 
 func (r *reader) origin(name string) *url.URL {

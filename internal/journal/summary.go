@@ -15,15 +15,29 @@ const summarySQL = `
 SELECT caller_kind, sum(cost_eur)::text, sum(requests)::bigint, sum(input_tokens + output_tokens)::bigint,
     sum(unpriced_requests)::bigint
 FROM journal_daily
-WHERE day >= $1::date AND day <= $2::date
+WHERE day >= $1::date AND day <= $2::date AND ($3 = '' OR gateway = $3)
 GROUP BY caller_kind
 ORDER BY sum(cost_eur) DESC, caller_kind`
+
+const gatewaySummarySQL = `
+SELECT gateway, sum(cost_eur)::text, sum(requests)::bigint
+FROM journal_daily
+WHERE day >= $1::date AND day <= $2::date AND ($3 = '' OR gateway = $3)
+GROUP BY gateway
+ORDER BY sum(cost_eur) DESC, gateway`
 
 // KindSummary is what the callers of one kind spent in a range of days.
 type KindSummary struct {
 	Kind  usage.CallerKind
 	Cost  money.Units
 	Calls int64
+}
+
+// GatewaySummary is what the callers of one gateway spent in a range of days.
+type GatewaySummary struct {
+	Gateway string
+	Cost    money.Units
+	Calls   int64
 }
 
 // Summary is what all callers spent in a range of days. Tokens counts input and output tokens as
@@ -35,16 +49,20 @@ type Summary struct {
 	// Unpriced counts the calls among Calls that had no price and are recorded at 0.
 	Unpriced     int64
 	ByCallerKind []KindSummary
+	ByGateway    []GatewaySummary
 	// JournalStart is the first day with a daily sum, or nil while the journal is empty.
 	JournalStart *time.Time
 }
 
-// Summary returns the sums of the days in the range, from and to included, as dates in UTC, with the
-// most expensive caller kind first. Each cost is the exact sum of the journal rounded to units.
-func (s *Store) Summary(ctx context.Context, from, to time.Time) (Summary, error) {
+// Summary returns the sums of the days in the range, from and to included, as dates in UTC, of the
+// calls through gateway, or through every gateway when it is empty, with the most expensive caller
+// kind and gateway first. Each cost is the exact sum of the journal rounded to units.
+func (s *Store) Summary(ctx context.Context, from, to time.Time, gateway string) (Summary, error) {
 	var sum Summary
 
-	rows, err := s.pool.Query(ctx, summarySQL, from.UTC().Format(time.DateOnly), to.UTC().Format(time.DateOnly))
+	fromDay, toDay := from.UTC().Format(time.DateOnly), to.UTC().Format(time.DateOnly)
+
+	rows, err := s.pool.Query(ctx, summarySQL, fromDay, toDay, gateway)
 	if err != nil {
 		return sum, fmt.Errorf("journal: summary: %w", err)
 	}
@@ -80,6 +98,10 @@ func (s *Store) Summary(ctx context.Context, from, to time.Time) (Summary, error
 		return Summary{}, fmt.Errorf("journal: summary: %w", err)
 	}
 
+	if sum.ByGateway, err = s.gatewaySummary(ctx, fromDay, toDay, gateway); err != nil {
+		return Summary{}, fmt.Errorf("journal: summary by gateway: %w", err)
+	}
+
 	var start *time.Time
 	if err := s.pool.QueryRow(ctx, "SELECT min(day)::timestamp AT TIME ZONE 'UTC' FROM journal_daily").Scan(&start); err != nil {
 		return Summary{}, fmt.Errorf("journal: start: %w", err)
@@ -91,4 +113,26 @@ func (s *Store) Summary(ctx context.Context, from, to time.Time) (Summary, error
 	}
 
 	return sum, nil
+}
+
+func (s *Store) gatewaySummary(ctx context.Context, fromDay, toDay, gateway string) ([]GatewaySummary, error) {
+	rows, err := s.pool.Query(ctx, gatewaySummarySQL, fromDay, toDay, gateway)
+	if err != nil {
+		return nil, err
+	}
+
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (GatewaySummary, error) {
+		var (
+			g    GatewaySummary
+			cost string
+		)
+
+		if err := r.Scan(&g.Gateway, &cost, &g.Calls); err != nil {
+			return g, err
+		}
+
+		g.Cost, err = money.Round(cost)
+
+		return g, err
+	})
 }

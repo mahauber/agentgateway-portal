@@ -15,6 +15,7 @@ type route struct {
 }
 
 var routes = []route{
+	{method: http.MethodGet, path: "/api/v1/gateways", ok: http.StatusOK},
 	{method: http.MethodGet, path: "/api/v1/keys", ok: http.StatusOK},
 	{method: http.MethodPost, path: "/api/v1/keys", body: `{"name":"route-test","purpose":"p","cost_center":"CC-1","models":["low"],"monthly_budget":"1.00","expires":"2027-01-01"}`, ok: http.StatusCreated},
 	{method: http.MethodGet, path: "/api/v1/keys/route-test", ok: http.StatusOK},

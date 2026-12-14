@@ -20,23 +20,25 @@ import (
 )
 
 type fakeJournal struct {
-	err        error
-	lossErr    error
-	losses     []usage.PriceLoss
-	from, to   time.Time
-	since      time.Time
-	lossKind   usage.CallerKind
-	lossCaller string
+	err         error
+	lossErr     error
+	losses      []usage.PriceLoss
+	from, to    time.Time
+	gateway     string
+	since       time.Time
+	lossGateway string
+	lossKind    usage.CallerKind
+	lossCaller  string
 }
 
-func (f *fakeJournal) PriceLosses(_ context.Context, since time.Time, kind usage.CallerKind, caller string) ([]usage.PriceLoss, error) {
-	f.since, f.lossKind, f.lossCaller = since, kind, caller
+func (f *fakeJournal) PriceLosses(_ context.Context, since time.Time, gateway string, kind usage.CallerKind, caller string) ([]usage.PriceLoss, error) {
+	f.since, f.lossGateway, f.lossKind, f.lossCaller = since, gateway, kind, caller
 
 	return f.losses, f.lossErr
 }
 
-func (f *fakeJournal) Summary(_ context.Context, from, to time.Time) (journal.Summary, error) {
-	f.from, f.to = from, to
+func (f *fakeJournal) Summary(_ context.Context, from, to time.Time, gateway string) (journal.Summary, error) {
+	f.from, f.to, f.gateway = from, to, gateway
 	start := time.Date(2026, time.November, 11, 0, 0, 0, 0, time.UTC)
 
 	return journal.Summary{
@@ -44,6 +46,10 @@ func (f *fakeJournal) Summary(_ context.Context, from, to time.Time) (journal.Su
 		ByCallerKind: []journal.KindSummary{
 			{Kind: usage.Person, Cost: 24_410_000, Calls: 20410},
 			{Kind: usage.Machine, Cost: 764_000, Calls: 364},
+		},
+		ByGateway: []journal.GatewaySummary{
+			{Gateway: "default", Cost: 40_000_000, Calls: 30000},
+			{Gateway: "staging", Cost: 1_236_000, Calls: 1904},
 		},
 	}, f.err
 }
@@ -195,7 +201,8 @@ func TestSummary(t *testing.T) {
 
 	expected := `{"from":"2026-11-01","to":"2026-11-30","currency":"EUR","cost":"412.36","calls":31904,"tokens":248000000,` +
 		`"rows":4812,"by_caller_kind":[{"caller_kind":"person","cost":"244.10","calls":20410},` +
-		`{"caller_kind":"machine","cost":"7.64","calls":364}],"unpriced":17,"unpriced_calls":12,"journal_start":"2026-11-11T00:00:00Z",` +
+		`{"caller_kind":"machine","cost":"7.64","calls":364}],"by_gateway":[{"gateway":"default","cost":"400.00","calls":30000},` +
+		`{"gateway":"staging","cost":"12.36","calls":1904}],"unpriced":17,"unpriced_calls":12,"journal_start":"2026-11-11T00:00:00Z",` +
 		`"price_losses":[]}`
 
 	if w.Code != http.StatusOK || w.Body.String() != expected {
@@ -205,13 +212,33 @@ func TestSummary(t *testing.T) {
 	if !j.from.Equal(time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC)) || !j.to.Equal(time.Date(2026, time.November, 30, 0, 0, 0, 0, time.UTC)) {
 		t.Errorf("summary range %v to %v", j.from, j.to)
 	}
+
+	if j.gateway != "" || j.lossGateway != "" {
+		t.Errorf("summary of gateway %q, price losses of %q; want every gateway", j.gateway, j.lossGateway)
+	}
+}
+
+func TestSummary_gateway(t *testing.T) {
+	t.Parallel()
+
+	j := &fakeJournal{}
+
+	w := get(t, newMux(j, newFakeExporter()), "/api/v1/costs/summary?from=2026-11-01&to=2026-11-30&gateway=staging", admin)
+	if w.Code != http.StatusOK || j.gateway != "staging" || j.lossGateway != "staging" {
+		t.Errorf("summary = %d, gateway %q, price losses of %q; want 200 for staging", w.Code, j.gateway, j.lossGateway)
+	}
+
+	w = get(t, newMux(&fakeJournal{}, newFakeExporter()), "/api/v1/costs/summary?from=2026-11-01&to=2026-11-30&gateway=Not_A_Name", admin)
+	if w.Code != http.StatusBadRequest || errorCode(t, w) != "invalid_request" {
+		t.Errorf("summary with a bad gateway = %d %s, want 400 invalid_request", w.Code, w.Body.String())
+	}
 }
 
 func TestSummary_priceLosses(t *testing.T) {
 	t.Parallel()
 
 	j := &fakeJournal{losses: []usage.PriceLoss{{
-		Model: "chat-large", RealModel: "chat-large-2026", LastPriced: time.Date(2026, time.December, 10, 9, 30, 0, 0, time.UTC),
+		Gateway: "default", Model: "chat-large", RealModel: "chat-large-2026", LastPriced: time.Date(2026, time.December, 10, 9, 30, 0, 0, time.UTC),
 		FirstUnpriced: time.Date(2026, time.December, 10, 9, 31, 5, 0, time.UTC), Unpriced: 37,
 	}}}
 	w := get(t, newMux(j, newFakeExporter()), "/api/v1/costs/summary?from=2026-11-01&to=2026-11-30", admin)
@@ -223,7 +250,7 @@ func TestSummary_priceLosses(t *testing.T) {
 		t.Fatalf("summary = %d %s: %v", w.Code, w.Body.String(), err)
 	}
 
-	expected := `[{"model":"chat-large","real_model":"chat-large-2026","last_priced":"2026-12-10T09:30:00Z",` +
+	expected := `[{"gateway":"default","model":"chat-large","real_model":"chat-large-2026","last_priced":"2026-12-10T09:30:00Z",` +
 		`"first_unpriced":"2026-12-10T09:31:05Z","unpriced_calls":37}]`
 	if string(out.PriceLosses) != expected {
 		t.Errorf("price_losses = %s, want %s", out.PriceLosses, expected)
@@ -271,7 +298,7 @@ func TestFocus(t *testing.T) {
 	t.Parallel()
 
 	e := newFakeExporter()
-	w := get(t, newMux(&fakeJournal{}, e), "/api/v1/focus?from=2026-11-01&to=2026-11-30&caller_kind=virtual_key&cost_center=CC-1", admin)
+	w := get(t, newMux(&fakeJournal{}, e), "/api/v1/focus?from=2026-11-01&to=2026-11-30&caller_kind=virtual_key&cost_center=CC-1&gateway=staging", admin)
 
 	if w.Code != http.StatusOK || w.Body.String() != "BilledCost,Tags\n0.5,{}\n" {
 		t.Fatalf("focus = %d %q", w.Code, w.Body.String())
@@ -287,7 +314,8 @@ func TestFocus(t *testing.T) {
 		}
 	}
 
-	if e.format != focus.CSV || e.version != focus.Version15 || e.filter.CallerKind != usage.VirtualKey || e.filter.CostCenter != "CC-1" {
+	if e.format != focus.CSV || e.version != focus.Version15 || e.filter.CallerKind != usage.VirtualKey || e.filter.CostCenter != "CC-1" ||
+		e.filter.Gateway != "staging" {
 		t.Errorf("export of %+v as %s %s", e.filter, e.version, e.format)
 	}
 }

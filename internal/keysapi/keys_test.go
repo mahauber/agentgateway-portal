@@ -12,6 +12,7 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/mahauber/agentgateway-portal/internal/keys"
 	"github.com/mahauber/agentgateway-portal/internal/money"
@@ -530,6 +531,68 @@ func TestModelsAndGateway(t *testing.T) {
 
 	st := decodeBody[status](t, w)
 	expect(t, "gateway", st, status{Found: false, Selector: "agentgateway-portal.dev/key=true", KeyEntries: 1})
+}
+
+func TestGateways(t *testing.T) {
+	t.Parallel()
+
+	s := newServer(t)
+
+	w := s.admin(t, http.MethodGet, "/api/v1/gateways", "", nil)
+	expect(t, "gateways", []any{w.Code, strings.TrimSpace(w.Body.String())}, []any{
+		http.StatusOK,
+		`{"gateways":[{"name":"default","display_name":"Production","default":true},{"name":"staging","display_name":"Staging","default":false}]}`,
+	})
+
+	w = s.admin(t, http.MethodPost, "/api/v1/keys?gateway=staging", fmt.Sprintf(createBody, "team-a"), nil)
+	expect(t, "create on staging", w.Code, http.StatusCreated)
+
+	var secrets corev1.SecretList
+	if err := s.c.List(t.Context(), &secrets, client.InNamespace(s.staging)); err != nil || len(secrets.Items) != 1 || secrets.Items[0].Name != "vk-team-a-1" {
+		t.Errorf("secrets of staging = %v, %v; want vk-team-a-1", secrets.Items, err)
+	}
+
+	type list struct {
+		Gateway   string `json:"gateway"`
+		Namespace string `json:"namespace"`
+		Keys      []struct {
+			Name string `json:"name"`
+		} `json:"keys"`
+	}
+
+	def := decodeBody[list](t, s.admin(t, http.MethodGet, "/api/v1/keys", "", nil))
+	expect(t, "default list", []any{def.Gateway, def.Namespace, len(def.Keys)}, []any{"default", s.ns, 0})
+
+	stage := decodeBody[list](t, s.admin(t, http.MethodGet, "/api/v1/keys?revoked=true&gateway=staging", "", nil))
+	expect(t, "staging list", []any{stage.Gateway, stage.Namespace, len(stage.Keys)}, []any{"staging", s.staging, 1})
+
+	w = s.admin(t, http.MethodPost, "/api/v1/keys", fmt.Sprintf(createBody, "team-a"), nil)
+	expect(t, "the same name on the default gateway", w.Code, http.StatusCreated)
+
+	expect(t, "detail on staging", s.admin(t, http.MethodGet, "/api/v1/keys/team-a?gateway=staging", "", nil).Code, http.StatusOK)
+
+	for _, c := range []struct{ method, path, body string }{
+		{http.MethodGet, "/api/v1/keys?gateway=nope", ""},
+		{http.MethodGet, "/api/v1/keys/team-a?gateway=nope", ""},
+		{http.MethodPost, "/api/v1/keys?gateway=nope", fmt.Sprintf(createBody, "team-b")},
+		{http.MethodPost, "/api/v1/keys/team-a/revoke?gateway=nope", `{"reason":"r","confirm_name":"team-a"}`},
+		{http.MethodGet, "/api/v1/audit?gateway=nope", ""},
+		{http.MethodGet, "/api/v1/gateway?gateway=nope", ""},
+	} {
+		w := s.admin(t, c.method, c.path, c.body, nil)
+		expect(t, c.method+" "+c.path, []any{w.Code, decodeBody[errorBody](t, w).Error.Code}, []any{http.StatusNotFound, "unknown_gateway"})
+	}
+
+	audit := decodeBody[[]map[string]any](t, s.admin(t, http.MethodGet, "/api/v1/audit?gateway=staging", "", nil))
+	expect(t, "audit of staging", len(audit), 1)
+
+	s.usage.mu.Lock()
+	asked := slices.Clone(s.usage.gateway)
+	s.usage.mu.Unlock()
+
+	if !slices.Contains(asked, "staging") || !slices.Contains(asked, "default") || slices.Contains(asked, "") {
+		t.Errorf("usage asked for gateways %q, want default and staging and never all", asked)
+	}
 }
 
 func TestDefuse(t *testing.T) {

@@ -23,11 +23,20 @@ const CSRFHeader = "X-Portal-Request"
 
 const maxBody = 64 << 10
 
-// Deps are what the handlers use. DefaultMonthlyBudget is the budget the new-key dialog
-// suggests. Now defaults to time.Now.
+// Gateway is one gateway whose keys the API serves: its name in the query parameter gateway, the
+// name shown for it, its keys and its check.
+type Gateway struct {
+	Name        string
+	DisplayName string
+	Keys        *keys.Service
+	Checker     *gateway.Checker
+}
+
+// Deps are what the handlers use. Gateways lists every gateway, the default first; a request
+// without the query parameter gateway is served by the default. DefaultMonthlyBudget is the budget
+// the new-key dialog suggests. Now defaults to time.Now.
 type Deps struct {
-	Keys                 *keys.Service
-	Gateway              *gateway.Checker
+	Gateways             []Gateway
 	Usage                usage.Source
 	Log                  *slog.Logger
 	DefaultMonthlyBudget money.Units
@@ -36,9 +45,11 @@ type Deps struct {
 
 type handler struct {
 	Deps
+
+	gw Gateway
 }
 
-// Register adds the routes of keys, audit, models and gateway to mux.
+// Register adds the routes of gateways, keys, audit, models and the gateway check to mux.
 func Register(mux *http.ServeMux, d Deps) {
 	if d.Now == nil {
 		d.Now = time.Now
@@ -46,24 +57,36 @@ func Register(mux *http.ServeMux, d Deps) {
 
 	h := &handler{Deps: d}
 
-	mux.Handle("GET /api/v1/keys", h.read(h.listKeys))
-	mux.Handle("POST /api/v1/keys", h.write(h.createKey))
-	mux.Handle("GET /api/v1/keys/{name}", h.read(h.getKey))
-	mux.Handle("PATCH /api/v1/keys/{name}", h.write(h.editKey))
-	mux.Handle("POST /api/v1/keys/{name}/rotate", h.write(h.rotateKey))
-	mux.Handle("POST /api/v1/keys/{name}/revoke", h.write(h.revokeKey))
-	mux.Handle("GET /api/v1/audit", h.read(h.audit))
-	mux.Handle("GET /api/v1/audit.csv", h.read(h.auditCSV))
-	mux.Handle("GET /api/v1/models", h.read(h.models))
-	mux.Handle("GET /api/v1/gateway", h.read(h.gateway))
+	mux.Handle("GET /api/v1/gateways", h.read(nil))
+	mux.Handle("GET /api/v1/keys", h.read((*handler).listKeys))
+	mux.Handle("POST /api/v1/keys", h.write((*handler).createKey))
+	mux.Handle("GET /api/v1/keys/{name}", h.read((*handler).getKey))
+	mux.Handle("PATCH /api/v1/keys/{name}", h.write((*handler).editKey))
+	mux.Handle("POST /api/v1/keys/{name}/rotate", h.write((*handler).rotateKey))
+	mux.Handle("POST /api/v1/keys/{name}/revoke", h.write((*handler).revokeKey))
+	mux.Handle("GET /api/v1/audit", h.read((*handler).audit))
+	mux.Handle("GET /api/v1/audit.csv", h.read((*handler).auditCSV))
+	mux.Handle("GET /api/v1/models", h.read((*handler).models))
+	mux.Handle("GET /api/v1/gateway", h.read((*handler).gateway))
 }
 
-type actorHandler func(http.ResponseWriter, *http.Request, identity.Actor)
+type actorHandler func(*handler, http.ResponseWriter, *http.Request, identity.Actor)
 
 func (h *handler) read(next actorHandler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if a, ok := h.admin(w, r); ok {
-			next(w, r, a)
+		a, ok := h.admin(w, r)
+		if !ok {
+			return
+		}
+
+		if next == nil {
+			h.gateways(w)
+
+			return
+		}
+
+		if g, ok := h.on(w, r); ok {
+			next(g, w, r, a)
 		}
 	})
 }
@@ -81,9 +104,43 @@ func (h *handler) write(next actorHandler) http.Handler {
 			return
 		}
 
+		g, ok := h.on(w, r)
+		if !ok {
+			return
+		}
+
 		r.Body = http.MaxBytesReader(w, r.Body, maxBody)
-		next(w, r, a)
+		next(g, w, r, a)
 	})
+}
+
+func (h *handler) on(w http.ResponseWriter, r *http.Request) (*handler, bool) {
+	name := r.URL.Query().Get("gateway")
+
+	for _, g := range h.Gateways {
+		if name == "" || g.Name == name {
+			return &handler{Deps: h.Deps, gw: g}, true
+		}
+	}
+
+	writeError(w, http.StatusNotFound, "unknown_gateway", "no such gateway")
+
+	return nil, false
+}
+
+type gatewayJSON struct {
+	Name        string `json:"name"`
+	DisplayName string `json:"display_name"`
+	Default     bool   `json:"default"`
+}
+
+func (h *handler) gateways(w http.ResponseWriter) {
+	out := make([]gatewayJSON, len(h.Gateways))
+	for i, g := range h.Gateways {
+		out[i] = gatewayJSON{Name: g.Name, DisplayName: g.DisplayName, Default: i == 0}
+	}
+
+	writeJSON(w, http.StatusOK, map[string][]gatewayJSON{"gateways": out})
 }
 
 func (h *handler) admin(w http.ResponseWriter, r *http.Request) (identity.Actor, bool) {
@@ -102,7 +159,7 @@ func (h *handler) admin(w http.ResponseWriter, r *http.Request) (identity.Actor,
 }
 
 func (h *handler) models(w http.ResponseWriter, r *http.Request, _ identity.Actor) {
-	models, err := h.Gateway.Models(r.Context())
+	models, err := h.gw.Checker.Models(r.Context())
 	if err != nil {
 		h.fail(w, r, err)
 
@@ -113,7 +170,7 @@ func (h *handler) models(w http.ResponseWriter, r *http.Request, _ identity.Acto
 }
 
 func (h *handler) gateway(w http.ResponseWriter, r *http.Request, _ identity.Actor) {
-	st, err := h.Gateway.Status(r.Context())
+	st, err := h.gw.Checker.Status(r.Context())
 	if err != nil {
 		h.fail(w, r, err)
 
@@ -157,6 +214,7 @@ func (h *handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 	h.Log.LogAttrs(r.Context(), level, "api request refused",
 		slog.String("method", r.Method),
 		slog.String("path", r.URL.Path),
+		slog.String("gateway", h.gw.Name),
 		slog.String("actor", a.Name),
 		slog.String("subject", a.Subject),
 		slog.Int("status", status),

@@ -205,14 +205,14 @@ func (h *handler) listKeys(w http.ResponseWriter, r *http.Request, _ identity.Ac
 		return
 	}
 
-	list, err := h.Keys.List(r.Context())
+	list, err := h.gw.Keys.List(r.Context())
 	if err != nil {
 		h.fail(w, r, err)
 
 		return
 	}
 
-	totals, uerr := h.Usage.Totals(r.Context(), usage.VirtualKey, h.month())
+	totals, uerr := h.Usage.Totals(r.Context(), h.gw.Name, usage.VirtualKey, h.month())
 	if uerr != nil {
 		h.usageUnavailable(r.Context(), uerr)
 
@@ -231,7 +231,7 @@ func (h *handler) listKeys(w http.ResponseWriter, r *http.Request, _ identity.Ac
 	spend := spendOf(totals, listed)
 
 	if revoked {
-		ended, err := h.Keys.Ended(r.Context(), spend.revokedNames, h.month())
+		ended, err := h.gw.Keys.Ended(r.Context(), spend.revokedNames, h.month())
 		if err != nil {
 			h.fail(w, r, err)
 
@@ -245,7 +245,7 @@ func (h *handler) listKeys(w http.ResponseWriter, r *http.Request, _ identity.Ac
 		slices.SortStableFunc(out, func(a, b keyJSON) int { return strings.Compare(a.Name, b.Name) })
 	}
 
-	body := map[string]any{"namespace": h.Keys.Bounds().Namespace, "limits": h.limits(), "keys": out, "spend_month": nil, "revoked_spend_month": nil}
+	body := map[string]any{"gateway": h.gw.Name, "namespace": h.gw.Keys.Bounds().Namespace, "limits": h.limits(), "keys": out, "spend_month": nil, "revoked_spend_month": nil}
 	if uerr == nil {
 		body["spend_month"], body["revoked_spend_month"] = spend.total, spend.revoked
 	}
@@ -254,7 +254,7 @@ func (h *handler) listKeys(w http.ResponseWriter, r *http.Request, _ identity.Ac
 }
 
 func (h *handler) limits() limitsJSON {
-	b := h.Keys.Bounds()
+	b := h.gw.Keys.Bounds()
 	limits := limitsJSON{
 		DefaultMonthlyBudget: h.DefaultMonthlyBudget,
 		MaxLifetimeDays:      int(b.MaxLifetime / day),
@@ -287,7 +287,7 @@ func (h *handler) getKey(w http.ResponseWriter, r *http.Request, _ identity.Acto
 
 	name := r.PathValue("name")
 
-	k, revs, err := h.Keys.Get(r.Context(), name)
+	k, revs, err := h.gw.Keys.Get(r.Context(), name)
 	ended := revoked && errors.Is(err, keys.ErrNotFound) && keys.ValidName(name)
 
 	if err != nil && !ended {
@@ -298,10 +298,10 @@ func (h *handler) getKey(w http.ResponseWriter, r *http.Request, _ identity.Acto
 
 	var use *usageJSON
 
-	d, err := h.Usage.Detail(r.Context(), usage.VirtualKey, name, h.month())
+	d, err := h.Usage.Detail(r.Context(), h.gw.Name, usage.VirtualKey, name, h.month())
 	if err != nil {
 		h.usageUnavailable(r.Context(), err)
-	} else if losses, lerr := h.Usage.PriceLosses(r.Context(), h.Now().Add(-usage.PriceLossWindow), usage.VirtualKey, name); lerr != nil {
+	} else if losses, lerr := h.Usage.PriceLosses(r.Context(), h.Now().Add(-usage.PriceLossWindow), h.gw.Name, usage.VirtualKey, name); lerr != nil {
 		h.usageUnavailable(r.Context(), lerr)
 	} else {
 		use = detailJSON(d, losses)
@@ -310,7 +310,7 @@ func (h *handler) getKey(w http.ResponseWriter, r *http.Request, _ identity.Acto
 	if ended {
 		var gerr error
 
-		k, revs, gerr = h.Keys.GetEnded(r.Context(), name, err == nil && d.Calls > 0)
+		k, revs, gerr = h.gw.Keys.GetEnded(r.Context(), name, err == nil && d.Calls > 0)
 		if gerr != nil {
 			h.fail(w, r, gerr)
 
@@ -409,7 +409,7 @@ func (h *handler) createKey(w http.ResponseWriter, r *http.Request, a identity.A
 		return
 	}
 
-	k, value, err := h.Keys.Create(r.Context(), a, keys.CreateInput{
+	k, value, err := h.gw.Keys.Create(r.Context(), a, keys.CreateInput{
 		Name:              req.Name,
 		Purpose:           req.Purpose,
 		CostCenter:        req.CostCenter,
@@ -501,7 +501,7 @@ func (h *handler) editKey(w http.ResponseWriter, r *http.Request, a identity.Act
 		return
 	}
 
-	k, err := h.Keys.Edit(r.Context(), a, r.PathValue("name"), ifMatch(r), in)
+	k, err := h.gw.Keys.Edit(r.Context(), a, r.PathValue("name"), ifMatch(r), in)
 	if err != nil {
 		h.fail(w, r, err)
 
@@ -513,7 +513,7 @@ func (h *handler) editKey(w http.ResponseWriter, r *http.Request, a identity.Act
 }
 
 func (h *handler) writeKey(w http.ResponseWriter, r *http.Request, k keys.Key) {
-	t, err := h.Usage.Totals(r.Context(), usage.VirtualKey, h.month())
+	t, err := h.Usage.Totals(r.Context(), h.gw.Name, usage.VirtualKey, h.month())
 	if err != nil {
 		h.usageUnavailable(r.Context(), err)
 	}
@@ -542,7 +542,7 @@ func (h *handler) rotateKey(w http.ResponseWriter, r *http.Request, a identity.A
 		}
 	}
 
-	k, value, err := h.Keys.Rotate(r.Context(), a, r.PathValue("name"), keys.RotateInput{Overlap: overlap, Reason: req.Reason})
+	k, value, err := h.gw.Keys.Rotate(r.Context(), a, r.PathValue("name"), keys.RotateInput{Overlap: overlap, Reason: req.Reason})
 	if err != nil {
 		h.fail(w, r, err)
 
@@ -566,7 +566,7 @@ func (h *handler) revokeKey(w http.ResponseWriter, r *http.Request, a identity.A
 	}
 
 	name := r.PathValue("name")
-	if err := h.Keys.Revoke(r.Context(), a, name, keys.RevokeInput{Reason: req.Reason, ConfirmName: req.ConfirmName}); err != nil {
+	if err := h.gw.Keys.Revoke(r.Context(), a, name, keys.RevokeInput{Reason: req.Reason, ConfirmName: req.ConfirmName}); err != nil {
 		h.fail(w, r, err)
 
 		return

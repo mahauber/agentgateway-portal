@@ -141,7 +141,7 @@ func TestMappingDecide(t *testing.T) {
 			expected: Decision{Entry: Entry{
 				OccurredAt: at, RequestID: "4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7",
 				CallerKind: usage.Agent, CallerID: "it-helpdesk", Model: "spark-base", RealModel: "spark-base",
-				InputTokens: 1834, OutputTokens: 212, CostEUR: "0.0020460", HTTPStatus: 200, Client: "agent",
+				InputTokens: 1834, OutputTokens: 212, CostEUR: "0.0020460", HTTPStatus: 200, Client: "agent", Gateway: "default",
 			}, Unsplit: true},
 		},
 		{
@@ -151,7 +151,7 @@ func TestMappingDecide(t *testing.T) {
 				OccurredAt: at, RequestID: "4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7",
 				CallerKind: usage.Person, CallerID: "6f1c2b9e-0d7a-4c55-9a51-2f4e8c1d3b70", CostCenter: "4711",
 				Model: "low", RealModel: "spark-base", InputTokens: 1834, OutputTokens: 212, CostEUR: "0.0020460",
-				HTTPStatus: 200, Client: "claude-cli",
+				HTTPStatus: 200, Client: "claude-cli", Gateway: "default",
 			}, Unsplit: true},
 		},
 		{
@@ -161,7 +161,7 @@ func TestMappingDecide(t *testing.T) {
 				OccurredAt: at, RequestID: "4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7",
 				CallerKind: usage.Machine, CallerID: "6f1c2b9e-0d7a-4c55-9a51-2f4e8c1d3b70",
 				Model: "spark-base", RealModel: "spark-base", InputTokens: 1834, OutputTokens: 212,
-				CostEUR: "0.0020460", HTTPStatus: 200, Client: "unknown",
+				CostEUR: "0.0020460", HTTPStatus: 200, Client: "unknown", Gateway: "default",
 			}, Unsplit: true},
 		},
 		{
@@ -171,7 +171,7 @@ func TestMappingDecide(t *testing.T) {
 				OccurredAt: at, RequestID: "4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7",
 				CallerKind: usage.Agent, CallerID: "it-helpdesk", Model: "spark-base", RealModel: "spark-base",
 				InputTokens: 1834, OutputTokens: 212, CacheRead: 1500, CacheWrite: 200, CostEUR: "0.0020460",
-				HTTPStatus: 200, Client: "agent",
+				HTTPStatus: 200, Client: "agent", Gateway: "default",
 			}, Unsplit: true},
 		},
 		{
@@ -181,7 +181,7 @@ func TestMappingDecide(t *testing.T) {
 				OccurredAt: at, RequestID: "4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7",
 				CallerKind: usage.VirtualKey, CallerID: "team-a", CostCenter: "CC-1001",
 				Model: "spark-base", RealModel: "spark-base", InputTokens: 1834, OutputTokens: 212,
-				CostEUR: "0.0020460", HTTPStatus: 200, Client: "openai",
+				CostEUR: "0.0020460", HTTPStatus: 200, Client: "openai", Gateway: "default",
 			}, Unsplit: true},
 		},
 		{name: "virtual key call without the key name", rec: &logspb.LogRecord{Attributes: without(keyCall().GetAttributes(), "virtual_key")}, expected: Decision{Reason: ReasonNoCaller}},
@@ -199,7 +199,7 @@ func TestMappingDecide(t *testing.T) {
 			expected: Decision{Entry: Entry{
 				OccurredAt: at, RequestID: "4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7",
 				CallerKind: usage.Agent, CallerID: "hr", Model: "spark-base", RealModel: "spark-base",
-				CostEUR: "0.25", HTTPStatus: 429, Client: "agent",
+				CostEUR: "0.25", HTTPStatus: 429, Client: "agent", Gateway: "default",
 			}, Unsplit: true},
 		},
 		{name: "tool call", rec: replaced(&logspb.LogRecord{ObservedTimeUnixNano: 1}, str("mcp.method.name", "tools/call")), expected: Decision{Reason: ReasonNoCost}},
@@ -257,7 +257,7 @@ func TestMappingDecide_unpriced(t *testing.T) {
 			expected: Decision{Entry: Entry{
 				OccurredAt: at, RequestID: "4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7",
 				CallerKind: usage.VirtualKey, CallerID: "team-a", Model: "spark-base", RealModel: "spark-base",
-				InputTokens: 1834, OutputTokens: 212, CostEUR: "0", HTTPStatus: 200, Client: "openai",
+				InputTokens: 1834, OutputTokens: 212, CostEUR: "0", HTTPStatus: 200, Client: "openai", Gateway: "default",
 				Split: Split{Input: "0", Output: "0", CacheRead: "0", CacheWrite: "0"}, Unpriced: true,
 			}},
 		},
@@ -273,6 +273,38 @@ func TestMappingDecide_unpriced(t *testing.T) {
 			got := m.Decide(tt.rec, &resourcepb.Resource{}, testWindow)
 			if got != tt.expected {
 				t.Errorf("Decide() = %+v, want %+v", got, tt.expected)
+			}
+		})
+	}
+}
+
+func TestMappingDecide_gateway(t *testing.T) {
+	t.Parallel()
+
+	m := DefaultMapping()
+
+	tests := []struct {
+		name     string
+		rec      *logspb.LogRecord
+		expected string
+		reason   Reason
+	}{
+		{name: "named", rec: keyCall(str("portal.gateway", "staging")), expected: "staging"},
+		{name: "not named", rec: keyCall(), expected: "default"},
+		{name: "empty", rec: keyCall(str("portal.gateway", "")), expected: "default"},
+		{name: "agentgateway's own gateway attribute is not read", rec: replaced(keyCall(), str("gateway", "other/agw")), expected: "default"},
+		{name: "not a name", rec: keyCall(str("portal.gateway", "ai-gateway/agentgateway")), reason: ReasonInvalid},
+		{name: "too long", rec: keyCall(str("portal.gateway", strings.Repeat("a", 33))), reason: ReasonInvalid},
+		{name: "not a string", rec: keyCall(num("portal.gateway", 2)), reason: ReasonInvalid},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := m.Decide(tt.rec, &resourcepb.Resource{}, testWindow)
+			if got.Entry.Gateway != tt.expected || got.Reason != tt.reason {
+				t.Errorf("Decide() = gateway %q, reason %q; want %q, %q", got.Entry.Gateway, got.Reason, tt.expected, tt.reason)
 			}
 		})
 	}

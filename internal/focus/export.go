@@ -56,6 +56,7 @@ var (
 	ErrRangeTooLong = errors.New("focus: the range is longer than allowed")
 	ErrInvalidKind  = errors.New("focus: caller kind must be person, machine, virtual_key or agent")
 	ErrInvalidText  = errors.New("focus: cost centre is not a short text")
+	ErrGateway      = errors.New("focus: gateway must be 1 to 32 characters of a-z, 0-9 and -")
 	ErrFormat       = errors.New("focus: format must be csv or parquet")
 	ErrVersion      = errors.New("focus: version must be 1.4 or 1.5")
 )
@@ -155,12 +156,13 @@ func (o Options) check() error {
 }
 
 // Filter selects the rows of an export: the days from From to To, both included, as dates in UTC,
-// and optionally one caller kind and one cost centre.
+// and optionally one caller kind, one cost centre and one gateway.
 type Filter struct {
 	From       time.Time
 	To         time.Time
 	CallerKind usage.CallerKind
 	CostCenter string
+	Gateway    string
 }
 
 // Exporter streams the view focus_v1_4 or focus_v1_5 as CSV or Parquet.
@@ -185,8 +187,8 @@ func (e *Exporter) Currency() string {
 	return e.opts.Currency
 }
 
-// Check returns ErrInvalidRange, ErrRangeTooLong, ErrInvalidKind or ErrInvalidText when f
-// cannot be exported.
+// Check returns ErrInvalidRange, ErrRangeTooLong, ErrInvalidKind, ErrInvalidText or ErrGateway
+// when f cannot be exported.
 func (e *Exporter) Check(f Filter) error {
 	return f.check(e.opts.MaxRangeDays)
 }
@@ -209,6 +211,10 @@ func (f Filter) check(maxDays int) error {
 
 	if f.CostCenter != "" && !shortText(f.CostCenter) {
 		return ErrInvalidText
+	}
+
+	if f.Gateway != "" && !usage.ValidGateway(f.Gateway) {
+		return ErrGateway
 	}
 
 	return nil
@@ -278,7 +284,7 @@ func (e *Exporter) query(ctx context.Context, tx pgx.Tx, f Filter, v Version) (p
 		return nil, err
 	}
 
-	return tx.Query(ctx, selectSQL[v], day(f.From), day(f.To).AddDate(0, 0, 1), string(f.CallerKind), f.CostCenter)
+	return tx.Query(ctx, selectSQL[v], day(f.From), day(f.To).AddDate(0, 0, 1), string(f.CallerKind), f.CostCenter, f.Gateway)
 }
 
 func stream(rows pgx.Rows, scan func(pgx.Rows) (Row, error), first Row, hasFirst bool) iter.Seq2[Row, error] {
@@ -334,7 +340,7 @@ func (e *Exporter) Count(ctx context.Context, f Filter) (int64, error) {
 	}
 
 	var n int64
-	if err := e.pool.QueryRow(ctx, countSQL, day(f.From), day(f.To).AddDate(0, 0, 1), string(f.CallerKind), f.CostCenter).Scan(&n); err != nil {
+	if err := e.pool.QueryRow(ctx, countSQL, day(f.From), day(f.To).AddDate(0, 0, 1), string(f.CallerKind), f.CostCenter, f.Gateway).Scan(&n); err != nil {
 		return 0, fmt.Errorf("focus: count: %w", err)
 	}
 
@@ -370,7 +376,7 @@ func (e *Exporter) Preview(ctx context.Context, f Filter, v Version, limit int) 
 		return nil, fmt.Errorf("focus: preview: %w", err)
 	}
 
-	rows, err := tx.Query(ctx, previewSQL[v], day(f.From), day(f.To).AddDate(0, 0, 1), string(f.CallerKind), f.CostCenter, limit)
+	rows, err := tx.Query(ctx, previewSQL[v], day(f.From), day(f.To).AddDate(0, 0, 1), string(f.CallerKind), f.CostCenter, f.Gateway, limit)
 	if err != nil {
 		return nil, fmt.Errorf("focus: preview: %w", err)
 	}

@@ -290,7 +290,7 @@ func measurePortal(ctx context.Context, pool *pgxpool.Pool, store *journal.Store
 		run           func(context.Context) (int64, error)
 	}{
 		{"cost summary: sums", "Summary of the previous month", func(ctx context.Context) (int64, error) {
-			s, err := store.Summary(ctx, lastMonth.From, lastMonth.To)
+			s, err := store.Summary(ctx, lastMonth.From, lastMonth.To, "")
 
 			return int64(len(s.ByCallerKind)), err
 		}},
@@ -303,22 +303,22 @@ func measurePortal(ctx context.Context, pool *pgxpool.Pool, store *journal.Store
 			return int64(len(rows)), err
 		}},
 		{"key list", "Totals of every key, current month", func(ctx context.Context) (int64, error) {
-			t, err := store.Totals(ctx, usage.VirtualKey, current)
+			t, err := store.Totals(ctx, usage.DefaultGateway, usage.VirtualKey, current)
 
 			return int64(len(t)), err
 		}},
 		{"key detail", "Detail of the busiest key, current month", func(ctx context.Context) (int64, error) {
-			d, err := store.Detail(ctx, usage.VirtualKey, busiestKey, current)
+			d, err := store.Detail(ctx, usage.DefaultGateway, usage.VirtualKey, busiestKey, current)
 
 			return int64(len(d.ByModel)), err
 		}},
 		{"people (RFC #48)", "Totals of every person, current month", func(ctx context.Context) (int64, error) {
-			t, err := store.Totals(ctx, usage.Person, current)
+			t, err := store.Totals(ctx, "", usage.Person, current)
 
 			return int64(len(t)), err
 		}},
 		{"person detail (RFC #48)", "Detail of the busiest person, current month", func(ctx context.Context) (int64, error) {
-			d, err := store.Detail(ctx, usage.Person, busiestPerson, current)
+			d, err := store.Detail(ctx, "", usage.Person, busiestPerson, current)
 
 			return int64(len(d.ByModel)), err
 		}},

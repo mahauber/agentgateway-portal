@@ -55,7 +55,7 @@ func (h *handler) revisions(w http.ResponseWriter, r *http.Request) ([]keys.Revi
 		return nil, false
 	}
 
-	revs, err := h.Keys.Audit(r.Context(), f)
+	revs, err := h.gw.Keys.Audit(r.Context(), f)
 	if err != nil {
 		h.fail(w, r, err)
 

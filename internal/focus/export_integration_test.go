@@ -202,6 +202,8 @@ func TestExport_filters(t *testing.T) {
 		{name: "one day", filter: Filter{From: date("2026-11-03"), To: date("2026-11-03")}, expected: 4},
 		{name: "last day", filter: Filter{From: date("2026-11-30"), To: date("2026-11-30")}, expected: 3},
 		{name: "nothing", filter: Filter{From: date("2026-10-01"), To: date("2026-10-31")}, expected: 0},
+		{name: "default gateway", filter: Filter{From: date("2026-11-01"), To: date("2026-11-30"), Gateway: "default"}, expected: 13},
+		{name: "another gateway", filter: Filter{From: date("2026-11-01"), To: date("2026-11-30"), Gateway: "staging"}, expected: 0},
 	}
 
 	e, err := New(openFocus(t), Options{MaxConcurrent: 2 * len(tests)})
