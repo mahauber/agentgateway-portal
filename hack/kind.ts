@@ -211,19 +211,25 @@ export class Kind {
     console.error(`[${this.tag}] ${line}`);
   }
 
-  run(cmd: string, args: string[]): Promise<RunResult> {
+  run(cmd: string, args: string[], input?: string): Promise<RunResult> {
     return new Promise((done) => {
-      execFile(cmd, args, { env: this.env, cwd: root, maxBuffer: 256 * 1024 * 1024 }, (error, stdout, stderr) => {
-        const code = (error as NodeJS.ErrnoException | null)?.code;
-        if (code === "ENOENT") return done({ code: 127, output: `${cmd}: not found on PATH` });
-        const exit = error ? (typeof code === "number" ? code : ((error as { status?: number }).status ?? 1)) : 0;
-        done({ code: exit, output: error ? `${stdout}${stderr}` : stdout });
-      });
+      const child = execFile(
+        cmd,
+        args,
+        { env: this.env, cwd: root, maxBuffer: 256 * 1024 * 1024 },
+        (error, stdout, stderr) => {
+          const code = (error as NodeJS.ErrnoException | null)?.code;
+          if (code === "ENOENT") return done({ code: 127, output: `${cmd}: not found on PATH` });
+          const exit = error ? (typeof code === "number" ? code : ((error as { status?: number }).status ?? 1)) : 0;
+          done({ code: exit, output: error ? `${stdout}${stderr}` : stdout });
+        },
+      );
+      if (input !== undefined) child.stdin?.end(input);
     });
   }
 
-  async must(args: string[]): Promise<string> {
-    const result = await this.run(args[0], args.slice(1));
+  async must(args: string[], input?: string): Promise<string> {
+    const result = await this.run(args[0], args.slice(1), input);
     if (result.code !== 0) throw new Error(`${args.join(" ")} failed:\n${result.output.trim()}`);
     return result.output;
   }
@@ -589,7 +595,7 @@ export class Kind {
       .map((line) => line.split("|"));
   }
 
-  async collectLogs(logs: string) {
+  async collectLogs(logs: string, more: [string, string[]][] = []) {
     await rm(logs, { recursive: true, force: true });
     await mkdir(logs, { recursive: true });
     const dumps: [string, string[]][] = [
@@ -615,7 +621,7 @@ export class Kind {
         ["logs", "--namespace", namespace, "--selector", selector, "--all-containers", "--prefix", "--tail", "-1"],
       ]);
     }
-    for (const [file, args] of dumps) {
+    for (const [file, args] of [...dumps, ...more]) {
       const result = await this.run("kubectl", ["--kubeconfig", this.kubeconfig, ...args]);
       await writeFile(join(logs, file), result.output);
     }
@@ -623,7 +629,7 @@ export class Kind {
   }
 }
 
-async function clientSecret(): Promise<string> {
+export async function clientSecret(): Promise<string> {
   const source = await readFile(join(root, "internal/oidctest/oidctest.go"), "utf8");
   const value = source.match(/ClientSecret\s*=\s*"([^"]+)"/)?.[1];
   if (!value) throw new Error("internal/oidctest/oidctest.go: no ClientSecret");
