@@ -78,7 +78,11 @@ with `revoked=true`, and `GET /keys/{name}` answers such a name with 200 instead
 only when a request names that type. The `cursor` of `GET /calls` is opaque: a client passes back
 the `next_cursor` it got and never builds or reads one; its form may change in any release, and a
 cursor from an older release may answer 400.
-A client must ignore response fields it does not know. `/api/v1/audit.csv` adds columns only at the
+The query parameter `gateway` of the key, audit, model and gateway routes selects a
+gateway and defaults to the gateway `default`, so a client that does not send it keeps talking
+to the gateway it always did; the cost routes and `GET /calls` take it as a filter over all
+gateways. A client must ignore response fields it does not know. `/api/v1/audit.csv` adds
+columns only at the
 end, so a reader that picks columns by header or by position keeps working. Removing or renaming a route or a field,
 changing a type, making an optional request field required, or changing the meaning of a status
 code needs `/api/v2`; `/api/v1` then stays for at least one minor release beside it, marked
@@ -95,8 +99,8 @@ with the same columns in the same order:
 
 | Version | View | Migrations | Golden files in `internal/focus/testdata/` |
 |---|---|---|---|
-| FOCUS 1.5 | `focus_v1_5` | 007, 009 | `focus_v1_5.golden`, `export_v1_5.csv.golden` |
-| FOCUS 1.4 | `focus_v1_4` | 004, 006, 009 | `focus_v1_4.golden`, `export_v1_4.csv.golden` |
+| FOCUS 1.5 | `focus_v1_5` | 007, 009, 013 | `focus_v1_5.golden`, `export_v1_5.csv.golden` |
+| FOCUS 1.4 | `focus_v1_4` | 004, 006, 009, 013 | `focus_v1_4.golden`, `export_v1_4.csv.golden` |
 
 The parameter `version` takes `1.5` or `1.4`; without it the export serves 1.5. Any other value
 answers 400 `invalid_request`.
@@ -118,9 +122,10 @@ Both views return the same rows in the same order. Stable within a view version:
   `Principal` with `Type` (`User`, `Service Account`, `API Key` or `Agent`) and, for keys and
   agents, `Name`; `CredentialId` null;
 - in both, `Tags` with the keys `agentgateway/caller`, `agentgateway/caller_kind`,
-  `agentgateway/client`, `agentgateway/cost_center` and `agentgateway/unpriced`; the last is
-  `true` on every row of a daily sum with at least one call without a price, and absent
-  otherwise.
+  `agentgateway/client`, `agentgateway/cost_center`, `agentgateway/gateway` and
+  `agentgateway/unpriced`; `agentgateway/gateway` is the gateway's name, `default` for the
+  portal's own cluster, on every row; `agentgateway/unpriced` is `true` on every row of a daily
+  sum with at least one call without a price, and absent otherwise.
 
 Within a view version the column names, their order and types and the meaning of each value stay
 as fixed by its golden files; a fix that changes a value for a correct reading of that FOCUS
@@ -138,9 +143,9 @@ major version:
 - the columns `month` (`date`, the first day of the month), `caller_kind`, `caller`, `cost_center`
   (empty when the calls had none), `model`, `real_model`, `client` (`text`), `calls`,
   `unpriced_calls`, `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`
-  (`bigint`) and `cost`, `cost_input`, `cost_output`, `cost_cache_read`, `cost_cache_write`
-  (`numeric`, in the currency of the gateway's prices), one row per distinct combination of the
-  first seven;
+  (`bigint`), `cost`, `cost_input`, `cost_output`, `cost_cache_read`, `cost_cache_write`
+  (`numeric`, in the currency of the gateway's prices) and `gateway` (`text`, migration 012), one
+  row per distinct combination of the first seven and `gateway`;
 - the meaning of each: the exact sums of the journal's daily sums of that month, so `cost` per
   month, caller and model equals the sum of `BilledCost` of the FOCUS views over the same rows,
   and `input_tokens + output_tokens` the sum of `ConsumedQuantity` wherever the input tokens include
@@ -162,13 +167,19 @@ or meaning is a major change.
   and `journal_daily.unpriced_requests`, 009 `focus_token_charge` again with the tag
   `agentgateway/unpriced`, 010 the table `journal_monthly`, kept equal to the daily sums summed per
   month by triggers on `journal_daily`, and the view `usage_monthly` on it, 011 the column
-  `journal_event.duration_ms` and the indexes of the call log on `journal_event`.
+  `journal_event.duration_ms` and the indexes of the call log on `journal_event`, 012 the column
+  `gateway` in `journal_event` (with an index for the call log), `journal_daily`, `journal_monthly`
+  (in the keys of the last two) and `usage_monthly`, 013 `focus_token_charge` again with the tag
+  `agentgateway/gateway`.
 - A binary refuses to start on a database whose schema is newer than its own migrations
   ("schema is at version N, newer than the M migrations of this binary"). A downgrade across a
   release that added a migration therefore needs the database restored from before the upgrade.
   `CHANGELOG.md` names every release that adds a migration.
 - A migration must keep the previous release working while a rolling upgrade runs both: add
   columns and tables, do not drop or rename them in the same release that stops using them.
+  Migration 012 is an exception, named in `CHANGELOG.md`: it adds `gateway` to the primary keys of
+  `journal_daily` and `journal_monthly`, and the previous release's journal write names the old
+  key, so its pods answer the OTLP intake with 503 until they are replaced.
 
 ### Helm values
 

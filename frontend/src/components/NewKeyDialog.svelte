@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { api, errorMessage } from "../lib/api";
+  import { gateways } from "../lib/gateways.svelte";
   import { emptyForm, type KeyForm, type KeyFormErrors, toNewKey, validate } from "../lib/keyform";
   import type { Issued, KeyLimits } from "../lib/types";
   import Dialog from "./Dialog.svelte";
@@ -33,7 +34,7 @@
   let issued: Issued | null = $state(null);
   let stored = $state(false);
 
-  api.models().then(
+  api.models(gateways.selected).then(
     (list) => (models = list.map((m) => m.name)),
     (error) => (modelsError = errorMessage(error)),
   );
@@ -45,7 +46,7 @@
     if (Object.keys(errors).length) return;
     busy = true;
     try {
-      issued = await api.createKey(toNewKey(form));
+      issued = await api.createKey(toNewKey(form), gateways.selected);
       oncreated();
     } catch (error) {
       failure = errorMessage(error);

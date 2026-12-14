@@ -45,7 +45,7 @@ func priced() journal.Call {
 	return journal.Call{
 		At: time.Date(2026, time.December, 14, 9, 12, 3, 456789000, time.UTC), RequestID: traceID + "-00f067aa0ba902b7",
 		CallerKind: usage.VirtualKey, Caller: "team-search", CostCenter: "CC-1001", Model: "fast", RealModel: "mini-2026",
-		Client: "openai-python", Tokens: usage.Tokens{Input: 1200, Output: 80, CacheRead: 1000, CacheWrite: 0},
+		Client: "openai-python", Gateway: "staging", Tokens: usage.Tokens{Input: 1200, Output: 80, CacheRead: 1000, CacheWrite: 0},
 		Cost: "0.000412", Split: journal.Split{Input: "0.0002", Output: "0.0002", CacheRead: "0.000012", CacheWrite: "0"},
 		HTTPStatus: 200, Duration: 1234 * time.Millisecond, HasDuration: true,
 	}
@@ -54,7 +54,7 @@ func priced() journal.Call {
 func bare() journal.Call {
 	return journal.Call{
 		At: time.Date(2026, time.December, 14, 8, 0, 0, 0, time.UTC), RequestID: "sha256-0011",
-		CallerKind: usage.Person, Caller: "f3a1", Model: "chat-preview", RealModel: "chat-preview", Client: "unknown",
+		CallerKind: usage.Person, Caller: "f3a1", Model: "chat-preview", RealModel: "chat-preview", Client: "unknown", Gateway: "default",
 		Cost: "0.5",
 	}
 }
@@ -146,11 +146,11 @@ func TestCalls_rows(t *testing.T) {
 	expected := `{"from":"2026-12-13T09:30:00Z","to":"2026-12-14T09:30:00Z","calls":[` +
 		`{"type":"model","time":"2026-12-14T09:12:03.456789Z","request_id":"` + traceID + `-00f067aa0ba902b7",` +
 		`"trace_id":"` + traceID + `","trace_url":"https://grafana.example.org/explore?trace=` + traceID + `&again=` + traceID + `",` +
-		`"caller_kind":"virtual_key","caller":"team-search","cost_center":"CC-1001","client":"openai-python","status":200,` +
+		`"caller_kind":"virtual_key","caller":"team-search","cost_center":"CC-1001","client":"openai-python","gateway":"staging","status":200,` +
 		`"duration_ms":1234,"model":"fast","real_model":"mini-2026","tokens":{"input":1200,"output":80,"cache_read":1000,"cache_write":0},` +
 		`"cost":"0.000412","cost_by_direction":{"input":"0.0002","output":"0.0002","cache_read":"0.000012","cache_write":"0"},"unpriced":false},` +
 		`{"type":"model","time":"2026-12-14T08:00:00Z","request_id":"sha256-0011","trace_id":null,"trace_url":null,` +
-		`"caller_kind":"person","caller":"f3a1","cost_center":"","client":"unknown","status":null,"duration_ms":null,` +
+		`"caller_kind":"person","caller":"f3a1","cost_center":"","client":"unknown","gateway":"default","status":null,"duration_ms":null,` +
 		`"model":"chat-preview","real_model":"chat-preview","tokens":{"input":0,"output":0,"cache_read":0,"cache_write":0},` +
 		`"cost":"0.5","cost_by_direction":null,"unpriced":false}],"next_cursor":null}`
 
@@ -196,10 +196,10 @@ func TestCalls_query(t *testing.T) {
 		},
 		{
 			name:  "every filter",
-			query: "type=model&from=2026-11-01T00:00:00%2B01:00&to=2026-12-01T00:00:00Z&caller_kind=person&caller=f3a1&cost_center=CC-1&model=fast&client=curl&unpriced=true&dir=asc&limit=10&cursor=" + cursor,
+			query: "type=model&from=2026-11-01T00:00:00%2B01:00&to=2026-12-01T00:00:00Z&caller_kind=person&caller=f3a1&cost_center=CC-1&model=fast&client=curl&gateway=staging&unpriced=true&dir=asc&limit=10&cursor=" + cursor,
 			expected: journal.CallQuery{
 				From: time.Date(2026, time.October, 31, 23, 0, 0, 0, time.UTC), To: at, CallerKind: usage.Person, Caller: "f3a1",
-				CostCenter: "CC-1", Model: "fast", Client: "curl", Unpriced: true, Oldest: true, Limit: 11,
+				CostCenter: "CC-1", Model: "fast", Client: "curl", Gateway: "staging", Unpriced: true, Oldest: true, Limit: 11,
 				After: &journal.CallPosition{At: at.Add(time.Microsecond), RequestID: "r-1"},
 			},
 		},
@@ -252,6 +252,7 @@ func TestCalls_invalid(t *testing.T) {
 		"cost_center=%00",
 		"model=%ff",
 		"client=" + long,
+		"gateway=ai-gateway/agw",
 		"key=a&caller_kind=person",
 		"key=a&caller=b",
 		"unpriced=yes",

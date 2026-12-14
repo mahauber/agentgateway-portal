@@ -23,8 +23,8 @@ import (
 
 // Journal sums the journal over a range of days and finds the models whose calls lost their price.
 type Journal interface {
-	Summary(ctx context.Context, from, to time.Time) (journal.Summary, error)
-	PriceLosses(ctx context.Context, since time.Time, kind usage.CallerKind, caller string) ([]usage.PriceLoss, error)
+	Summary(ctx context.Context, from, to time.Time, gateway string) (journal.Summary, error)
+	PriceLosses(ctx context.Context, since time.Time, gateway string, kind usage.CallerKind, caller string) ([]usage.PriceLoss, error)
 }
 
 // Exporter counts and streams FOCUS rows; *focus.Exporter is one.
@@ -56,7 +56,7 @@ func New(j Journal, e Exporter, c Counter, log *slog.Logger) *API {
 }
 
 // Register adds GET /api/v1/focus, GET /api/v1/focus/preview and GET /api/v1/costs/summary to
-// mux. The export takes the FOCUS version 1.4 or 1.5, 1.5 when none is given, and answers 429 with
+// mux. Each takes the optional parameter gateway, which keeps the calls of that gateway only. The export takes the FOCUS version 1.4 or 1.5, 1.5 when none is given, and answers 429 with
 // the code busy while the exporter runs as many exports as it allows. The preview takes the same
 // filters and version and returns the first limit rows of that export as JSON, 10 when no limit is
 // given and at most focus.MaxPreviewRows; it never answers busy. All answer 401 without an actor in
@@ -89,7 +89,14 @@ type kindJSON struct {
 	Calls      int64            `json:"calls"`
 }
 
+type gatewaySpendJSON struct {
+	Gateway string      `json:"gateway"`
+	Cost    money.Units `json:"cost"`
+	Calls   int64       `json:"calls"`
+}
+
 type priceLossJSON struct {
+	Gateway       string    `json:"gateway"`
 	Model         string    `json:"model"`
 	RealModel     string    `json:"real_model"`
 	LastPriced    time.Time `json:"last_priced"`
@@ -101,7 +108,8 @@ func priceLossesJSON(losses []usage.PriceLoss) []priceLossJSON {
 	out := make([]priceLossJSON, 0, len(losses))
 	for _, l := range losses {
 		out = append(out, priceLossJSON{
-			Model: l.Model, RealModel: l.RealModel, LastPriced: l.LastPriced, FirstUnpriced: l.FirstUnpriced, UnpricedCalls: l.Unpriced,
+			Gateway: l.Gateway, Model: l.Model, RealModel: l.RealModel, LastPriced: l.LastPriced,
+			FirstUnpriced: l.FirstUnpriced, UnpricedCalls: l.Unpriced,
 		})
 	}
 
@@ -109,31 +117,36 @@ func priceLossesJSON(losses []usage.PriceLoss) []priceLossJSON {
 }
 
 type summaryJSON struct {
-	From          string          `json:"from"`
-	To            string          `json:"to"`
-	Currency      string          `json:"currency"`
-	Cost          money.Units     `json:"cost"`
-	Calls         int64           `json:"calls"`
-	Tokens        int64           `json:"tokens"`
-	Rows          int64           `json:"rows"`
-	ByCallerKind  []kindJSON      `json:"by_caller_kind"`
-	Unpriced      uint64          `json:"unpriced"`
-	UnpricedCalls int64           `json:"unpriced_calls"`
-	JournalStart  *time.Time      `json:"journal_start"`
-	PriceLosses   []priceLossJSON `json:"price_losses"`
+	From          string             `json:"from"`
+	To            string             `json:"to"`
+	Currency      string             `json:"currency"`
+	Cost          money.Units        `json:"cost"`
+	Calls         int64              `json:"calls"`
+	Tokens        int64              `json:"tokens"`
+	Rows          int64              `json:"rows"`
+	ByCallerKind  []kindJSON         `json:"by_caller_kind"`
+	ByGateway     []gatewaySpendJSON `json:"by_gateway"`
+	Unpriced      uint64             `json:"unpriced"`
+	UnpricedCalls int64              `json:"unpriced_calls"`
+	JournalStart  *time.Time         `json:"journal_start"`
+	PriceLosses   []priceLossJSON    `json:"price_losses"`
 }
 
 func (a *API) summary(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 
-	f, err := filter(q.Get("from"), q.Get("to"), "", "")
+	f, err := filter(q.Get("from"), q.Get("to"), "", "", q.Get("gateway"))
+	if err == nil && f.Gateway != "" && !usage.ValidGateway(f.Gateway) {
+		err = focus.ErrGateway
+	}
+
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
 
 		return
 	}
 
-	s, err := a.journal.Summary(r.Context(), f.From, f.To)
+	s, err := a.journal.Summary(r.Context(), f.From, f.To, f.Gateway)
 	if err != nil {
 		a.unavailable(w, r, "summary", err)
 
@@ -147,7 +160,7 @@ func (a *API) summary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	losses, err := a.journal.PriceLosses(r.Context(), a.now().Add(-usage.PriceLossWindow), "", "")
+	losses, err := a.journal.PriceLosses(r.Context(), a.now().Add(-usage.PriceLossWindow), f.Gateway, "", "")
 	if err != nil {
 		a.unavailable(w, r, "price losses", err)
 
@@ -156,12 +169,16 @@ func (a *API) summary(w http.ResponseWriter, r *http.Request) {
 
 	out := summaryJSON{
 		From: q.Get("from"), To: q.Get("to"), Currency: a.exporter.Currency(), Cost: s.Cost, Calls: s.Calls,
-		Tokens: s.Tokens, Rows: rows, ByCallerKind: []kindJSON{}, Unpriced: a.counter.Unpriced(),
+		Tokens: s.Tokens, Rows: rows, ByCallerKind: []kindJSON{}, ByGateway: []gatewaySpendJSON{}, Unpriced: a.counter.Unpriced(),
 		UnpricedCalls: s.Unpriced, JournalStart: s.JournalStart, PriceLosses: priceLossesJSON(losses),
 	}
 
 	for _, k := range s.ByCallerKind {
 		out.ByCallerKind = append(out.ByCallerKind, kindJSON{CallerKind: k.Kind, Cost: k.Cost, Calls: k.Calls})
+	}
+
+	for _, g := range s.ByGateway {
+		out.ByGateway = append(out.ByGateway, gatewaySpendJSON{Gateway: g.Gateway, Cost: g.Cost, Calls: g.Calls})
 	}
 
 	writeJSON(w, http.StatusOK, out)
@@ -170,7 +187,7 @@ func (a *API) summary(w http.ResponseWriter, r *http.Request) {
 func (a *API) selection(w http.ResponseWriter, r *http.Request) (focus.Filter, focus.Version, bool) {
 	q := r.URL.Query()
 
-	f, err := filter(q.Get("from"), q.Get("to"), q.Get("caller_kind"), q.Get("cost_center"))
+	f, err := filter(q.Get("from"), q.Get("to"), q.Get("caller_kind"), q.Get("cost_center"), q.Get("gateway"))
 	if err == nil {
 		err = a.exporter.Check(f)
 	}
@@ -289,10 +306,10 @@ func (a *API) preview(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-func filter(from, to, kind, costCenter string) (focus.Filter, error) {
+func filter(from, to, kind, costCenter, gateway string) (focus.Filter, error) {
 	var errs []error
 
-	f := focus.Filter{CallerKind: usage.CallerKind(kind), CostCenter: costCenter}
+	f := focus.Filter{CallerKind: usage.CallerKind(kind), CostCenter: costCenter, Gateway: gateway}
 
 	f.From, errs = parseDay("from", from, errs)
 	f.To, errs = parseDay("to", to, errs)

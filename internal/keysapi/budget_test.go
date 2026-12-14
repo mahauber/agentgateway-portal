@@ -85,7 +85,10 @@ func TestBudgetModesAndWarnings(t *testing.T) {
 	reg := prometheus.NewPedanticRegistry()
 	reg.MustRegister(NewWarningCollector(s.deps))
 	expect(t, "gauge", gauge(t, reg), map[string]float64{
-		"hard 100": 0, "hard 80": 0, "soft 100": 1, "soft 80": 2, "throttle 100": 0, "throttle 80": 0,
+		"default hard 100": 0, "default hard 80": 0, "default soft 100": 1, "default soft 80": 2,
+		"default throttle 100": 0, "default throttle 80": 0,
+		"staging hard 100": 0, "staging hard 80": 0, "staging soft 100": 0, "staging soft 80": 0,
+		"staging throttle 100": 0, "staging throttle 80": 0,
 	})
 
 	s.usage.mu.Lock()
@@ -112,7 +115,7 @@ func gauge(t *testing.T, reg *prometheus.Registry) map[string]float64 {
 				labels[l.GetName()] = l.GetValue()
 			}
 
-			out[labels["budget_mode"]+" "+labels["threshold"]] = m.GetGauge().GetValue()
+			out[labels["gateway"]+" "+labels["budget_mode"]+" "+labels["threshold"]] = m.GetGauge().GetValue()
 		}
 	}
 

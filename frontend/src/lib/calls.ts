@@ -37,12 +37,13 @@ export interface CallFilter {
   cost_center: string;
   model: string;
   client: string;
+  gateway: string;
   unpriced: boolean;
   oldest: boolean;
 }
 
 export function filtered(f: CallFilter): boolean {
-  return Boolean(f.caller_kind || f.caller || f.cost_center || f.model || f.client || f.unpriced);
+  return Boolean(f.caller_kind || f.caller || f.cost_center || f.model || f.client || f.gateway || f.unpriced);
 }
 
 export function callsQuery(f: CallFilter, from: string, to: string, limit: number, cursor = ""): Params {
@@ -54,6 +55,7 @@ export function callsQuery(f: CallFilter, from: string, to: string, limit: numbe
     cost_center: f.cost_center,
     model: f.model,
     client: f.client,
+    gateway: f.gateway,
     unpriced: f.unpriced ? "true" : "",
     dir: f.oldest ? "asc" : "",
     limit,

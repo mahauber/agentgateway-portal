@@ -72,11 +72,11 @@ func TestStorePriceLosses(t *testing.T) {
 			name: "every caller",
 			expected: []usage.PriceLoss{
 				{
-					Model: "low", RealModel: "small-b", LastPriced: time.Date(2026, time.November, 10, 7, 1, 0, 0, time.UTC),
+					Gateway: "default", Model: "low", RealModel: "small-b", LastPriced: time.Date(2026, time.November, 10, 7, 1, 0, 0, time.UTC),
 					FirstUnpriced: time.Date(2026, time.November, 10, 7, 2, 0, 0, time.UTC), Unpriced: 1,
 				},
 				{
-					Model: "chat-large", RealModel: "chat-large", LastPriced: time.Date(2026, time.November, 9, 15, 30, 0, 0, time.UTC),
+					Gateway: "default", Model: "chat-large", RealModel: "chat-large", LastPriced: time.Date(2026, time.November, 9, 15, 30, 0, 0, time.UTC),
 					FirstUnpriced: time.Date(2026, time.November, 9, 15, 31, 0, 0, time.UTC), Unpriced: 3,
 				},
 			},
@@ -84,7 +84,7 @@ func TestStorePriceLosses(t *testing.T) {
 		{
 			name: "one key", kind: usage.VirtualKey, caller: "team-b",
 			expected: []usage.PriceLoss{{
-				Model: "chat-large", RealModel: "chat-large", LastPriced: time.Date(2026, time.November, 9, 15, 30, 0, 0, time.UTC),
+				Gateway: "default", Model: "chat-large", RealModel: "chat-large", LastPriced: time.Date(2026, time.November, 9, 15, 30, 0, 0, time.UTC),
 				FirstUnpriced: time.Date(2026, time.November, 10, 9, 0, 0, 0, time.UTC), Unpriced: 1,
 			}},
 		},
@@ -96,7 +96,7 @@ func TestStorePriceLosses(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			losses, err := j.PriceLosses(t.Context(), since, tt.kind, tt.caller)
+			losses, err := j.PriceLosses(t.Context(), since, "", tt.kind, tt.caller)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -113,7 +113,7 @@ func TestStorePriceLosses_none(t *testing.T) {
 
 	j, _ := openJournal(t, Retention{EventMonths: 13, DailyMonths: 13}, testNow)
 
-	losses, err := j.PriceLosses(t.Context(), testNow.Add(-usage.PriceLossWindow), "", "")
+	losses, err := j.PriceLosses(t.Context(), testNow.Add(-usage.PriceLossWindow), "", "", "")
 	if err != nil || losses == nil || len(losses) != 0 {
 		t.Fatalf("PriceLosses() of an empty journal = %#v, %v; want an empty list", losses, err)
 	}
@@ -122,7 +122,7 @@ func TestStorePriceLosses_none(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	losses, err = j.PriceLosses(t.Context(), time.Date(2026, time.November, 10, 7, 2, 0, 0, time.UTC), "", "")
+	losses, err = j.PriceLosses(t.Context(), time.Date(2026, time.November, 10, 7, 2, 0, 0, time.UTC), "", "", "")
 	if err != nil || len(losses) != 0 {
 		t.Errorf("PriceLosses() after the last loss = %+v, %v; want none, since no price was seen in the window", losses, err)
 	}

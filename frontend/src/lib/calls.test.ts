@@ -19,6 +19,7 @@ const NONE = {
   cost_center: "",
   model: "",
   client: "",
+  gateway: "",
   unpriced: false,
   oldest: false,
 };
@@ -42,6 +43,8 @@ describe("query", () => {
   it("sends only the filters that are set", () => {
     expect(filtered(NONE)).toBe(false);
     expect(filtered({ ...NONE, unpriced: true })).toBe(true);
+    expect(filtered({ ...NONE, gateway: "staging" })).toBe(true);
+    expect(callsQuery({ ...NONE, gateway: "staging" }, "a", "b", 50)).toMatchObject({ gateway: "staging" });
     expect(callsQuery(NONE, "a", "b", 50)).toEqual({
       from: "a",
       to: "b",
@@ -50,6 +53,7 @@ describe("query", () => {
       cost_center: "",
       model: "",
       client: "",
+      gateway: "",
       unpriced: "",
       dir: "",
       limit: 50,

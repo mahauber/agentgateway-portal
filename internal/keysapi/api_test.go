@@ -58,18 +58,20 @@ type fakeUsage struct {
 	losses  []usage.PriceLoss
 	lossErr error
 	asked   []string
+	gateway []string
 }
 
-func (f *fakeUsage) PriceLosses(_ context.Context, since time.Time, kind usage.CallerKind, caller string) ([]usage.PriceLoss, error) {
+func (f *fakeUsage) PriceLosses(_ context.Context, since time.Time, gateway string, kind usage.CallerKind, caller string) ([]usage.PriceLoss, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
 	f.asked = append(f.asked, fmt.Sprintf("%s %s/%s", since.Format(time.RFC3339), kind, caller))
+	f.gateway = append(f.gateway, gateway)
 
 	return f.losses, f.lossErr
 }
 
-func (f *fakeUsage) Totals(_ context.Context, kind usage.CallerKind, month time.Time) (map[string]usage.Total, error) {
+func (f *fakeUsage) Totals(_ context.Context, gateway string, kind usage.CallerKind, month time.Time) (map[string]usage.Total, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -77,13 +79,16 @@ func (f *fakeUsage) Totals(_ context.Context, kind usage.CallerKind, month time.
 		return nil, errors.New("unexpected query")
 	}
 
+	f.gateway = append(f.gateway, gateway)
+
 	return f.totals, f.err
 }
 
-func (f *fakeUsage) Detail(_ context.Context, _ usage.CallerKind, caller string, _ time.Time) (usage.Detail, error) {
+func (f *fakeUsage) Detail(_ context.Context, gateway string, _ usage.CallerKind, caller string, _ time.Time) (usage.Detail, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
+	f.gateway = append(f.gateway, gateway)
 	t := f.totals[caller]
 
 	return usage.Detail{
@@ -116,12 +121,13 @@ func (b *syncBuffer) String() string {
 }
 
 type server struct {
-	mux   *http.ServeMux
-	logs  *syncBuffer
-	usage *fakeUsage
-	deps  Deps
-	c     client.Client
-	ns    string
+	mux     *http.ServeMux
+	logs    *syncBuffer
+	usage   *fakeUsage
+	deps    Deps
+	c       client.Client
+	ns      string
+	staging string
 }
 
 func newServer(t *testing.T) *server {
@@ -134,27 +140,34 @@ func newServerWithLimit(t *testing.T, maxBudget money.Units) *server {
 	t.Helper()
 
 	c, ns := env.Client(t)
+	_, staging := env.Client(t)
 	now := func() time.Time { return testNow }
 
-	svc, err := keys.New(c, c, keys.Options{
-		Namespace: ns, MaxMonthlyBudget: maxBudget, BudgetModes: []budget.Mode{budget.Hard, budget.Soft}, Now: now,
-	})
-	if err != nil {
-		t.Fatal(err)
+	gateways := make([]Gateway, 0, 2)
+
+	for _, g := range []struct{ name, display, ns string }{{"default", "Production", ns}, {"staging", "Staging", staging}} {
+		svc, err := keys.New(c, c, keys.Options{
+			Namespace: g.ns, MaxMonthlyBudget: maxBudget, BudgetModes: []budget.Mode{budget.Hard, budget.Soft}, Now: now,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		checker, err := gateway.New(c, gateway.Options{
+			PolicyNamespace: g.ns, PolicyName: "virtual-keys", GatewayNamespace: "gw", GatewayName: "ai",
+			ModelNamespace: g.ns, SelectorKey: keys.DefaultSelectorKey, SelectorValue: keys.DefaultSelectorValue, Now: now,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		gateways = append(gateways, Gateway{Name: g.name, DisplayName: g.display, Keys: svc, Checker: checker})
 	}
 
-	gw, err := gateway.New(c, gateway.Options{
-		PolicyNamespace: ns, PolicyName: "virtual-keys", GatewayNamespace: "gw", GatewayName: "ai",
-		ModelNamespace: ns, SelectorKey: keys.DefaultSelectorKey, SelectorValue: keys.DefaultSelectorValue, Now: now,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	s := &server{mux: http.NewServeMux(), logs: &syncBuffer{}, usage: &fakeUsage{totals: map[string]usage.Total{}}, c: c, ns: ns}
+	s := &server{mux: http.NewServeMux(), logs: &syncBuffer{}, usage: &fakeUsage{totals: map[string]usage.Total{}}, c: c, ns: ns, staging: staging}
 	log := slog.New(slog.NewJSONHandler(s.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	s.deps = Deps{
-		Keys: svc, Gateway: gw, Usage: s.usage, Log: log, DefaultMonthlyBudget: 250 * money.PerEuro,
+		Gateways: gateways, Usage: s.usage, Log: log, DefaultMonthlyBudget: 250 * money.PerEuro,
 		DefaultThrottleRequestsPerMinute: 2, BudgetWarnings: budget.Thresholds{80, 100}, Now: now,
 	}
 	Register(s.mux, s.deps)

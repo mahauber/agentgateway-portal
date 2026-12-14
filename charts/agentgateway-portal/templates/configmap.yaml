@@ -46,6 +46,12 @@ data:
   GATEWAY_POLICY_NAME: {{ required "gateway.policyName is required" .Values.gateway.policyName | quote }}
   GATEWAY_NAMESPACE: {{ required "gateway.namespace is required" .Values.gateway.namespace | quote }}
   GATEWAY_NAME: {{ required "gateway.name is required" .Values.gateway.name | quote }}
+  {{- with .Values.gateway.displayName }}
+  GATEWAY_DISPLAY_NAME: {{ . | quote }}
+  {{- end }}
+  {{- if .Values.gateways }}
+  GATEWAYS_FILE: /etc/agentgateway-portal/gateway-list/gateways.json
+  {{- end }}
   {{- with .Values.gateway.listener }}
   GATEWAY_LISTENER: {{ . | quote }}
   {{- end }}
@@ -70,3 +76,16 @@ data:
   TRACE_URL_TEMPLATE: {{ . | quote }}
   {{- end }}
   LEADER_ELECTION_ID: {{ .Values.leaderElectionId | quote }}
+{{- if .Values.gateways }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "agp.fullname" . }}-gateways
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agp.labels" . | nindent 4 }}
+data:
+  gateways.json: |
+    {{- include "agp.gatewaysJSON" . | nindent 4 }}
+{{- end }}

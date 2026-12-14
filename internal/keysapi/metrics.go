@@ -9,17 +9,16 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/mahauber/agentgateway-portal/internal/budget"
-	"github.com/mahauber/agentgateway-portal/internal/keys"
 	"github.com/mahauber/agentgateway-portal/internal/usage"
 )
 
 const warningTimeout = 5 * time.Second
 
 // WarningCollector reports on every scrape how many keys with a Secret have spent at least each
-// budget warning threshold of their monthly budget in the current month (UTC), by threshold and
-// budget mode. It reports nothing when the keys or the journal cannot be read.
+// budget warning threshold of their monthly budget in the current month (UTC), by gateway,
+// threshold and budget mode. It reports nothing for a gateway whose keys or journal cannot be read.
 type WarningCollector struct {
-	keys       *keys.Service
+	gateways   []Gateway
 	usage      usage.Source
 	thresholds budget.Thresholds
 	log        *slog.Logger
@@ -34,14 +33,14 @@ func NewWarningCollector(d Deps) *WarningCollector {
 	}
 
 	return &WarningCollector{
-		keys:       d.Keys,
+		gateways:   d.Gateways,
 		usage:      d.Usage,
 		thresholds: d.BudgetWarnings,
 		log:        d.Log,
 		now:        d.Now,
 		desc: prometheus.NewDesc("keys_budget_warning",
-			"Keys whose spend this month reached the budget warning threshold, by threshold in percent and budget mode.",
-			[]string{"threshold", "budget_mode"}, nil),
+			"Keys whose spend this month reached the budget warning threshold, by gateway, threshold in percent and budget mode.",
+			[]string{"gateway", "threshold", "budget_mode"}, nil),
 	}
 }
 
@@ -50,24 +49,30 @@ func (c *WarningCollector) Describe(ch chan<- *prometheus.Desc) {
 	ch <- c.desc
 }
 
-// Collect reads the keys and the journal's spend of the month and sends one sample per threshold
-// and budget mode.
+// Collect reads the keys and the journal's spend of the month and sends one sample per gateway,
+// threshold and budget mode.
 func (c *WarningCollector) Collect(ch chan<- prometheus.Metric) {
 	ctx, cancel := context.WithTimeout(context.Background(), warningTimeout)
 	defer cancel()
 
-	list, err := c.keys.List(ctx)
+	for _, g := range c.gateways {
+		c.collect(ctx, g, ch)
+	}
+}
+
+func (c *WarningCollector) collect(ctx context.Context, g Gateway, ch chan<- prometheus.Metric) {
+	list, err := g.Keys.List(ctx)
 	if err != nil {
-		c.log.WarnContext(ctx, "budget warnings unavailable", "error", err)
+		c.log.WarnContext(ctx, "budget warnings unavailable", "gateway", g.Name, "error", err)
 
 		return
 	}
 
 	now := c.now().UTC()
 
-	totals, err := c.usage.Totals(ctx, usage.VirtualKey, time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC))
+	totals, err := c.usage.Totals(ctx, g.Name, usage.VirtualKey, time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC))
 	if err != nil {
-		c.log.WarnContext(ctx, "budget warnings unavailable", "error", err)
+		c.log.WarnContext(ctx, "budget warnings unavailable", "gateway", g.Name, "error", err)
 
 		return
 	}
@@ -91,7 +96,7 @@ func (c *WarningCollector) Collect(ch chan<- prometheus.Metric) {
 
 	for _, t := range c.thresholds {
 		for _, m := range budget.Modes {
-			ch <- prometheus.MustNewConstMetric(c.desc, prometheus.GaugeValue, float64(counts[series{t, m}]), strconv.Itoa(t), string(m))
+			ch <- prometheus.MustNewConstMetric(c.desc, prometheus.GaugeValue, float64(counts[series{t, m}]), g.Name, strconv.Itoa(t), string(m))
 		}
 	}
 }

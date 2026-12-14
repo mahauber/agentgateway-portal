@@ -13,6 +13,30 @@ without it.
 
 ### Added
 
+- One portal manages the keys and records the costs of several gateways, in its own cluster or in
+  others ([ADR-003](docs/decisions/ADR-003-one-portal-for-several-gateways-and-clusters.md),
+  [docs/remote-gateways.md](docs/remote-gateways.md)). The existing `gateway` and `keys.namespace`
+  values are the gateway `default`; the new chart value `gateways` adds further ones, each in this
+  cluster or, with `kubeconfigSecret`, in another one reached with a ServiceAccount token, and
+  `gateway.displayName` names the default in the UI. Existing installations need no change.
+  `hack/remote-gateway.sh` creates the ServiceAccount, RBAC and admission policy in a remote
+  cluster and the kubeconfig Secret beside the portal, and rotates its token.
+- `GET /api/v1/gateways` lists the gateways. Every key, audit, model and gateway route takes the
+  query parameter `gateway`, the default gateway without it; `GET /api/v1/keys` answers with
+  `gateway`. `GET /api/v1/costs/summary`, `/focus` and `/focus/preview` filter by `gateway` and
+  cover all gateways without it; the summary gains `by_gateway`, and a price loss names its
+  `gateway`, since each gateway prices with its own catalog.
+- The UI shows a gateway switch with more than one gateway; key pages and the audit log follow
+  it, the call log and the cost data page filter by gateway or show all. `GET /api/v1/calls` takes
+  `gateway` as a filter and names each call's `gateway`; migration 012 adds the index the filter
+  reads.
+- The journal records the gateway of each call from the access log attribute `portal.gateway`,
+  which the chart's access log policy sets to `default`; a record without it counts under
+  `default`. Migration 012 adds the column `gateway` to `journal_event`, `journal_daily`,
+  `journal_monthly` and, as the last column, `usage_monthly`, with `default` on existing rows;
+  migration 013 adds the tag `agentgateway/gateway` to every row of `focus_v1_5` and `focus_v1_4`.
+- `mise run test:kind` runs a second gateway reached through a kubeconfig Secret, and with
+  `--second-cluster` in a second kind cluster `agp-e2e-2`.
 - A call log: the page "Calls" lists every model call of the journal, newest first, 50 at a time
   with "Load more", filtered by time range, caller, kind of caller, cost centre, model, client and
   calls without a price, all kept in the address; a call opens in a drawer with its tokens and cost
@@ -38,7 +62,7 @@ without it.
   month. A change of the mode is a revision like any edit.
 - Budget warnings: the key list's attention box and the key page warn when a key's spend in the
   month reaches a threshold of `keys.budgetWarnings` (default 80 and 100 %) and say what its mode
-  does at 100 %; the gauge `keys_budget_warning` counts the keys per threshold and mode. The key
+  does at 100 %; the gauge `keys_budget_warning` counts the keys per gateway, threshold and mode. The key
   list gains the statuses `over_budget` (soft) and `throttled`; `GET /api/v1/keys` gains
   `budget_mode`, `throttle_requests_per_minute` and `budget_warning` per key and
   `budget_modes`, `default_throttle_requests_per_minute` and `budget_warnings` in `limits`;
@@ -106,6 +130,12 @@ without it.
 
 ### Changed
 
+- Migration 012 adds `gateway` to the primary keys of `journal_daily` and `journal_monthly` and
+  rebuilds both, while the journal's writes wait; at the size of `mise run test:scale -- --ci`
+  (about 2.4 million daily sums) migrations 010 to 012 of this change, now numbered 010, 012 and 013, took 14 s together, the full size was not
+  measured. The previous release cannot write the journal after it: during
+  the rolling upgrade its pods answer the OTLP intake with 503, which the gateway retries, until
+  they are replaced. A downgrade needs the database from before the upgrade.
 - The chart's key policy gives the budget descriptor's `limitOverride` a condition on
   `apiKey.budget_mode`; a key without it is counted and refused as before. A policy of your own
   honours the new modes only with the same change (docs/gateway.md, "Budget modes"); until then a

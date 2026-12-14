@@ -3,6 +3,7 @@ package usage
 
 import (
 	"context"
+	"regexp"
 	"time"
 
 	"github.com/mahauber/agentgateway-portal/internal/money"
@@ -18,6 +19,18 @@ const (
 	Machine    CallerKind = "machine"
 	VirtualKey CallerKind = "virtual_key"
 )
+
+// DefaultGateway is the name of the gateway in the portal's own cluster. The journal records a call
+// without a gateway attribute under it.
+const DefaultGateway = "default"
+
+var gatewayName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$`)
+
+// ValidGateway reports whether name can name a gateway: 1 to 32 characters of a-z, 0-9 and "-",
+// starting and ending with a letter or digit.
+func ValidGateway(name string) bool {
+	return gatewayName.MatchString(name)
+}
 
 // Total is what one caller spent in a month.
 type Total struct {
@@ -56,11 +69,12 @@ type Detail struct {
 // PriceLossWindow is how far back the journal looks for a model whose calls lost their price.
 const PriceLossWindow = 7 * 24 * time.Hour
 
-// PriceLoss is a model whose calls had a price and then stopped having one: its last call with a
-// price was at LastPriced, and Unpriced calls without a price followed, the first at
+// PriceLoss is a model whose calls through one gateway had a price and then stopped having one,
+// since each gateway prices with its own catalog: its last call with a price was at LastPriced, and Unpriced calls without a price followed, the first at
 // FirstUnpriced. A model that is free by design has a price of 0 and never appears here, nor does
 // a model that never had a price.
 type PriceLoss struct {
+	Gateway       string
 	Model         string
 	RealModel     string
 	LastPriced    time.Time
@@ -68,9 +82,10 @@ type PriceLoss struct {
 	Unpriced      int64
 }
 
-// Source reports usage from the journal. Month is the first instant of a month in UTC.
+// Source reports usage from the journal. Month is the first instant of a month in UTC. A gateway
+// names the gateway whose calls count; an empty one counts the calls of every gateway.
 type Source interface {
-	Totals(ctx context.Context, kind CallerKind, month time.Time) (map[string]Total, error)
-	Detail(ctx context.Context, kind CallerKind, caller string, month time.Time) (Detail, error)
-	PriceLosses(ctx context.Context, since time.Time, kind CallerKind, caller string) ([]PriceLoss, error)
+	Totals(ctx context.Context, gateway string, kind CallerKind, month time.Time) (map[string]Total, error)
+	Detail(ctx context.Context, gateway string, kind CallerKind, caller string, month time.Time) (Detail, error)
+	PriceLosses(ctx context.Context, since time.Time, gateway string, kind CallerKind, caller string) ([]PriceLoss, error)
 }

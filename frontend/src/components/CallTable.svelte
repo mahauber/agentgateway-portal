@@ -3,6 +3,8 @@
   import type { Snippet } from "svelte";
   import { callerKindName, callKey, formatCallTime, formatDuration, statusTone } from "../lib/calls";
   import { formatTokens } from "../lib/format";
+  import { gatewayLabel, keyHref } from "../lib/gateways";
+  import { gateways } from "../lib/gateways.svelte";
   import { keyPath } from "../lib/links";
   import { formatEuro } from "../lib/money";
   import type { Sort } from "../lib/sort";
@@ -14,6 +16,7 @@
     calls,
     now,
     compact = false,
+    gatewayColumn = false,
     sort = null,
     onsort,
     onopen,
@@ -22,13 +25,15 @@
     calls: Call[];
     now: Date;
     compact?: boolean;
+    gatewayColumn?: boolean;
     sort?: Sort | null;
     onsort?: (column: string) => void;
     onopen: (call: Call) => void;
     empty: Snippet;
   } = $props();
 
-  const columns = $derived(compact ? 8 : 9);
+  const showGateway = $derived(gatewayColumn && gateways.several);
+  const columns = $derived((compact ? 8 : 9) + (showGateway ? 1 : 0));
 </script>
 
 <table class:small={compact} class:calls={!compact}>
@@ -42,6 +47,7 @@
       {#if !compact}
         <th>Caller</th>
       {/if}
+      {#if showGateway}<th>Gateway</th>{/if}
       <th>Model</th>
       <th>Client</th>
       <th class="num">Tokens in / out</th>
@@ -62,13 +68,14 @@
         {#if !compact}
           <td class="caller">
             {#if call.caller_kind === "virtual_key"}
-              <a href={keyPath(call.caller)}>{call.caller}</a>
+              <a href={keyHref(keyPath(call.caller), call.gateway)}>{call.caller}</a>
             {:else}
               <span class="mono id" title={call.caller}>{call.caller}</span>
             {/if}
             <div class="small muted">{callerKindName(call.caller_kind)} · {call.cost_center || "no cost centre"}</div>
           </td>
         {/if}
+        {#if showGateway}<td class="nowrap">{gatewayLabel(gateways.list, call.gateway)}</td>{/if}
         <td class="nowrap">
           <span class="mono" title={call.real_model && call.real_model !== call.model ? `served by ${call.real_model}` : undefined}
             >{call.model}</span

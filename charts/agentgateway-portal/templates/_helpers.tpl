@@ -47,6 +47,33 @@ helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version }}
 {{- end }}
 {{- end }}
 
+{{- define "agp.gatewaysJSON" -}}
+{{- $out := list }}
+{{- range .Values.gateways }}
+{{- $g := dict "name" .name "displayName" (default .name .displayName) "keysNamespace" .keysNamespace "gatewayNamespace" .gatewayNamespace "gatewayName" .gatewayName }}
+{{- with .policyName }}{{ $_ := set $g "policyName" . }}{{ end }}
+{{- with .listener }}{{ $_ := set $g "listener" . }}{{ end }}
+{{- with .modelNamespace }}{{ $_ := set $g "modelNamespace" . }}{{ end }}
+{{- with .baseURL }}{{ $_ := set $g "baseURL" . }}{{ end }}
+{{- with .kubeconfigSecret }}{{ $_ := set $g "kubeconfig" (printf "/etc/agentgateway-portal/gateways/%s/%s" $g.name (default "kubeconfig" .key)) }}{{ end }}
+{{- $out = append $out $g }}
+{{- end }}
+{{- toPrettyJson $out }}
+{{- end }}
+
+{{- define "agp.localKeysNamespaces" -}}
+{{- $default := include "agp.keysNamespace" . }}
+{{- $seen := dict $default true }}
+{{- $out := list }}
+{{- range .Values.gateways }}
+{{- if and (not .kubeconfigSecret) (not (hasKey $seen .keysNamespace)) }}
+{{- $_ := set $seen .keysNamespace true }}
+{{- $out = append $out .keysNamespace }}
+{{- end }}
+{{- end }}
+{{- toJson $out }}
+{{- end }}
+
 {{- define "agp.budgetModes" -}}
 {{- if .Values.keys.budgetModes -}}
 {{- join "," .Values.keys.budgetModes -}}

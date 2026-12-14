@@ -66,6 +66,9 @@ type Entry struct {
 	Duration    time.Duration
 	HasDuration bool
 	Client      string
+	// Gateway names the gateway that served the call, usage.DefaultGateway when the record does not
+	// say.
+	Gateway string
 	// Split is the cost per token direction. Its parts add up to CostEUR, or are all empty when
 	// the record carries no usable cost per direction.
 	Split Split
@@ -186,6 +189,15 @@ func (m Mapping) succeeded(attrs map[string]*commonpb.AnyValue) bool {
 
 func (m Mapping) entry(rec *logspb.LogRecord, res *resourcepb.Resource, attrs map[string]*commonpb.AnyValue) (Entry, error) {
 	realModel, realErr := optional(text(attrs, m.RealModel))
+	gateway, gatewayErr := optional(text(attrs, m.Gateway))
+
+	switch {
+	case gateway == "":
+		gateway = usage.DefaultGateway
+	case !usage.ValidGateway(gateway):
+		gatewayErr = errors.New("not a gateway name")
+	}
+
 	costCenter, ccErr := optional(text(attrs, m.CostCenter))
 	in, inErr := count(attrs, m.InputTokens, math.MaxInt64)
 	out, outErr := count(attrs, m.OutputTokens, math.MaxInt64)
@@ -213,7 +225,8 @@ func (m Mapping) entry(rec *logspb.LogRecord, res *resourcepb.Resource, attrs ma
 		CacheRead:    cacheRead,
 		CacheWrite:   cacheWrite,
 		HTTPStatus:   status,
-	}, errors.Join(realErr, ccErr, inErr, outErr, readErr, writeErr, statusErr, atErr, idErr)
+		Gateway:      gateway,
+	}, errors.Join(realErr, gatewayErr, ccErr, inErr, outErr, readErr, writeErr, statusErr, atErr, idErr)
 }
 
 func (m Mapping) caller(attrs map[string]*commonpb.AnyValue) (usage.CallerKind, string, error) {

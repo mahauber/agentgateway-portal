@@ -18,6 +18,7 @@
   } from "../lib/calls";
   import { CALLER_KINDS } from "../lib/focus";
   import { formatCount } from "../lib/format";
+  import { gateways } from "../lib/gateways.svelte";
   import { distinct } from "../lib/keys";
   import { Resource } from "../lib/resource.svelte";
   import { router } from "../lib/router.svelte";
@@ -31,8 +32,9 @@
   const first = new Resource<CallList>();
   const keys = new Resource<KeyList>();
   const models = new Resource<Model[]>();
-  keys.load(() => api.keys());
-  models.load(() => api.models());
+  const gw = router.param("gateway");
+  keys.load(() => api.keys(gw));
+  models.load(() => api.models(gw));
 
   let now = $state(new Date());
   let more: Call[] = $state([]);
@@ -49,6 +51,7 @@
     cost_center: router.param("cost_center"),
     model: router.param("model"),
     client: router.param("client"),
+    gateway: router.param("gateway"),
     unpriced: router.param("unpriced") === "1",
     oldest: router.param("sort") === "time" && router.param("dir") !== "desc",
   });
@@ -121,6 +124,18 @@
       onchange={(e) => set("caller", e.currentTarget.value.trim())}
     />
   </div>
+  {#if gateways.several}
+    <select
+      id="l-gateway"
+      class="input w170"
+      aria-label="Gateway of the calls"
+      value={filter.gateway}
+      onchange={(e) => set("gateway", e.currentTarget.value)}
+    >
+      <option value="">All gateways</option>
+      {#each gateways.list as g (g.name)}<option value={g.name}>{g.display_name || g.name}</option>{/each}
+    </select>
+  {/if}
   <select
     id="l-range"
     class="input w170"
@@ -200,7 +215,7 @@
 {#if first.data}
   <section class="card list" aria-label="Calls">
     <div class="scroll">
-      <CallTable calls={rows} {now} sort={filter.oldest ? OLDEST : NEWEST} onsort={sortBy} onopen={(c) => (open = c)}>
+      <CallTable calls={rows} {now} gatewayColumn={!filter.gateway} sort={filter.oldest ? OLDEST : NEWEST} onsort={sortBy} onopen={(c) => (open = c)}>
         {#snippet empty()}
           {#if filtered(filter)}
             No calls in the {rangeLabel(filter.range).toLowerCase()} match the filters.

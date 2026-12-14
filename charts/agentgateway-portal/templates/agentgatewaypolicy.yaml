@@ -115,6 +115,8 @@ spec:
     accessLog:
       attributes:
         add:
+          - name: portal.gateway
+            expression: '"default"'
           {{- range $p.accessLog.attributes }}
           - name: {{ .name | quote }}
             expression: {{ .expression | squote }}

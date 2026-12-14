@@ -2,6 +2,8 @@
   import ExternalLink from "@lucide/svelte/icons/external-link";
   import { callerKindName, formatCallTime, formatDuration, statusTone } from "../lib/calls";
   import { formatCount } from "../lib/format";
+  import { gatewayLabel, keyHref } from "../lib/gateways";
+  import { gateways } from "../lib/gateways.svelte";
   import { keyPath } from "../lib/links";
   import { formatEuro } from "../lib/money";
   import type { Call } from "../lib/types";
@@ -23,11 +25,15 @@
       <dd>
         <span class="chip">{callerKindName(call.caller_kind)}</span>
         {#if call.caller_kind === "virtual_key"}
-          <a href={keyPath(call.caller)}>{call.caller}</a>
+          <a href={keyHref(keyPath(call.caller), call.gateway)}>{call.caller}</a>
         {:else}
           <span class="mono">{call.caller}</span>
         {/if}
       </dd>
+      {#if gateways.several}
+        <dt>Gateway</dt>
+        <dd>{gatewayLabel(gateways.list, call.gateway)}</dd>
+      {/if}
       <dt>Cost centre</dt>
       <dd>{call.cost_center || "–"}</dd>
       <dt>Client</dt>

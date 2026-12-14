@@ -66,6 +66,13 @@ describe("previewRows", () => {
     expect(previewRows(rows)[0]).toMatchObject({ billedCost: "0", unpriced: true });
   });
 
+  it("puts the gateway first in the tags when asked", () => {
+    const rows = [{ ...ROWS[0], Tags: { ...ALPHA_TAGS, "agentgateway/gateway": "staging" } }];
+    expect(previewRows(rows)[0].tags).toBe("CC-1001 · virtual_key · opencode-team-alpha");
+    expect(previewRows(rows, true)[0].tags).toBe("staging · CC-1001 · virtual_key · opencode-team-alpha");
+    expect(previewRows([ROWS[0]], true)[0].tags).toBe("— · CC-1001 · virtual_key · opencode-team-alpha");
+  });
+
   it("returns nothing for an empty export", () => {
     expect(previewRows([])).toEqual([]);
   });
@@ -97,6 +104,12 @@ describe("focusPath", () => {
     expect(focusPreviewPath(q, 4)).toBe("/api/v1/focus/preview?from=2026-11-01&to=2026-11-30&limit=4");
     expect(focusPreviewPath({ ...q, caller_kind: "agent", cost_center: "CC-1" }, 4)).toBe(
       "/api/v1/focus/preview?from=2026-11-01&to=2026-11-30&caller_kind=agent&cost_center=CC-1&limit=4",
+    );
+    expect(focusPath({ ...q, gateway: "staging" })).toBe(
+      "/api/v1/focus?from=2026-11-01&to=2026-11-30&format=parquet&gateway=staging",
+    );
+    expect(focusPreviewPath({ ...q, gateway: "staging" }, 4)).toBe(
+      "/api/v1/focus/preview?from=2026-11-01&to=2026-11-30&gateway=staging&limit=4",
     );
   });
 });

@@ -115,14 +115,14 @@ func sumsMatchEvents(t *testing.T, pool *pgxpool.Pool) {
 	diff := scalar[int64](t, pool, `
 		WITH expected AS (
 			SELECT caller_kind, caller_id, (occurred_at AT TIME ZONE 'UTC')::date AS day, cost_center, model,
-				real_model, client, count(*) AS requests, sum(input_tokens) AS input_tokens,
+				real_model, client, gateway, count(*) AS requests, sum(input_tokens) AS input_tokens,
 				sum(output_tokens) AS output_tokens, sum(cost_eur) AS cost_eur,
 				sum(cache_read_tokens) AS cache_read_tokens, sum(cache_write_tokens) AS cache_write_tokens,
 				sum(cost_input_eur) AS cost_input_eur, sum(cost_output_eur) AS cost_output_eur,
 				sum(cost_cache_read_eur) AS cost_cache_read_eur, sum(cost_cache_write_eur) AS cost_cache_write_eur
-			FROM journal_event GROUP BY 1, 2, 3, 4, 5, 6, 7
+			FROM journal_event GROUP BY 1, 2, 3, 4, 5, 6, 7, 8
 		), actual AS (
-			SELECT caller_kind, caller_id, day, cost_center, model, real_model, client, requests, input_tokens,
+			SELECT caller_kind, caller_id, day, cost_center, model, real_model, client, gateway, requests, input_tokens,
 				output_tokens, cost_eur, cache_read_tokens, cache_write_tokens, cost_input_eur, cost_output_eur,
 				cost_cache_read_eur, cost_cache_write_eur FROM journal_daily
 		)

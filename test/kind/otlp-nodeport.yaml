@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: portal-otlp-nodeport
+  namespace: agentgateway-portal
+spec:
+  type: NodePort
+  externalTrafficPolicy: Local
+  selector:
+    app.kubernetes.io/name: agentgateway-portal
+    app.kubernetes.io/instance: agentgateway-portal
+  ports:
+    - name: otlp
+      port: 4318
+      targetPort: otlp
+      nodePort: ${OTLP_NODE_PORT}

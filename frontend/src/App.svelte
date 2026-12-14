@@ -4,6 +4,7 @@
   import Sidebar from "./components/Sidebar.svelte";
   import Status from "./components/Status.svelte";
   import { api } from "./lib/api";
+  import { gateways } from "./lib/gateways.svelte";
   import { Resource } from "./lib/resource.svelte";
   import { interceptLinks, router } from "./lib/router.svelte";
   import { documentTitle, matchRoute, navSection, PRODUCT, TITLES } from "./lib/routes";
@@ -23,17 +24,26 @@
   me.load(() => api.me());
 
   const route = $derived(matchRoute(router.path));
+  const view = $derived(route.page === "costs" || route.page === "calls" ? router.path : `${router.path}?${gateways.selected}`);
   const section = $derived(navSection(route));
   const title = $derived(me.data && !me.data.admin ? "Admins only" : TITLES[route.page]);
   let main: HTMLElement | undefined = $state();
   let firstPath = true;
+  let gatewaysLoaded = false;
 
   $effect(() => {
     document.title = documentTitle(route.page === "key" ? route.name : title);
   });
 
   $effect(() => {
-    router.path;
+    if (me.data?.admin && !gatewaysLoaded) {
+      gatewaysLoaded = true;
+      untrack(() => gateways.load());
+    }
+  });
+
+  $effect(() => {
+    view;
     if (firstPath) {
       firstPath = false;
       return;
@@ -47,7 +57,7 @@
 <a class="skip" href="#main">Skip to content</a>
 <Header me={me.data} title={TITLES[section as keyof typeof TITLES] ?? title} />
 <div class="shell">
-  {#if me.data?.admin}<Sidebar {section} {theme} />{/if}
+  {#if me.data?.admin}<Sidebar {section} page={route.page} {theme} />{/if}
   <div class="content">
     <main id="main" class="main" tabindex="-1" bind:this={main}>
       {#if !me.data}
@@ -55,7 +65,7 @@
       {:else if !me.data.admin}
         <NotAllowed name={me.data.name} />
       {:else}
-        {#key router.path}
+        {#key view}
           {#if route.page === "keys"}
             <KeyList />
           {:else if route.page === "key"}

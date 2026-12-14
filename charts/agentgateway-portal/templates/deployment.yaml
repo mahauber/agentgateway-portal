@@ -107,6 +107,18 @@ spec:
             - name: oidc
               mountPath: /etc/agentgateway-portal/oidc
               readOnly: true
+            {{- if .Values.gateways }}
+            - name: gateway-list
+              mountPath: /etc/agentgateway-portal/gateway-list
+              readOnly: true
+            {{- end }}
+            {{- range .Values.gateways }}
+            {{- if .kubeconfigSecret }}
+            - name: gateway-{{ .name }}
+              mountPath: /etc/agentgateway-portal/gateways/{{ .name }}
+              readOnly: true
+            {{- end }}
+            {{- end }}
       volumes:
         - name: database
           secret:
@@ -120,6 +132,18 @@ spec:
             items:
               - key: {{ .Values.oidc.key }}
                 path: client-secret
+        {{- if .Values.gateways }}
+        - name: gateway-list
+          configMap:
+            name: {{ include "agp.fullname" . }}-gateways
+        {{- end }}
+        {{- range $g := .Values.gateways }}
+        {{- with $g.kubeconfigSecret }}
+        - name: gateway-{{ $g.name }}
+          secret:
+            secretName: {{ .name }}
+        {{- end }}
+        {{- end }}
       {{- with .Values.topologySpreadConstraints }}
       topologySpreadConstraints:
         {{- range . }}

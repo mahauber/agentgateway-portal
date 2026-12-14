@@ -468,3 +468,29 @@ func TestAdmissionPolicy_disabled(t *testing.T) {
 		}
 	}
 }
+
+func TestRBAC_gateways(t *testing.T) {
+	t.Parallel()
+
+	admin, ns := env.Client(t)
+	_, local := env.Client(t)
+	_, remote := env.Client(t)
+
+	gateways := fmt.Sprintf(`gateways=[`+
+		`{"name":"lab","keysNamespace":%q,"gatewayNamespace":%[1]q,"gatewayName":"agw"},`+
+		`{"name":"lab-2","keysNamespace":%[1]q,"gatewayNamespace":%[1]q,"gatewayName":"agw-2"},`+
+		`{"name":"staging","kubeconfigSecret":{"name":"staging"},"keysNamespace":%q,"gatewayNamespace":%[2]q,"gatewayName":"agw"}]`,
+		local, remote)
+
+	install(t, admin, render(t, ns, "--set-json", gateways, "--show-only", "templates/rbac.yaml", "--show-only", "templates/admissionpolicy.yaml"))
+	portal := env.ClientAs(t, ns, serviceAccount)
+	waitForPolicy(t, admin, portal, ns)
+
+	runKeys(t, admin, portal, local)
+
+	var secrets corev1.SecretList
+	expectRefused(t, "list the Secrets of a remote gateway's namespace in this cluster",
+		portal.List(t.Context(), &secrets, client.InNamespace(remote)), "RBAC")
+	expectRefused(t, "write a Secret into the keys namespace of a local gateway that the admission policy refuses",
+		portal.Create(t.Context(), keySecret(local, "gateway-tls", corev1.SecretTypeOpaque, managed)), refusedByVAP)
+}

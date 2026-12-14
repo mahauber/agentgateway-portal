@@ -33,6 +33,19 @@ var files = map[string]string{
 	"/run/db/url":      "postgres://portal@db/portal\n",
 	"/run/oidc/secret": "s3cr3t-value\n",
 	"/run/empty":       "\n",
+	"/run/gateways.json": `[
+		{"name": "staging", "displayName": "Staging", "kubeconfig": "/run/gateways/staging/kubeconfig",
+		 "keysNamespace": "keys-staging", "gatewayNamespace": "gw", "gatewayName": "agw", "listener": "keys",
+		 "modelNamespace": "models", "baseURL": "https://staging.example.org/v1"},
+		{"name": "lab", "keysNamespace": "lab", "policyName": "lab-keys", "gatewayNamespace": "lab", "gatewayName": "agw"}
+	]`,
+	"/run/gateways-bad.json": `[
+		{"name": "default", "keysNamespace": "a", "gatewayNamespace": "a", "gatewayName": "a"},
+		{"name": "Bad_Name", "kubeconfig": "relative/kubeconfig", "baseURL": "/v1"},
+		{"name": "twice", "keysNamespace": "a", "gatewayNamespace": "a", "gatewayName": "a"},
+		{"name": "twice", "keysNamespace": "b", "gatewayNamespace": "b", "gatewayName": "b"}
+	]`,
+	"/run/gateways-unknown.json": `[{"name": "x", "cluster": "elsewhere"}]`,
 }
 
 func load(t *testing.T, values map[string]string) (Config, error) {
@@ -229,6 +242,101 @@ func TestLoad_hsts(t *testing.T) {
 
 			if cfg.HSTSMaxAge != tt.expected {
 				t.Errorf("HSTSMaxAge = %v, want %v", cfg.HSTSMaxAge, tt.expected)
+			}
+		})
+	}
+}
+
+func TestLoad_gateways(t *testing.T) {
+	t.Parallel()
+
+	single, err := load(t, with(map[string]string{"GATEWAY_DISPLAY_NAME": "Production"}))
+	if err != nil {
+		t.Fatalf("Load() = %v", err)
+	}
+
+	if len(single.Gateways) != 1 {
+		t.Fatalf("Gateways = %+v, want only the default", single.Gateways)
+	}
+
+	def := single.Gateways[0]
+	if def.Name != "default" || def.DisplayName != "Production" || def.Kubeconfig != "" ||
+		def.Keys.Namespace != "ai-keys" || def.Check.GatewayName != "agentgateway" {
+		t.Errorf("default gateway = %+v, want the one of the single-gateway settings", def)
+	}
+
+	cfg, err := load(t, with(map[string]string{"GATEWAYS_FILE": "/run/gateways.json", "KEYS_MAX_MONTHLY_BUDGET": "1000"}))
+	if err != nil {
+		t.Fatalf("Load() = %v", err)
+	}
+
+	if len(cfg.Gateways) != 3 || cfg.Gateways[0].DisplayName != "default" {
+		t.Fatalf("Gateways = %+v, want default, staging and lab", cfg.Gateways)
+	}
+
+	staging, lab := cfg.Gateways[1], cfg.Gateways[2]
+
+	tests := []struct {
+		name     string
+		actual   any
+		expected any
+	}{
+		{"name", []string{staging.Name, lab.Name}, []string{"staging", "lab"}},
+		{"display name", []string{staging.DisplayName, lab.DisplayName}, []string{"Staging", "lab"}},
+		{"kubeconfig", []string{staging.Kubeconfig, lab.Kubeconfig}, []string{"/run/gateways/staging/kubeconfig", ""}},
+		{"keys namespace", []string{staging.Keys.Namespace, lab.Keys.Namespace}, []string{"keys-staging", "lab"}},
+		{"policy namespace", []string{staging.Check.PolicyNamespace, lab.Check.PolicyNamespace}, []string{"keys-staging", "lab"}},
+		{"policy", []string{staging.Check.PolicyName, lab.Check.PolicyName}, []string{"virtual-keys", "lab-keys"}},
+		{"gateway", []string{staging.Check.GatewayNamespace, staging.Check.GatewayName, staging.Check.ListenerName}, []string{"gw", "agw", "keys"}},
+		{"models", staging.Check.ModelNamespace, "models"},
+		{"base url", staging.Check.BaseURL, "https://staging.example.org/v1"},
+		{"shared key limits", staging.Keys.MaxMonthlyBudget, 1000 * money.PerEuro},
+		{"shared selector", []string{staging.Keys.SelectorKey, staging.Check.SelectorValue}, []string{"agentgateway-portal.dev/key", "true"}},
+		{"default unchanged", cfg.Gateways[0].Keys.Namespace, "ai-keys"},
+	}
+
+	for _, tt := range tests {
+		if !equal(tt.actual, tt.expected) {
+			t.Errorf("%s = %v, want %v", tt.name, tt.actual, tt.expected)
+		}
+	}
+}
+
+func TestLoad_rejectsGateways(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		file     string
+		expected []string
+	}{
+		{"missing file", "/run/nope.json", []string{"GATEWAYS_FILE: cannot read the file it names"}},
+		{"not a list", "/run/db/url", []string{"GATEWAYS_FILE: must hold a JSON list of gateways"}},
+		{"unknown field", "/run/gateways-unknown.json", []string{"GATEWAYS_FILE: must hold a JSON list of gateways"}},
+		{"bad entries", "/run/gateways-bad.json", []string{
+			`GATEWAYS_FILE: gateway 1: name "default" is taken`,
+			"GATEWAYS_FILE: gateway 2: name must be 1 to 32 characters",
+			"GATEWAYS_FILE: gateway 2: kubeconfig must be an absolute path",
+			"GATEWAYS_FILE: gateway 2: baseURL must be an absolute http or https URL",
+			"GATEWAYS_FILE: gateway 2: keysNamespace must be set",
+			"GATEWAYS_FILE: gateway 2: gatewayName must be set",
+			`GATEWAYS_FILE: gateway 4: name "twice" is taken`,
+		}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := load(t, with(map[string]string{"GATEWAYS_FILE": tt.file}))
+			for _, e := range tt.expected {
+				if err == nil || !strings.Contains(err.Error(), e) {
+					t.Errorf("Load() = %v, want an error with %q", err, e)
+				}
+			}
+
+			if err != nil && strings.Contains(err.Error(), "gateway 3") {
+				t.Errorf("Load() = %v, want no problem with the first of two equal names", err)
 			}
 		})
 	}

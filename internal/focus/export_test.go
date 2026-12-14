@@ -35,6 +35,8 @@ func TestFilterCheck(t *testing.T) {
 		{name: "unknown caller kind", filter: Filter{From: date("2026-11-01"), To: date("2026-11-30"), CallerKind: "robot"}, expected: ErrInvalidKind},
 		{name: "cost centre with nul", filter: Filter{From: date("2026-11-01"), To: date("2026-11-30"), CostCenter: "a\x00"}, expected: ErrInvalidText},
 		{name: "cost centre not utf-8", filter: Filter{From: date("2026-11-01"), To: date("2026-11-30"), CostCenter: "\xff"}, expected: ErrInvalidText},
+		{name: "gateway", filter: Filter{From: date("2026-11-01"), To: date("2026-11-30"), Gateway: "staging"}},
+		{name: "not a gateway name", filter: Filter{From: date("2026-11-01"), To: date("2026-11-30"), Gateway: "ai-gateway/agw"}, expected: ErrGateway},
 	}
 
 	for _, tt := range tests {

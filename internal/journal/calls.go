@@ -22,6 +22,7 @@ type CallQuery struct {
 	CostCenter string
 	Model      string
 	Client     string
+	Gateway    string
 	Unpriced   bool
 	Oldest     bool
 	After      *CallPosition
@@ -45,6 +46,7 @@ type Call struct {
 	Model      string
 	RealModel  string
 	Client     string
+	Gateway    string
 	Tokens     usage.Tokens
 	// Cost is the exact total as a decimal string; Split its parts per direction, all empty when the
 	// record carried no usable cost per direction.
@@ -62,7 +64,7 @@ SELECT occurred_at, request_id, caller_kind, caller_id, cost_center, model, real
     input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_eur::text, cost_input_eur::text,
     cost_output_eur::text, cost_cache_read_eur::text, cost_cache_write_eur::text,
     cost_input_eur + cost_output_eur + cost_cache_read_eur + cost_cache_write_eur = cost_eur, unpriced,
-    coalesce(http_status, 0), duration_ms
+    coalesce(http_status, 0), duration_ms, gateway
 FROM journal_event
 WHERE `
 
@@ -87,7 +89,7 @@ func (s *Store) Calls(ctx context.Context, q CallQuery) ([]Call, error) {
 
 		err := r.Scan(&c.At, &c.RequestID, &kind, &c.Caller, &c.CostCenter, &c.Model, &c.RealModel, &c.Client,
 			&c.Tokens.Input, &c.Tokens.Output, &c.Tokens.CacheRead, &c.Tokens.CacheWrite, &c.Cost, &c.Split.Input,
-			&c.Split.Output, &c.Split.CacheRead, &c.Split.CacheWrite, &split, &c.Unpriced, &status, &took)
+			&c.Split.Output, &c.Split.CacheRead, &c.Split.CacheWrite, &split, &c.Unpriced, &status, &took, &c.Gateway)
 
 		c.At, c.CallerKind, c.HTTPStatus = c.At.UTC(), usage.CallerKind(kind), int(status)
 		if !split {
@@ -127,6 +129,7 @@ func callsQuery(q CallQuery) (string, []any) {
 		{"cost_center", q.CostCenter},
 		{"model", q.Model},
 		{"client", q.Client},
+		{"gateway", q.Gateway},
 	} {
 		if f.value != "" {
 			where = append(where, f.column+" = "+arg(f.value))

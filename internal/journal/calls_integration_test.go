@@ -32,11 +32,14 @@ func callEntries() []Entry {
 	free := call(at(8, 9, 0), "d", usage.Person, "f3a1", "", "preview", "curl")
 	free.CostEUR, free.Split, free.Unpriced = "0", Split{Input: "0", Output: "0", CacheRead: "0", CacheWrite: "0"}, true
 
+	staging := call(at(9, 12, 0), "g", usage.VirtualKey, "team-b", "CC-1", "fast", "openai")
+	staging.Gateway = "staging"
+
 	return []Entry{
 		timed, tie, unsplit, free,
 		call(at(1, 0, 0), "e", usage.Agent, "hr", "", "fast", ClientAgent),
 		call(time.Date(2026, time.October, 31, 23, 59, 59, 999999000, time.UTC), "f", usage.Machine, "batch", "CC-1", "fast", "python"),
-		call(at(9, 12, 0), "g", usage.VirtualKey, "team-b", "CC-1", "fast", "openai"),
+		staging,
 	}
 }
 
@@ -77,6 +80,8 @@ func TestStoreCalls(t *testing.T) {
 		{name: "cost centre", query: CallQuery{From: from, To: to, CostCenter: "CC-1", Limit: 100}, expected: []string{"g", "b", "a", "f"}},
 		{name: "model", query: CallQuery{From: from, To: to, Model: "fast", Limit: 100}, expected: []string{"g", "c", "b", "e", "f"}},
 		{name: "client", query: CallQuery{From: from, To: to, Client: "openai", Limit: 100}, expected: []string{"g", "b", "a"}},
+		{name: "gateway", query: CallQuery{From: from, To: to, Gateway: "staging", Limit: 100}, expected: []string{"g"}},
+		{name: "default gateway", query: CallQuery{From: from, To: to, Gateway: "default", Limit: 100}, expected: []string{"c", "b", "a", "d", "e", "f"}},
 		{name: "unpriced", query: CallQuery{From: from, To: to, Unpriced: true, Limit: 100}, expected: []string{"d"}},
 		{name: "filters together", query: CallQuery{From: from, To: to, CostCenter: "CC-1", Model: "fast", Client: "openai", Limit: 100}, expected: []string{"g", "b"}},
 		{name: "nothing matches", query: CallQuery{From: from, To: to, Model: "none", Limit: 100}, expected: []string{}},
@@ -121,7 +126,7 @@ func TestStoreCalls_fields(t *testing.T) {
 	expected := Call{
 		CallPosition: CallPosition{At: time.Date(2026, time.November, 9, 10, 0, 0, 0, time.UTC), RequestID: "b"},
 		CallerKind:   usage.VirtualKey, Caller: "team-a", CostCenter: "CC-1", Model: "fast", RealModel: "fast-real", Client: "openai",
-		Tokens: usage.Tokens{Input: 100, Output: 10, CacheRead: 60, CacheWrite: 20}, Cost: "0.001",
+		Gateway: "default", Tokens: usage.Tokens{Input: 100, Output: 10, CacheRead: 60, CacheWrite: 20}, Cost: "0.001",
 		Split: Split{Input: "0.0006", Output: "0.0004", CacheRead: "0", CacheWrite: "0"}, HTTPStatus: 200,
 		Duration: 1234 * time.Millisecond, HasDuration: true,
 	}

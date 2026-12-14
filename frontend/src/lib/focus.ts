@@ -9,6 +9,7 @@ export interface FocusQuery {
   format: FocusFormat;
   caller_kind: CallerKind | "";
   cost_center: string;
+  gateway?: string;
 }
 
 export const CALLER_KINDS: { value: CallerKind; label: string }[] = [
@@ -29,6 +30,7 @@ export function focusPath(q: FocusQuery): string {
     format: q.format,
     caller_kind: q.caller_kind,
     cost_center: q.cost_center.trim(),
+    gateway: q.gateway,
   });
 }
 
@@ -38,6 +40,7 @@ export function focusPreviewPath(q: FocusQuery, limit: number): string {
     to: q.to,
     caller_kind: q.caller_kind,
     cost_center: q.cost_center.trim(),
+    gateway: q.gateway,
     limit,
   });
 }
@@ -64,6 +67,7 @@ const TAG = {
   callerKind: "agentgateway/caller_kind",
   caller: "agentgateway/caller",
   unpriced: "agentgateway/unpriced",
+  gateway: "agentgateway/gateway",
 };
 
 function object(value: unknown): Record<string, unknown> {
@@ -78,7 +82,7 @@ function plain(value: unknown): string {
   return value === undefined || value === null ? "" : String(value);
 }
 
-export function previewRows(rows: FocusRecord[]): PreviewRow[] {
+export function previewRows(rows: FocusRecord[], withGateway = false): PreviewRow[] {
   return rows.map((row) => {
     const sku = object(row.SkuPriceDetails);
     const tags = object(row.Tags);
@@ -91,7 +95,9 @@ export function previewRows(rows: FocusRecord[]): PreviewRow[] {
       billedCost: plain(row.BilledCost),
       tokenDirection: text(sku.TokenDirection ?? sku.x_TokenDirection),
       tokenCacheAction: text(sku.TokenCacheAction ?? sku.x_TokenCacheAction),
-      tags: [tags[TAG.costCenter], tags[TAG.callerKind], tags[TAG.caller]].map(text).join(" · "),
+      tags: [...(withGateway ? [tags[TAG.gateway]] : []), tags[TAG.costCenter], tags[TAG.callerKind], tags[TAG.caller]]
+        .map(text)
+        .join(" · "),
       unpriced: tags[TAG.unpriced] === true,
     };
   });

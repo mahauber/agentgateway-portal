@@ -1,5 +1,6 @@
 <script lang="ts">
   import { api, errorMessage } from "../lib/api";
+  import { gateways } from "../lib/gateways.svelte";
   import Dialog from "./Dialog.svelte";
 
   let { name, onclose, onrevoked }: { name: string; onclose: () => void; onrevoked: () => void } = $props();
@@ -19,7 +20,7 @@
     if (reasonError || !matches) return;
     busy = true;
     try {
-      await api.revokeKey(name, reason.trim(), confirm);
+      await api.revokeKey(name, reason.trim(), confirm, gateways.selected);
       close();
       onrevoked();
     } catch (error) {

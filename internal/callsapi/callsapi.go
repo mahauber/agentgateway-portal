@@ -123,6 +123,7 @@ type callJSON struct {
 	Caller          string           `json:"caller"`
 	CostCenter      string           `json:"cost_center"`
 	Client          string           `json:"client"`
+	Gateway         string           `json:"gateway"`
 	Status          *int             `json:"status"`
 	DurationMS      *int64           `json:"duration_ms"`
 	Model           string           `json:"model"`
@@ -177,7 +178,7 @@ func (a *API) calls(w http.ResponseWriter, r *http.Request) {
 func (a *API) callJSON(c journal.Call) callJSON {
 	out := callJSON{
 		Type: TypeModel, Time: c.At, RequestID: c.RequestID, CallerKind: c.CallerKind, Caller: c.Caller,
-		CostCenter: c.CostCenter, Client: c.Client, Model: c.Model, RealModel: c.RealModel, Cost: c.Cost,
+		CostCenter: c.CostCenter, Client: c.Client, Gateway: c.Gateway, Model: c.Model, RealModel: c.RealModel, Cost: c.Cost,
 		Unpriced: c.Unpriced,
 		Tokens: tokensJSON{
 			Input: c.Tokens.Input, Output: c.Tokens.Output, CacheRead: c.Tokens.CacheRead, CacheWrite: c.Tokens.CacheWrite,
@@ -230,6 +231,11 @@ func (a *API) query(v url.Values) (journal.CallQuery, error) {
 	q.CostCenter = text("cost_center", v.Get("cost_center"), fail)
 	q.Model = text("model", v.Get("model"), fail)
 	q.Client = text("client", v.Get("client"), fail)
+
+	if q.Gateway = v.Get("gateway"); q.Gateway != "" && !usage.ValidGateway(q.Gateway) {
+		fail("gateway", "must be 1 to 32 characters of a-z, 0-9 and -")
+	}
+
 	q.Unpriced = choice("unpriced", v.Get("unpriced"), "false", "true", fail)
 	q.Oldest = choice("dir", v.Get("dir"), "desc", "asc", fail)
 	q.Limit = limit(v.Get("limit"), fail)

@@ -27,6 +27,7 @@
     statusLabel,
     statusTone,
   } from "../lib/keys";
+  import { gateways } from "../lib/gateways.svelte";
   import { keyPath } from "../lib/links";
   import { amountOrder, compareAmounts, formatEuro } from "../lib/money";
   import { Resource } from "../lib/resource.svelte";
@@ -38,8 +39,9 @@
   const list = new Resource<KeyList>();
   const gateway = new Resource<Gateway>();
   const models = new Resource<Model[]>();
-  list.load(() => api.keys());
-  gateway.load(() => api.gateway());
+  const gw = gateways.selected;
+  list.load(() => api.keys(gw));
+  gateway.load(() => api.gateway(gw));
 
   let creating = $state(false);
 
@@ -74,7 +76,7 @@
   const baseUrl = $derived(gateway.data?.base_url || "https://<your gateway>/v1");
 
   $effect(() => {
-    if (empty && !models.data && !models.error) models.load(() => api.models());
+    if (empty && !models.data && !models.error) models.load(() => api.models(gw));
   });
 
   function expiresText(key: Key): { main: string; extra: string } {
@@ -120,6 +122,7 @@
     <h1 class="phone-sr">Virtual keys</h1>
     {#if list.data}
       <div class="sub desktop-only">
+        {#if gateways.several}<strong>{gateways.label}</strong> ·{/if}
         {#if empty && revokedSpend}
           No keys in <code>{list.data.namespace}</code> · {monthLabel(monthOf(now))} · {spendSummary(list.data)}
         {:else if empty}
@@ -285,7 +288,7 @@
             {@const exp = expiresText(key)}
             <tr>
               <td class="name">
-                <a href={keyPath(key.name)}>{key.name}</a>
+                <a href={gateways.href(keyPath(key.name))}>{key.name}</a>
                 {#if !key.managed && key.status !== "foreign"}<span class="chip">not from portal</span>{/if}
               </td>
               <td><Tone tone={statusTone(key.status)} label={statusLabel(key.status)} /></td>
@@ -333,7 +336,7 @@
       {#each shown as key (key.name)}
         <li class="mcard">
           <div class="top">
-            <a href={keyPath(key.name)}>{key.name}</a>
+            <a href={gateways.href(keyPath(key.name))}>{key.name}</a>
             <Tone tone={statusTone(key.status)} label={statusLabel(key.status)} />
           </div>
           {#if ended(key)}
@@ -367,7 +370,7 @@
     costCenters={distinct(live.map((k) => k.cost_center))}
     {baseUrl}
     onclose={() => (creating = false)}
-    oncreated={() => list.load(() => api.keys())}
+    oncreated={() => list.load(() => api.keys(gw))}
   />
 {/if}
 
