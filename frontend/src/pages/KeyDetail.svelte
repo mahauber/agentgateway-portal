@@ -29,6 +29,8 @@
     resultTone,
     statusLabel,
     statusTone,
+    tokenParts,
+    tokenTotal,
   } from "../lib/keys";
   import { withQuery } from "../lib/links";
   import { formatEuro } from "../lib/money";
@@ -60,22 +62,8 @@
   const namespace = $derived(list.data?.namespace ?? "");
   const baseUrl = $derived(gateway.data?.base_url || "https://<your gateway>/v1");
   const costCenters = $derived(distinct((list.data?.keys ?? []).map((k) => k.cost_center)));
-  const tokens = $derived(
-    usage ? usage.tokens_in + usage.tokens_out + usage.cache_read + usage.cache_write : 0,
-  );
-  const tokenParts = $derived(
-    usage
-      ? [
-          ["input", usage.tokens_in],
-          ["output", usage.tokens_out],
-          ["cache read", usage.cache_read],
-          ["cache write", usage.cache_write],
-        ]
-          .filter(([, n]) => (n as number) > 0)
-          .map(([label, n]) => `${label} ${formatTokens(n as number)}`)
-          .join(" · ")
-      : "",
-  );
+  const tokens = $derived(usage ? tokenTotal(usage) : 0);
+  const parts = $derived(usage ? tokenParts(usage) : "");
 
   function reload() {
     detail.load(() => api.key(name));
@@ -159,7 +147,7 @@
     <section class="card" aria-label="Tokens in {month}">
       <span class="label">Tokens in {month}</span>
       <span class="big">{usage ? formatTokens(tokens) : "–"}</span>
-      <span class="small">{usage ? tokenParts || "no tokens yet" : "not available"}</span>
+      <span class="small">{usage ? parts || "no tokens yet" : "not available"}</span>
     </section>
   </div>
 

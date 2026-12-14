@@ -225,7 +225,7 @@ export function keys(): Key[] {
 export const ALPHA_USAGE: Usage = {
   spend: "18.20",
   calls: 1284,
-  tokens_in: 8_100_000,
+  tokens_in: 8_700_000,
   tokens_out: 900_000,
   cache_read: 600_000,
   cache_write: 0,

@@ -314,7 +314,7 @@ The owner's requirement: no vulnerabilities, no races.
 - Image: multi-stage, static, distroless nonroot, read-only root file system; SBOM, SLSA
   provenance and cosign keyless signing on every release; the Helm chart as a signed OCI
   artefact. Releases are cut by hand from `main` by a workflow that creates the tag.
-- Dependabot (gomod, npm, github-actions, docker) and a weekly mise upgrade workflow; actions
-  pinned by SHA; a weekly scan of the image and the tree; OpenSSF Scorecard; a licence allowlist
-  for Go and npm dependencies; `SECURITY.md`.
+- Dependabot (gomod, npm, github-actions, docker), and the mise tool pins raised by hand in a
+  pull request; actions pinned by SHA; a weekly scan of the image and the tree; OpenSSF
+  Scorecard; a licence allowlist for Go and npm dependencies; `SECURITY.md`.
 - An independent security review before v1.

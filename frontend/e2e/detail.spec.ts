@@ -17,7 +17,7 @@ test("a key's page shows its spend, details, models and revisions", async ({ pag
   await expect(calls).toContainText("last call 11 Dec, 14:02 · opencode 1.18");
   const tokens = page.getByRole("region", { name: "Tokens in December" });
   await expect(tokens).toContainText("9.6 M");
-  await expect(tokens).toContainText("input 8.1 M · output 0.9 M · cache read 0.6 M");
+  await expect(tokens).toContainText("uncached input 8.1 M · output 0.9 M · cache read 0.6 M");
 
   const details = page.getByRole("region", { name: "Details" });
   await expect(details).toHaveText(/Issued \/ expires\s*12 Nov 2026 \/ 1 Mar 2027/);
