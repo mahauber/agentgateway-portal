@@ -21,13 +21,14 @@ FOCUS 1.5 or 1.4. One Go binary with an embedded Svelte 5 frontend.
 | `cmd/agentgateway-portal/` | `main.go`: reads the config, opens and migrates Postgres, discovers the OIDC provider, starts the controller-runtime manager (cache restricted to the keys namespace, leader election by a Lease there, `keys.Cleaner` and the journal maintenance as leader-only runnables) and serves the three listeners until SIGTERM; `dist/` holds the built frontend, embedded with `//go:embed all:dist` |
 | `internal/config/` | every setting from the environment, secrets from the files `DATABASE_URL_FILE` and `OIDC_CLIENT_SECRET_FILE` name; `Load` reports every problem at once |
 | `internal/auth/` | OIDC sign-in (code flow with PKCE, `/auth/login`, `/auth/callback`, `POST /auth/logout` with `id_token_hint`), sessions in the table `auth_session` under the SHA-256 of an opaque cookie (migrations in `migrations/`, app `auth` in `schema_migration`), bearer JWTs of tools, and the middleware that puts the `identity.Actor` into the context |
-| `internal/oidctest/` | an OpenID provider for tests (users admin1, admin2, employee1; a chooser page without `login_hint`); never imported by the binary |
+| `internal/oidctest/` | an OpenID provider for tests (users admin1, admin2, employee1, their roles in `realm_access.roles` and in `groups`; a chooser page without `login_hint`); never imported by the binary |
 | `internal/redact/` | the `slog` `ReplaceAttr` that masks key values (`vk-` + 43 base64url characters) anywhere and the values of `Authorization`, `Cookie` and `Set-Cookie` |
 | `internal/server/` | the handler of `:8080` (middleware, `/api/v1/me`, the SPA), of `:4318` (`/v1/logs`) and of `:9090` (`/metrics`, `/healthz`, `/readyz`), the HTTP metrics and `Serve` with graceful shutdown |
 | `test/e2e-real/` | the driver of `mise run test:e2e-real`: envtest, the test provider, the binary, the seeded journal and Playwright; not in the image |
 | `test/chart/` | tests only: renders the chart's RBAC and admission policy with `helm template`, applies them to envtest and checks what they refuse and that the keys service, the gateway checker and the Lease writes pass as the portal's service account |
 | `test/versions/` | the versions the tests run against: `Dockerfile` holds the newest supported image of each system (stages `postgres`, `kind-node`, `agentgateway-controller`, `agentgateway-proxy`), one `FROM <image>:<tag>@sha256:<digest> AS <stage>` each, and is what Dependabot updates; `older.txt` holds the older supported ones in the same form, out of Dependabot's sight; `hack/versions.sh` reads both; not an image that is built |
-| `test/kind/` | the fixtures of `mise run test:kind` and `mise run demo`: `main.go`, the stub model upstream (fixed usage, never a real model) and the provider of `internal/oidctest` under the in-cluster issuer URL, built with its own `Dockerfile`; `cluster.yaml` (one node), `stack.yaml` (namespaces, Postgres, Valkey, the rate limit service, the price catalog, the Gateway and its models, and the HTTPRoute `widening` with a route policy that tries to widen the key policy), `portal-values.yaml`, and for `mise run demo` `demo.yaml` (NodePort Services for portal, provider and gateway, three demo models and the price catalog with their prices), with `${…}` filled in by the scripts; not in the image |
+| `test/kind/` | the fixtures of `mise run test:kind` and `mise run demo`: `main.go`, the stub model upstream (fixed usage, never a real model) and the provider of `internal/oidctest` under the in-cluster issuer URL, built with its own `Dockerfile`; `superset.yaml` (the `Superset` resource) and `superset-import.yaml` (the import Job) for `--superset`; `cluster.yaml` (one node), `stack.yaml` (namespaces, Postgres, Valkey, the rate limit service, the price catalog, the Gateway and its models, and the HTTPRoute `widening` with a route policy that tries to widen the key policy), `portal-values.yaml`, and for `mise run demo` `demo.yaml` (NodePort Services for portal, provider and gateway, three demo models and the price catalog with their prices), with `${…}` filled in by the scripts; not in the image |
+| `superset/` | `focus-reader.sql`, the read-only role `focus_reader` (psql variables `password` and `schema`), and `assets/`, the Superset dashboard as code in the format of Superset's asset import: the connection without a password, the dataset on `focus_v1_5`, five charts with their saved queries and the dashboard `focus-costs` ([docs/superset.md](docs/superset.md), ADR-002) |
 | `charts/agentgateway-portal/` | the Helm chart; `ci/*-values.yaml` are the values the chart check renders; `README.md` describes the optional AgentgatewayPolicies and what they own; helm-docs generates it from `README.md.gotmpl`, so edit the template, and its values table from the `# --` comment that every key of `values.yaml` needs, kept in step with the `description` in `values.schema.json` |
 | `internal/` | the packages of the binary, one per component of the design; `identity` (the signed-in actor), `money` (euro as units of €0.00001) and `usage` (what the journal reports per caller) are shared by the others |
 | `internal/keys/` | virtual keys as labelled Secrets `vk-<name>-<generation>` and their revision ConfigMaps `vk-<name>.v<N>` (ADR-001): validation, create, edit, rotate, revoke, status, and the leader-elected `Cleaner` that marks expiry, removes long-expired generations and trims revisions |
@@ -37,7 +38,7 @@ FOCUS 1.5 or 1.4. One Go binary with an embedded Svelte 5 frontend.
 | `internal/journal/` | the journal, ported from the platform this portal was extracted from: OTLP/HTTP intake `Ingest` for `/v1/logs` with its `Limits`, the mapping of access log attributes (`DefaultMapping`), `Store` with the write statement, partitions, retention, migrations in `migrations/` and `usage.Source` (`Totals`, `Detail`), and the counters `Metrics` |
 | `internal/focus/` | FOCUS 1.4 and 1.5: the views `focus_v1_4` and `focus_v1_5` on `focus_token_charge` over `journal_daily` (migrations 004, 006 and 007 in `migrations/`), and the `Exporter` that streams a range of either as CSV or Parquet, `Options.MaxConcurrent` exports at once, and returns its first rows for the preview (`Preview`, `Record`); `testdata/` holds the golden view rows and CSV of each version |
 | `internal/costsapi/` | the admin-only routes `GET /api/v1/focus` (`version` 1.4 or 1.5, default 1.5), `GET /api/v1/focus/preview` (the same filters, the first `limit` rows as JSON) and `GET /api/v1/costs/summary`; `New(journal, exporter, metrics, log).Register(mux)` |
-| `hack/` | scripts behind mise tasks, hooks and workflows: `test-db.sh` runs a command against a throwaway Postgres container, `test-focus.sh` writes sample FOCUS exports of both versions and `focus-validate.ts` validates them, `test-offline.sh` runs the Go tests in a container without network, `fuzz.sh` runs every fuzz target, `licenses.sh` holds the licence allowlist and its exceptions, `versions.sh` prints the images of `test/versions` and the envtest version derived from its kind node, `ci-changes.sh` tells CI which classes of files changed (Go, frontend, chart) and whether the hooks may run on the changed files alone, `security-diff.ts` compares the weekly scan with the previous one, `release-notes.sh` checks a version and prints its section of `CHANGELOG.md`, `test-e2e-real.sh` runs `test/e2e-real`, `test-kind.ts` runs the end-to-end test on kind and `demo.ts` the demo of `mise run demo`, both on `kind.ts` (the cluster, the stack with the images of `test/versions`, the portal from the working tree or a verified release, the API client), `validate-chart.sh` lints and validates the chart with the schemas `crd-schemas.ts` builds from `internal/gateway/testdata/crds` |
+| `hack/` | scripts behind mise tasks, hooks and workflows: `test-db.sh` runs a command against a throwaway Postgres container, `test-focus.sh` writes sample FOCUS exports of both versions and `focus-validate.ts` validates them, `test-offline.sh` runs the Go tests in a container without network, `fuzz.sh` runs every fuzz target, `licenses.sh` holds the licence allowlist and its exceptions, `versions.sh` prints the images of `test/versions` and the envtest version derived from its kind node, `ci-changes.sh` tells CI which classes of files changed (Go, frontend, chart, Superset) and whether the hooks may run on the changed files alone, `security-diff.ts` compares the weekly scan with the previous one, `release-notes.sh` checks a version and prints its section of `CHANGELOG.md`, `test-e2e-real.sh` runs `test/e2e-real`, `test-kind.ts` runs the end-to-end test on kind and `demo.ts` the demo of `mise run demo`, both on `kind.ts` (the cluster, the stack with the images of `test/versions`, the portal from the working tree or a verified release, the API client), `superset-kind.ts` the Superset part of the kind test with its pins, `superset-pack.ts` packs `superset/assets` into a ZIP, `superset-import.ts` imports one through Superset's API, `validate-chart.sh` lints and validates the chart with the schemas `crd-schemas.ts` builds from `internal/gateway/testdata/crds` |
 | `frontend/` | Svelte 5 + Vite + TypeScript; `npm run build` writes into `cmd/agentgateway-portal/dist`. `src/lib/api.ts` is the client of every `/api/v1` route with the types of `src/lib/types.ts`, `src/lib/router.svelte.ts` routes `/`, `/keys/:name`, `/audit` and `/costs` with the History API, `src/pages/` holds one component per screen, `src/components/` the dialogs and parts; `e2e/` the Playwright tests, with the API answered by `e2e/fixtures/api.ts` from the data in `e2e/fixtures/data.ts`; `e2e-real/` the Playwright tests against the real binary (`playwright.real.config.ts`); `scripts/shoot.ts` takes the screenshots named like the mock's, `scripts/screenshots.ts` those of `docs/images/` with the invented data of `e2e/fixtures/showcase.ts`, both through `scripts/preview.ts` |
 | `docs/` | `design.md`, `gateway.md` (the access log attributes the gateway exports for the journal, with their CEL expressions), the ADRs in `decisions/`, `compatibility.md` (what stays stable, semver rules) and `supported-versions.md` (agentgateway, Kubernetes, Gateway API, PostgreSQL and what tests them) |
 | `docs/images/` | the screenshots of the README from fixtures, written by `mise run screenshots`; never edited by hand |
@@ -201,6 +202,25 @@ cluster and its kubeconfig at the end unless `--keep`. Key names carry the run's
 cluster can run it again. It needs Docker and network access to the registries; a run on a cluster
 with cached images took about two minutes.
 
+`mise run test:kind -- --superset` adds Superset to the same run. Right after the stack it installs
+the Superset Kubernetes Operator 0.4.0 (chart and image by digest) into `superset-operator-system`,
+creates the database `superset` in the fixtures' Postgres for Superset's metadata, the Secret
+`superset` (secret key, metadata URI, the test provider's client secret, random passwords of the
+user `importer` and of `focus_reader`; kept when it exists, since Superset encrypts the connection
+password with the secret key) and the `Superset` resource of `test/kind/superset.yaml` in the
+namespace `superset` (PSA `restricted`, image `apache/superset:6.1.0-dev` by digest, every pod at
+1 GiB memory), whose `superset init` Job also creates `importer`. Superset signs people in through
+the test provider with the portal's client and maps the group `platform-admin` to `Admin`. After the
+portal's checks it runs `superset/focus-reader.sql`, packs the assets with the in-cluster database
+URI, starts the Job of `test/kind/superset-import.yaml` (`oven/bun` distroless by digest, the script
+and the ZIP from the ConfigMap `superset-import`) and checks: `focus_reader` reads both views and
+gets `permission denied` on `journal_event`; the import answers `OK`; admin1 signs in through the
+code flow and has `Admin`; each chart of the dashboard answers `GET /api/v1/chart/<id>/data/`; the
+charts "Cost per key" and "Calls without a price" return exactly the cost and tokens per key, and
+per caller and model of the rows tagged `agentgateway/unpriced`, of `focus_v1_5`, this run's keys
+among them; employee1 signs in with `Public` only and gets 403 for a chart. The first run pulls about
+700 MB of Superset image per architecture.
+
 `mise run demo -- [--release <version>] [--agentgateway-version 1.8.0|1.8.1]` is not part of it:
 `hack/demo.ts` brings up the same stack as `test:kind` through `hack/kind.ts` on the kind cluster
 `agp-demo`, always that name, with a kubeconfig file of its own under the temporary folder, and
@@ -239,7 +259,7 @@ access to PyPI and GitHub.
 | `release.yml` | by hand on `main`, input `version` | see below | per job; `id-token: write` only in the jobs that sign; no Actions cache (`cache-mode: none`) |
 
 `ci.yml` sorts the changed files with `hack/ci-changes.sh` (its usage text has the rules) into
-the classes `go`, `frontend` and `chart`:
+the classes `go`, `frontend`, `chart` and `superset`:
 
 | Job | Pull request | Push to `main` | Mondays, by hand |
 |---|---|---|---|
@@ -247,13 +267,15 @@ the classes `go`, `frontend` and `chart`:
 | `test-db (postgres <major>)` per PostgreSQL major of `test/versions`, `test-offline` | when `go` | skipped | yes |
 | `test-e2e` | when `frontend` | skipped | yes |
 | `kind (agentgateway <version>)` per agentgateway version of `test/versions` | when `go` or `chart`: `mise run test:kind`; on failure the logs as `kind-logs-<version>` | skipped | yes |
+| `kind (Superset)` (`kind-superset`) | when `go`, `chart` or `superset`: `mise run test:kind -- --superset` with the newest agentgateway; on failure the logs as `kind-logs-superset` | skipped | yes |
 | `cache` | skipped | fills the Go module and build cache, Playwright's browsers and mise's tools | skipped |
 | `ci-ok` | always: fails when a job it needs failed or was cancelled, passes when they passed or were skipped | always | always |
 
 Documentation alone (`*.md`, `docs/`) sets no class, so such a pull request runs only the hooks
 for those files and betterleaks. `chart` is set by `charts/` (the README template
-`README.md.gotmpl` too) and the scripts of the chart check and the kind test; `go` by everything
-else that is not documentation or `frontend/`. Superseded runs on a branch are cancelled, runs on
+`README.md.gotmpl` too) and the scripts of the chart check and the kind test; `superset` by
+`superset/`, `hack/superset-*.ts` and `test/kind/superset*.yaml`; `go` by everything else that is
+not documentation or `frontend/`. Superseded runs on a branch are cancelled, runs on
 `main` never. A push to `main` checks nothing; the pull request's run covers the merged tree
 because the ruleset `main` requires branches to be up to date. The caches are keyed on the Go version and `go.sum`, and on `frontend/package-lock.json`;
 pull requests restore those of `main` and save their own only when the key is missing.
@@ -620,3 +642,24 @@ package cannot be made private again.
   undocumented (tried). Check a new key's row in the chart README by eye. A `|` in a comment
   breaks the table, also inside backticks (GitHub Flavored Markdown), and a commented example goes
   below the key, not between the comment and the key, or it becomes part of the description.
+- Helm 4.3.3 refuses an OCI chart reference with both tag and digest
+  (`…/superset-operator:0.4.0@sha256:…`: `downloaded content digest mismatched`, the digest of the
+  chart layer against that of the manifest; tried 2026-12-14). Give the manifest digest alone
+  (`…/superset-operator@sha256:…`), as `hack/superset-kind.ts` and `--release` do.
+- The kind test keeps the Secret `superset/superset` when it exists. Superset encrypts the stored
+  password of the `focus_reader` connection with the secret key in it, and the user `importer` keeps
+  the password it was created with; a new Secret on a kept cluster breaks both. Delete the cluster,
+  or the Secret together with the database `superset` in the fixtures' Postgres.
+- A Superset user with only the role `Public` gets 403 also for `/api/v1/me/` and
+  `/api/v1/me/roles/` (tried with 6.1.0), so the test reads employee1's roles as admin1 through
+  `/api/v1/security/users/`; an anonymous request gets 401.
+- The operator 0.4.0 deletes lifecycle Jobs and their pods once they succeed (`podRetention`
+  defaults to `RetainOnFailure`); the logs of a successful migrate or init are gone.
+- `superset/assets` are imported with `ImportAssetsCommand`, which overwrites every asset of the
+  bundle by UUID. Keep the UUIDs when changing an asset; a new UUID leaves the old asset behind in
+  every installation. A chart's `query_context` is what `GET /api/v1/chart/<id>/data/` and the test
+  run; its `params` are what the dashboard renders, so change both together.
+- The test provider makes a new signing key at every start, always with the key ID `test`, and
+  Superset's OIDC client keeps the keys it fetched first; after the fixtures pod restarts, Superset
+  answers every sign-in with `bad_signature` until its web server restarts. On a reused cluster the
+  kind test therefore deletes the web server pod after applying the `Superset` resource.

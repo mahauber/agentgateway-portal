@@ -27,6 +27,8 @@ a Helm chart.
   (input, output, cache read, cache write), for virtual keys, people, machines and agents.
 - **FOCUS export.** The daily sums of the journal export as FOCUS 1.5 (the default) or FOCUS 1.4,
   as CSV or Parquet, in the UI with a preview of the first rows, or for tools with a bearer token.
+  BI tools read the FOCUS views through a read-only role; a cost dashboard for Apache Superset
+  comes as code ([docs/superset.md](docs/superset.md)).
 - **Audit log.** Every write to a key, refused and failed ones included, leaves a revision; the
   audit log lists them by month and downloads as CSV.
 - **Gateway check.** The UI shows whether the AgentgatewayPolicy that reads the keys is accepted
@@ -375,6 +377,7 @@ curl -H "Authorization: Bearer $TOKEN" -o focus.parquet \
 | `charts/agentgateway-portal/` | the Helm chart |
 | `test/e2e-real/` | the driver of the end-to-end test against the real binary |
 | `test/kind/` | the fixtures and manifests of the end-to-end test on kind |
+| `superset/` | the read-only role `focus_reader` and the Superset dashboard as code |
 | `hack/` | scripts behind the tasks, hooks and workflows |
 | `docs/` | design, gateway configuration, compatibility, supported versions, decisions |
 
@@ -402,7 +405,8 @@ task:
 | `mise run test:focus` | writes sample FOCUS exports and validates them with `focus-validator`; needs Docker |
 | `mise run test:offline` | the Go tests in a container without network; needs Docker |
 | `mise run test:fuzz` | every fuzz target for a fixed time |
-| `mise run test:kind` | the portal, agentgateway 1.8.0 or 1.8.1 and Postgres together on a kind cluster of its own, checked through the gateway; `-- --release <version>` checks a published release; needs Docker |
+| `mise run test:kind` | the portal, agentgateway 1.8.0 or 1.8.1 and Postgres together on a kind cluster of its own, checked through the gateway; `-- --release <version>` checks a published release; `-- --superset` adds Superset with the dashboard; needs Docker |
+| `mise run superset:pack` | checks the Superset assets and packs them into a ZIP for Superset's asset import |
 | `mise run demo` | the demo on the kind cluster `agp-demo` (see "Try it locally"); `mise run demo:down` deletes it; needs Docker |
 | `mise run screenshots` | renders the screenshots in `docs/images/` from the built frontend with invented sample data; run it after a change to a screen they show |
 
@@ -419,6 +423,8 @@ Every pull request closes an issue. A change to a contract of
 - [docs/compatibility.md](docs/compatibility.md): what stays stable between releases
 - [docs/supported-versions.md](docs/supported-versions.md): agentgateway, Kubernetes and
   PostgreSQL versions
+- [docs/superset.md](docs/superset.md): the FOCUS views in Apache Superset: role, dashboard,
+  import
 - [docs/decisions/](docs/decisions/): architecture decisions
 - [charts/agentgateway-portal/README.md](charts/agentgateway-portal/README.md): the chart
 - [CHANGELOG.md](CHANGELOG.md)

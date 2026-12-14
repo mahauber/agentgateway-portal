@@ -33,6 +33,13 @@ without it.
   calls.
 - The key page and the key dialog warn that a key with `*` calls every model, also one added
   later, and that a model without a price is free for it.
+- A cost dashboard for Apache Superset as code (`superset/assets`): the dataset on `focus_v1_5`,
+  charts of the cost per month, model, key and cost centre and of the calls without a price, and
+  the dashboard `FOCUS costs`.
+  `superset/focus-reader.sql` creates the role `focus_reader`, which reads only the FOCUS views;
+  `mise run superset:pack` packs the assets for `POST /api/v1/assets/import/`
+  ([docs/superset.md](docs/superset.md), ADR-002). `mise run test:kind -- --superset` checks them on
+  kind with Superset 6.1.0 and the Superset Kubernetes Operator 0.4.0.
 
 ### Changed
 

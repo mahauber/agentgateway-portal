@@ -12,6 +12,7 @@ As of 2026-12-11, for release 0.1.0:
 | Kubernetes | 1.37 | The tests run the API server 1.37.0 through envtest; the binary is built with client-go 0.37. agentgateway 1.8.1 is built with client-go 0.37.1 (its `go.mod`, read) |
 | Gateway API | v1.7.0 | The portal reads the AgentgatewayPolicy and AgentgatewayModels of one Gateway listener and lists the HTTPRoutes of that listener (`gateway.networking.k8s.io/v1`) to find route policies that override the key policy. agentgateway 1.8.1 is built against Gateway API v1.7.0 (its `go.mod`, read) |
 | PostgreSQL | 18, 19 | The journal's tests run against `postgres:18.7` and `postgres:19.0` (`mise run test:db 18`, `mise run test:db 19`). Older majors are not tested |
+| Apache Superset, for the assets of `superset/assets` | 6.1.0 | The asset import format and the chart queries of 6.1.0; tested with the image `apache/superset:6.1.0-dev` on the Superset Kubernetes Operator 0.4.0 (API `v1alpha1`), which only the test uses ([superset.md](superset.md)) |
 
 ## How support is tested
 
@@ -21,6 +22,7 @@ As of 2026-12-11, for release 0.1.0:
 | none | none | none | 18.7, 19.0 | `mise run test:db <major>`, in CI on pull requests that change Go code and weekly (`ci.yml`, job `test-db` as a matrix over both): journal, FOCUS view and export against a throwaway container | 19.0: 2026-12-11; 18.7: 2026-12-12 |
 | 1.8.0 | kind, by hand | not recorded | none | the facts in [ADR-001](decisions/ADR-001-keys-as-labelled-secrets-without-a-crd.md): key Secrets reach the gateway within a second, `limitOverride` reads key metadata, `secretSelector` reads the policy's namespace only | 2026-12-11, once |
 | 1.8.0, 1.8.1 (images pinned by digest in `test/versions`, charts of the same version) | 1.37.0 (kind 0.33.0, one node) | v1.7.0, standard channel | 19.0 | `mise run test:kind`, in CI on pull requests that change Go code or the chart and weekly (`ci.yml`, job `kind`): keys issued through the API authenticate at the gateway; models, expiry, budget `limitOverride` and revocation hold, also against a route policy that allows everything; a model without a price passes, does not count on the budget and is recorded at 0 marked unpriced, a free one is recorded at 0; the access log reaches the journal with the cost per direction and the FOCUS 1.5 export | 2026-12-11 |
+| 1.8.1, the newest of `test/versions` | 1.37.0 (kind 0.33.0, one node) | v1.7.0, standard channel | 19.0 | `mise run test:kind -- --superset`, in CI on pull requests that change Go code, the chart or the Superset assets and weekly (`ci.yml`, job `kind-superset`): additionally Superset 6.1.0 (`apache/superset:6.1.0-dev`) on the Superset Kubernetes Operator 0.4.0, both pinned by digest in `hack/superset-kind.ts`; the role `focus_reader` reads the FOCUS views and not the journal, sign-in through OIDC maps the `groups` claim to roles, the assets import through `POST /api/v1/assets/import/`, every chart of the dashboard answers its saved query, and the charts "Cost per key" and "Calls without a price" equal the view | 2026-12-14 |
 
 A version leaves the "Supported" table above only with a release that says so in `CHANGELOG.md`.
 
@@ -41,3 +43,6 @@ the envtest version is the minor of the kind node (`1.37.x`).
   envtest tests cover it, and a new kind node may need a newer `kind` in `mise.toml`.
 - Dropping a version: delete its line from `older.txt` with a release that says so in
   `CHANGELOG.md`.
+- A new Superset or Superset Kubernetes Operator release: move the image tag and digest, the chart
+  digest and the operator image digest in `SUPERSET` of `hack/superset-kind.ts`, run
+  `mise run test:kind -- --superset`, then change the tables above. Dependabot does not read them.
