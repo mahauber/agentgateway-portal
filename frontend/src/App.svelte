@@ -7,6 +7,7 @@
   import { Resource } from "./lib/resource.svelte";
   import { interceptLinks, router } from "./lib/router.svelte";
   import { documentTitle, matchRoute, navSection, PRODUCT, TITLES } from "./lib/routes";
+  import type { Theme } from "./lib/theme";
   import type { Me } from "./lib/types";
   import Audit from "./pages/Audit.svelte";
   import Costs from "./pages/Costs.svelte";
@@ -14,6 +15,8 @@
   import KeyList from "./pages/KeyList.svelte";
   import NotAllowed from "./pages/NotAllowed.svelte";
   import NotFound from "./pages/NotFound.svelte";
+
+  let { theme }: { theme: Theme } = $props();
 
   const me = new Resource<Me>();
   me.load(() => api.me());
@@ -43,7 +46,7 @@
 <a class="skip" href="#main">Skip to content</a>
 <Header me={me.data} title={TITLES[section as keyof typeof TITLES] ?? title} />
 <div class="shell">
-  {#if me.data?.admin}<Sidebar {section} />{/if}
+  {#if me.data?.admin}<Sidebar {section} {theme} />{/if}
   <div class="content">
     <main id="main" class="main" tabindex="-1" bind:this={main}>
       {#if !me.data}

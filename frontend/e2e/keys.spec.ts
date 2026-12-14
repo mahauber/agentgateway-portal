@@ -78,6 +78,7 @@ test("the filters narrow the list and stay in the address", async ({ page }) => 
 test("a new key is shown once and is gone after Done", async ({ page, api, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await openKeys(page);
+  await page.getByRole("button", { name: "Switch to dark theme" }).click();
   const opener = page.getByRole("button", { name: "New key" });
   await opener.click();
   const dialog = page.getByRole("dialog", { name: "New virtual key" });
@@ -144,8 +145,9 @@ test("a new key is shown once and is gone after Done", async ({ page, api, conte
 
   expect(await page.content()).not.toContain(NEW_KEY);
   expect(page.url()).not.toContain(NEW_KEY);
-  const storage = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]));
-  expect(storage).toBe("[{},{}]");
+  const [local, session] = await page.evaluate(() => [{ ...localStorage }, { ...sessionStorage }]);
+  expect(local).toEqual({ theme: "dark" });
+  expect(session).toEqual({});
   await expect(
     page.getByRole("region", { name: "Keys" }).getByRole("row", { name: /opencode-team-beta/ }),
   ).toBeVisible();
@@ -347,4 +349,67 @@ test.describe("on a window narrower than 992 pixels", () => {
     await expect(page.getByRole("button", { name: "Expand sidebar" })).toBeVisible();
     await expect(nav(page).getByRole("link", { name: "Keys" })).toHaveAttribute("aria-current", "page");
   });
+});
+
+test("the sidebar runs the full height of the page, also collapsed", async ({ page }) => {
+  for (const path of ["/", "/keys/opencode-team-alpha", "/audit", "/costs"]) {
+    await page.goto(path);
+    await expect(page.getByText("Loading…")).toHaveCount(0);
+    for (const collapsed of [false, true]) {
+      if (collapsed) await page.getByRole("button", { name: "Collapse sidebar" }).click();
+      const height = await page.evaluate(() => document.documentElement.scrollHeight);
+      const box = await page.getByRole("complementary").boundingBox();
+      expect(box && Math.round(box.y + box.height), `${path} collapsed=${collapsed}`).toBe(height);
+    }
+  }
+});
+
+test("the theme toggle switches light and dark, stores only the choice and keeps it", async ({ page }) => {
+  await openKeys(page);
+  const root = page.locator("html");
+  await expect(root).toHaveAttribute("data-theme", "light");
+  const toggle = page.getByRole("button", { name: "Switch to dark theme" });
+  await expect(toggle).toContainText("Dark theme");
+  await toggle.click();
+  await expect(root).toHaveAttribute("data-theme", "dark");
+  await expect(page.getByRole("button", { name: "Switch to light theme" })).toContainText("Light theme");
+  expect(await page.evaluate(() => ({ ...localStorage }))).toEqual({ theme: "dark" });
+
+  await page.reload();
+  await expect(root).toHaveAttribute("data-theme", "dark");
+  await page.getByRole("button", { name: "Switch to light theme" }).click();
+  await expect(root).toHaveAttribute("data-theme", "light");
+  expect(await page.evaluate(() => ({ ...localStorage }))).toEqual({ theme: "light" });
+});
+
+test("the stored theme applies before the app's script runs", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("theme", "dark"));
+  await page.route("**/assets/*.js", (route) => route.abort());
+  await page.goto("/");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+});
+
+test.describe("with a dark system theme", () => {
+  test.use({ colorScheme: "dark" });
+
+  test("the portal starts dark and stores nothing until the toggle is used", async ({ page }) => {
+    await openKeys(page);
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+    expect(await page.evaluate(() => ({ ...localStorage }))).toEqual({});
+  });
+});
+
+test("the sidebar links to the documentation in a new tab", async ({ page }) => {
+  await openKeys(page);
+  const docs = page.getByRole("complementary").getByRole("link", { name: "Documentation" });
+  await expect(docs).toHaveAttribute("href", "https://github.com/mahauber/agentgateway-portal#readme");
+  await expect(docs).toHaveAttribute("target", "_blank");
+  await expect(docs).toHaveAttribute("rel", "noopener noreferrer");
+  await expect(docs).not.toHaveAttribute("title");
+  await page.getByRole("button", { name: "Collapse sidebar" }).click();
+  await expect(docs).toHaveAttribute("title", "Documentation");
+  await expect(page.getByRole("button", { name: "Switch to dark theme" })).toHaveAttribute(
+    "title",
+    "Switch to dark theme",
+  );
 });

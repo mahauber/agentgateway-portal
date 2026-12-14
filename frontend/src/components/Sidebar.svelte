@@ -1,11 +1,19 @@
 <script lang="ts">
+  import BookOpen from "@lucide/svelte/icons/book-open";
   import Coins from "@lucide/svelte/icons/coins";
+  import ExternalLink from "@lucide/svelte/icons/external-link";
   import KeyRound from "@lucide/svelte/icons/key-round";
+  import Moon from "@lucide/svelte/icons/moon";
   import PanelLeftClose from "@lucide/svelte/icons/panel-left-close";
   import PanelLeftOpen from "@lucide/svelte/icons/panel-left-open";
   import ScrollText from "@lucide/svelte/icons/scroll-text";
+  import Sun from "@lucide/svelte/icons/sun";
+  import { untrack } from "svelte";
+  import type { Theme } from "../lib/theme";
 
-  let { section }: { section: string } = $props();
+  let { section, theme }: { section: string; theme: Theme } = $props();
+
+  const DOCS_URL = "https://github.com/mahauber/agentgateway-portal#readme";
 
   const links = [
     { key: "keys", label: "Keys", href: "/", icon: KeyRound },
@@ -15,63 +23,85 @@
 
   const narrow = matchMedia("(max-width: 991.98px)");
   let collapsed = $state(narrow.matches);
+  let mode = $state(untrack(() => theme.mode()));
+  const switchTo = $derived(mode === "dark" ? "light" : "dark");
 
   $effect(() => {
     const follow = () => (collapsed = narrow.matches);
     narrow.addEventListener("change", follow);
     return () => narrow.removeEventListener("change", follow);
   });
+
+  $effect(() => theme.subscribe((next) => (mode = next)));
 </script>
 
 <aside class="sider" class:collapsed>
-  <nav aria-label="Main navigation">
-    <ul>
-      {#each links as link (link.key)}
-        <li>
-          <a
-            href={link.href}
-            aria-current={section === link.key ? "page" : undefined}
-            title={collapsed ? link.label : undefined}
-          >
-            <link.icon size={16} />
-            <span class="label">{link.label}</span>
-          </a>
-        </li>
-      {/each}
-    </ul>
-  </nav>
-  <div class="foot">
-    <button
-      type="button"
-      class="row"
-      aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-      aria-expanded={!collapsed}
-      title={collapsed ? "Expand sidebar" : undefined}
-      onclick={() => (collapsed = !collapsed)}
-    >
-      {#if collapsed}<PanelLeftOpen size={16} />{:else}<PanelLeftClose size={16} />{/if}
-      <span class="label" aria-hidden="true">Collapse</span>
-    </button>
+  <div class="inner">
+    <nav aria-label="Main navigation">
+      <ul>
+        {#each links as link (link.key)}
+          <li>
+            <a
+              href={link.href}
+              aria-current={section === link.key ? "page" : undefined}
+              title={collapsed ? link.label : undefined}
+            >
+              <link.icon size={16} />
+              <span class="label">{link.label}</span>
+            </a>
+          </li>
+        {/each}
+      </ul>
+    </nav>
+    <div class="foot">
+      <a class="row" href={DOCS_URL} target="_blank" rel="noopener noreferrer" title={collapsed ? "Documentation" : undefined}>
+        <BookOpen size={16} />
+        <span class="label docs">Documentation<ExternalLink size={12} class="ext" /></span>
+      </a>
+      <button
+        type="button"
+        class="row"
+        aria-label="Switch to {switchTo} theme"
+        title={collapsed ? `Switch to ${switchTo} theme` : undefined}
+        onclick={() => theme.toggle()}
+      >
+        {#if mode === "dark"}<Sun size={16} />{:else}<Moon size={16} />{/if}
+        <span class="label" aria-hidden="true">{mode === "dark" ? "Light theme" : "Dark theme"}</span>
+      </button>
+      <button
+        type="button"
+        class="row"
+        aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+        aria-expanded={!collapsed}
+        title={collapsed ? "Expand sidebar" : undefined}
+        onclick={() => (collapsed = !collapsed)}
+      >
+        {#if collapsed}<PanelLeftOpen size={16} />{:else}<PanelLeftClose size={16} />{/if}
+        <span class="label" aria-hidden="true">Collapse</span>
+      </button>
+    </div>
   </div>
 </aside>
 
 <style>
   .sider {
-    position: sticky;
-    top: 56px;
     flex: none;
-    align-self: flex-start;
-    display: flex;
-    flex-direction: column;
     width: 240px;
-    height: calc(100vh - 56px);
-    padding-top: 8px;
     background: var(--surface-nav);
     border-right: 1px solid var(--line);
   }
 
   .sider.collapsed {
     width: 68px;
+  }
+
+  .inner {
+    position: sticky;
+    top: 56px;
+    display: flex;
+    flex-direction: column;
+    height: calc(100vh - 56px);
+    padding-top: 8px;
   }
 
   nav {
@@ -144,7 +174,19 @@
     color: var(--muted);
     font: inherit;
     text-align: left;
+    text-decoration: none;
+    white-space: nowrap;
     cursor: pointer;
+  }
+
+  .docs {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .docs :global(.ext) {
+    opacity: 0.7;
   }
 
   .collapsed .row {
@@ -170,6 +212,7 @@
     .row:hover {
       background: var(--line);
       color: var(--text);
+      text-decoration: none;
     }
   }
 </style>
