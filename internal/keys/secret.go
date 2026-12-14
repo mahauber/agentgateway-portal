@@ -41,6 +41,11 @@ type Key struct {
 	CreatedAt       time.Time
 	Generations     []Generation
 	ResourceVersion string
+	// Ended is ActionRevoked or ActionRemoved for a key that has no Secret any more and empty for
+	// a key that has one; EndedAt is the time of the revision that revoked or removed it, zero
+	// when none did.
+	Ended   Action
+	EndedAt time.Time
 }
 
 // Generation is one Secret of a key.

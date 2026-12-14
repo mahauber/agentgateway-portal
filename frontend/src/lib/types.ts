@@ -3,7 +3,15 @@ export interface Me {
   admin: boolean;
 }
 
-export type KeyStatus = "active" | "budget_used" | "rotating" | "expiring" | "expired" | "foreign";
+export type KeyStatus =
+  | "active"
+  | "budget_used"
+  | "rotating"
+  | "expiring"
+  | "expired"
+  | "foreign"
+  | "revoked"
+  | "removed";
 
 export interface Generation {
   generation: number;
@@ -29,6 +37,7 @@ export interface Key {
   issued?: string | null;
   created_by?: string | null;
   resource_version: string;
+  revoked_at?: string | null;
 }
 
 export interface KeyLimits {
@@ -43,6 +52,8 @@ export interface KeyList {
   namespace: string;
   limits: KeyLimits;
   keys: Key[];
+  spend_month: string | null;
+  revoked_spend_month: string | null;
 }
 
 export interface ModelUsage {

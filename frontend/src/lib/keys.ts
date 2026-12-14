@@ -1,6 +1,6 @@
 import { addDays, formatDate, formatDayMonth, formatTokens, monthName, nextMonthStart } from "./format";
 import { compareAmounts, formatEuro } from "./money";
-import type { Generation, Key, KeyFields, KeyStatus, Revision, RevisionResult, Usage } from "./types";
+import type { Generation, Key, KeyFields, KeyList, KeyStatus, Revision, RevisionResult, Usage } from "./types";
 
 export const NAME_PATTERN = /^[a-z0-9]([a-z0-9-]{0,40}[a-z0-9])?$/;
 
@@ -21,9 +21,22 @@ const STATUS: Record<KeyStatus, { label: string; tone: Tone }> = {
   expiring: { label: "Expiring", tone: "warn" },
   expired: { label: "Expired", tone: "off" },
   foreign: { label: "Not from portal", tone: "off" },
+  revoked: { label: "Revoked", tone: "off" },
+  removed: { label: "Removed", tone: "off" },
 };
 
 export const STATUSES = Object.keys(STATUS) as KeyStatus[];
+
+export function ended(key: Key): boolean {
+  return key.status === "revoked" || key.status === "removed";
+}
+
+export function spendSummary(list: KeyList): string {
+  if (list.spend_month === null) return "spend not available";
+  const total = `spend ${formatEuro(list.spend_month)}`;
+  const revoked = list.revoked_spend_month ?? "0";
+  return compareAmounts(revoked, "0") > 0 ? `${total}, of it ${formatEuro(revoked)} by revoked keys` : total;
+}
 
 export function statusLabel(status: KeyStatus): string {
   return STATUS[status]?.label ?? status;
@@ -119,12 +132,14 @@ export interface KeyFilter {
   costCenter: string;
   model: string;
   search: string;
+  revoked: boolean;
 }
 
 export function filterKeys(keys: Key[], f: KeyFilter): Key[] {
   const search = f.search.trim().toLowerCase();
   return keys.filter(
     (k) =>
+      (f.revoked || !ended(k)) &&
       (!f.status || k.status === f.status) &&
       (!f.costCenter || k.cost_center === f.costCenter) &&
       (!f.model || k.models.includes(f.model)) &&

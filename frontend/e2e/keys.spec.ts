@@ -4,7 +4,9 @@ import { expect, nav, openKeys, test } from "./helpers.ts";
 test("the key list shows every key with its budget, the attention box and the gateway", async ({ page }) => {
   await openKeys(page);
   await expect(nav(page).getByRole("link", { name: "Keys" })).toHaveAttribute("aria-current", "page");
-  await expect(page.getByText("7 keys in ai-gateway-keys · December 2026 · spend €24.58")).toBeVisible();
+  await expect(
+    page.getByText("7 keys in ai-gateway-keys · December 2026 · spend €24.66, of it €0.08 by revoked keys"),
+  ).toBeVisible();
   await expect(page.getByText("admin1 · admin")).toBeVisible();
 
   const attention = page.getByRole("region", { name: "Needs attention · 3" });
@@ -73,6 +75,55 @@ test("the filters narrow the list and stay in the address", async ({ page }) => 
   await page.getByLabel("Search").fill("admin2");
   await expect(rows).toHaveCount(2);
   await expect(rows.nth(1)).toContainText("jira-summaries");
+});
+
+test("revoked keys show behind a filter, and the total is the journal's either way", async ({ page, api }) => {
+  await openKeys(page);
+  expect(api.calls.find((c) => c.path === "/keys")?.query.get("revoked")).toBe("true");
+  const header = page.getByText(
+    "7 keys in ai-gateway-keys · December 2026 · spend €24.66, of it €0.08 by revoked keys",
+  );
+  const table = page.getByRole("region", { name: "Keys" }).getByRole("table");
+  const filter = page.getByRole("checkbox", { name: "Revoked keys" });
+  await expect(filter).not.toBeChecked();
+  await expect(table.getByRole("row", { name: /demo-old/ })).toHaveCount(0);
+  await expect(page.getByText("7 of 7 keys")).toBeVisible();
+  await expect(page.getByLabel("Status").getByRole("option", { name: "Revoked" })).toHaveCount(0);
+
+  await filter.check();
+  await expect(page).toHaveURL(/revoked=1/);
+  await expect(header).toBeVisible();
+  await expect(page.getByText("8 of 8 keys")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Needs attention · 3" })).toBeVisible();
+  const revoked = table.getByRole("row", { name: /demo-old/ });
+  await expect(revoked).toContainText("Revoked");
+  await expect(revoked).toContainText("CC-1001");
+  await expect(revoked).toContainText("€0.08 spent");
+  await expect(revoked).toContainText("revoked 4 Dec 2026");
+  await expect(revoked).toContainText("4 Dec, 10:58");
+  await expect(revoked.getByRole("img")).toHaveCount(0);
+
+  await page.getByLabel("Status").selectOption({ label: "Revoked" });
+  await expect(table.getByRole("row")).toHaveCount(2);
+  await page.getByLabel("Status").selectOption({ label: "All statuses" });
+  await page.getByLabel("Cost centre").selectOption("CC-1001");
+  await expect(table.getByRole("row")).toHaveCount(4);
+
+  await page.reload();
+  await expect(filter).toBeChecked();
+  await revoked.getByRole("link", { name: "demo-old" }).click();
+  await expect(page).toHaveURL("/keys/demo-old");
+  expect(api.calls.find((c) => c.path === "/keys/demo-old")?.query.get("revoked")).toBe("true");
+  await expect(page.getByRole("heading", { level: 1, name: "demo-old" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Revoked on" })).toContainText(
+    "Revoked on 4 Dec 2026, 11:15. This key no longer works at the gateway. What it spent in December stays in the journal and in the total of the key list.",
+  );
+  await expect(page.getByRole("region", { name: "Spend in December" })).toContainText("€0.08");
+  await expect(page.getByRole("region", { name: "Details" })).toContainText("No longer loaded");
+  await expect(page.getByRole("region", { name: "Revisions" })).toContainText("Revoked");
+  for (const action of ["Edit", "Rotate", "Revoke"]) {
+    await expect(page.getByRole("button", { name: action })).toHaveCount(0);
+  }
 });
 
 test("a new key is shown once and is gone after Done", async ({ page, api, context }) => {
@@ -198,6 +249,18 @@ test.describe("without keys", () => {
   });
 });
 
+test.describe("when every key with spend this month was revoked", () => {
+  test.use({ scenario: { revokedOnly: true } });
+
+  test("the empty state still gives the journal's total", async ({ page }) => {
+    await openKeys(page);
+    await expect(page.getByRole("heading", { name: "Issue the first key" })).toBeVisible();
+    await expect(
+      page.getByText("No keys in ai-gateway-keys · December 2026 · spend €0.08, of it €0.08 by revoked keys"),
+    ).toBeVisible();
+  });
+});
+
 test.describe("with a route policy that overrides the key policy", () => {
   test.use({ scenario: { routeOverride: true } });
 
@@ -235,6 +298,10 @@ test.describe("when the journal cannot be read", () => {
   test("the list and the key say the spend is not available", async ({ page }) => {
     await openKeys(page);
     await expect(page.getByText("7 keys in ai-gateway-keys · December 2026 · spend not available")).toBeVisible();
+    await page.getByRole("checkbox", { name: "Revoked keys" }).check();
+    await expect(page.getByRole("region", { name: "Keys" }).getByRole("row", { name: /demo-old/ })).toContainText(
+      "not available",
+    );
     const alpha = page.getByRole("region", { name: "Keys" }).getByRole("row", { name: /opencode-team-alpha/ });
     await expect(alpha).toContainText("not available");
     await expect(alpha.getByRole("img")).toHaveCount(0);
