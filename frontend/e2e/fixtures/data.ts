@@ -6,6 +6,8 @@ import type {
   KeyLimits,
   Me,
   Model,
+  ModelUsage,
+  PriceLoss,
   Revision,
   Usage,
 } from "../../src/lib/types.ts";
@@ -259,6 +261,7 @@ export const ALPHA_USAGE: Usage = {
     { model: "local-test", real_model: "local-test", calls: 12, tokens: 40_000, cost: "0.00", unpriced_calls: 12 },
   ],
   last_client: "opencode 1.18",
+  price_losses: [],
 };
 
 export function emptyUsage(spend: string): Usage {
@@ -271,6 +274,7 @@ export function emptyUsage(spend: string): Usage {
     cache_write: 0,
     by_model: [],
     last_client: null,
+    price_losses: [],
   };
 }
 
@@ -414,6 +418,25 @@ export const SUMMARY: CostSummary = {
   unpriced: 17,
   unpriced_calls: 42,
   journal_start: "2026-11-11T00:00:00Z",
+  price_losses: [],
+};
+
+export const CHAT_LARGE_LOSS: PriceLoss = {
+  model: "chat-large",
+  real_model: "chat-large-2026",
+  last_priced: "2026-12-10T09:30:00Z",
+  first_unpriced: "2026-12-10T09:31:05Z",
+  unpriced_calls: 37,
+};
+
+export const PRICE_LOSS: { summary: PriceLoss[]; key: string; usage: PriceLoss[]; byModel: ModelUsage[] } = {
+  summary: [CHAT_LARGE_LOSS],
+  key: "opencode-team-alpha",
+  usage: [{ ...CHAT_LARGE_LOSS, first_unpriced: "2026-12-10T11:02:00Z", unpriced_calls: 9 }],
+  byModel: [
+    { model: "chat-large", real_model: "chat-large-2026", calls: 61, tokens: 310_000, cost: "0.92", unpriced_calls: 9 },
+    { model: "bge-m3", real_model: "bge-m3", calls: 40, tokens: 52_000, cost: "0.00", unpriced_calls: 0 },
+  ],
 };
 
 const FOCUS_COLUMNS = [

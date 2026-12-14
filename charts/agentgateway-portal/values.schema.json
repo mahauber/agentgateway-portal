@@ -377,6 +377,28 @@
         "labels": { "type": "object", "description": "Extra labels, such as the one the Prometheus selects." }
       }
     },
+    "prometheusRule": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "PrometheusRule of the Prometheus Operator with the alert AgentgatewayPortalUnpricedCalls: the journal received model calls without a price in the last 15 minutes, read from journal_records_unpriced_total of the series the ServiceMonitor scrapes.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Render the PrometheusRule; it reads the job <fullname>-metrics in the release namespace, the series of serviceMonitor."
+        },
+        "for": {
+          "type": "string",
+          "pattern": "^(0|(([0-9]+)y)?(([0-9]+)w)?(([0-9]+)d)?(([0-9]+)h)?(([0-9]+)m)?(([0-9]+)s)?(([0-9]+)ms)?)$",
+          "description": "How long calls without a price must have been counted before the alert fires."
+        },
+        "alertLabels": {
+          "type": "object",
+          "additionalProperties": { "type": "string" },
+          "description": "Labels of the alert, such as its severity."
+        },
+        "labels": { "type": "object", "description": "Extra labels of the PrometheusRule, such as the one the Prometheus selects." }
+      }
+    },
     "networkPolicy": {
       "type": "object",
       "additionalProperties": false,

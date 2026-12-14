@@ -5,6 +5,7 @@
   import RotateCw from "@lucide/svelte/icons/rotate-cw";
   import Bar from "../components/Bar.svelte";
   import EditDialog from "../components/EditDialog.svelte";
+  import PriceLosses from "../components/PriceLosses.svelte";
   import RevokeDialog from "../components/RevokeDialog.svelte";
   import RotateDialog from "../components/RotateDialog.svelte";
   import Segments from "../components/Segments.svelte";
@@ -150,6 +151,8 @@
       <div><button type="button" class="btn" onclick={reloadAfterConflict}>Reload</button></div>
     </div>
   {/if}
+
+  {#if usage}<PriceLosses losses={usage.price_losses} ofKey />{/if}
 
   <div class="tiles">
     <section class="card tile" aria-label="Spend in {month}">

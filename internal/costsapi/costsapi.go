@@ -21,9 +21,10 @@ import (
 	"github.com/mahauber/agentgateway-portal/internal/usage"
 )
 
-// Journal sums the journal over a range of days.
+// Journal sums the journal over a range of days and finds the models whose calls lost their price.
 type Journal interface {
 	Summary(ctx context.Context, from, to time.Time) (journal.Summary, error)
+	PriceLosses(ctx context.Context, since time.Time, kind usage.CallerKind, caller string) ([]usage.PriceLoss, error)
 }
 
 // Exporter counts and streams FOCUS rows; *focus.Exporter is one.
@@ -46,11 +47,12 @@ type API struct {
 	exporter Exporter
 	counter  Counter
 	log      *slog.Logger
+	now      func() time.Time
 }
 
 // New returns the cost routes on j, e and c, logging to log. All arguments must be non-nil.
 func New(j Journal, e Exporter, c Counter, log *slog.Logger) *API {
-	return &API{journal: j, exporter: e, counter: c, log: log}
+	return &API{journal: j, exporter: e, counter: c, log: log, now: time.Now}
 }
 
 // Register adds GET /api/v1/focus, GET /api/v1/focus/preview and GET /api/v1/costs/summary to
@@ -87,18 +89,38 @@ type kindJSON struct {
 	Calls      int64            `json:"calls"`
 }
 
+type priceLossJSON struct {
+	Model         string    `json:"model"`
+	RealModel     string    `json:"real_model"`
+	LastPriced    time.Time `json:"last_priced"`
+	FirstUnpriced time.Time `json:"first_unpriced"`
+	UnpricedCalls int64     `json:"unpriced_calls"`
+}
+
+func priceLossesJSON(losses []usage.PriceLoss) []priceLossJSON {
+	out := make([]priceLossJSON, 0, len(losses))
+	for _, l := range losses {
+		out = append(out, priceLossJSON{
+			Model: l.Model, RealModel: l.RealModel, LastPriced: l.LastPriced, FirstUnpriced: l.FirstUnpriced, UnpricedCalls: l.Unpriced,
+		})
+	}
+
+	return out
+}
+
 type summaryJSON struct {
-	From          string      `json:"from"`
-	To            string      `json:"to"`
-	Currency      string      `json:"currency"`
-	Cost          money.Units `json:"cost"`
-	Calls         int64       `json:"calls"`
-	Tokens        int64       `json:"tokens"`
-	Rows          int64       `json:"rows"`
-	ByCallerKind  []kindJSON  `json:"by_caller_kind"`
-	Unpriced      uint64      `json:"unpriced"`
-	UnpricedCalls int64       `json:"unpriced_calls"`
-	JournalStart  *time.Time  `json:"journal_start"`
+	From          string          `json:"from"`
+	To            string          `json:"to"`
+	Currency      string          `json:"currency"`
+	Cost          money.Units     `json:"cost"`
+	Calls         int64           `json:"calls"`
+	Tokens        int64           `json:"tokens"`
+	Rows          int64           `json:"rows"`
+	ByCallerKind  []kindJSON      `json:"by_caller_kind"`
+	Unpriced      uint64          `json:"unpriced"`
+	UnpricedCalls int64           `json:"unpriced_calls"`
+	JournalStart  *time.Time      `json:"journal_start"`
+	PriceLosses   []priceLossJSON `json:"price_losses"`
 }
 
 func (a *API) summary(w http.ResponseWriter, r *http.Request) {
@@ -125,10 +147,17 @@ func (a *API) summary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	losses, err := a.journal.PriceLosses(r.Context(), a.now().Add(-usage.PriceLossWindow), "", "")
+	if err != nil {
+		a.unavailable(w, r, "price losses", err)
+
+		return
+	}
+
 	out := summaryJSON{
 		From: q.Get("from"), To: q.Get("to"), Currency: a.exporter.Currency(), Cost: s.Cost, Calls: s.Calls,
 		Tokens: s.Tokens, Rows: rows, ByCallerKind: []kindJSON{}, Unpriced: a.counter.Unpriced(),
-		UnpricedCalls: s.Unpriced, JournalStart: s.JournalStart,
+		UnpricedCalls: s.Unpriced, JournalStart: s.JournalStart, PriceLosses: priceLossesJSON(losses),
 	}
 
 	for _, k := range s.ByCallerKind {

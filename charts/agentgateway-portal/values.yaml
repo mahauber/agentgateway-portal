@@ -308,6 +308,25 @@ serviceMonitor:
   # labels:
   #   release: kube-prometheus-stack
 
+# -- PrometheusRule of the Prometheus Operator with the alert `AgentgatewayPortalUnpricedCalls`:
+# the journal received model calls without a price in the last 15 minutes, read from
+# `journal_records_unpriced_total` of the series the ServiceMonitor scrapes.
+# @default -- see below
+prometheusRule:
+  # -- Render the PrometheusRule; it reads the job `<fullname>-metrics` in the release namespace,
+  # the series of `serviceMonitor`.
+  enabled: false
+  # enabled: true
+  # -- How long calls without a price must have been counted before the alert fires.
+  for: 5m
+  # -- Labels of the alert, such as its severity.
+  alertLabels:
+    severity: warning
+  # -- Extra labels of the PrometheusRule, such as the one the Prometheus selects.
+  labels: {}
+  # labels:
+  #   release: kube-prometheus-stack
+
 # -- One NetworkPolicy for the pods with a rule per port.
 # @default -- see below
 networkPolicy:

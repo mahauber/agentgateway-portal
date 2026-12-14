@@ -332,6 +332,7 @@ describe("tokens of the month", () => {
       cache_read: 0,
       cache_write: 0,
       by_model: [],
+      price_losses: [],
       ...over,
     };
   }

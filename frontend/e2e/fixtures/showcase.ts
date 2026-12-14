@@ -276,6 +276,7 @@ const TEAM_SEARCH_USAGE: Usage = {
     { model: "high", real_model: "big-model", calls: 308, tokens: 3_500_000, cost: "9.50", unpriced_calls: 0 },
   ],
   last_client: "opencode 1.18",
+  price_losses: [],
 };
 
 const REAL_MODEL: Record<string, string> = { low: "small-model", medium: "base-model", high: "big-model" };
@@ -389,6 +390,7 @@ export const SHOWCASE: Fixtures = {
     unpriced: 3,
     unpriced_calls: 0,
     journal_start: "2026-09-01T00:00:00Z",
+    price_losses: [],
   },
   focusRows: FOCUS_ROWS,
   focusCsv: focusCsv(FOCUS_ROWS),

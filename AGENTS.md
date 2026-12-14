@@ -25,7 +25,7 @@ FOCUS 1.5 or 1.4. One Go binary with an embedded Svelte 5 frontend.
 | `internal/redact/` | the `slog` `ReplaceAttr` that masks key values (`vk-` + 43 base64url characters) anywhere and the values of `Authorization`, `Cookie` and `Set-Cookie` |
 | `internal/server/` | the handler of `:8080` (middleware, `/api/v1/me`, the SPA), of `:4318` (`/v1/logs`) and of `:9090` (`/metrics`, `/healthz`, `/readyz`), the HTTP metrics and `Serve` with graceful shutdown |
 | `test/e2e-real/` | the driver of `mise run test:e2e-real`: envtest, the test provider, the binary, the seeded journal and Playwright; not in the image |
-| `test/chart/` | tests only: renders the chart's RBAC and admission policy with `helm template`, applies them to envtest and checks what they refuse and that the keys service, the gateway checker and the Lease writes pass as the portal's service account |
+| `test/chart/` | tests only: renders the chart's RBAC and admission policy with `helm template`, applies them to envtest and checks what they refuse and that the keys service, the gateway checker and the Lease writes pass as the portal's service account; renders the PrometheusRule and runs `promtool check rules` and `promtool test rules` on it |
 | `test/versions/` | the versions the tests run against: `Dockerfile` holds the newest supported image of each system (stages `postgres`, `kind-node`, `agentgateway-controller`, `agentgateway-proxy`, and `superset` and `bun` for `mise run test:kind -- --superset` only), one `FROM <image>:<tag>@sha256:<digest> AS <stage>` each, and is what Dependabot updates; `older.txt` holds the older supported ones in the same form, out of Dependabot's sight; `hack/versions.sh` reads both; not an image that is built |
 | `test/kind/` | the fixtures of `mise run test:kind` and `mise run demo`: `main.go`, the stub model upstream (fixed usage, never a real model) and the provider of `internal/oidctest` under the in-cluster issuer URL, built with its own `Dockerfile`; `superset.yaml` (the `Superset` resource) and `superset-import.yaml` (the import Job) for `--superset` of both; `cluster.yaml` (one node), `stack.yaml` (namespaces, Postgres, Valkey, the rate limit service, the price catalog, the Gateway and its models, and the HTTPRoute `widening` with a route policy that tries to widen the key policy), `portal-values.yaml`, and for `mise run demo` `demo.yaml` (NodePort Services for portal, provider and gateway, three demo models and the price catalog with their prices, and the model `chat-preview` without a price) and `demo-superset.yaml` (the NodePort Service of Superset), with `${…}` filled in by the scripts; not in the image |
 | `superset/` | `focus-reader.sql`, the read-only role `focus_reader` (psql variables `password` and `schema`), and `assets/`, the Superset dashboard as code in the format of Superset's asset import: the connection without a password, the dataset on `focus_v1_5`, five charts with their saved queries and the dashboard `focus-costs` ([docs/superset.md](docs/superset.md), ADR-002) |
@@ -35,7 +35,7 @@ FOCUS 1.5 or 1.4. One Go binary with an embedded Svelte 5 frontend.
 | `internal/gateway/` | reads the AgentgatewayPolicy status, the AgentgatewayModels on the configured listener and the AgentgatewayPolicies on the listener's HTTPRoutes that override the key policy (unstructured, no generated types); `testdata/crds/` holds the agentgateway 1.8.0 CRDs and the Gateway API v1.7.0 `HTTPRoute` CRD for envtest |
 | `internal/keysapi/` | `net/http` handlers of `/api/v1/keys…`, `/audit`, `/audit.csv`, `/models` and `/gateway`; `Register(mux, Deps)` |
 | `internal/kubetest/` | starts envtest for the tests of the packages above; `ClientAs` impersonates a ServiceAccount, so RBAC and admission policies apply |
-| `internal/journal/` | the journal, ported from the platform this portal was extracted from: OTLP/HTTP intake `Ingest` for `/v1/logs` with its `Limits`, the mapping of access log attributes (`DefaultMapping`), `Store` with the write statement, partitions, retention, migrations in `migrations/` and `usage.Source` (`Totals`, `Detail`), and the counters `Metrics` |
+| `internal/journal/` | the journal, ported from the platform this portal was extracted from: OTLP/HTTP intake `Ingest` for `/v1/logs` with its `Limits`, the mapping of access log attributes (`DefaultMapping`), `Store` with the write statement, partitions, retention, migrations in `migrations/` and `usage.Source` (`Totals`, `Detail`, `PriceLosses`), and the counters `Metrics` |
 | `internal/focus/` | FOCUS 1.4 and 1.5: the views `focus_v1_4` and `focus_v1_5` on `focus_token_charge` over `journal_daily` (migrations 004, 006 and 007 in `migrations/`), and the `Exporter` that streams a range of either as CSV or Parquet, `Options.MaxConcurrent` exports at once, and returns its first rows for the preview (`Preview`, `Record`); `testdata/` holds the golden view rows and CSV of each version |
 | `internal/costsapi/` | the admin-only routes `GET /api/v1/focus` (`version` 1.4 or 1.5, default 1.5), `GET /api/v1/focus/preview` (the same filters, the first `limit` rows as JSON) and `GET /api/v1/costs/summary`; `New(journal, exporter, metrics, log).Register(mux)` |
 | `hack/` | scripts behind mise tasks, hooks and workflows: `test-db.sh` runs a command against a throwaway Postgres container, `test-focus.sh` writes sample FOCUS exports of both versions and `focus-validate.ts` validates them, `test-offline.sh` runs the Go tests in a container without network, `fuzz.sh` runs every fuzz target, `licenses.sh` holds the licence allowlist and its exceptions, `versions.sh` prints the images of `test/versions` and the envtest version derived from its kind node, `ci-changes.sh` tells CI which classes of files changed (Go, frontend, chart, Superset) and whether the hooks may run on the changed files alone, `security-diff.ts` compares the weekly scan with the previous one, `release-notes.sh` checks a version and prints its section of `CHANGELOG.md`, `test-e2e-real.sh` runs `test/e2e-real`, `test-kind.ts` runs the end-to-end test on kind and `demo.ts` the demo of `mise run demo`, both on `kind.ts` (the cluster, the stack with the images of `test/versions`, the portal from the working tree or a verified release, the API client), `superset-kind.ts` the Superset part of the kind test and the demo with its pins, `superset-pack.ts` packs `superset/assets` into a ZIP, `superset-import.ts` imports one through Superset's API, `validate-chart.sh` lints and validates the chart with the schemas `crd-schemas.ts` builds from `internal/gateway/testdata/crds` |
@@ -118,7 +118,8 @@ TypeScript and JSON, `golangci-lint fmt` and `golangci-lint run`, `go mod tidy -
 `go.mod`/`go.sum`, embedded files and `testdata/` included), `go test -race ./test/chart/...` when
 `charts/` or the CRDs change, `govulncheck ./...`, `svelte-check` and `vitest` for `frontend/`, and
 `hack/validate-chart.sh` for the chart (`helm lint --strict` and `kubeconform -strict` per
-`ci/*-values.yaml`; kubeconform fetches the Kubernetes schemas, so it needs network access). The
+`ci/*-values.yaml`, the ServiceMonitor and the PrometheusRule skipped; kubeconform fetches the
+Kubernetes schemas, so it needs network access). The
 frontend hooks and the npm licence check run `npm ci` when `node_modules` is older than
 `package-lock.json`.
 
@@ -136,7 +137,8 @@ downloads the envtest binaries (etcd, kube-apiserver) of the kind node's Kuberne
 `go test ./...` without that variable skips every test that needs an API server and says so; set
 it with `KUBEBUILDER_ASSETS=$(mise exec -- setup-envtest use -p path "$(hack/versions.sh envtest)")`. The tests of
 `test/chart` also need `helm` on the `PATH` (mise puts it there) and skip without it, so they do
-not run in `mise run test:offline`.
+not run in `mise run test:offline`; `TestPrometheusRule` also needs `promtool` (pinned in
+`mise.toml`) and skips without it.
 
 `mise run test:e2e` is not part of `mise run test`: it installs Playwright's Chromium headless shell
 when it is missing, builds the frontend and runs the Playwright tests in `frontend/e2e` against
@@ -490,6 +492,21 @@ package cannot be made private again.
   `unpriced_calls` is the stored number from `journal_daily.unpriced_requests`. The ignored reason
   `unpriced` of `journal_records_ignored_total` is now `no_cost` and covers only records without a
   model and failed calls without a cost.
+- `price_losses` in `/api/v1/costs/summary` and in a key's `usage` look back
+  `usage.PriceLossWindow` (7 days) from now, whatever the range of the cost page: a model whose
+  last call with a price is older gets no warning any more while its calls stay unpriced. A loss is
+  per model as the caller named it and the model that served it, so a tier that sends some calls to
+  a model without a price shows that pair alone. The journal first looks for candidates in
+  `journal_daily` and reads `journal_event` only for those, so a journal without price losses
+  costs one scan of the daily sums of the window.
+- `journal_records_unpriced_total` has no `model` label, so the chart's alert cannot tell one model
+  from another, and it reads the job `<fullname>-metrics` that the chart's ServiceMonitor yields;
+  with another scrape config the alert never fires. Calls to a model priced at 0 are not counted.
+- agentgateway 1.8.1 takes a price catalog whole or not at all (a rate with more than six digits
+  after the point or an unknown field fails it). A proxy that starts with a bad catalog prices with
+  its built-in catalog alone and says so only in a warning in its log; a running proxy whose
+  catalog file turns bad keeps the last valid one (`crates/agentgateway/src/llm/catalog/mod.rs`,
+  read, not tried). A bad catalog on kind therefore shows only after the proxy pod restarts.
 - The journal records a call without a cost at 0 only when its HTTP status is 2xx. A record without
   `http.response.status_code` or `http.status` counts as failed, so a call without a price then is
   ignored as `no_cost`.

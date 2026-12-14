@@ -138,7 +138,9 @@ nothing.
 - The journal records each successful call (HTTP 2xx) at 0 in every direction and marks it
   unpriced: `journal_event.unpriced`, `journal_daily.unpriced_requests`, the FOCUS tag
   `agentgateway/unpriced`, `unpriced_calls` in `/api/v1/costs/summary` and in a key's
-  `by_model[]`, and the counter `journal_records_unpriced_total`. The UI marks them "no price".
+  `by_model[]`, and the counter `journal_records_unpriced_total`. The UI marks them "no price",
+  and warns when a model that had a price lost it ([A price catalog that fails to
+  parse](#a-price-catalog-that-fails-to-parse)).
 - A model with an entry whose rates are 0 has `llm.cost` (`llm.costRates` is set also when the
   rates are 0, `project` in `crates/agentgateway/src/llm/catalog/mod.rs`); its calls are recorded
   at 0 € and not marked.
@@ -152,3 +154,47 @@ listener, also one added later without a price, and the UI warns about it.
 Tried on kind with 1.8.0 and 1.8.1 (`mise run test:kind`): a call to a model missing from the
 catalog answered 200, did not count on a budget of €0.00001 and was recorded at 0 € marked
 unpriced; a call to a model priced at 0 answered 200 and was recorded at 0 € without the mark.
+
+## A price catalog that fails to parse
+
+agentgateway takes a configured price catalog whole or not at all: it must be valid JSON without a
+field unknown to that version, and every rate, a price per million tokens, a decimal string that is
+not negative and has at most six digits after the point (`"2.5"` passes, `"0.1234567"` fails;
+`Money::parse` and `Catalog::validate` in `crates/agentgateway/src/llm/catalog/model.rs`). One bad rate fails the
+whole catalog. What follows, read in `crates/agentgateway/src/llm/catalog/mod.rs` at v1.8.1
+(`ModelCatalog::new`, `watch_catalog_files`), not tried:
+
+- A proxy that starts with such a catalog logs the warning `model catalog overlay load failed;
+  using built-in catalog until the configured sources become valid` and prices with its built-in
+  catalog alone. Every model priced only in the configured catalog, each one of a `custom`
+  provider among them, has no price on that proxy.
+- A running proxy whose catalog file changes to one that fails logs `failed to reload model
+  catalog; keeping last valid catalog` and keeps its prices. They are lost only when a proxy pod
+  starts with the bad catalog: at a rollout, a restart, a rescheduled pod or a scale-up, possibly
+  days after the change, and at first on some pods only.
+
+Calls keep answering 200, and only the proxy log names the cause. In the portal:
+
+- the journal records those calls at 0, marked unpriced, and budgets debit nothing for them (see
+  [Calls without a price](#calls-without-a-price));
+- the cost data page and the key detail warn about a model that had a price within the last 7
+  days and whose last call with a price was followed by calls without one, with the time of that
+  last call and the number of calls since (`price_losses` in `GET /api/v1/costs/summary` and in a
+  key's `usage`); a model that never had a price in those 7 days gets no warning;
+- the counter `journal_records_unpriced_total` rises. The chart's optional PrometheusRule
+  (`prometheusRule.enabled`) fires the alert `AgentgatewayPortalUnpricedCalls` when it rose within
+  the last 15 minutes. Calls to a model priced at 0 are not counted, so the alert fires for models
+  without a price, whether they lost it or never had one: give a model that is meant to be free
+  the price 0, not none.
+
+Check the catalog after every change:
+
+1. Before applying it, check every rate of the models you price yourself against the rules above.
+2. Start a new proxy pod, for example by deleting one so that its Deployment replaces it, and read
+   its log (`kubectl logs -n <gateway namespace> <new pod> | grep 'model catalog'`): `model catalog
+   loaded` with the number of providers and models means the catalog was taken; `model catalog
+   overlay load failed` means it was not and gives the reason.
+3. Make a call with a virtual key to a model priced only in your catalog and open the key in the
+   portal: the model
+   must not be marked "no price", and neither the key page nor the cost data page may warn that a
+   model lost its price.

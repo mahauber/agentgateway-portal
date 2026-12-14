@@ -48,6 +48,43 @@ test("a key's page shows its spend, details, models and revisions", async ({ pag
   await expect(revisions.nth(4)).toContainText("Created low, medium · €15.00 · until 1 Mar 2027");
 });
 
+test("a key's page has no price warning while its models keep their prices", async ({ page }) => {
+  await page.goto("/keys/opencode-team-alpha");
+  await expect(page.getByRole("region", { name: "Spend by model" })).toContainText("local-test");
+  await expect(page.getByRole("region", { name: /lost (its|their) price/ })).toHaveCount(0);
+});
+
+test.describe("when a model lost its price", () => {
+  test.use({ scenario: { priceLoss: true } });
+
+  test("the key's page names the model, when its price stopped and the calls of this key since", async ({ page }) => {
+    await page.goto("/keys/opencode-team-alpha");
+    const warning = page.getByRole("region", { name: "A model lost its price" });
+    await expect(warning).toContainText(
+      "chat-large (chat-large-2026) had a price until 10 Dec 2026, 09:30 UTC; 9 calls of this key since then have none and were recorded at €0.",
+    );
+    await expect(warning).toContainText("Check the gateway's price catalog");
+    await expect(warning.getByRole("link", { name: "How to check it" })).toHaveAttribute(
+      "href",
+      "https://github.com/mahauber/agentgateway-portal/blob/main/docs/gateway.md#a-price-catalog-that-fails-to-parse",
+    );
+    await expect(warning).not.toContainText("bge-m3");
+    await expect(warning).not.toContainText("local-test");
+
+    const rows = page.getByRole("region", { name: "Spend by model" }).getByRole("row");
+    await expect(rows.filter({ hasText: "chat-large" })).toHaveText(/chat-large\s*no price\s*chat-large-2026\s*61/);
+    await expect(rows.filter({ hasText: "bge-m3" })).toHaveText(/bge-m3\s*bge-m3\s*40\s*52 k\s*€0.00/);
+    await expect(rows.filter({ hasText: "local-test" })).toContainText("no price");
+  });
+
+  test("another key's page has no warning", async ({ page }) => {
+    await page.goto("/keys/demo");
+    await expect(page.getByRole("heading", { level: 1, name: "demo" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Spend in December" })).toBeVisible();
+    await expect(page.getByRole("region", { name: /lost (its|their) price/ })).toHaveCount(0);
+  });
+});
+
 test("rotating issues a new key with the chosen overlap", async ({ page, api }) => {
   await page.goto("/keys/opencode-team-alpha");
   const opener = page.getByRole("button", { name: "Rotate" });

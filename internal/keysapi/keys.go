@@ -81,16 +81,25 @@ type modelSpendJSON struct {
 	UnpricedCalls int64       `json:"unpriced_calls"`
 }
 
+type priceLossJSON struct {
+	Model         string    `json:"model"`
+	RealModel     string    `json:"real_model"`
+	LastPriced    time.Time `json:"last_priced"`
+	FirstUnpriced time.Time `json:"first_unpriced"`
+	UnpricedCalls int64     `json:"unpriced_calls"`
+}
+
 type usageJSON struct {
-	Spend      money.Units      `json:"spend"`
-	Calls      int64            `json:"calls"`
-	TokensIn   int64            `json:"tokens_in"`
-	TokensOut  int64            `json:"tokens_out"`
-	CacheRead  int64            `json:"cache_read"`
-	CacheWrite int64            `json:"cache_write"`
-	ByModel    []modelSpendJSON `json:"by_model"`
-	LastClient string           `json:"last_client"`
-	LastCall   *time.Time       `json:"last_call"`
+	Spend       money.Units      `json:"spend"`
+	Calls       int64            `json:"calls"`
+	TokensIn    int64            `json:"tokens_in"`
+	TokensOut   int64            `json:"tokens_out"`
+	CacheRead   int64            `json:"cache_read"`
+	CacheWrite  int64            `json:"cache_write"`
+	ByModel     []modelSpendJSON `json:"by_model"`
+	LastClient  string           `json:"last_client"`
+	LastCall    *time.Time       `json:"last_call"`
+	PriceLosses []priceLossJSON  `json:"price_losses"`
 }
 
 func optional(v int64) *int64 {
@@ -292,8 +301,10 @@ func (h *handler) getKey(w http.ResponseWriter, r *http.Request, _ identity.Acto
 	d, err := h.Usage.Detail(r.Context(), usage.VirtualKey, name, h.month())
 	if err != nil {
 		h.usageUnavailable(r.Context(), err)
+	} else if losses, lerr := h.Usage.PriceLosses(r.Context(), h.Now().Add(-usage.PriceLossWindow), usage.VirtualKey, name); lerr != nil {
+		h.usageUnavailable(r.Context(), lerr)
 	} else {
-		use = detailJSON(d)
+		use = detailJSON(d, losses)
 	}
 
 	if ended {
@@ -314,16 +325,17 @@ func (h *handler) getKey(w http.ResponseWriter, r *http.Request, _ identity.Acto
 	writeJSON(w, http.StatusOK, keyDetail{Key: h.keyJSON(k, d.Total, err == nil), Usage: use, Revisions: revisionsJSON(revs)})
 }
 
-func detailJSON(d usage.Detail) *usageJSON {
+func detailJSON(d usage.Detail, losses []usage.PriceLoss) *usageJSON {
 	out := &usageJSON{
-		Spend:      d.Spend,
-		Calls:      d.Calls,
-		TokensIn:   d.Tokens.Input,
-		TokensOut:  d.Tokens.Output,
-		CacheRead:  d.Tokens.CacheRead,
-		CacheWrite: d.Tokens.CacheWrite,
-		ByModel:    []modelSpendJSON{},
-		LastClient: d.Client,
+		Spend:       d.Spend,
+		Calls:       d.Calls,
+		TokensIn:    d.Tokens.Input,
+		TokensOut:   d.Tokens.Output,
+		CacheRead:   d.Tokens.CacheRead,
+		CacheWrite:  d.Tokens.CacheWrite,
+		ByModel:     []modelSpendJSON{},
+		LastClient:  d.Client,
+		PriceLosses: []priceLossJSON{},
 	}
 
 	if !d.LastCall.IsZero() {
@@ -334,6 +346,12 @@ func detailJSON(d usage.Detail) *usageJSON {
 	for _, m := range d.ByModel {
 		out.ByModel = append(out.ByModel, modelSpendJSON{
 			Model: m.Model, RealModel: m.RealModel, Calls: m.Calls, Tokens: m.Tokens, Cost: m.Spend, UnpricedCalls: m.Unpriced,
+		})
+	}
+
+	for _, l := range losses {
+		out.PriceLosses = append(out.PriceLosses, priceLossJSON{
+			Model: l.Model, RealModel: l.RealModel, LastPriced: l.LastPriced, FirstUnpriced: l.FirstUnpriced, UnpricedCalls: l.Unpriced,
 		})
 	}
 

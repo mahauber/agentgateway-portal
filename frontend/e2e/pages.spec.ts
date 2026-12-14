@@ -100,6 +100,32 @@ test("the cost data page exports FOCUS and previews the first rows", async ({ pa
   await expect(download).toHaveCount(0);
 });
 
+test("the cost data page has no price warning while every model keeps its price", async ({ page }) => {
+  await page.goto("/costs");
+  await expect(page.getByRole("region", { name: "Without a price" })).toBeVisible();
+  await expect(page.getByRole("region", { name: /lost (its|their) price/ })).toHaveCount(0);
+});
+
+test.describe("when a model lost its price", () => {
+  test.use({ scenario: { priceLoss: true } });
+
+  test("the cost data page names the model and when its price stopped, whatever the range", async ({ page }) => {
+    await page.goto("/costs");
+    const warning = page.getByRole("region", { name: "A model lost its price" });
+    await expect(warning).toContainText(
+      "chat-large (chat-large-2026) had a price until 10 Dec 2026, 09:30 UTC; 37 calls since then have none and were recorded at €0.",
+    );
+    await expect(warning).toContainText(
+      "Check the gateway's price catalog: when agentgateway cannot parse it, it falls back to its built-in catalog and says so only in the proxy log.",
+    );
+    await expect(warning).not.toContainText("of this key");
+
+    await page.getByLabel("From", { exact: true }).fill("2026-10-01");
+    await expect(page.getByRole("region", { name: "Total" })).toBeVisible();
+    await expect(warning).toContainText("chat-large");
+  });
+});
+
 test("the preview shows rows while the filters change quickly and every export slot is taken", async ({
   page,
   api,
