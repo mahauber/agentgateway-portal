@@ -118,8 +118,9 @@ without it.
 ### Changed
 
 - Migration 011 adds `gateway` to the primary keys of `journal_daily` and `journal_monthly` and
-  rebuilds both; on a large journal this takes minutes (the load test's size measures it), and the
-  journal's writes wait meanwhile. The previous release cannot write the journal after it: during
+  rebuilds both, while the journal's writes wait; at the size of `mise run test:scale -- --ci`
+  (about 2.4 million daily sums) migrations 010 to 012 took 14 s together, the full size was not
+  measured. The previous release cannot write the journal after it: during
   the rolling upgrade its pods answer the OTLP intake with 503, which the gateway retries, until
   they are replaced. A downgrade needs the database from before the upgrade.
 - The chart's key policy gives the budget descriptor's `limitOverride` a condition on
