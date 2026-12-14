@@ -1,6 +1,16 @@
 import { addDays, formatDate, formatDayMonth, formatTokens, monthName, nextMonthStart } from "./format";
 import { compareAmounts, formatEuro } from "./money";
-import type { Generation, Key, KeyFields, KeyList, KeyStatus, Revision, RevisionResult, Usage } from "./types";
+import type {
+  BudgetMode,
+  Generation,
+  Key,
+  KeyFields,
+  KeyList,
+  KeyStatus,
+  Revision,
+  RevisionResult,
+  Usage,
+} from "./types";
 
 export const NAME_PATTERN = /^[a-z0-9]([a-z0-9-]{0,40}[a-z0-9])?$/;
 
@@ -17,6 +27,8 @@ export type Tone = "ok" | "warn" | "bad" | "off";
 const STATUS: Record<KeyStatus, { label: string; tone: Tone }> = {
   active: { label: "Active", tone: "ok" },
   budget_used: { label: "Budget used", tone: "bad" },
+  over_budget: { label: "Over budget", tone: "warn" },
+  throttled: { label: "Throttled", tone: "warn" },
   rotating: { label: "Rotating", tone: "warn" },
   expiring: { label: "Expiring", tone: "warn" },
   expired: { label: "Expired", tone: "off" },
@@ -96,17 +108,75 @@ export interface Attention {
   short: string;
 }
 
-export function attention(keys: Key[], now: Date): Attention[] {
+const MODES: Record<BudgetMode, string> = { hard: "Hard", soft: "Soft", throttle: "Throttle" };
+
+export function modeLabel(mode: BudgetMode | null | undefined): string {
+  return MODES[mode ?? "hard"] ?? mode ?? "Hard";
+}
+
+function perMinute(n: number | null | undefined): string {
+  return `${n ?? "?"} ${n === 1 ? "request" : "requests"} per minute`;
+}
+
+export function modeText(mode: BudgetMode | null | undefined, throttle?: number | null): string {
+  switch (mode ?? "hard") {
+    case "soft":
+      return "Soft: warns, never refuses calls";
+    case "throttle":
+      return `Throttle: ${perMinute(throttle)} once used up`;
+    default:
+      return "Hard: calls get 429 once used up";
+  }
+}
+
+export function modeShort(key: Key): string {
+  if (key.budget_mode === "soft") return "soft";
+  if (key.budget_mode === "throttle") return `then ${key.throttle_requests_per_minute ?? "?"}/min`;
+  return "";
+}
+
+export function budgetNote(key: Key, now: Date): { text: string; short: string } | null {
   const month = monthName(now);
   const reset = formatDayMonth(nextMonthStart(now).toISOString());
-  const items: Attention[] = [];
-  for (const key of keys) {
-    if (key.status === "budget_used") {
-      items.push({
-        name: key.name,
+  switch (key.status) {
+    case "budget_used":
+      return {
         text: `has used its budget for ${month}; calls get 429 until ${reset} or until the budget is raised.`,
         short: "over budget",
-      });
+      };
+    case "throttled":
+      return {
+        text: `has used its budget for ${month}; calls go on at ${perMinute(key.throttle_requests_per_minute)} until ${reset} or until the budget is raised.`,
+        short: "throttled",
+      };
+    case "over_budget":
+      return {
+        text: `has spent ${key.used_percent ?? "?"} % of its soft budget for ${month}; calls go on.`,
+        short: "over soft budget",
+      };
+  }
+  if (!key.budget_warning || ended(key)) return null;
+  const next =
+    key.budget_mode === "soft"
+      ? "the soft budget never stops calls"
+      : key.budget_mode === "throttle"
+        ? `at 100 % calls slow down to ${perMinute(key.throttle_requests_per_minute)}`
+        : "at 100 % calls get 429";
+  return {
+    text: `has spent ${key.used_percent ?? key.budget_warning} % of its budget for ${month}; ${next}.`,
+    short: `${key.budget_warning} % of budget`,
+  };
+}
+
+export function attention(keys: Key[], now: Date): Attention[] {
+  const items: Attention[] = [];
+  for (const key of keys) {
+    const note =
+      key.status === "budget_used" || key.status === "throttled" || key.status === "over_budget"
+        ? budgetNote(key, now)
+        : null;
+    if (note) {
+      items.push({ name: key.name, ...note });
     } else if (key.status === "rotating") {
       const old = oldGeneration(key);
       items.push({
@@ -122,6 +192,9 @@ export function attention(keys: Key[], now: Date): Attention[] {
         text: "was not created in the portal. It works at the gateway, but has no revisions.",
         short: "not from portal",
       });
+    } else {
+      const warning = budgetNote(key, now);
+      if (warning) items.push({ name: key.name, ...warning });
     }
   }
   return items;
@@ -189,6 +262,8 @@ function summary(fields: KeyFields): Segment[] {
   const parts: Segment[][] = [];
   if (fields.models?.length) parts.push(codes(fields.models));
   if (fields.monthly_budget) parts.push([formatEuro(fields.monthly_budget)]);
+  if (fields.budget_mode && fields.budget_mode !== "hard")
+    parts.push([modeText(fields.budget_mode, fields.throttle_requests_per_minute)]);
   if (fields.expires) parts.push([`until ${formatDate(fields.expires)}`]);
   return joinSegments(parts, " · ");
 }
@@ -200,6 +275,8 @@ const SAME = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stri
 function changedFields(before: KeyFields, after: KeyFields): Field[] {
   const fields: Field[] = [
     "monthly_budget",
+    "budget_mode",
+    "throttle_requests_per_minute",
     "models",
     "expires",
     "cost_center",
@@ -248,6 +325,18 @@ function fieldChange(field: Field, before: KeyFields, after: KeyFields): Describ
         title: "Expiry changed",
         detail: [
           `${before.expires ? formatDate(before.expires) : "none"} → ${after.expires ? formatDate(after.expires) : "none"}`,
+        ],
+      };
+    case "budget_mode":
+      return {
+        title: "Budget mode changed",
+        detail: [`${modeLabel(before.budget_mode)} → ${modeLabel(after.budget_mode)}`],
+      };
+    case "throttle_requests_per_minute":
+      return {
+        title: "Throttle changed",
+        detail: [
+          `throttle requests per minute ${limitText(before.throttle_requests_per_minute)} → ${limitText(after.throttle_requests_per_minute)}`,
         ],
       };
     case "cost_center":

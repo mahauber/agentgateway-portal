@@ -11,6 +11,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 
+	"github.com/mahauber/agentgateway-portal/internal/budget"
 	"github.com/mahauber/agentgateway-portal/internal/identity"
 	"github.com/mahauber/agentgateway-portal/internal/money"
 )
@@ -181,6 +182,69 @@ func TestService_Edit(t *testing.T) {
 	}
 
 	expect(t, "refused edits recorded", refused, 2)
+}
+
+func TestService_budgetMode(t *testing.T) {
+	t.Parallel()
+
+	c, ns := env.Client(t)
+
+	s, err := New(c, c, Options{Namespace: ns, BudgetModes: []budget.Mode{budget.Hard, budget.Throttle}, Now: (&clock{t: testNow}).Now})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ctx := t.Context()
+	soft := validSettings()
+	soft.BudgetMode = budget.Soft
+
+	_, _, err = s.Create(ctx, admin1, CreateInput{Name: "team-soft", Settings: soft})
+	expectInvalid(t, "Create in a mode not offered", err)
+
+	k, _ := createKey(t, s, "team-t")
+	expect(t, "default mode", k.BudgetMode, budget.Hard)
+	expect(t, "hard metadata", entryOf(t, s, "team-t").Metadata.BudgetMode, "")
+
+	mode, rate := budget.Throttle, int64(3)
+
+	k, err = s.Edit(ctx, admin1, "team-t", k.ResourceVersion, EditInput{BudgetMode: &mode, ThrottleRequestsPerMinute: &rate, Reason: "keep it running"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	expect(t, "throttled key", []any{k.BudgetMode, k.ThrottleRequestsPerMinute}, []any{budget.Throttle, 3})
+
+	e := entryOf(t, s, "team-t")
+	expect(t, "throttle metadata", []any{e.Metadata.BudgetMode, e.Metadata.ThrottleRequestsPerMinute}, []any{"throttle", 3})
+
+	revs := revisionsOf(t, s, "team-t")
+	last := revs[len(revs)-1]
+	expect(t, "mode change revision", []any{last.Action, last.Change.Before.BudgetMode, last.Change.After.BudgetMode, last.Change.After.ThrottleRequestsPerMinute},
+		[]any{ActionUpdated, budget.Hard, budget.Throttle, 3})
+
+	_, v, err := s.Rotate(ctx, admin1, "team-t", RotateInput{Overlap: day, Reason: "rotate"})
+	if err != nil || v.Reveal() == "" {
+		t.Fatal(err)
+	}
+
+	k, _, err = s.Get(ctx, "team-t")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	hard := budget.Hard
+
+	k, err = s.Edit(ctx, admin1, "team-t", k.ResourceVersion, EditInput{BudgetMode: &hard, Reason: "stop"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	expect(t, "back to hard", []any{k.BudgetMode, k.ThrottleRequestsPerMinute}, []any{budget.Hard, 0})
+
+	for _, obj := range secretsOf(t, s, "team-t") {
+		data := string(obj.Data["team-t"])
+		expect(t, obj.Name+" without a mode", strings.Contains(data, "budget_mode") || strings.Contains(data, "throttle"), false)
+	}
 }
 
 func TestService_Edit_olderGenerations(t *testing.T) {
@@ -485,4 +549,20 @@ func TestService_Audit(t *testing.T) {
 			}
 		})
 	}
+}
+
+func entryOf(t *testing.T, s *Service, name string) entry {
+	t.Helper()
+
+	secrets := secretsOf(t, s, name)
+	if len(secrets) == 0 {
+		t.Fatalf("no secret of %s", name)
+	}
+
+	e, err := decodeEntry(secrets[len(secrets)-1].Data[name])
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return e
 }

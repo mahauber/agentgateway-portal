@@ -189,6 +189,8 @@ export class Portal {
     models: string[];
     monthly_budget: string;
     days: number;
+    budget_mode?: "hard" | "soft" | "throttle";
+    throttle_requests_per_minute?: number;
   }): Promise<string> {
     const { days, ...body } = key;
     const expires = new Date(Date.now() + days * 86400_000).toISOString().slice(0, 10);
@@ -318,7 +320,7 @@ export class Kind {
       const [repository, tag] = image.split(":");
       return {
         chart: join(root, "charts/agentgateway-portal"),
-        sets: [`image.repository=${repository}`, `image.tag=${tag}`],
+        sets: [`image.repository=${repository}`, `image.tag=${tag}`, "keys.budgetModes={hard,soft,throttle}"],
         describe: `the working tree (${image})`,
         image,
       };

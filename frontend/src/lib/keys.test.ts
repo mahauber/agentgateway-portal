@@ -29,6 +29,8 @@ function key(over: Partial<Key>): Key {
     cost_center: "CC-1001",
     models: ["low"],
     monthly_budget: "1.00",
+    budget_mode: "hard",
+    budget_warning: null,
     expires: "2027-11-11T00:00:00Z",
     generations: [{ generation: 1, expires: "2027-11-11T00:00:00Z", secret: "vk-demo-1" }],
     spend_month: "0.12",
@@ -122,6 +124,60 @@ describe("attention", () => {
     expect(notes.map((n) => n.short)).toEqual(["over budget", "rotating", "expiring", "not from portal"]);
   });
 
+  it("names soft budgets, throttled keys and keys past a warning threshold", () => {
+    const keys = [
+      key({ name: "soft", status: "over_budget", budget_mode: "soft", used_percent: 130, budget_warning: 100 }),
+      key({ name: "slow", status: "throttled", budget_mode: "throttle", throttle_requests_per_minute: 1 }),
+      key({ name: "near", used_percent: 85, budget_warning: 80 }),
+      key({
+        name: "near-slow",
+        used_percent: 81,
+        budget_warning: 80,
+        budget_mode: "throttle",
+        throttle_requests_per_minute: 2,
+      }),
+      key({ name: "near-soft", used_percent: 90, budget_warning: 80, budget_mode: "soft" }),
+    ];
+    const notes = attention(keys, NOW);
+    expect(notes.map((n) => `${n.name} ${n.text}`)).toEqual([
+      "soft has spent 130 % of its soft budget for December; calls go on.",
+      "slow has used its budget for December; calls go on at 1 request per minute until 1 Jan or until the budget is raised.",
+      "near has spent 85 % of its budget for December; at 100 % calls get 429.",
+      "near-slow has spent 81 % of its budget for December; at 100 % calls slow down to 2 requests per minute.",
+      "near-soft has spent 90 % of its budget for December; the soft budget never stops calls.",
+    ]);
+    expect(notes.map((n) => n.short)).toEqual([
+      "over soft budget",
+      "throttled",
+      "80 % of budget",
+      "80 % of budget",
+      "80 % of budget",
+    ]);
+    expect([statusLabel("throttled"), statusTone("over_budget")]).toEqual(["Throttled", "warn"]);
+  });
+
+  it("describes a change of the budget mode", () => {
+    const rev = {
+      name: "demo",
+      revision: 2,
+      time: "2026-12-11T10:00:00Z",
+      actor: "admin1",
+      action: "updated",
+      result: "done",
+      change: { before: { budget_mode: "hard" }, after: { budget_mode: "throttle", throttle_requests_per_minute: 2 } },
+    } as Revision;
+    expect(describeRevision(rev)).toEqual({
+      title: "Updated",
+      detail: ["Hard → Throttle", " · ", "throttle requests per minute none → 2"],
+    });
+    expect(
+      describeRevision({ ...rev, change: { before: { budget_mode: "hard" }, after: { budget_mode: "soft" } } }),
+    ).toEqual({
+      title: "Budget mode changed",
+      detail: ["Hard → Soft"],
+    });
+  });
+
   it("finds the old generation of a rotation", () => {
     const k = key({
       generations: [
@@ -190,6 +246,9 @@ describe("spendSummary", () => {
       max_lifetime_days: 365,
       remove_after_days: 30,
       rotation_overlaps: [],
+      budget_modes: ["hard"],
+      default_throttle_requests_per_minute: 2,
+      budget_warnings: [80, 100],
     },
     keys: [],
     spend_month: spend,

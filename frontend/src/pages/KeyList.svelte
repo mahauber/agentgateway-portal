@@ -18,6 +18,7 @@
     distinct,
     ended,
     filterKeys,
+    modeShort,
     oldGeneration,
     removalDate,
     STATUSES,
@@ -297,7 +298,11 @@
                   <span class="muted">not available</span>
                 {/if}
               </td>
-              <td class="num">{formatEuro(key.monthly_budget)}</td>
+              <td class="num">
+                {formatEuro(key.monthly_budget)}{#if !ended(key) && modeShort(key)}<br /><span class="small"
+                    >{modeShort(key)}</span
+                  >{/if}
+              </td>
               <td class="nowrap">
                 {exp.main}{#if exp.extra}<br /><span class="small">{exp.extra}</span>{/if}
               </td>

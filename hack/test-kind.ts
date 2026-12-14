@@ -30,6 +30,7 @@ import {
 const PRICED = { input: "0.005", output: "0.002", cacheRead: "0.0003", cacheWrite: "0.0025", total: "0.0098" };
 const TOKENS = { input: 1000, output: 100, cacheRead: 300, cacheWrite: 200 };
 const BUDGET = "0.02";
+const THROTTLE = 2;
 
 const HELP = `Usage: bun run hack/test-kind.ts [--agentgateway-version <version>] [--release <version>] [--superset] [--cluster <name>] [--keep] [--logs <dir>]
 
@@ -45,6 +46,8 @@ and loaded into kind; with --release, the published chart and image of that rele
 both verified with cosign against the release workflow's identity first, the image pulled by digest.
 Then checks through the gateway, with a key issued through the portal's API, that a call succeeds, a
 model the key does not name is refused, an expired generation is refused, the budget answers 429, a
+key with a soft budget keeps answering 200 past it, a throttled key gets its requests per minute and
+429 beyond them once its budget is used up and both show as such in the key list, a
 model without a price works, does not count on the budget and is journalled at 0 marked unpriced, a
 free one works, a revoked key gets 401 within seconds, and that the access log reaches the journal
 with the cost per direction and the FOCUS 1.5 export. With --superset it also installs the Superset
@@ -74,7 +77,13 @@ const version = values["agentgateway-version"];
 const kind = new Kind(values.cluster, "test-kind");
 const logs = values.logs ?? join(tmpdir(), `agp-kind-${values.cluster}-logs`);
 
-function createKey(portal: Portal, name: string, models: string[], budget: string): Promise<string> {
+function createKey(
+  portal: Portal,
+  name: string,
+  models: string[],
+  budget: string,
+  mode: { budget_mode?: "hard" | "soft" | "throttle"; throttle_requests_per_minute?: number } = {},
+): Promise<string> {
   return portal.createKey({
     name,
     purpose: "kind end-to-end test",
@@ -82,7 +91,39 @@ function createKey(portal: Portal, name: string, models: string[], budget: strin
     models,
     monthly_budget: budget,
     days: 30,
+    ...mode,
   });
+}
+
+async function keyState(portal: Portal, name: string): Promise<{ status: string; budget_warning: number | null }> {
+  const res = await portal.call("GET", `/keys/${name}`);
+  if (res.status !== 200) throw new Error(`GET /keys/${name}: ${res.status} ${res.text}`);
+  return (JSON.parse(res.text) as { key: { status: string; budget_warning: number | null } }).key;
+}
+
+async function budgetModes(portal: Portal): Promise<string[]> {
+  const res = await portal.call("GET", "/keys");
+  if (res.status !== 200) throw new Error(`GET /keys: ${res.status} ${res.text}`);
+  return (JSON.parse(res.text) as { limits: { budget_modes?: string[] } }).limits.budget_modes ?? [];
+}
+
+async function spendBudget(gateway: string, key: string): Promise<number[]> {
+  const allowed = Number((units(BUDGET) + units(PRICED.total) - 1n) / units(PRICED.total));
+  const first = await until(
+    () => chat(gateway, key, "stub-priced"),
+    (s) => s === 200,
+    30,
+  );
+  const statuses = [first.status];
+  while (statuses.length < allowed + 1 && statuses.at(-1) === 200) {
+    await sleep(500);
+    statuses.push((await chat(gateway, key, "stub-priced")).status);
+  }
+  return statuses;
+}
+
+async function nextMinute() {
+  await sleep(63_000 - (Date.now() % 60_000));
 }
 
 function times(decimal: string, n: number): bigint {
@@ -231,6 +272,54 @@ async function checks(portal: Portal, gateway: string): Promise<string> {
     ];
   });
 
+  const soft = `e2e-${run}-soft`;
+  const throttle = `e2e-${run}-throttle`;
+  let softCalls = 0;
+  let throttleCalls = 0;
+  const offered = await budgetModes(portal);
+  if (!offered.includes("soft") || !offered.includes("throttle")) {
+    kind.say(
+      `the portal offers the budget modes ${offered.join(", ") || "hard"} only; skipping the soft and throttle checks`,
+    );
+  }
+
+  if (offered.includes("soft"))
+    await check("soft budget keeps answering 200 past the budget", async () => {
+      const key = await createKey(portal, soft, ["stub-priced"], BUDGET, { budget_mode: "soft" });
+      const statuses = await spendBudget(gateway, key);
+      for (let i = 0; i < 3; i++) {
+        await sleep(300);
+        statuses.push((await chat(gateway, key, "stub-priced")).status);
+      }
+      softCalls = statuses.filter((s) => s === 200).length;
+      return [
+        statuses.every((s) => s === 200) && times(PRICED.total, softCalls) > units(BUDGET),
+        `budget €${BUDGET} at €${PRICED.total} per call: statuses ${statuses.join(",")}`,
+      ];
+    });
+
+  if (offered.includes("throttle"))
+    await check("throttled key slows to its rate after the budget", async () => {
+      const key = await createKey(portal, throttle, ["stub-priced"], BUDGET, {
+        budget_mode: "throttle",
+        throttle_requests_per_minute: THROTTLE,
+      });
+      const before = await spendBudget(gateway, key);
+      throttleCalls += before.filter((s) => s === 200).length;
+      await nextMinute();
+      const after: number[] = [];
+      for (let i = 0; i < THROTTLE + 2; i++) {
+        after.push((await chat(gateway, key, "stub-priced")).status);
+        await sleep(200);
+      }
+      throttleCalls += after.filter((s) => s === 200).length;
+      const expected = [...Array(THROTTLE).fill(200), 429, 429];
+      return [
+        before.slice(0, 3).every((s) => s === 200) && after.join(",") === expected.join(","),
+        `budget €${BUDGET}, ${THROTTLE} requests per minute after it: ${before.join(",")} while spending it, then in a new minute ${after.join(",")}`,
+      ];
+    });
+
   await check("route policy that allows everything cannot widen the key policy", async () => {
     const control = await until(
       () => chat(gateway, mainKey, "stub-priced", { prefix: "/widening" }),
@@ -307,6 +396,17 @@ async function checks(portal: Portal, gateway: string): Promise<string> {
       `${rows.length} row(s): cost ${rows[0][0]} = input ${rows[0][1]} + output ${rows[0][2]} + cache read ${rows[0][3]} + cache write ${rows[0][4]}; tokens ${rows[0].slice(5, 9).join("/")}`,
     ];
   });
+
+  if (softCalls > 0 && throttleCalls > 0)
+    await check("key list marks the soft and the throttled key once the journal has their calls", async () => {
+      await waitJournal(soft, "stub-priced", softCalls);
+      await waitJournal(throttle, "stub-priced", throttleCalls);
+      const [s, t] = [await keyState(portal, soft), await keyState(portal, throttle)];
+      return [
+        s.status === "over_budget" && s.budget_warning === 100 && t.status === "throttled" && t.budget_warning === 100,
+        `${soft}: ${s.status}, warning ${s.budget_warning}; ${throttle}: ${t.status}, warning ${t.budget_warning}`,
+      ];
+    });
 
   await check("free model is recorded with 0 € in the journal", async () => {
     const rows = await waitJournal(price, "stub-free", freeCalls);

@@ -118,6 +118,21 @@ keys:
   # -- Days the old key keeps working after a rotation, offered in the rotate dialog, which
   # preselects 7 when listed and the first entry otherwise (`KEYS_ROTATION_OVERLAP_DAYS`).
   rotationOverlapDays: [0, 1, 7, 14]
+  # -- Budget modes offered for a key: `hard` refuses calls once the monthly budget is used up,
+  # `soft` never refuses calls for the budget and only warns, `throttle` lets calls go on at the
+  # key's requests per minute once the budget is used up. `throttle` needs `quota_mode` on the
+  # budget and throttle descriptors in the rate limit service (chart README); with
+  # `gatewayPolicy.enabled`, it also renders the throttle descriptors. The first entry is what the
+  # new-key form preselects (`KEYS_BUDGET_MODES`).
+  budgetModes: [hard, soft]
+  # budgetModes: [hard, soft, throttle]
+  # -- Requests per minute the new-key form suggests for a key in the budget mode `throttle`
+  # (`KEYS_DEFAULT_THROTTLE_REQUESTS_PER_MINUTE`).
+  defaultThrottleRequestsPerMinute: 2
+  # -- Shares of a key's monthly budget in percent, ascending, at which the portal warns: the key
+  # list and the key page mark the key, and the gauge `keys_budget_warning` counts the keys at
+  # each threshold (`KEYS_BUDGET_WARNINGS`).
+  budgetWarnings: [80, 100]
   # -- How long after its expiry a key generation is deleted, a duration (`KEYS_REMOVE_AFTER`).
   removeAfter: 720h
   # -- Months revisions are kept; the newest revision of each key name and its newest successful
@@ -441,6 +456,9 @@ gatewayPolicy:
     # -- Descriptor entry name of the monthly budget per key; the portal's gateway check looks for
     # it.
     budgetDescriptor: virtual_key
+    # -- Descriptor entry name of the per-minute counter of keys in the budget mode `throttle`;
+    # rendered while `keys.budgetModes` lists `throttle`.
+    throttleDescriptor: virtual_key_throttle
     # -- CEL expression of a call's cost in euro; the chart multiplies it by `keys.unitsPerEuro`
     # and rounds.
     costExpression: llm.cost.total

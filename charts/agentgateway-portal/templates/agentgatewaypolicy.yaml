@@ -48,7 +48,20 @@ spec:
                 expression: apiKey.name
             unit: Tokens
             cost: {{ $cost | squote }}
-            limitOverride: '{"unit": "month", "requestsPerUnit": int(apiKey.monthly_budget_units)}'
+            limitOverride: '{"unit": "month", "requestsPerUnit": default(apiKey.budget_mode, "hard") == "hard" ? int(apiKey.monthly_budget_units) : 4294967295}'
+          {{- if has "throttle" .Values.keys.budgetModes }}
+          - entries:
+              - name: {{ $p.rateLimit.throttleDescriptor }}
+                expression: apiKey.name
+            unit: Requests
+            limitOverride: '{"unit": "minute", "requestsPerUnit": default(apiKey.budget_mode, "hard") == "throttle" ? int(apiKey.throttle_requests_per_minute) : -1}'
+          - entries:
+              - name: {{ $p.rateLimit.budgetDescriptor }}
+                expression: apiKey.name
+            unit: Requests
+            cost: "0"
+            limitOverride: '{"unit": "month", "requestsPerUnit": default(apiKey.budget_mode, "hard") == "throttle" ? int(apiKey.monthly_budget_units) : -1}'
+          {{- end }}
           {{- with $p.rateLimit.requestsPerMinute }}
           {{- if .enabled }}
           - entries:

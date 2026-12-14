@@ -37,6 +37,9 @@ data:
   KEYS_MAX_MONTHLY_BUDGET: {{ . | quote }}
   {{- end }}
   KEYS_ROTATION_OVERLAP_DAYS: {{ join "," .Values.keys.rotationOverlapDays | quote }}
+  KEYS_BUDGET_MODES: {{ join "," .Values.keys.budgetModes | quote }}
+  KEYS_DEFAULT_THROTTLE_REQUESTS_PER_MINUTE: {{ int64 .Values.keys.defaultThrottleRequestsPerMinute | quote }}
+  KEYS_BUDGET_WARNINGS: {{ join "," .Values.keys.budgetWarnings | quote }}
   KEYS_REMOVE_AFTER: {{ .Values.keys.removeAfter | quote }}
   AUDIT_RETENTION_MONTHS: {{ .Values.keys.auditRetentionMonths | quote }}
   BUDGET_UNITS_PER_EURO: {{ int64 .Values.keys.unitsPerEuro | quote }}

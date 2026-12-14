@@ -17,6 +17,7 @@ import (
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/mahauber/agentgateway-portal/internal/budget"
 	"github.com/mahauber/agentgateway-portal/internal/gateway"
 	"github.com/mahauber/agentgateway-portal/internal/identity"
 	"github.com/mahauber/agentgateway-portal/internal/keys"
@@ -118,6 +119,7 @@ type server struct {
 	mux   *http.ServeMux
 	logs  *syncBuffer
 	usage *fakeUsage
+	deps  Deps
 	c     client.Client
 	ns    string
 }
@@ -149,7 +151,11 @@ func newServerWithLimit(t *testing.T, maxBudget money.Units) *server {
 
 	s := &server{mux: http.NewServeMux(), logs: &syncBuffer{}, usage: &fakeUsage{totals: map[string]usage.Total{}}, c: c, ns: ns}
 	log := slog.New(slog.NewJSONHandler(s.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	Register(s.mux, Deps{Keys: svc, Gateway: gw, Usage: s.usage, Log: log, DefaultMonthlyBudget: 250 * money.PerEuro, Now: now})
+	s.deps = Deps{
+		Keys: svc, Gateway: gw, Usage: s.usage, Log: log, DefaultMonthlyBudget: 250 * money.PerEuro,
+		DefaultThrottleRequestsPerMinute: 2, BudgetWarnings: budget.Thresholds{80, 100}, Now: now,
+	}
+	Register(s.mux, s.deps)
 
 	return s
 }

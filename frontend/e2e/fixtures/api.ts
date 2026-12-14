@@ -230,6 +230,9 @@ export class MockApi {
       cost_center: input.cost_center,
       models: input.models,
       monthly_budget: input.monthly_budget,
+      budget_mode: input.budget_mode,
+      throttle_requests_per_minute: input.throttle_requests_per_minute ?? null,
+      budget_warning: null,
       requests_per_minute: input.requests_per_minute ?? null,
       tokens_per_minute: input.tokens_per_minute ?? null,
       expires: `${input.expires}T00:00:00Z`,
@@ -264,8 +267,11 @@ export class MockApi {
     if (ifMatch !== this.etag(key.name)) {
       return error(route, 409, "conflict", "The key was changed since it was read.");
     }
-    const before = { monthly_budget: key.monthly_budget, models: key.models };
+    const before = { monthly_budget: key.monthly_budget, models: key.models, budget_mode: key.budget_mode };
     if (patch.monthly_budget) key.monthly_budget = patch.monthly_budget;
+    if (patch.budget_mode) key.budget_mode = patch.budget_mode;
+    if (patch.throttle_requests_per_minute) key.throttle_requests_per_minute = patch.throttle_requests_per_minute;
+    if (key.budget_mode !== "throttle") key.throttle_requests_per_minute = null;
     if (patch.models) key.models = patch.models;
     if (patch.purpose !== undefined) key.purpose = patch.purpose;
     if (patch.cost_center) key.cost_center = patch.cost_center;
@@ -278,7 +284,15 @@ export class MockApi {
     this.revise(key.name, {
       action: "updated",
       result: "done",
-      change: { before, after: { monthly_budget: key.monthly_budget, models: key.models } },
+      change: {
+        before,
+        after: {
+          monthly_budget: key.monthly_budget,
+          models: key.models,
+          budget_mode: key.budget_mode,
+          throttle_requests_per_minute: key.throttle_requests_per_minute,
+        },
+      },
       reason: patch.reason,
     });
     const updated: Updated = { key };
