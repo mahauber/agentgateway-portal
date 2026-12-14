@@ -114,7 +114,7 @@ export async function chat(
   key: string,
   model: string,
   options: { prefix?: string; userAgent?: string } = {},
-): Promise<{ status: number; text: string }> {
+): Promise<{ status: number; text: string; retryAfter: string | null }> {
   const response = await fetch(`${gateway}${options.prefix ?? ""}/v1/chat/completions`, {
     method: "POST",
     headers: {
@@ -124,7 +124,7 @@ export async function chat(
     },
     body: JSON.stringify({ model, messages: [{ role: "user", content: "hello" }] }),
   });
-  return { status: response.status, text: await response.text() };
+  return { status: response.status, text: await response.text(), retryAfter: response.headers.get("retry-after") };
 }
 
 export class Portal {
@@ -320,7 +320,7 @@ export class Kind {
       const [repository, tag] = image.split(":");
       return {
         chart: join(root, "charts/agentgateway-portal"),
-        sets: [`image.repository=${repository}`, `image.tag=${tag}`, "keys.budgetModes={hard,soft,throttle}"],
+        sets: [`image.repository=${repository}`, `image.tag=${tag}`],
         describe: `the working tree (${image})`,
         image,
       };

@@ -97,6 +97,7 @@ export const GATEWAY: Gateway = {
     },
   ],
   warnings: [],
+  budget_mode_warnings: [],
 };
 
 export const ROUTE_OVERRIDE =

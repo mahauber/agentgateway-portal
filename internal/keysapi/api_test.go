@@ -136,7 +136,9 @@ func newServerWithLimit(t *testing.T, maxBudget money.Units) *server {
 	c, ns := env.Client(t)
 	now := func() time.Time { return testNow }
 
-	svc, err := keys.New(c, c, keys.Options{Namespace: ns, MaxMonthlyBudget: maxBudget, Now: now})
+	svc, err := keys.New(c, c, keys.Options{
+		Namespace: ns, MaxMonthlyBudget: maxBudget, BudgetModes: []budget.Mode{budget.Hard, budget.Soft}, Now: now,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

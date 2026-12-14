@@ -110,7 +110,7 @@ func (o Options) withDefaults() (Options, error) {
 	}
 
 	if o.BudgetModes == nil {
-		o.BudgetModes = []budget.Mode{budget.Hard, budget.Soft}
+		o.BudgetModes = []budget.Mode{budget.Hard}
 	}
 
 	if o.Now == nil {

@@ -227,6 +227,7 @@ export interface Gateway {
   base_url?: string | null;
   ancestors: Ancestor[];
   warnings?: string[];
+  budget_mode_warnings?: string[];
 }
 
 export type CallerKind = "person" | "agent" | "virtual_key" | "machine";

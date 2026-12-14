@@ -158,7 +158,13 @@ export class MockApi {
     if (path === "/gateway") {
       return route.fulfill({
         json: this.scenario.routeOverride
-          ? { ...this.data.gateway, warnings: [this.data.routeOverride] }
+          ? {
+              ...this.data.gateway,
+              warnings: [this.data.routeOverride],
+              budget_mode_warnings: [
+                "throttle is offered, but no rate limit descriptor reads apiKey.throttle_requests_per_minute",
+              ],
+            }
           : this.data.gateway,
       });
     }

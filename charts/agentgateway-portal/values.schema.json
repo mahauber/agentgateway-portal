@@ -155,9 +155,8 @@
         "budgetModes": {
           "type": "array",
           "items": { "type": "string", "enum": ["hard", "soft", "throttle"] },
-          "minItems": 1,
           "uniqueItems": true,
-          "description": "Budget modes offered for a key: hard refuses calls once the monthly budget is used up, soft never refuses calls for the budget and only warns, throttle lets calls go on at the key's requests per minute once the budget is used up. throttle needs quota_mode on the budget and throttle descriptors in the rate limit service (chart README); with gatewayPolicy.enabled, it also renders the throttle descriptors. The first entry is what the new-key form preselects (KEYS_BUDGET_MODES)."
+          "description": "Budget modes offered for a key: hard refuses calls once the monthly budget is used up, soft never refuses calls for the budget and only warns, throttle lets calls go on at the key's requests per minute once the budget is used up. Empty offers all three while gatewayPolicy.enabled renders the key policy, and hard alone for an installation that keeps its own policies. throttle needs quota_mode on the budget and throttle descriptors in the rate limit service (chart README); while it is offered, the chart's key policy renders the throttle descriptors. The first entry is what the new-key form preselects (KEYS_BUDGET_MODES)."
         },
         "defaultThrottleRequestsPerMinute": {
           "type": "integer",
@@ -567,7 +566,7 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 64,
-              "description": "Descriptor entry name of the per-minute counter of keys in the budget mode throttle; rendered while keys.budgetModes lists throttle."
+              "description": "Descriptor entry name of the per-minute counter of keys in the budget mode throttle; rendered while keys.budgetModes offers throttle."
             },
             "costExpression": {
               "type": "string",

@@ -93,7 +93,7 @@ func TestLoad_defaults(t *testing.T) {
 		{"remove after", cfg.Keys.RemoveAfter, 720 * time.Hour},
 		{"audit retention", cfg.Keys.AuditRetentionMonths, 13},
 		{"units", cfg.Keys.UnitsPerEuro, int64(100_000)},
-		{"budget modes", cfg.Keys.BudgetModes, []budget.Mode{budget.Hard, budget.Soft}},
+		{"budget modes", cfg.Keys.BudgetModes, []budget.Mode{budget.Hard}},
 		{"throttle rate", cfg.DefaultThrottleRequestsPerMinute, int64(2)},
 		{"warnings", cfg.BudgetWarnings, budget.Thresholds{80, 100}},
 		{"policy namespace", cfg.Gateway.PolicyNamespace, "ai-keys"},

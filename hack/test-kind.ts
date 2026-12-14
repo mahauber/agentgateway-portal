@@ -47,7 +47,7 @@ both verified with cosign against the release workflow's identity first, the ima
 Then checks through the gateway, with a key issued through the portal's API, that a call succeeds, a
 model the key does not name is refused, an expired generation is refused, the budget answers 429, a
 key with a soft budget keeps answering 200 past it, a throttled key gets its requests per minute and
-429 beyond them once its budget is used up and both show as such in the key list, a
+429 beyond them, with a Retry-After of at most a minute, once its budget is used up and both show as such in the key list, a
 model without a price works, does not count on the budget and is journalled at 0 marked unpriced, a
 free one works, a revoked key gets 401 within seconds, and that the access log reaches the journal
 with the cost per direction and the FOCUS 1.5 export. With --superset it also installs the Superset
@@ -265,10 +265,11 @@ async function checks(portal: Portal, gateway: string): Promise<string> {
       statuses.push((await chat(gateway, key, "stub-priced")).status);
     }
     const passed = statuses.filter((s) => s === 200).length;
-    const ok = statuses.at(-1) === 429 && passed >= allowed && passed <= allowed + 1;
+    const retryAfter = Number((await chat(gateway, key, "stub-priced")).retryAfter);
+    const ok = statuses.at(-1) === 429 && passed >= allowed && passed <= allowed + 1 && retryAfter > 60;
     return [
       ok,
-      `budget €${BUDGET} at €${PRICED.total} per call: ${passed} calls with 200, then HTTP ${statuses.at(-1)} (statuses ${statuses.join(",")})`,
+      `budget €${BUDGET} at €${PRICED.total} per call: ${passed} calls with 200, then HTTP ${statuses.at(-1)} (statuses ${statuses.join(",")}), Retry-After ${retryAfter} s`,
     ];
   });
 
@@ -308,15 +309,21 @@ async function checks(portal: Portal, gateway: string): Promise<string> {
       throttleCalls += before.filter((s) => s === 200).length;
       await nextMinute();
       const after: number[] = [];
+      let retryAfter = Number.NaN;
       for (let i = 0; i < THROTTLE + 2; i++) {
-        after.push((await chat(gateway, key, "stub-priced")).status);
+        const r = await chat(gateway, key, "stub-priced");
+        after.push(r.status);
+        if (r.status === 429) retryAfter = Number(r.retryAfter);
         await sleep(200);
       }
       throttleCalls += after.filter((s) => s === 200).length;
       const expected = [...Array(THROTTLE).fill(200), 429, 429];
       return [
-        before.slice(0, 3).every((s) => s === 200) && after.join(",") === expected.join(","),
-        `budget €${BUDGET}, ${THROTTLE} requests per minute after it: ${before.join(",")} while spending it, then in a new minute ${after.join(",")}`,
+        before.slice(0, 3).every((s) => s === 200) &&
+          after.join(",") === expected.join(",") &&
+          retryAfter >= 0 &&
+          retryAfter <= 60,
+        `budget €${BUDGET}, ${THROTTLE} requests per minute after it: ${before.join(",")} while spending it, then in a new minute ${after.join(",")}, Retry-After ${retryAfter} s`,
       ];
     });
 

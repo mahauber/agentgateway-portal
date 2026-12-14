@@ -298,11 +298,14 @@ test.describe("when every key with spend this month was revoked", () => {
 test.describe("with a route policy that overrides the key policy", () => {
   test.use({ scenario: { routeOverride: true } });
 
-  test("the key list warns below the gateway line", async ({ page }) => {
+  test("the key list warns below the gateway line, also about budget modes the policy cannot enforce", async ({
+    page,
+  }) => {
     await openKeys(page);
     await expect(page.getByText("Route override: the AgentgatewayPolicy ai-gateway/chat-limits")).toContainText(
       "on the HTTPRoute ai-gateway/chat sets traffic.rateLimit.global, which replaces the budget and per-minute limits for that route",
     );
+    await expect(page.getByText("Budget modes: throttle is offered, but no rate limit descriptor reads")).toBeVisible();
   });
 });
 

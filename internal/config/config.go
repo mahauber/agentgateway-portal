@@ -184,7 +184,7 @@ func (r *reader) keys() (keys.Options, money.Units) {
 		RemoveAfter:          r.duration("KEYS_REMOVE_AFTER", 720*time.Hour),
 		AuditRetentionMonths: r.integer("AUDIT_RETENTION_MONTHS", 13, 1, 1200),
 		UnitsPerEuro:         int64(r.integer("BUDGET_UNITS_PER_EURO", int(money.PerEuro), 1, 1_000_000_000)),
-		BudgetModes:          r.modes("KEYS_BUDGET_MODES", "hard,soft"),
+		BudgetModes:          r.modes("KEYS_BUDGET_MODES", "hard"),
 	}
 
 	if o.MaxLifetime < day {
@@ -217,6 +217,7 @@ func (r *reader) gateway(k keys.Options) gateway.Options {
 		ModelNamespace:   r.getenv("GATEWAY_MODEL_NAMESPACE"),
 		SelectorKey:      k.SelectorKey,
 		SelectorValue:    k.SelectorValue,
+		BudgetModes:      k.BudgetModes,
 	}
 
 	if o.PolicyNamespace != k.Namespace {

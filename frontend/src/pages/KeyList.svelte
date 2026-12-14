@@ -170,6 +170,12 @@
             No rate limit descriptor with a budget; keys work, but their budgets are not enforced
           {/if}
         </div>
+        {#each g.budget_mode_warnings ?? [] as warning (warning)}
+          <div class="okline">
+            <TriangleAlert size={16} class="tone-warn" />
+            Budget modes: {warning}
+          </div>
+        {/each}
         {#each g.warnings ?? [] as warning (warning)}
           <div class="okline">
             <TriangleAlert size={16} class="tone-warn" />
