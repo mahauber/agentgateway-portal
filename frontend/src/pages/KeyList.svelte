@@ -1,7 +1,13 @@
 <script lang="ts">
+  import CircleCheck from "@lucide/svelte/icons/circle-check";
+  import CircleX from "@lucide/svelte/icons/circle-x";
+  import KeyRound from "@lucide/svelte/icons/key-round";
+  import Plus from "@lucide/svelte/icons/plus";
+  import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import Bar from "../components/Bar.svelte";
   import GatewayLine from "../components/GatewayLine.svelte";
   import NewKeyDialog from "../components/NewKeyDialog.svelte";
+  import SortHeader from "../components/SortHeader.svelte";
   import Status from "../components/Status.svelte";
   import Tone from "../components/Tone.svelte";
   import { api } from "../lib/api";
@@ -18,9 +24,10 @@
     statusTone,
   } from "../lib/keys";
   import { keyPath } from "../lib/links";
-  import { formatEuro, sumAmounts } from "../lib/money";
+  import { amountOrder, formatEuro, sumAmounts } from "../lib/money";
   import { Resource } from "../lib/resource.svelte";
   import { router } from "../lib/router.svelte";
+  import { nextSort, parseSort, type SortKeys, sortParams, sortRows } from "../lib/sort";
   import type { Gateway, Key, KeyList, Model } from "../lib/types";
 
   const now = new Date();
@@ -40,7 +47,18 @@
     model: router.param("model"),
     search: router.param("q"),
   });
-  const shown = $derived(filterKeys(keys, filter));
+  const sortKeys: SortKeys<Key> = {
+    name: (k) => k.name,
+    status: (k) => statusLabel(k.status),
+    cost_center: (k) => k.cost_center,
+    models: (k) => k.models.join(", "),
+    used: (k) => (spendKnown(k) ? k.used_percent : null),
+    budget: (k) => (k.monthly_budget ? amountOrder(k.monthly_budget) : null),
+    expires: (k) => k.expires,
+    last_call: (k) => k.last_call,
+  };
+  const sort = $derived(parseSort(router.param("sort"), router.param("dir"), Object.keys(sortKeys)));
+  const shown = $derived(sortRows(filterKeys(keys, filter), sort, sortKeys));
   const notes = $derived(attention(keys, now));
   const costCenters = $derived(distinct(keys.map((k) => k.cost_center)));
   const modelNames = $derived(distinct(keys.flatMap((k) => k.models)));
@@ -80,6 +98,10 @@
   function set(name: string, value: string) {
     router.update({ [name]: value });
   }
+
+  function sortBy(column: string) {
+    router.update(sortParams(nextSort(sort, column)));
+  }
 </script>
 
 <div class="titlerow">
@@ -98,7 +120,7 @@
     {/if}
   </div>
   {#if list.data}
-    <button type="button" class="primary desktop-only" onclick={() => (creating = true)}>+ New key</button>
+    <button type="button" class="primary desktop-only" onclick={() => (creating = true)}><Plus size={16} />New key</button>
   {/if}
 </div>
 
@@ -106,18 +128,13 @@
 
 {#if empty}
   <section class="card empty" aria-labelledby="first-key">
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path
-        d="M12.65 10A6 6 0 1 0 12.65 14H17v4h4v-4h2v-4H12.65zM7 14a2 2 0 1 1 0-4 2 2 0 0 1 0 4z"
-        fill="currentColor"
-      />
-    </svg>
+    <KeyRound size={48} strokeWidth={1.5} class="empty-icon" />
     <h2 id="first-key">Issue the first key</h2>
     <p class="muted intro">
       A virtual key lets a tool that cannot sign in through your identity provider call models at the gateway. It has
       its own models, monthly budget and expiry date. You see the key once; the gateway stores only its hash.
     </p>
-    <button type="button" class="primary" onclick={() => (creating = true)}>+ New key</button>
+    <button type="button" class="primary" onclick={() => (creating = true)}><Plus size={16} />New key</button>
   </section>
   <section class="card" aria-labelledby="gateway-check">
     <h2 id="gateway-check">Gateway check</h2>
@@ -125,13 +142,13 @@
     {#if gateway.data}
       {@const g = gateway.data}
       <div class="okline">
-        <span class={g.accepted ? "tone-ok" : "tone-bad"} aria-hidden="true">●</span>
+        {#if g.accepted}<CircleCheck size={16} class="tone-ok" />{:else}<CircleX size={16} class="tone-bad" />{/if}
         Policy <code>{g.policy}</code>
         {g.accepted ? "found and accepted" : "not accepted"}, selects Secrets with <code>{g.selector}</code>
         {#if !g.accepted && g.message}: {g.message}{/if}
       </div>
       <div class="okline">
-        <span class={g.budget_descriptor ? "tone-ok" : "tone-bad"} aria-hidden="true">●</span>
+        {#if g.budget_descriptor}<CircleCheck size={16} class="tone-ok" />{:else}<CircleX size={16} class="tone-bad" />{/if}
         {#if g.budget_descriptor}
           Rate limit descriptor <code>{g.budget_descriptor}</code> with a budget from
           <code>apiKey.monthly_budget_units</code>
@@ -141,14 +158,14 @@
       </div>
       {#each g.warnings ?? [] as warning (warning)}
         <div class="okline">
-          <span class="tone-warn" aria-hidden="true">●</span>
+          <TriangleAlert size={16} class="tone-warn" />
           Route override: {warning}
         </div>
       {/each}
     {/if}
     {#if models.data}
       <div class="okline">
-        <span class={models.data.length ? "tone-ok" : "tone-bad"} aria-hidden="true">●</span>
+        {#if models.data.length}<CircleCheck size={16} class="tone-ok" />{:else}<CircleX size={16} class="tone-bad" />{/if}
         {models.data.length}
         {models.data.length === 1 ? "model" : "models"} offered{models.data.length ? ":" : ""}
         <span class="chips">
@@ -214,14 +231,14 @@
         <table>
           <thead>
             <tr>
-              <th>Name</th>
-              <th>Status</th>
-              <th>Cost centre</th>
-              <th>Models</th>
-              <th>Budget used this month</th>
-              <th class="num">Budget</th>
-              <th>Expires</th>
-              <th>Last call</th>
+              <SortHeader label="Name" column="name" {sort} onsort={sortBy} />
+              <SortHeader label="Status" column="status" {sort} onsort={sortBy} />
+              <SortHeader label="Cost centre" column="cost_center" {sort} onsort={sortBy} />
+              <SortHeader label="Models" column="models" {sort} onsort={sortBy} />
+              <SortHeader label="Budget used this month" column="used" {sort} onsort={sortBy} />
+              <SortHeader label="Budget" column="budget" num {sort} onsort={sortBy} />
+              <SortHeader label="Expires" column="expires" {sort} onsort={sortBy} />
+              <SortHeader label="Last call" column="last_call" {sort} onsort={sortBy} />
             </tr>
           </thead>
           <tbody>
@@ -253,7 +270,7 @@
         </table>
       </div>
       <div class="legend">
-        <span>Bars: blue below 75 %, amber from 75 %, red from 90 %</span>
+        <span>Bars: purple below 75 %, amber from 75 %, red from 90 %</span>
         <span>Spend from the journal, budget state from the rate limit service</span>
       </div>
     </section>
@@ -275,12 +292,12 @@
   {#if gateway.data}
     <GatewayLine gateway={gateway.data} />
   {:else if gateway.error}
-    <div class="okline" role="alert"><span class="tone-bad">●</span> Gateway check failed: {gateway.error}</div>
+    <div class="okline" role="alert"><CircleX size={16} class="tone-bad" /> Gateway check failed: {gateway.error}</div>
   {/if}
 {/if}
 
 {#if list.data}
-  <button type="button" class="primary fab phone-only" onclick={() => (creating = true)}>+ New key</button>
+  <button type="button" class="primary fab phone-only" onclick={() => (creating = true)}><Plus size={16} />New key</button>
 {/if}
 
 {#if creating && list.data}
@@ -322,7 +339,7 @@
   }
 
   .legend {
-    padding: 12px 12px 0;
+    padding: 12px 16px 0;
   }
 
   .none {
@@ -336,10 +353,8 @@
     gap: 16px;
   }
 
-  .empty svg {
-    width: 56px;
-    height: 56px;
-    color: var(--control);
+  .empty :global(.empty-icon) {
+    color: var(--primary-text);
   }
 
   .intro {
@@ -358,9 +373,9 @@
 
   .mcard {
     position: relative;
-    background: var(--surface);
+    background: var(--surface-card);
     border: 1px solid var(--line);
-    border-radius: 8px;
+    border-radius: var(--radius-lg);
     padding: 14px 16px;
     display: flex;
     flex-direction: column;
@@ -384,11 +399,11 @@
     content: "";
     position: absolute;
     inset: 0;
-    border-radius: 8px;
+    border-radius: var(--radius-lg);
   }
 
   .mcard:has(a:focus-visible) {
-    outline: 3px solid var(--blue);
+    outline: 2px solid var(--primary-text);
     outline-offset: 2px;
   }
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Download from "@lucide/svelte/icons/download";
   import Segmented from "../components/Segmented.svelte";
   import Status from "../components/Status.svelte";
   import { api } from "../lib/api";
@@ -103,7 +104,7 @@
     </div>
     <div class="spacer"></div>
     {#if valid}
-      <a class="primary" {href} download={focusFileName(query)}>Download</a>
+      <a class="primary" {href} download={focusFileName(query)}><Download size={16} />Download</a>
     {/if}
   </div>
   {#if !valid}
@@ -223,7 +224,7 @@
   }
 
   .preview-title {
-    padding: 12px 12px 4px;
+    padding: 16px 16px 4px;
   }
 
   .preview {
@@ -231,11 +232,11 @@
   }
 
   .note {
-    padding: 10px 12px 0;
+    padding: 10px 16px 0;
   }
 
   .none {
     margin: 0;
-    padding: 0 12px;
+    padding: 0 16px;
   }
 </style>

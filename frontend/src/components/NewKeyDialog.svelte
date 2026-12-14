@@ -63,6 +63,7 @@
 
 <Dialog
   title={issued ? `Key created: ${issued.key.name}` : "New virtual key"}
+  drawer
   onclose={closed}
   canCancel={() => !issued || stored}
 >

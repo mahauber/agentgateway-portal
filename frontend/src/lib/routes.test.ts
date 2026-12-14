@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { keyPath, loginPath, shouldIntercept, withQuery } from "./links";
-import { matchRoute, navSection } from "./routes";
+import { documentTitle, matchRoute, navSection } from "./routes";
 
 describe("matchRoute", () => {
   it("knows the four screens", () => {
@@ -57,5 +57,11 @@ describe("shouldIntercept", () => {
     expect(shouldIntercept("/auth/login", here)).toBe(false);
     expect(shouldIntercept("https://example.org/", here)).toBe(false);
     expect(shouldIntercept("/#main", here)).toBe(false);
+  });
+});
+
+describe("documentTitle", () => {
+  it("names the page and the portal", () => {
+    expect(documentTitle("Audit log")).toBe("Audit log · Portal for agentgateway");
   });
 });

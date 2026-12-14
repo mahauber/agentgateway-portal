@@ -40,6 +40,19 @@ test("the audit log lists the writes of the month and filters them", async ({ pa
   await expect(rows).toHaveCount(3);
 });
 
+test("the audit log sorts by key and keeps the filters", async ({ page, api }) => {
+  await page.goto("/audit?action=created");
+  const table = page.getByRole("region", { name: "Audit log" }).getByRole("table");
+  const keys = table.getByRole("columnheader", { name: "Key" });
+  await keys.getByRole("button").click();
+  await expect(keys).toHaveAttribute("aria-sort", "ascending");
+  await expect(page).toHaveURL("/audit?action=created&sort=key");
+  const names = await table.locator("tbody tr td:nth-child(2)").allTextContents();
+  expect(names).toEqual([...names].sort());
+  expect(api.calls.filter((c) => c.path === "/audit")).toHaveLength(1);
+  await expect(table.getByRole("columnheader", { name: "Change" }).getByRole("button")).toHaveCount(0);
+});
+
 test("the cost data page exports FOCUS and previews the first rows", async ({ page }) => {
   await page.goto("/costs");
   await expect(page.getByRole("heading", { level: 1, name: "Cost data" })).toBeVisible();

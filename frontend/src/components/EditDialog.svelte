@@ -70,7 +70,7 @@
   }
 </script>
 
-<Dialog title={`Edit ${keyData.name}`} {onclose}>
+<Dialog title={`Edit ${keyData.name}`} drawer {onclose}>
   {#snippet children(close)}
     <form class="stack" novalidate onsubmit={(e) => submit(e, close)}>
       <KeyFields bind:form {errors} {models} {costCenters} {limits} {listener} {now} isNew={false} />

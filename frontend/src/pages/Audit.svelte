@@ -1,6 +1,8 @@
 <script lang="ts">
+  import Download from "@lucide/svelte/icons/download";
   import { untrack } from "svelte";
   import Segments from "../components/Segments.svelte";
+  import SortHeader from "../components/SortHeader.svelte";
   import Status from "../components/Status.svelte";
   import Tone from "../components/Tone.svelte";
   import { api } from "../lib/api";
@@ -9,6 +11,7 @@
   import { keyPath } from "../lib/links";
   import { Resource } from "../lib/resource.svelte";
   import { router } from "../lib/router.svelte";
+  import { nextSort, parseSort, type SortKeys, sortParams, sortRows } from "../lib/sort";
   import type { Revision } from "../lib/types";
 
   const now = new Date();
@@ -16,15 +19,24 @@
   const rows = new Resource<Revision[]>();
   let actors: string[] = $state([]);
 
-  const filter = $derived({
-    month: router.param("month") || monthOf(now),
-    action: router.param("action"),
-    actor: router.param("actor"),
-    key: router.param("key"),
-  });
+  const month = $derived(router.param("month") || monthOf(now));
+  const action = $derived(router.param("action"));
+  const actor = $derived(router.param("actor"));
+  const key = $derived(router.param("key"));
+  const filter = $derived({ month, action, actor, key });
+
+  const sortKeys: SortKeys<Revision> = {
+    time: (r) => r.time,
+    key: (r) => r.name,
+    action: (r) => describe(r).title,
+    actor: (r) => r.actor,
+    result: (r) => resultLabel(r.result),
+  };
+  const sort = $derived(parseSort(router.param("sort"), router.param("dir"), Object.keys(sortKeys)));
+  const shown = $derived(sortRows(rows.data ?? [], sort, sortKeys));
 
   $effect(() => {
-    const f = filter;
+    const f = { month, action, actor, key };
     rows.load(() => api.audit(f));
   });
 
@@ -38,6 +50,10 @@
   function set(name: string, value: string) {
     router.update({ [name]: value });
   }
+
+  function sortBy(column: string) {
+    router.update(sortParams(nextSort(sort, column)));
+  }
 </script>
 
 <div class="titlerow">
@@ -45,7 +61,7 @@
     <h1>Audit log</h1>
     <div class="sub">Every write to a key, done or refused · kept 13 months</div>
   </div>
-  <a class="btn" href={api.auditCsvUrl(filter)} download>Download CSV</a>
+  <a class="btn" href={api.auditCsvUrl(filter)} download><Download size={16} />Download CSV</a>
 </div>
 
 <div class="row">
@@ -92,10 +108,17 @@
       <div class="scroll">
         <table>
           <thead>
-            <tr><th>Time</th><th>Key</th><th>Action</th><th>By</th><th>Change</th><th>Result</th></tr>
+            <tr>
+              <SortHeader label="Time" column="time" {sort} onsort={sortBy} />
+              <SortHeader label="Key" column="key" {sort} onsort={sortBy} />
+              <SortHeader label="Action" column="action" {sort} onsort={sortBy} />
+              <SortHeader label="By" column="actor" {sort} onsort={sortBy} />
+              <th>Change</th>
+              <SortHeader label="Result" column="result" {sort} onsort={sortBy} />
+            </tr>
           </thead>
           <tbody>
-            {#each rows.data as rev (`${rev.name}/${rev.revision}`)}
+            {#each shown as rev (`${rev.name}/${rev.revision}`)}
               {@const d = describe(rev)}
               {@const n = repeats(rev)}
               <tr>

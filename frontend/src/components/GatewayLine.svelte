@@ -1,4 +1,7 @@
 <script lang="ts">
+  import CircleCheck from "@lucide/svelte/icons/circle-check";
+  import CircleX from "@lucide/svelte/icons/circle-x";
+  import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import { formatCount, formatRecent } from "../lib/format";
   import type { Gateway } from "../lib/types";
 
@@ -7,7 +10,7 @@
 </script>
 
 <div class="okline" role="status">
-  <span class="dot {gateway.accepted ? 'tone-ok' : 'tone-bad'}" aria-hidden="true">●</span>
+  {#if gateway.accepted}<CircleCheck size={16} class="tone-ok" />{:else}<CircleX size={16} class="tone-bad" />{/if}
   <span>
     Gateway: policy <code>{gateway.policy}</code>
     {gateway.accepted ? "accepted" : "not accepted"} on <code>{gateway.gateway}</code> listener
@@ -18,13 +21,7 @@
 </div>
 {#each gateway.warnings ?? [] as warning (warning)}
   <div class="okline">
-    <span class="dot tone-warn" aria-hidden="true">●</span>
+    <TriangleAlert size={16} class="tone-warn" />
     <span>Route override: {warning}</span>
   </div>
 {/each}
-
-<style>
-  .dot {
-    font-weight: 600;
-  }
-</style>

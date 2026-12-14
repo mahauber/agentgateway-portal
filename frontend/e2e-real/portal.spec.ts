@@ -19,7 +19,7 @@ test("an admin issues, rotates and revokes a key and finds it in the audit log",
   await expect(check).toContainText("Policy virtual-keys found and accepted");
   await expect(check).toHaveText(/3\s+models offered:\s*high\s*low\s*medium/);
 
-  await page.getByRole("region", { name: "Issue the first key" }).getByRole("button", { name: "+ New key" }).click();
+  await page.getByRole("region", { name: "Issue the first key" }).getByRole("button", { name: "New key" }).click();
   const dialog = page.getByRole("dialog", { name: "New virtual key" });
   await expect(dialog.getByLabel("Monthly budget (EUR)")).toHaveValue("500.00");
   await expect(dialog.getByText(/At most €/)).toHaveCount(0);

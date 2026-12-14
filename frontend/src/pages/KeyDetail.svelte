@@ -1,9 +1,14 @@
 <script lang="ts">
+  import Ban from "@lucide/svelte/icons/ban";
+  import ChevronRight from "@lucide/svelte/icons/chevron-right";
+  import Pencil from "@lucide/svelte/icons/pencil";
+  import RotateCw from "@lucide/svelte/icons/rotate-cw";
   import Bar from "../components/Bar.svelte";
   import EditDialog from "../components/EditDialog.svelte";
   import RevokeDialog from "../components/RevokeDialog.svelte";
   import RotateDialog from "../components/RotateDialog.svelte";
   import Segments from "../components/Segments.svelte";
+  import SortHeader from "../components/SortHeader.svelte";
   import Status from "../components/Status.svelte";
   import Tone from "../components/Tone.svelte";
   import { api } from "../lib/api";
@@ -33,10 +38,11 @@
     tokenTotal,
   } from "../lib/keys";
   import { withQuery } from "../lib/links";
-  import { formatEuro } from "../lib/money";
+  import { amountOrder, formatEuro } from "../lib/money";
   import { Resource } from "../lib/resource.svelte";
   import { router } from "../lib/router.svelte";
-  import type { Gateway, KeyDetail, KeyList } from "../lib/types";
+  import { nextSort, parseSort, type SortKeys, sortParams, sortRows } from "../lib/sort";
+  import type { Gateway, KeyDetail, KeyList, ModelUsage } from "../lib/types";
 
   let { name }: { name: string } = $props();
 
@@ -64,6 +70,19 @@
   const costCenters = $derived(distinct((list.data?.keys ?? []).map((k) => k.cost_center)));
   const tokens = $derived(usage ? tokenTotal(usage) : 0);
   const parts = $derived(usage ? tokenParts(usage) : "");
+  const sortKeys: SortKeys<ModelUsage> = {
+    model: (m) => m.model,
+    real_model: (m) => m.real_model,
+    calls: (m) => m.calls,
+    tokens: (m) => m.tokens,
+    cost: (m) => amountOrder(m.cost),
+  };
+  const sort = $derived(parseSort(router.param("sort"), router.param("dir"), Object.keys(sortKeys)));
+  const byModel = $derived(sortRows(usage?.by_model ?? [], sort, sortKeys));
+
+  function sortBy(column: string) {
+    router.update(sortParams(nextSort(sort, column)));
+  }
 
   function reload() {
     detail.load(() => api.key(name));
@@ -75,7 +94,9 @@
   }
 </script>
 
-<nav class="small crumbs" aria-label="Breadcrumb"><a href="/">Virtual keys</a> / {name}</nav>
+<nav class="small crumbs" aria-label="Breadcrumb">
+  <a href="/">Virtual keys</a><ChevronRight size={14} aria-hidden="true" /><span aria-current="page">{name}</span>
+</nav>
 
 <Status
   loading={detail.loading}
@@ -103,9 +124,9 @@
     </div>
     {#if key.managed && list.data}
       <div class="row">
-        <button type="button" class="btn" onclick={() => (dialog = "edit")}>Edit</button>
-        <button type="button" class="btn" onclick={() => (dialog = "rotate")}>Rotate</button>
-        <button type="button" class="btn bad" onclick={() => (dialog = "revoke")}>Revoke</button>
+        <button type="button" class="btn" onclick={() => (dialog = "edit")}><Pencil size={16} />Edit</button>
+        <button type="button" class="btn" onclick={() => (dialog = "rotate")}><RotateCw size={16} />Rotate</button>
+        <button type="button" class="btn bad" onclick={() => (dialog = "revoke")}><Ban size={16} />Revoke</button>
       </div>
     {/if}
   </div>
@@ -212,15 +233,15 @@
           <table>
             <thead>
               <tr>
-                <th>Model</th>
-                <th>Real model</th>
-                <th class="num">Calls</th>
-                <th class="num">Tokens</th>
-                <th class="num">Cost</th>
+                <SortHeader label="Model" column="model" {sort} onsort={sortBy} />
+                <SortHeader label="Real model" column="real_model" {sort} onsort={sortBy} />
+                <SortHeader label="Calls" column="calls" num {sort} onsort={sortBy} />
+                <SortHeader label="Tokens" column="tokens" num {sort} onsort={sortBy} />
+                <SortHeader label="Cost" column="cost" num {sort} onsort={sortBy} />
               </tr>
             </thead>
             <tbody>
-              {#each usage.by_model as m (m.model + (m.real_model ?? ""))}
+              {#each byModel as m (m.model + (m.real_model ?? ""))}
                 <tr>
                   <td class="mono">
                     {m.model}
@@ -304,6 +325,9 @@
 
 <style>
   .crumbs {
+    display: flex;
+    align-items: center;
+    gap: 4px;
     margin-bottom: -8px;
   }
 
@@ -349,7 +373,7 @@
     grid-template-columns: 56px 1fr;
     gap: 12px;
     padding: 10px 0;
-    border-bottom: 1px solid var(--line-soft);
+    border-bottom: 1px solid var(--line);
   }
 
   .ev:last-child {

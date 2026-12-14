@@ -38,7 +38,7 @@ test("the key list shows every key with its budget, the attention box and the ga
   await expect(foreign).toContainText("never");
   await expect(table.getByRole("row", { name: /legacy-batch/ })).toContainText("removed 31 Dec");
 
-  await expect(page.getByText("Bars: blue below 75 %, amber from 75 %, red from 90 %")).toBeVisible();
+  await expect(page.getByText("Bars: purple below 75 %, amber from 75 %, red from 90 %")).toBeVisible();
   await expect(page.getByRole("status").filter({ hasText: "Gateway:" })).toContainText(
     "Gateway: policy portal-keys accepted on ai-gateway/agentgateway listener direct · 8 key entries loaded · checked 11 Dec, 14:05",
   );
@@ -78,7 +78,7 @@ test("the filters narrow the list and stay in the address", async ({ page }) => 
 test("a new key is shown once and is gone after Done", async ({ page, api, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await openKeys(page);
-  const opener = page.getByRole("button", { name: "+ New key" });
+  const opener = page.getByRole("button", { name: "New key" });
   await opener.click();
   const dialog = page.getByRole("dialog", { name: "New virtual key" });
   await expect(dialog).toBeVisible();
@@ -156,7 +156,7 @@ test("a new key is shown once and is gone after Done", async ({ page, api, conte
 
 test("Escape closes the new key dialog and returns the focus", async ({ page }) => {
   await openKeys(page);
-  const opener = page.getByRole("button", { name: "+ New key" });
+  const opener = page.getByRole("button", { name: "New key" });
   await opener.click();
   await expect(page.getByRole("dialog", { name: "New virtual key" })).toBeVisible();
   await page.keyboard.press("Escape");
@@ -166,7 +166,7 @@ test("Escape closes the new key dialog and returns the focus", async ({ page }) 
 
 test("an error of the API is shown in the dialog", async ({ page }) => {
   await openKeys(page);
-  await page.getByRole("button", { name: "+ New key" }).click();
+  await page.getByRole("button", { name: "New key" }).click();
   const dialog = page.getByRole("dialog", { name: "New virtual key" });
   await dialog.getByLabel("Name").fill("demo-old");
   await dialog.getByLabel("Cost centre").fill("CC-1001");
@@ -191,7 +191,7 @@ test.describe("without keys", () => {
       "Rate limit descriptor virtual_key with a budget from apiKey.monthly_budget_units",
     );
     await expect(check).toHaveText(/4\s+models offered:\s*bge-m3\s*high\s*low\s*medium/);
-    await page.getByRole("region", { name: "Issue the first key" }).getByRole("button", { name: "+ New key" }).click();
+    await page.getByRole("region", { name: "Issue the first key" }).getByRole("button", { name: "New key" }).click();
     await expect(page.getByRole("dialog", { name: "New virtual key" })).toBeVisible();
   });
 });
@@ -212,7 +212,7 @@ test.describe("without a budget limit", () => {
 
   test("the new key dialog suggests the default budget and names no limit", async ({ page, api }) => {
     await openKeys(page);
-    await page.getByRole("button", { name: "+ New key" }).click();
+    await page.getByRole("button", { name: "New key" }).click();
     const dialog = page.getByRole("dialog", { name: "New virtual key" });
     await expect(dialog.getByLabel("Monthly budget (EUR)")).toHaveValue("500.00");
     await expect(dialog.getByText(/At most €/)).toHaveCount(0);
@@ -244,4 +244,78 @@ test.describe("when the journal cannot be read", () => {
     await expect(page.getByRole("region", { name: "Spend by model" })).toContainText("Not available");
     await expect(page.getByRole("region", { name: "Details" })).toContainText("€20.00");
   });
+});
+
+test("the header names the portal and the footer says it is not affiliated", async ({ page }) => {
+  await openKeys(page);
+  await expect(page).toHaveTitle("Keys · Portal for agentgateway");
+  await expect(page.getByRole("banner").getByRole("link", { name: "Portal for agentgateway" })).toHaveAttribute(
+    "href",
+    "/",
+  );
+  await expect(page.getByRole("contentinfo")).toHaveText(
+    "Portal for agentgateway is not affiliated with or endorsed by the agentgateway or kagent projects. agentgateway™ is a trademark of LF Projects, LLC.",
+  );
+  await nav(page).getByRole("link", { name: "Audit log" }).click();
+  await expect(page).toHaveTitle("Audit log · Portal for agentgateway");
+});
+
+test("the key table sorts by a column with the mouse and the keyboard", async ({ page }) => {
+  await openKeys(page);
+  const table = page.getByRole("region", { name: "Keys" }).getByRole("table");
+  const names = () => table.locator("tbody td.name a").allTextContents();
+  const used = table.getByRole("columnheader", { name: "Budget used this month" });
+  await expect(used).not.toHaveAttribute("aria-sort");
+  const before = await names();
+
+  await used.getByRole("button").click();
+  await expect(used).toHaveAttribute("aria-sort", "ascending");
+  await expect(page).toHaveURL(/sort=used/);
+  const ascending = await names();
+  expect(ascending.at(0)).toBe("legacy-batch");
+  expect(ascending.slice(-2)).toEqual(["jira-summaries", "manual-test"]);
+
+  await used.getByRole("button").press("Enter");
+  await expect(used).toHaveAttribute("aria-sort", "descending");
+  await expect(page).toHaveURL(/sort=used&dir=desc/);
+  expect((await names()).at(0)).toBe("jira-summaries");
+  expect((await names()).at(-1)).toBe("manual-test");
+
+  await used.getByRole("button").press("Space");
+  await expect(used).not.toHaveAttribute("aria-sort");
+  expect(page.url()).not.toContain("sort=");
+  expect(await names()).toEqual(before);
+
+  const name = table.getByRole("columnheader", { name: "Name" });
+  await name.getByRole("button").click();
+  await name.getByRole("button").click();
+  await expect(name).toHaveAttribute("aria-sort", "descending");
+  await page.reload();
+  await expect(table.getByRole("columnheader", { name: "Name" })).toHaveAttribute("aria-sort", "descending");
+  const sorted = await names();
+  expect(sorted).toEqual([...sorted].sort().reverse());
+});
+
+test("the new key form opens in a drawer that keeps the focus", async ({ page }) => {
+  await openKeys(page);
+  await page.getByRole("button", { name: "New key" }).click();
+  const drawer = page.getByRole("dialog", { name: "New virtual key" });
+  await expect(drawer.getByLabel("Name")).toBeFocused();
+  const box = await drawer.boundingBox();
+  expect(box && Math.round(box.x + box.width)).toBe(page.viewportSize()?.width);
+  expect(box?.y).toBe(0);
+
+  await drawer.getByRole("button", { name: "Create key" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(drawer.getByRole("button", { name: "Close" })).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(drawer.getByRole("button", { name: "Create key" })).toBeFocused();
+  for (let i = 0; i < 30; i++) {
+    await page.keyboard.press("Tab");
+    expect(await drawer.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+  }
+
+  await drawer.getByRole("button", { name: "Close" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "New key" })).toBeFocused();
 });

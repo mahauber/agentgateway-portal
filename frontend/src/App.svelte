@@ -5,7 +5,7 @@
   import { api } from "./lib/api";
   import { Resource } from "./lib/resource.svelte";
   import { interceptLinks, router } from "./lib/router.svelte";
-  import { matchRoute, navSection, TITLES } from "./lib/routes";
+  import { documentTitle, matchRoute, navSection, PRODUCT, TITLES } from "./lib/routes";
   import type { Me } from "./lib/types";
   import Audit from "./pages/Audit.svelte";
   import Costs from "./pages/Costs.svelte";
@@ -24,7 +24,7 @@
   let firstPath = true;
 
   $effect(() => {
-    document.title = `${route.page === "key" ? route.name : title} · agentgateway portal`;
+    document.title = documentTitle(route.page === "key" ? route.name : title);
   });
 
   $effect(() => {
@@ -62,6 +62,10 @@
     {/key}
   {/if}
 </main>
+<footer class="foot">
+  {PRODUCT} is not affiliated with or endorsed by the agentgateway or kagent projects. agentgateway™ is a trademark of
+  LF Projects, LLC.
+</footer>
 
 <style>
   .skip {
@@ -71,11 +75,24 @@
     padding: 10px 14px;
     background: var(--surface);
     border: 1px solid var(--control);
-    border-radius: 6px;
-    z-index: 1;
+    border-radius: var(--radius);
+    z-index: 3;
   }
 
   .skip:focus {
     top: 8px;
+  }
+
+  .foot {
+    padding: 16px 24px;
+    border-top: 1px solid var(--line);
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  @media (max-width: 560px) {
+    .foot {
+      padding: 16px 16px 96px;
+    }
   }
 </style>

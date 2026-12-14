@@ -76,7 +76,7 @@ describe("status labels", () => {
 });
 
 describe("budget bars", () => {
-  it("are blue below 75, amber from 75 and red from 90 percent", () => {
+  it("are purple below 75, amber from 75 and red from 90 percent", () => {
     expect(barLevel(0)).toBe("ok");
     expect(barLevel(74.9)).toBe("ok");
     expect(barLevel(75)).toBe("warn");
