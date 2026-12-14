@@ -4,10 +4,13 @@ import { type CallSeed, callFrom, emptyUsage, type Fixtures, focusCsv, NOW } fro
 const NAMESPACE = "ai-gateway";
 const ADMIN = { name: "admin1", admin: true };
 
-type KeyData = Omit<Key, "resource_version" | "managed" | "generations"> & { generations: [number, string][] };
+type KeyData = Omit<Key, "resource_version" | "managed" | "generations" | "budget_mode" | "budget_warning"> &
+  Partial<Pick<Key, "budget_mode" | "budget_warning">> & { generations: [number, string][] };
 
 function key(k: KeyData, i: number): Key {
   return {
+    budget_mode: "hard",
+    budget_warning: null,
     ...k,
     managed: true,
     resource_version: String(7300 + i),
@@ -27,6 +30,8 @@ function keys(): Key[] {
       cost_center: "CC-5300",
       models: ["low", "medium"],
       monthly_budget: "10.00",
+      budget_mode: "throttle",
+      throttle_requests_per_minute: 2,
       requests_per_minute: 60,
       tokens_per_minute: 200000,
       expires: "2027-06-30T00:00:00Z",
@@ -97,6 +102,7 @@ function keys(): Key[] {
       generations: [[1, "2027-03-31T00:00:00Z"]],
       spend_month: "3.00",
       used_percent: 100,
+      budget_warning: 100,
       last_call: "2026-12-10T17:45:00Z",
       purpose: "Drafts release notes from merged pull requests.",
       issued: "2026-10-01T12:00:00Z",
@@ -112,6 +118,7 @@ function keys(): Key[] {
       generations: [[1, "2027-12-31T00:00:00Z"]],
       spend_month: "20.10",
       used_percent: 80,
+      budget_warning: 80,
       last_call: "2026-12-11T14:06:00Z",
       purpose: "Sorts incoming support tickets by product and urgency.",
       issued: "2026-08-17T07:45:00Z",
@@ -123,6 +130,7 @@ function keys(): Key[] {
       cost_center: "CC-4100",
       models: ["medium", "high"],
       monthly_budget: "40.00",
+      budget_mode: "soft",
       expires: "2027-09-14T00:00:00Z",
       generations: [[2, "2027-09-14T00:00:00Z"]],
       spend_month: "27.35",
@@ -154,6 +162,8 @@ function revokedKeys(): Key[] {
       created_by: "admin2",
       resource_version: "",
       revoked_at: "2026-12-05T11:15:00Z",
+      budget_mode: "hard",
+      budget_warning: null,
     },
   ];
 }
@@ -435,6 +445,9 @@ export const SHOWCASE: Fixtures = {
     max_lifetime_days: 365,
     remove_after_days: 30,
     rotation_overlaps: [0, 1, 7, 14],
+    budget_modes: ["hard", "soft", "throttle"],
+    default_throttle_requests_per_minute: 2,
+    budget_warnings: [80, 100],
   },
   models: ["high", "low", "medium"].map((name) => ({
     name,

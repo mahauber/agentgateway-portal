@@ -13,6 +13,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/mahauber/agentgateway-portal/internal/budget"
 	"github.com/mahauber/agentgateway-portal/internal/identity"
 	"github.com/mahauber/agentgateway-portal/internal/money"
 )
@@ -43,15 +44,18 @@ const (
 
 // State is what a revision records about a key before or after its action.
 type State struct {
-	Purpose           string       `json:"purpose,omitempty"`
-	CostCenter        string       `json:"cost_center,omitempty"`
-	Models            []string     `json:"models,omitempty"`
-	MonthlyBudget     *money.Units `json:"monthly_budget,omitempty"`
-	Expires           time.Time    `json:"expires,omitzero"`
-	RequestsPerMinute int64        `json:"requests_per_minute,omitempty"`
-	TokensPerMinute   int64        `json:"tokens_per_minute,omitempty"`
-	Generation        int          `json:"generation,omitempty"`
-	OldKeyExpires     time.Time    `json:"old_key_expires,omitzero"`
+	Purpose       string       `json:"purpose,omitempty"`
+	CostCenter    string       `json:"cost_center,omitempty"`
+	Models        []string     `json:"models,omitempty"`
+	MonthlyBudget *money.Units `json:"monthly_budget,omitempty"`
+	BudgetMode    budget.Mode  `json:"budget_mode,omitempty"`
+	// ThrottleRequestsPerMinute is the rate of a key in the budget mode throttle.
+	ThrottleRequestsPerMinute int64     `json:"throttle_requests_per_minute,omitempty"`
+	Expires                   time.Time `json:"expires,omitzero"`
+	RequestsPerMinute         int64     `json:"requests_per_minute,omitempty"`
+	TokensPerMinute           int64     `json:"tokens_per_minute,omitempty"`
+	Generation                int       `json:"generation,omitempty"`
+	OldKeyExpires             time.Time `json:"old_key_expires,omitzero"`
 }
 
 // Change is the state of a key before and after the action of a revision.
@@ -96,16 +100,18 @@ func revisionName(name string, n int) string {
 }
 
 func stateOf(v Settings) *State {
-	budget := v.MonthlyBudget
+	monthly := v.MonthlyBudget
 
 	return &State{
-		Purpose:           v.Purpose,
-		CostCenter:        v.CostCenter,
-		Models:            slices.Clone(v.Models),
-		MonthlyBudget:     &budget,
-		Expires:           v.Expires.UTC(),
-		RequestsPerMinute: v.RequestsPerMinute,
-		TokensPerMinute:   v.TokensPerMinute,
+		Purpose:                   v.Purpose,
+		CostCenter:                v.CostCenter,
+		Models:                    slices.Clone(v.Models),
+		MonthlyBudget:             &monthly,
+		BudgetMode:                v.BudgetMode,
+		ThrottleRequestsPerMinute: v.ThrottleRequestsPerMinute,
+		Expires:                   v.Expires.UTC(),
+		RequestsPerMinute:         v.RequestsPerMinute,
+		TokensPerMinute:           v.TokensPerMinute,
 	}
 }
 

@@ -46,3 +46,13 @@ helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version }}
 - {{ toYaml . | nindent 2 | trim }}
 {{- end }}
 {{- end }}
+
+{{- define "agp.budgetModes" -}}
+{{- if .Values.keys.budgetModes -}}
+{{- join "," .Values.keys.budgetModes -}}
+{{- else if .Values.gatewayPolicy.enabled -}}
+hard,soft,throttle
+{{- else -}}
+hard
+{{- end -}}
+{{- end }}

@@ -89,7 +89,10 @@ Name `vk-<name>-<generation>`, generation starting at 1.
   {"keyHash":"sha256:<hex>","metadata":{"name":"<name>","models":["low","medium"],"issued":"<RFC3339>","expires":"<RFC3339>","cost_center":"CC-1001","monthly_budget_units":1500000,"requests_per_minute":60,"tokens_per_minute":200000}}
   ```
 
-  `requests_per_minute` and `tokens_per_minute` are omitted when unset. Budget units = euro ×
+  `requests_per_minute` and `tokens_per_minute` are omitted when unset. `budget_mode` says what
+  happens once the monthly budget is used up: absent for `hard` (calls get 429 until the month
+  ends), `soft` (calls go on, the portal only warns) or `throttle` (calls go on at
+  `throttle_requests_per_minute` requests per minute, which is present in that mode only). Budget units = euro ×
   `keys.unitsPerEuro` (default 100000, matching a cost expression `math.round(cost * 100000)`);
   a budget must come out as whole units.
 
@@ -157,13 +160,18 @@ also when the leader shuts down or loses its lease in between.
 Limits configured in the values: `keys.maxLifetime` (default 8760h), `keys.maxMonthlyBudget`
 (euro; empty, the default, sets no upper limit), `keys.defaultMonthlyBudget` (euro, default 500,
 the budget the new-key dialog suggests; at most `keys.maxMonthlyBudget` when that is set),
-`keys.rotationOverlapDays`.
+`keys.rotationOverlapDays`, `keys.budgetModes` (the modes a new key or an edit may choose, the
+first preselected; by default all three while the chart renders the key policy and `hard` alone
+otherwise; `throttle` works only where the rate limit service has quota mode, see Gateway side;
+a key keeps a mode that is no longer offered until an edit changes it), `keys.defaultThrottleRequestsPerMinute` (default 2) and `keys.budgetWarnings` (shares of the
+budget in percent at which the UI and the gauge `keys_budget_warning` warn, default 80 and 100).
 
 ## Gateway side
 
 Shipped as an optional template in the chart (`gatewayPolicy.enabled`, off by default) and
 documented as snippets in the chart's README and in [gateway.md](gateway.md). Two
-AgentgatewayPolicies in the keys namespace on the configured Gateway listener:
+AgentgatewayPolicies in the keys namespace on the configured Gateway listener, and a third while
+`throttle` is offered:
 
 - `<gateway.policyName>`:
   - `apiKeyAuthentication: {mode: <gatewayPolicy.apiKeyMode, default Strict>, secretSelector: {matchLabels: <selector>}}`
@@ -171,9 +179,19 @@ AgentgatewayPolicies in the keys namespace on the configured Gateway listener:
     `("*" in apiKey.models || llm.requestModel in apiKey.models) && request.startTime < timestamp(apiKey.expires)`
   - global rate limit descriptors: `virtual_key = apiKey.name`, unit `Tokens`, cost =
     `int(math.round(llm.cost.total * <unitsPerEuro>.0))`, `limitOverride` from
-    `apiKey.monthly_budget_units` (unit month); optional `Requests` per minute and `Tokens` per
+    `apiKey.monthly_budget_units` (unit month), or 4,294,967,295 units for a key whose
+    `budget_mode` is `soft` or `throttle`; optional `Requests` per minute and `Tokens` per
     minute descriptors with overrides from the key's limits, a large `unlimited` value for keys
-    without them.
+    without them; while `keys.budgetModes` offers `throttle`, a `Requests` descriptor per minute
+    with `apiKey.throttle_requests_per_minute` and the budget descriptor again as `Requests` with
+    a cost of 0, both for throttled keys only. With `quota_mode` on both in the rate limit
+    service, a throttled key is refused only when its budget is used up and it is over its rate
+    ([gateway.md](gateway.md#budget-modes)). The gateway enforces every mode; the portal only
+    writes the key's metadata.
+- `<gateway.policyName>-retry-after`: a `PreRouting` response transformation that sets
+  `Retry-After` of a throttled key's 429 to `x-ratelimit-reset`, the end of the minute, instead of
+  the end of the month that agentgateway 1.8 takes from the budget check; every other answer keeps
+  its header ([gateway.md](gateway.md#retry-after-of-a-throttled-refusal)).
 - `<gateway.policyName>-access-log`: the access log as OTLP/HTTP to the portal's OTLP Service,
   with the attributes the journal reads: caller kind, `virtual_key`, cost centre, user agent and
   the cost per direction from `llm.cost.*` ([gateway.md](gateway.md)).
@@ -273,16 +291,16 @@ on GET and HEAD only; a bearer that fails its checks answers 401.
 | Method and path | Request | Response |
 |---|---|---|
 | `GET /me` | | `{name, admin}` |
-| `GET /keys?revoked=` | `revoked` (`true` or `false`, default `false`) | `{namespace, limits, keys, spend_month, revoked_spend_month}`; `limits`: `max_monthly_budget` (null without a limit), `default_monthly_budget`, `max_lifetime_days`, `remove_after_days`, `rotation_overlaps`; each key: `name`, `status` (`active`, `budget_used`, `rotating`, `expiring`, `expired`, `foreign`, and with `revoked=true` `revoked` or `removed`), `managed` (bool), `purpose`, `cost_center`, `models`, `monthly_budget`, `requests_per_minute`, `tokens_per_minute`, `issued`, `expires`, `created_by`, `generations` `[{generation, expires, secret}]`, `spend_month`, `used_percent`, `last_call` (the last three null when the journal cannot be read), `resource_version`, `revoked_at`; `spend_month` at the top is the journal's spend of every virtual key in the month and `revoked_spend_month` the part of names without a key Secret, both null when the journal cannot be read. See "Revoked keys" below |
-| `POST /keys` | `{name, purpose, cost_center, models, monthly_budget (decimal string), expires (date), requests_per_minute?, tokens_per_minute?}` | 201 `{key, secret: "vk-…"}`; 409 `name_taken` |
+| `GET /keys?revoked=` | `revoked` (`true` or `false`, default `false`) | `{namespace, limits, keys, spend_month, revoked_spend_month}`; `limits`: `max_monthly_budget` (null without a limit), `default_monthly_budget`, `max_lifetime_days`, `remove_after_days`, `rotation_overlaps`, `budget_modes`, `default_throttle_requests_per_minute`, `budget_warnings`; each key: `name`, `status` (`active`, `budget_used`, `over_budget` (a soft budget used up), `throttled` (a throttled key's budget used up), `rotating`, `expiring`, `expired`, `foreign`, and with `revoked=true` `revoked` or `removed`), `managed` (bool), `purpose`, `cost_center`, `models`, `monthly_budget`, `budget_mode` (`hard`, `soft` or `throttle`), `throttle_requests_per_minute` (with `throttle` only), `budget_warning` (the highest threshold of `keys.budgetWarnings` the month's spend reached, null when none or unknown), `requests_per_minute`, `tokens_per_minute`, `issued`, `expires`, `created_by`, `generations` `[{generation, expires, secret}]`, `spend_month`, `used_percent`, `last_call` (the last three null when the journal cannot be read), `resource_version`, `revoked_at`; `spend_month` at the top is the journal's spend of every virtual key in the month and `revoked_spend_month` the part of names without a key Secret, both null when the journal cannot be read. See "Revoked keys" below |
+| `POST /keys` | `{name, purpose, cost_center, models, monthly_budget (decimal string), expires (date), requests_per_minute?, tokens_per_minute?, budget_mode? (default hard), throttle_requests_per_minute? (required with throttle)}`; a mode not in `budget_modes` answers 400 | 201 `{key, secret: "vk-…"}`; 409 `name_taken` |
 | `GET /keys/{name}?revoked=` | `revoked` as for `GET /keys` | `{key, usage, revisions[]}` with `ETag` = `resource_version` for managed keys that have a Secret; with `revoked=true` a name without a key Secret that has a revision with result `done` or calls in the month answers as a revoked key instead of 404; `usage` is the month `{spend, calls, tokens_in, tokens_out, cache_read, cache_write, by_model[{model, real_model, calls, tokens, cost, unpriced_calls}], last_client, last_call}`, null when the journal cannot be read; `by_model[].unpriced_calls` counts the calls of that model without a price, recorded at 0 and included in `calls`; `usage.price_losses` lists the price losses (see "Price losses" below) whose calls without a price include calls of this key, with `unpriced_calls` counting only those |
-| `PATCH /keys/{name}` | `{purpose?, models?, monthly_budget?, expires?, cost_center?, limits?: {requests_per_minute, tokens_per_minute}, reason}` with `If-Match` = `resource_version` | 200 `{key}` with the new `ETag`; 428 without `If-Match`; 409 when changed meanwhile or not from the portal |
+| `PATCH /keys/{name}` | `{purpose?, models?, monthly_budget?, budget_mode?, throttle_requests_per_minute?, expires?, cost_center?, limits?: {requests_per_minute, tokens_per_minute}, reason}` with `If-Match` = `resource_version`; a change of the mode writes an `updated` revision with `budget_mode` before and after | 200 `{key}` with the new `ETag`; 428 without `If-Match`; 409 when changed meanwhile or not from the portal |
 | `POST /keys/{name}/rotate` | `{overlap_days?, reason}` | `{key, secret}` |
 | `POST /keys/{name}/revoke` | `{reason, confirm_name}` | `{name, revoked: true}` |
 | `GET /audit?month=YYYY-MM&action=&actor=&key=` | | revisions, newest first, each with its key `name` and the fields of `revision.json`; `actor` matches the display name |
 | `GET /audit.csv` | same filters | revisions as CSV with the columns `time`, `key`, `revision`, `actor`, `action`, `result`, `reason`, `change`, `actor_subject`, `actor_issuer`, `count` (1 for a single action) and `last_time` |
 | `GET /models` | | offered models `[{name, resource, virtual, accepted}]` (see Gateway side) |
-| `GET /gateway` | | policy status: `policy`, `found`, `accepted`, `attached`, `message`, `gateway`, `listener`, `selector`, `selector_matches`, `key_entries`, `budget_descriptor`, `checked_at`, `base_url`, `ancestors[]` |
+| `GET /gateway` | | policy status: `policy`, `found`, `accepted`, `attached`, `message`, `gateway`, `listener`, `selector`, `selector_matches`, `key_entries`, `budget_descriptor`, `budget_mode_warnings` (an offered mode that no descriptor of the policy reads: `apiKey.budget_mode` for soft and throttle, `apiKey.throttle_requests_per_minute` for throttle), `checked_at`, `base_url`, `ancestors[]` |
 | `GET /costs/summary?from=&to=` | | `{from, to, currency, cost, calls, tokens, rows, by_caller_kind[], unpriced, unpriced_calls, journal_start}`; `unpriced_calls` is the stored number of calls without a price in the range, recorded at 0 and included in `calls`; `unpriced` counts the calls without a price this process received since it started (`journal_records_unpriced_total`); `price_losses` lists the price losses of every caller, independent of `from` and `to` (see "Price losses" below) |
 | `GET /calls` | `from`, `to` (RFC 3339; default the 24 hours before now), `caller_kind`, `caller`, `key` (shorthand for `caller_kind=virtual_key&caller=<key>`), `cost_center`, `model`, `client` (each an exact value), `unpriced` (`true` for the calls without a price only), `type` (`model`, the default and the only type yet), `dir` (`desc`, the default, newest first, or `asc`), `limit` (1 to 200, default 50), `cursor` | `{from, to, calls[], next_cursor}`; see "Call log" below |
 | `GET /focus` | see above | CSV or Parquet stream |
@@ -352,14 +370,17 @@ and none over http; `hstsMaxAge: 0s` turns it off.
 
 Screens, from the approved HTML mock: key list (attention box, filters, table with budget bars,
 gateway status line), empty state with gateway check, new key form (budget prefilled with the
-configured default, with optional requests per minute and tokens per minute fields), one-time key
+configured default, with optional requests per minute and tokens per minute fields, and the budget
+mode with the throttle rate when more than one mode is offered), one-time key
 display, key detail (spend, calls, tokens, details, spend by model, the newest 10 calls with a link
 to the call log filtered to the key, revisions), edit form, rotate dialog, revoke dialog (type the
 name to confirm), call log, audit log, cost data (FOCUS export, summary, preview, curl example),
 phone list, and a page for signed-in people who are not admins. The cost
 data page and the key detail warn about price losses above their stat tiles, the key detail about
 those of its own calls: which model had a price until when, how many calls since have none, and
-to check the gateway's price catalog.
+to check the gateway's price catalog. The key list's attention box and the key detail warn about
+a key whose month's spend reached a threshold of `keys.budgetWarnings`, and say what its mode does
+at 100 %; the key list shows a soft or throttled key's mode below its budget.
 
 The UI carries the display name "Portal for agentgateway" and its own logo, and a footer line that
 it is not affiliated with or endorsed by the agentgateway or kagent projects. Look and layout follow

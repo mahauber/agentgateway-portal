@@ -49,6 +49,11 @@ func NewMetrics() *Metrics {
 	return m
 }
 
+// MustRegister adds collectors to the metrics that /metrics serves; it panics on a duplicate.
+func (m *Metrics) MustRegister(cs ...prometheus.Collector) {
+	m.registry.MustRegister(cs...)
+}
+
 type routeKey struct{}
 
 func named(mux *http.ServeMux) http.Handler {

@@ -195,10 +195,14 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 
 	journalMetrics := journal.NewMetrics()
 	metrics := server.NewMetrics()
+	keyDeps := keysapi.Deps{
+		Keys: keySvc, Gateway: checker, Usage: store, Log: log, DefaultMonthlyBudget: cfg.DefaultMonthlyBudget,
+		DefaultThrottleRequestsPerMinute: cfg.DefaultThrottleRequestsPerMinute, BudgetWarnings: cfg.BudgetWarnings,
+	}
+	metrics.MustRegister(keysapi.NewWarningCollector(keyDeps))
+
 	register := func(mux *http.ServeMux) {
-		keysapi.Register(mux, keysapi.Deps{
-			Keys: keySvc, Gateway: checker, Usage: store, Log: log, DefaultMonthlyBudget: cfg.DefaultMonthlyBudget,
-		})
+		keysapi.Register(mux, keyDeps)
 		costsapi.New(store, exporter, journalMetrics, log).Register(mux)
 		callsapi.New(store, cfg.Calls, log).Register(mux)
 	}

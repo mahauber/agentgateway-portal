@@ -151,16 +151,23 @@ keys namespace.
 ## Gateway policies (`gatewayPolicy.enabled`)
 
 Off by default. When on, the chart renders two AgentgatewayPolicies in the keys namespace that
-target `gateway.name`, listener `gateway.listener`:
+target `gateway.name`, listener `gateway.listener`, and a third while `throttle` is offered:
 
 - `<gateway.policyName>`: `apiKeyAuthentication` with the key selector (mode
   `gatewayPolicy.apiKeyMode`, default `Strict`), the authorization rule with the action `Require`
   `("*" in apiKey.models || llm.requestModel in apiKey.models) && request.startTime < timestamp(apiKey.expires)`,
   and a global rate limit with the descriptor `virtual_key = apiKey.name`, unit `Tokens`, cost
-  `int(math.round(llm.cost.total * <keys.unitsPerEuro>.0))` and the `limitOverride`
-  `{"unit": "month", "requestsPerUnit": int(apiKey.monthly_budget_units)}`. Optional
-  descriptors count requests and tokens per minute with the key's `requests_per_minute` and
-  `tokens_per_minute`; a key without them gets `unlimited`.
+  `int(math.round(llm.cost.total * <keys.unitsPerEuro>.0))` and a `limitOverride` of the key's
+  `monthly_budget_units` per month, or of 4,294,967,295 units for a key whose `budget_mode` is
+  `soft` or `throttle`. Optional descriptors count requests and tokens per minute with the key's
+  `requests_per_minute` and `tokens_per_minute`; a key without them gets `unlimited`. While
+  `keys.budgetModes` offers `throttle`, two more descriptors of unit `Requests` throttle a key in
+  that mode once its budget is used up: `gatewayPolicy.rateLimit.throttleDescriptor` per minute
+  with the key's `throttle_requests_per_minute`, and the budget descriptor again with a cost of 0.
+- `<gateway.policyName>-retry-after`: in the phase `PreRouting`, a response transformation that
+  sets `Retry-After` of a throttled key's 429 to `x-ratelimit-reset`, the end of the minute;
+  agentgateway 1.8 would say the end of the month. Every other answer keeps its header. It owns
+  `traffic.transformation` of the listener's `PreRouting` phase.
 - `<gateway.policyName>-access-log`: the access log of the listener as OTLP/HTTP to
   `<fullname>-otlp` on `/v1/logs`, with the attributes of `gatewayPolicy.accessLog.attributes`,
   by default the caller attributes and the cost per direction of `docs/gateway.md`.
@@ -194,6 +201,14 @@ Rules that come with them:
   model added to the listener later, priced or not.
 - The rate limit service must know the domain and the descriptors; the per-key limits come from
   `limitOverride`.
+- Budget modes (`keys.budgetModes`, by default all three while this template is on): `soft` works
+  with any rate limit service. `throttle` needs
+  envoyproxy/ratelimit from commit `e91c104` (2026-11-21) on, with `quota_mode: true` on the
+  descriptor keys `budgetDescriptor` and `throttleDescriptor` in its configuration; without it a
+  throttled key is refused like a hard one once its budget is used up. The portal cannot see the
+  rate limit service's configuration or image, so it does not warn about either; check both before
+  offering `throttle`, or set `keys.budgetModes: [hard, soft]`. `docs/gateway.md`, "Budget
+  modes", has the configuration, how to check the service, and what was read and tried.
 
 The rendered policies pass the CRDs' schemas and CEL rules of agentgateway 1.8.0 (checked with a
 server-side dry run against envtest). `mise run test:kind` installs them on a running agentgateway
@@ -308,6 +323,9 @@ and runs `promtool test rules` against series that rise, stay flat or belong to 
 | keys.defaultMonthlyBudget | string | `"500"` | Monthly budget in euro that the new-key dialog suggests, a decimal string; positive and not above `maxMonthlyBudget` (`KEYS_DEFAULT_MONTHLY_BUDGET`). |
 | keys.maxMonthlyBudget | string | `""` | Highest monthly budget of a key in euro, a decimal string; empty sets no limit (`KEYS_MAX_MONTHLY_BUDGET`). |
 | keys.rotationOverlapDays | list | `[0,1,7,14]` | Days the old key keeps working after a rotation, offered in the rotate dialog, which preselects 7 when listed and the first entry otherwise (`KEYS_ROTATION_OVERLAP_DAYS`). |
+| keys.budgetModes | list | `[hard, soft, throttle]` with `gatewayPolicy.enabled`, else `[hard]` | Budget modes offered for a key: `hard` refuses calls once the monthly budget is used up, `soft` never refuses calls for the budget and only warns, `throttle` lets calls go on at the key's requests per minute once the budget is used up. Empty offers all three while `gatewayPolicy.enabled` renders the key policy, and `hard` alone for an installation that keeps its own policies. `throttle` needs `quota_mode` on the budget and throttle descriptors in the rate limit service (chart README); while it is offered, the chart's key policy renders the throttle descriptors. The first entry is what the new-key form preselects (`KEYS_BUDGET_MODES`). |
+| keys.defaultThrottleRequestsPerMinute | int | `2` | Requests per minute the new-key form suggests for a key in the budget mode `throttle` (`KEYS_DEFAULT_THROTTLE_REQUESTS_PER_MINUTE`). |
+| keys.budgetWarnings | list | `[80,100]` | Shares of a key's monthly budget in percent, ascending, at which the portal warns: the key list and the key page mark the key, and the gauge `keys_budget_warning` counts the keys at each threshold (`KEYS_BUDGET_WARNINGS`). |
 | keys.removeAfter | string | `"720h"` | How long after its expiry a key generation is deleted, a duration (`KEYS_REMOVE_AFTER`). |
 | keys.auditRetentionMonths | int | `13` | Months revisions are kept; the newest revision of each key name and its newest successful one stay (`AUDIT_RETENTION_MONTHS`). |
 | keys.unitsPerEuro | int | `100000` | Budget units per euro in the key metadata and the rate limit cost expression (`BUDGET_UNITS_PER_EURO`). A key stores its budget in units, so a change rescales the euro budgets of existing keys. |
@@ -398,6 +416,7 @@ and runs `promtool test rules` against series that rise, stay flat or belong to 
 | gatewayPolicy.rateLimit.domain | string | `""` | Rate limit domain, which the rate limit service must know; required while `gatewayPolicy.enabled` is true. |
 | gatewayPolicy.rateLimit.failureMode | string | `"FailClosed"` | What happens to calls while the rate limit service cannot be reached: `FailClosed` refuses them, `FailOpen` lets them through uncounted. |
 | gatewayPolicy.rateLimit.budgetDescriptor | string | `"virtual_key"` | Descriptor entry name of the monthly budget per key; the portal's gateway check looks for it. |
+| gatewayPolicy.rateLimit.throttleDescriptor | string | `"virtual_key_throttle"` | Descriptor entry name of the per-minute counter of keys in the budget mode `throttle`; rendered while `keys.budgetModes` offers `throttle`. |
 | gatewayPolicy.rateLimit.costExpression | string | `"llm.cost.total"` | CEL expression of a call's cost in euro; the chart multiplies it by `keys.unitsPerEuro` and rounds. |
 | gatewayPolicy.rateLimit.requestsPerMinute | object | see below | Descriptor for a key's `requests_per_minute`. |
 | gatewayPolicy.rateLimit.requestsPerMinute.enabled | bool | `false` | Render the descriptor. |

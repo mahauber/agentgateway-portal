@@ -256,8 +256,14 @@ data:
     domain: agentgateway-portal
     descriptors:
       - key: virtual_key
+        quota_mode: true
         rate_limit:
           unit: month
+          requests_per_unit: 1000000000
+      - key: virtual_key_throttle
+        quota_mode: true
+        rate_limit:
+          unit: minute
           requests_per_unit: 1000000000
 ---
 apiVersion: apps/v1

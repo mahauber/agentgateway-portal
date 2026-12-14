@@ -3,6 +3,7 @@ package keys
 import (
 	"time"
 
+	"github.com/mahauber/agentgateway-portal/internal/budget"
 	"github.com/mahauber/agentgateway-portal/internal/money"
 )
 
@@ -16,6 +17,8 @@ const (
 	StatusForeign    Status = "foreign"
 	StatusExpired    Status = "expired"
 	StatusBudgetUsed Status = "budget_used"
+	StatusOverBudget Status = "over_budget"
+	StatusThrottled  Status = "throttled"
 	StatusRotating   Status = "rotating"
 	StatusExpiring   Status = "expiring"
 	StatusActive     Status = "active"
@@ -44,7 +47,7 @@ func StatusOf(k Key, spend money.Units, spendKnown bool, now time.Time) Status {
 	}
 
 	if spendKnown && spend >= k.MonthlyBudget {
-		return StatusBudgetUsed
+		return usedUp(k.BudgetMode)
 	}
 
 	live := 0
@@ -64,4 +67,16 @@ func StatusOf(k Key, spend money.Units, spendKnown bool, now time.Time) Status {
 	}
 
 	return StatusActive
+}
+
+func usedUp(m budget.Mode) Status {
+	switch m {
+	case budget.Soft:
+		return StatusOverBudget
+	case budget.Throttle:
+		return StatusThrottled
+	case budget.Hard:
+	}
+
+	return StatusBudgetUsed
 }

@@ -31,10 +31,10 @@ FOCUS 1.5 or 1.4. One Go binary with an embedded Svelte 5 frontend.
 | `test/kind/` | the fixtures of `mise run test:kind` and `mise run demo`: `main.go`, the stub model upstream (fixed usage, never a real model) and the provider of `internal/oidctest` under the in-cluster issuer URL, built with its own `Dockerfile`; `superset.yaml` (the `Superset` resource) and `superset-import.yaml` (the import Job) for `--superset` of both; `cluster.yaml` (one node), `stack.yaml` (namespaces, Postgres, Valkey, the rate limit service, the price catalog, the Gateway and its models, and the HTTPRoute `widening` with a route policy that tries to widen the key policy), `portal-values.yaml`, and for `mise run demo` `demo.yaml` (NodePort Services for portal, provider and gateway, three demo models and the price catalog with their prices, and the model `chat-preview` without a price) and `demo-superset.yaml` (the NodePort Service of Superset), with `${…}` filled in by the scripts; not in the image |
 | `superset/` | `focus-reader.sql`, the read-only role `focus_reader` (psql variables `password`, `schema`, `connection_limit` and `statement_timeout`), and `assets/`, the Superset dashboard as code in the format of Superset's asset import: the connection without a password, the datasets on `usage_monthly` (read by the charts) and `focus_v1_5` (for charts of one's own), five charts with their saved queries and the dashboard `focus-costs` ([docs/superset.md](docs/superset.md), ADR-002) |
 | `charts/agentgateway-portal/` | the Helm chart; `ci/*-values.yaml` are the values the chart check renders; `README.md` describes the optional AgentgatewayPolicies and what they own; helm-docs generates it from `README.md.gotmpl`, so edit the template, and its values table from the `# --` comment that every key of `values.yaml` needs, kept in step with the `description` in `values.schema.json` |
-| `internal/` | the packages of the binary, one per component of the design; `identity` (the signed-in actor), `money` (euro as units of €0.00001) and `usage` (what the journal reports per caller) are shared by the others |
+| `internal/` | the packages of the binary, one per component of the design; `identity` (the signed-in actor), `money` (euro as units of €0.00001), `usage` (what the journal reports per caller) and `budget` (the budget modes `hard`, `soft` and `throttle`, and the warning thresholds) are shared by the others |
 | `internal/keys/` | virtual keys as labelled Secrets `vk-<name>-<generation>` and their revision ConfigMaps `vk-<name>.v<N>` (ADR-001): validation, create, edit, rotate, revoke, status, the keys that have no Secret any more (`Ended`, `GetEnded`), and the leader-elected `Cleaner` that marks expiry, removes long-expired generations and trims revisions |
 | `internal/gateway/` | reads the AgentgatewayPolicy status, the AgentgatewayModels on the configured listener and the AgentgatewayPolicies on the listener's HTTPRoutes that override the key policy (unstructured, no generated types); `testdata/crds/` holds the agentgateway 1.8.0 CRDs and the Gateway API v1.7.0 `HTTPRoute` CRD for envtest |
-| `internal/keysapi/` | `net/http` handlers of `/api/v1/keys…`, `/audit`, `/audit.csv`, `/models` and `/gateway`; `Register(mux, Deps)` |
+| `internal/keysapi/` | `net/http` handlers of `/api/v1/keys…`, `/audit`, `/audit.csv`, `/models` and `/gateway`; `Register(mux, Deps)`; `WarningCollector`, the gauge `keys_budget_warning` |
 | `internal/kubetest/` | starts envtest for the tests of the packages above; `ClientAs` impersonates a ServiceAccount, so RBAC and admission policies apply |
 | `internal/journal/` | the journal, ported from the platform this portal was extracted from: OTLP/HTTP intake `Ingest` for `/v1/logs` with its `Limits`, the mapping of access log attributes (`DefaultMapping`), `Store` with the write statement, partitions, retention, migrations in `migrations/` (010: the monthly sums `journal_monthly`, kept by triggers on `journal_daily`, and the view `usage_monthly`; 011: `journal_event.duration_ms` and the call log's indexes), `usage.Source` (`Totals`, `Detail`, `PriceLosses`), the single calls of the call log (`Calls`), and the counters `Metrics` |
 | `internal/focus/` | FOCUS 1.4 and 1.5: the views `focus_v1_4` and `focus_v1_5` on `focus_token_charge` over `journal_daily` (migrations 004, 006 and 007 in `migrations/`), and the `Exporter` that streams a range of either as CSV or Parquet, `Options.MaxConcurrent` exports at once, and returns its first rows for the preview (`Preview`, `Record`); `testdata/` holds the golden view rows and CSV of each version |
@@ -205,7 +205,12 @@ from `oci://ghcr.io/mahauber/charts` with the image pinned by tag and digest, wh
 from GHCR. Through port-forwards it signs in as admin1 with the code flow of the test provider,
 issues keys through `/api/v1/keys` and checks through the gateway: a call with a new key (200), a
 model the key does not name (403), the old generation after a rotation with overlap 0 (403), the
-budget `limitOverride` (429 after the third call of €0.0098 on a budget of €0.02), the same
+budget `limitOverride` (429 after the third call of €0.0098 on a budget of €0.02), a key with a
+soft budget (200 past it), a throttled key with 2 requests per minute (in the minute after its
+budget is used up 200, 200, 429, 429 with a `Retry-After` of at most 60 s, while the hard key's
+429 says more than 60 s; the check waits for that minute, up to 63 s), both marked
+`over_budget` and `throttled` with the warning 100 in the key list once the journal has their
+calls, the same
 expired, disallowed and over-budget keys through the HTTPRoute `widening` (403, 403, 429), a model
 without a price (200 on a key with a budget of €0.00001 without counting on it: a priced call
 afterwards gets 200, the next 429; journal rows of 0 € marked unpriced) and one with the price 0
@@ -782,3 +787,32 @@ package cannot be made private again.
 - The statement timeout of the load test (`-timeout`, 60 s) covers the portal's queries, the chart
   queries and the readers beside the writes, not the export or the writes; a query it cancels shows
   as `> 1 min (timeout)` and fails the limits.
+- The budget mode `throttle` rests on the quota mode of envoyproxy/ratelimit: `quota_mode: true`
+  on the descriptor keys of the budget and of the throttle in the service's configuration, and an
+  image from commit `e91c104` (2026-11-21) on, which keeps `quota_mode` for a request with
+  `limitOverride`. Without either, a throttled key is refused like a hard one once its budget is
+  used up; the gateway check reads only the policy, not the service (docs/gateway.md, "Checking
+  the rate limit service"). `test/kind/stack.yaml` sets both
+  keys. Never set the service's global `QUOTA_MODE` instead: the per-minute limits would no
+  longer refuse on their own (`shouldRateLimitWorker` in `src/service/ratelimit.go`, read).
+- agentgateway 1.8 gives a throttled refusal a `Retry-After` up to the end of the month, from the
+  budget check (`process_ratelimit_status_headers` in `remoteratelimit.rs`). The chart's policy
+  `<gateway.policyName>-retry-after` sets it to `x-ratelimit-reset` for 429s of throttled keys
+  only. It must stay in the phase `PreRouting`: a route-phase transformation is taken after the
+  rate limit and never runs on its refusal. Its other answers must keep their header through
+  `default(response.headers["retry-after"], null)`; `set` with null removes a header. The order of
+  the throttle descriptor before the second budget descriptor makes `x-ratelimit-reset` the
+  throttle's; keep it.
+- The throttle descriptor and the second budget descriptor are skipped for keys in another mode
+  because their `limitOverride` yields -1, which is not a `u32`; agentgateway drops a descriptor
+  whose override fails without an error (`eval_limit_override`, `build_request`). The second
+  budget descriptor must keep the budget descriptor's entries and the unit month: it reads the
+  same counter only because the counter key is the domain, the entries and the window.
+- A soft or throttled key's budget descriptor carries the largest `u32`, 4,294,967,295 units
+  (€42,949.67 at 100,000 units per euro); a key that spends more in a month gets 429 whatever its
+  mode.
+- The status `over_budget` or `throttled`, `budget_warning` and the gauge `keys_budget_warning`
+  come from the journal's spend, like `budget_used`; the gateway decides from the counter, which
+  runs a little ahead of the journal. Every replica computes the gauge on each scrape (the keys
+  from the API server, the month from the journal, 5 s at most) and reports the same values; alert on
+  `max` over the replicas. A scrape while the journal cannot be read has no samples.

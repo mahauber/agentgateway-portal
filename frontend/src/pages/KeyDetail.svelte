@@ -27,12 +27,14 @@
     nextMonthStart,
   } from "../lib/format";
   import {
+    budgetNote,
     createdBy,
     currentGeneration,
     describe,
     distinct,
     ended,
     issuedAt,
+    modeText,
     repeats,
     resultLabel,
     resultTone,
@@ -88,6 +90,7 @@
   const namespace = $derived(list.data?.namespace ?? "");
   const baseUrl = $derived(gateway.data?.base_url || "https://<your gateway>/v1");
   const costCenters = $derived(distinct((list.data?.keys ?? []).map((k) => k.cost_center)));
+  const note = $derived(key && !gone ? budgetNote(key, now) : null);
   const tokens = $derived(usage ? tokenTotal(usage) : 0);
   const parts = $derived(usage ? tokenParts(usage) : "");
   const sortKeys: SortKeys<ModelUsage> = {
@@ -171,6 +174,12 @@
 
   {#if usage}<PriceLosses losses={usage.price_losses} ofKey />{/if}
 
+  {#if note}
+    <div class="card notice" role="status">
+      <strong>{key.name} {note.text}</strong>
+    </div>
+  {/if}
+
   <div class="tiles">
     <section class="card tile" aria-label="Spend in {month}">
       <span class="label muted">Spend in {month}</span>
@@ -223,7 +232,9 @@
           {/if}
         </dd>
         <dt>Monthly budget</dt>
-        <dd>{formatEuro(key.monthly_budget)}</dd>
+        <dd>
+          {formatEuro(key.monthly_budget)}{#if !gone}&nbsp;· {modeText(key.budget_mode, key.throttle_requests_per_minute)}{/if}
+        </dd>
         {#if key.requests_per_minute || key.tokens_per_minute}
           <dt>Limits</dt>
           <dd>

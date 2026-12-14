@@ -47,6 +47,9 @@ export const LIMITS: KeyLimits = {
   max_lifetime_days: 365,
   remove_after_days: 30,
   rotation_overlaps: [0, 1, 7, 14],
+  budget_modes: ["hard", "soft", "throttle"],
+  default_throttle_requests_per_minute: 2,
+  budget_warnings: [80, 100],
 };
 
 export const MODELS: Model[] = [
@@ -96,6 +99,7 @@ export const GATEWAY: Gateway = {
     },
   ],
   warnings: [],
+  budget_mode_warnings: [],
 };
 
 export const ROUTE_OVERRIDE =
@@ -105,10 +109,13 @@ function generation(name: string, n: number, expires: string) {
   return { generation: n, expires, secret: `vk-${name}-${n}` };
 }
 
-type KeyData = Omit<Key, "resource_version" | "issued" | "created_by"> & Partial<Key>;
+type KeyData = Omit<Key, "resource_version" | "issued" | "created_by" | "budget_mode" | "budget_warning"> &
+  Partial<Key>;
 
 function withMeta(key: KeyData, i: number): Key {
   return {
+    budget_mode: "hard",
+    budget_warning: null,
     issued: key.managed ? "2026-09-01T11:20:00Z" : null,
     created_by: key.managed ? "admin1" : null,
     resource_version: String(4100 + i),
@@ -124,6 +131,9 @@ export function keys(): Key[] {
       cost_center: "CC-1001",
       models: ["low", "medium", "high"],
       monthly_budget: "20.00",
+      budget_mode: "throttle",
+      throttle_requests_per_minute: 2,
+      budget_warning: 80,
       expires: "2027-03-01T00:00:00Z",
       generations: [generation("opencode-team-alpha", 2, "2027-03-01T00:00:00Z")],
       spend_month: "18.20",
@@ -139,6 +149,7 @@ export function keys(): Key[] {
       cost_center: "CC-3002",
       models: ["low"],
       monthly_budget: "3.00",
+      budget_warning: 100,
       expires: "2027-06-30T00:00:00Z",
       generations: [generation("jira-summaries", 1, "2027-06-30T00:00:00Z")],
       spend_month: "3.00",
@@ -154,6 +165,7 @@ export function keys(): Key[] {
       cost_center: "CC-2001",
       models: ["low", "medium"],
       monthly_budget: "5.00",
+      budget_mode: "soft",
       requests_per_minute: 60,
       tokens_per_minute: 200000,
       expires: "2027-06-30T00:00:00Z",
@@ -245,6 +257,8 @@ export function revokedKeys(): Key[] {
       created_by: "admin2",
       resource_version: "",
       revoked_at: "2026-12-04T11:15:00Z",
+      budget_mode: "hard",
+      budget_warning: null,
     },
   ];
 }

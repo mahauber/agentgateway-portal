@@ -9,9 +9,12 @@ test("the key list shows every key with its budget, the attention box and the ga
   ).toBeVisible();
   await expect(page.getByText("admin1 · admin")).toBeVisible();
 
-  const attention = page.getByRole("region", { name: "Needs attention · 3" });
+  const attention = page.getByRole("region", { name: "Needs attention · 4" });
   await expect(attention).toContainText(
     "jira-summaries has used its budget for December; calls get 429 until 1 Jan or until the budget is raised.",
+  );
+  await expect(attention).toContainText(
+    "opencode-team-alpha has spent 91 % of its budget for December; at 100 % calls slow down to 2 requests per minute.",
   );
   await expect(attention).toContainText(
     "grafana-assistant is being rotated; the old key stops working on 18 Dec 2026.",
@@ -25,6 +28,8 @@ test("the key list shows every key with its budget, the attention box and the ga
   await expect(alpha).toContainText("CC-1001");
   await expect(alpha).toContainText("91 %");
   await expect(alpha).toContainText("€20.00");
+  await expect(alpha).toContainText("then 2/min");
+  await expect(table.getByRole("row", { name: /ci-report-generator/ })).toContainText("soft");
   await expect(alpha).toContainText("1 Mar 2027");
   await expect(alpha).toContainText("11 Dec, 14:02");
   await expect(alpha.getByRole("img", { name: "91 percent of the budget used" })).toBeVisible();
@@ -94,7 +99,7 @@ test("revoked keys show behind a filter, and the total is the journal's either w
   await expect(page).toHaveURL(/revoked=1/);
   await expect(header).toBeVisible();
   await expect(page.getByText("8 of 8 keys")).toBeVisible();
-  await expect(page.getByRole("region", { name: "Needs attention · 3" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Needs attention · 4" })).toBeVisible();
   const revoked = table.getByRole("row", { name: /demo-old/ });
   await expect(revoked).toContainText("Revoked");
   await expect(revoked).toContainText("CC-1001");
@@ -177,6 +182,7 @@ test("a new key is shown once and is gone after Done", async ({ page, api, conte
     cost_center: "CC-1002",
     models: ["low", "medium"],
     monthly_budget: "15.00",
+    budget_mode: "hard",
     expires: "2027-06-11",
     tokens_per_minute: 200000,
   });
@@ -205,6 +211,34 @@ test("a new key is shown once and is gone after Done", async ({ page, api, conte
 
   await opener.click();
   await expect(page.getByRole("dialog", { name: "New virtual key" }).getByLabel("Name")).toHaveValue("");
+});
+
+test("a new key can keep running at a low rate once its budget is used up", async ({ page, api }) => {
+  await openKeys(page);
+  await page.getByRole("button", { name: "New key" }).click();
+  const dialog = page.getByRole("dialog", { name: "New virtual key" });
+  const modes = dialog.getByRole("group", { name: "Budget mode" });
+  await expect(modes.getByRole("button", { name: "Hard" })).toHaveAttribute("aria-pressed", "true");
+  await expect(dialog.getByText("Hard: calls get 429 once used up")).toBeVisible();
+  await expect(dialog.getByLabel("Throttle rate per minute")).toHaveCount(0);
+
+  await modes.getByRole("button", { name: "Throttle" }).click();
+  await expect(dialog.getByLabel("Throttle rate per minute")).toHaveValue("2");
+  await dialog.getByLabel("Throttle rate per minute").fill("0");
+  await dialog.getByLabel("Name").fill("night-batch");
+  await dialog.getByLabel("Purpose").fill("Nightly batch that may run slowly once its budget is used up.");
+  await dialog.getByLabel("Cost centre").fill("CC-1002");
+  await dialog.getByRole("checkbox", { name: "low" }).check();
+  await dialog.getByRole("button", { name: "Create key" }).click();
+  await expect(dialog.getByText("A whole number above zero.")).toBeVisible();
+  expect(api.writes()).toEqual([]);
+
+  await dialog.getByLabel("Throttle rate per minute").fill("5");
+  await expect(dialog.getByText("Throttle: 5 requests per minute once used up")).toBeVisible();
+  await dialog.getByRole("button", { name: "Create key" }).click();
+  await expect(page.getByRole("dialog", { name: "Key created: night-batch" })).toBeVisible();
+  const [write] = api.writes();
+  expect(write.body).toMatchObject({ name: "night-batch", budget_mode: "throttle", throttle_requests_per_minute: 5 });
 });
 
 test("Escape closes the new key dialog and returns the focus", async ({ page }) => {
@@ -264,11 +298,14 @@ test.describe("when every key with spend this month was revoked", () => {
 test.describe("with a route policy that overrides the key policy", () => {
   test.use({ scenario: { routeOverride: true } });
 
-  test("the key list warns below the gateway line", async ({ page }) => {
+  test("the key list warns below the gateway line, also about budget modes the policy cannot enforce", async ({
+    page,
+  }) => {
     await openKeys(page);
     await expect(page.getByText("Route override: the AgentgatewayPolicy ai-gateway/chat-limits")).toContainText(
       "on the HTTPRoute ai-gateway/chat sets traffic.rateLimit.global, which replaces the budget and per-minute limits for that route",
     );
+    await expect(page.getByText("Budget modes: throttle is offered, but no rate limit descriptor reads")).toBeVisible();
   });
 });
 

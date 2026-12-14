@@ -1,13 +1,15 @@
 import { addDays, addMonths, formatDate, isoDay } from "./format";
 import { nameError } from "./keys";
 import { compareAmounts, formatEuro, parseBudget } from "./money";
-import type { Key, KeyLimits, KeyPatch, NewKey } from "./types";
+import type { BudgetMode, Key, KeyLimits, KeyPatch, NewKey } from "./types";
 
 export interface KeyForm {
   name: string;
   purpose: string;
   costCenter: string;
   budget: string;
+  mode: BudgetMode;
+  throttle: string;
   expires: string;
   models: string[];
   rpm: string;
@@ -22,6 +24,8 @@ export function emptyForm(now: Date, limits: KeyLimits): KeyForm {
     purpose: "",
     costCenter: "",
     budget: limits.default_monthly_budget,
+    mode: limits.budget_modes[0] ?? "hard",
+    throttle: String(limits.default_throttle_requests_per_minute),
     expires: defaultExpiry(now, limits),
     models: [],
     rpm: "",
@@ -29,12 +33,16 @@ export function emptyForm(now: Date, limits: KeyLimits): KeyForm {
   };
 }
 
-export function formOf(key: Key): KeyForm {
+export function formOf(key: Key, limits?: KeyLimits): KeyForm {
   return {
     name: key.name,
     purpose: key.purpose ?? "",
     costCenter: key.cost_center ?? "",
     budget: key.monthly_budget ?? "",
+    mode: key.budget_mode ?? "hard",
+    throttle: key.throttle_requests_per_minute
+      ? String(key.throttle_requests_per_minute)
+      : String(limits?.default_throttle_requests_per_minute ?? ""),
     expires: key.expires ? key.expires.slice(0, 10) : "",
     models: [...key.models],
     rpm: key.requests_per_minute ? String(key.requests_per_minute) : "",
@@ -66,6 +74,10 @@ export function expiryHint(now: Date, limits: KeyLimits): string {
   return `At most ${lifetimeText(limits.max_lifetime_days)}: ${formatDate(maxExpiry(now, limits))}`;
 }
 
+export function modeChoices(limits: KeyLimits, current?: BudgetMode): BudgetMode[] {
+  return current && !limits.budget_modes.includes(current) ? [...limits.budget_modes, current] : limits.budget_modes;
+}
+
 export function budgetHint(limits: KeyLimits): string {
   return limits.max_monthly_budget ? `At most ${formatEuro(limits.max_monthly_budget)} per key` : "";
 }
@@ -94,6 +106,8 @@ export function validate(form: KeyForm, now: Date, limits: KeyLimits, isNew: boo
   if (rpm) errors.rpm = rpm;
   const tpm = limitError(form.tpm);
   if (tpm) errors.tpm = tpm;
+  if (form.mode === "throttle" && !/^[1-9]\d{0,8}$/.test(form.throttle.trim()))
+    errors.throttle = "A whole number above zero.";
   return errors;
 }
 
@@ -111,6 +125,8 @@ export function toNewKey(form: KeyForm): NewKey {
     models: form.models,
     monthly_budget: parseBudget(form.budget) ?? form.budget,
     expires: form.expires,
+    budget_mode: form.mode,
+    ...(form.mode === "throttle" ? { throttle_requests_per_minute: Number(form.throttle.trim()) } : {}),
     ...(rpm === null ? {} : { requests_per_minute: rpm }),
     ...(tpm === null ? {} : { tokens_per_minute: tpm }),
   };
@@ -126,6 +142,9 @@ export function toPatch(form: KeyForm, key: Key, reason: string): KeyPatch | nul
   const budget = parseBudget(form.budget);
   if (budget && (!key.monthly_budget || compareAmounts(budget, key.monthly_budget) !== 0))
     patch.monthly_budget = budget;
+  if (form.mode !== (key.budget_mode ?? "hard")) patch.budget_mode = form.mode;
+  if (form.mode === "throttle" && Number(form.throttle.trim()) !== (key.throttle_requests_per_minute ?? null))
+    patch.throttle_requests_per_minute = Number(form.throttle.trim());
   if (form.expires !== before.expires) patch.expires = form.expires;
   if (!sameSet(form.models, key.models)) patch.models = form.models;
   const rpm = limitValue(form.rpm);

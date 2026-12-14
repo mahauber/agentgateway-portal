@@ -114,7 +114,7 @@ export async function chat(
   key: string,
   model: string,
   options: { prefix?: string; userAgent?: string } = {},
-): Promise<{ status: number; text: string }> {
+): Promise<{ status: number; text: string; retryAfter: string | null }> {
   const response = await fetch(`${gateway}${options.prefix ?? ""}/v1/chat/completions`, {
     method: "POST",
     headers: {
@@ -124,7 +124,7 @@ export async function chat(
     },
     body: JSON.stringify({ model, messages: [{ role: "user", content: "hello" }] }),
   });
-  return { status: response.status, text: await response.text() };
+  return { status: response.status, text: await response.text(), retryAfter: response.headers.get("retry-after") };
 }
 
 export class Portal {
@@ -189,6 +189,8 @@ export class Portal {
     models: string[];
     monthly_budget: string;
     days: number;
+    budget_mode?: "hard" | "soft" | "throttle";
+    throttle_requests_per_minute?: number;
   }): Promise<string> {
     const { days, ...body } = key;
     const expires = new Date(Date.now() + days * 86400_000).toISOString().slice(0, 10);

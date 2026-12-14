@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mahauber/agentgateway-portal/internal/budget"
 	"github.com/mahauber/agentgateway-portal/internal/money"
 )
 
@@ -103,6 +104,18 @@ func TestService_checkSettings(t *testing.T) {
 		{name: "budget at max", change: func(v *Settings) { v.MonthlyBudget = 500 * money.PerEuro }},
 		{name: "negative limit", change: func(v *Settings) { v.RequestsPerMinute = -1 }, expected: "requests_per_minute"},
 		{name: "huge limit", change: func(v *Settings) { v.TokensPerMinute = maxLimit + 1 }, expected: "tokens_per_minute"},
+		{name: "soft budget", change: func(v *Settings) { v.BudgetMode = budget.Soft }},
+		{name: "throttle", change: func(v *Settings) { v.BudgetMode, v.ThrottleRequestsPerMinute = budget.Throttle, 2 }},
+		{name: "throttle without a rate", change: func(v *Settings) { v.BudgetMode = budget.Throttle }, expected: "throttle_requests_per_minute"},
+		{
+			name: "throttle too fast",
+			change: func(v *Settings) {
+				v.BudgetMode, v.ThrottleRequestsPerMinute = budget.Throttle, MaxThrottleRequestsPerMinute+1
+			},
+			expected: "throttle_requests_per_minute",
+		},
+		{name: "rate without throttle is dropped", change: func(v *Settings) { v.ThrottleRequestsPerMinute = -5 }},
+		{name: "unknown budget mode", change: func(v *Settings) { v.BudgetMode = "loose" }, expected: "budget_mode"},
 	}
 
 	for _, tt := range tests {

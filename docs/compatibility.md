@@ -44,8 +44,9 @@ AgentgatewayPolicy; operators write those expressions against the names below (A
 - the annotations `agentgateway-portal.dev/purpose`, `/created-by`, `/created-at` and `/reason`;
 - one data entry, key `<name>`, whose value is the JSON
   `{"keyHash":"sha256:<hex>","metadata":{…}}`, with the metadata keys `name`, `models`, `issued`,
-  `expires`, `cost_center`, `monthly_budget_units`, `requests_per_minute` and `tokens_per_minute`
-  in the meaning and the types of [design.md](design.md#key-secret).
+  `expires`, `cost_center`, `monthly_budget_units`, `requests_per_minute`, `tokens_per_minute`,
+  `budget_mode` and `throttle_requests_per_minute` in the meaning and the types of
+  [design.md](design.md#key-secret).
 
 A new metadata key or annotation is a minor change. Renaming or removing one, or changing its type
 or meaning, is a major change: a policy that reads it stops working without notice. A release

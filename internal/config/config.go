@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mahauber/agentgateway-portal/internal/budget"
 	"github.com/mahauber/agentgateway-portal/internal/callsapi"
 	"github.com/mahauber/agentgateway-portal/internal/focus"
 	"github.com/mahauber/agentgateway-portal/internal/gateway"
@@ -43,8 +44,10 @@ type Config struct {
 	OIDC          OIDC
 	SessionMaxAge time.Duration
 
-	Keys                 keys.Options
-	DefaultMonthlyBudget money.Units
+	Keys                             keys.Options
+	DefaultMonthlyBudget             money.Units
+	DefaultThrottleRequestsPerMinute int64
+	BudgetWarnings                   budget.Thresholds
 
 	Gateway gateway.Options
 
@@ -117,6 +120,8 @@ func Load(getenv func(string) string, readFile func(string) ([]byte, error)) (Co
 	cfg.HSTSMaxAge = r.duration("HSTS_MAX_AGE", hsts)
 	cfg.OIDC = r.oidc(cfg.PublicURL)
 	cfg.Keys, cfg.DefaultMonthlyBudget = r.keys()
+	cfg.DefaultThrottleRequestsPerMinute = int64(r.integer("KEYS_DEFAULT_THROTTLE_REQUESTS_PER_MINUTE", 2, 1, keys.MaxThrottleRequestsPerMinute))
+	cfg.BudgetWarnings = r.thresholds("KEYS_BUDGET_WARNINGS", "80,100")
 	cfg.Gateway = r.gateway(cfg.Keys)
 	cfg.Calls = callsapi.Options{TraceURL: r.getenv("TRACE_URL_TEMPLATE")}
 
@@ -188,6 +193,7 @@ func (r *reader) keys() (keys.Options, money.Units) {
 		RemoveAfter:          r.duration("KEYS_REMOVE_AFTER", 720*time.Hour),
 		AuditRetentionMonths: r.integer("AUDIT_RETENTION_MONTHS", 13, 1, 1200),
 		UnitsPerEuro:         int64(r.integer("BUDGET_UNITS_PER_EURO", int(money.PerEuro), 1, 1_000_000_000)),
+		BudgetModes:          r.modes("KEYS_BUDGET_MODES", "hard"),
 	}
 
 	if o.MaxLifetime < day {
@@ -220,6 +226,7 @@ func (r *reader) gateway(k keys.Options) gateway.Options {
 		ModelNamespace:   r.getenv("GATEWAY_MODEL_NAMESPACE"),
 		SelectorKey:      k.SelectorKey,
 		SelectorValue:    k.SelectorValue,
+		BudgetModes:      k.BudgetModes,
 	}
 
 	if o.PolicyNamespace != k.Namespace {
@@ -386,6 +393,47 @@ func (r *reader) days(name, fallback string) []time.Duration {
 	}
 
 	return out
+}
+
+func (r *reader) list(name, fallback string) []string {
+	var out []string
+
+	for f := range strings.SplitSeq(r.text(name, fallback), ",") {
+		out = append(out, strings.TrimSpace(f))
+	}
+
+	return out
+}
+
+func (r *reader) modes(name, fallback string) []budget.Mode {
+	m, err := budget.ParseModes(r.list(name, fallback))
+	if err != nil {
+		r.fail(name, err)
+	}
+
+	return m
+}
+
+func (r *reader) thresholds(name, fallback string) budget.Thresholds {
+	var values []int
+
+	for _, f := range r.list(name, fallback) {
+		n, err := strconv.Atoi(f)
+		if err != nil {
+			r.fail(name, errors.New("must list whole percentages, separated by commas"))
+
+			return nil
+		}
+
+		values = append(values, n)
+	}
+
+	t, err := budget.ParseThresholds(values)
+	if err != nil {
+		r.fail(name, err)
+	}
+
+	return t
 }
 
 func (r *reader) selector(name, fallback string) (string, string) {

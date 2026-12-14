@@ -10,6 +10,8 @@ oidc:
 keys:
   namespace: ai-gateway
   maxMonthlyBudget: "1000"
+  budgetModes: [hard, soft, throttle]
+  budgetWarnings: [50, 80, 100]
 gateway:
   namespace: ai-gateway
   name: agentgateway
