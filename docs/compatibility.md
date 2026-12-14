@@ -65,7 +65,7 @@ valid: it names its actor by `actor` alone and stands for one action. A release 
 revision an earlier release wrote. New fields and new values of `action` or `result` are minor
 changes; a release must show a revision with an unknown value as it is, not fail on it, so that a
 downgrade keeps the audit log readable. The action `previous_revoked`, written by
-`POST /api/v1/keys/{name}/revoke-previous` since the release after 0.1.0, is such a value: 0.1.0
+`POST /api/v1/keys/{name}/revoke-previous` since 0.2.0, is such a value: 0.1.0
 shows it as it is. A release before `count` shows a refused revision that
 stands for several refusals as one.
 

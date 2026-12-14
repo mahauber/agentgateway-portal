@@ -5,7 +5,7 @@ leader Lease for the cleanup loop), three Services, RBAC, a NetworkPolicy, a Pod
 optionally a ServiceMonitor and a PrometheusRule, a ValidatingAdmissionPolicy for the portal's own
 writes, and optionally the AgentgatewayPolicies of a Gateway listener.
 
-![The portal's key list with invented sample data: virtual keys with status, cost centre, models, budget used this month, expiry and last call](https://raw.githubusercontent.com/mahauber/agentgateway-portal/v0.1.1/docs/images/keys.png)
+![The portal's key list with invented sample data: virtual keys with status, cost centre, models, budget used this month, expiry and last call](https://raw.githubusercontent.com/mahauber/agentgateway-portal/v0.2.0/docs/images/keys.png)
 
 ## Before installing
 
@@ -42,7 +42,7 @@ Install from the registry with one of them as the start of your values:
 
 ```bash
 helm install agentgateway-portal oci://ghcr.io/mahauber/charts/agentgateway-portal \
-  --version 0.1.0 -n agentgateway-portal -f values.yaml
+  --version 0.2.0 -n agentgateway-portal -f values.yaml
 ```
 
 The chart runs the image `ghcr.io/mahauber/agentgateway-portal` of its own version, pinned by
@@ -357,7 +357,7 @@ and runs `promtool test rules` against series that rise, stay flat or belong to 
 | gateway.baseURL | string | `""` | Public OpenAI base URL of the gateway, shown with the keys; empty shows a placeholder (`GATEWAY_BASE_URL`). |
 | gateways | list | `[]` | Further gateways beside `gateway`, in this cluster or in another one (docs/remote-gateways.md). Each has a `name` (1 to 32 characters of a-z, 0-9 and `-`, not `default`; it names the gateway in the API, in the journal and in the FOCUS tag `agentgateway/gateway`, so keep it), a `displayName`, `keysNamespace`, `gatewayNamespace`, `gatewayName`, and optionally `listener`, `modelNamespace`, `baseURL`, `policyName` (default `gateway.policyName`) and `kubeconfigSecret` (`name` and `key`, default `kubeconfig`), a Secret in the release namespace with the kubeconfig of another cluster; without it the gateway is in this cluster and the chart grants the portal its keys namespace. Its access log policy adds the attribute `portal.gateway` with the gateway's name. Key settings, the selector and the limits are those of `keys`. |
 | journal | object | see below | Retention of the journal and limits of its OTLP intake. |
-| journal.eventRetentionMonths | int | `13` | Months the single calls are kept (`JOURNAL_EVENT_RETENTION_MONTHS`). |
+| journal.eventRetentionMonths | int | `1` | Calendar months (UTC) of single calls kept before the current one (`JOURNAL_EVENT_RETENTION_MONTHS`). At 1 the journal keeps the current and the whole previous month, the months it still accepts records for; within the first hour of a month the month before them is dropped. The call log reaches back no further. The daily and monthly sums, the FOCUS export and the dashboards do not read single calls and keep `dailyRetentionMonths`. More months cost disk and index space (docs/scale.md, "Sizing"). |
 | journal.dailyRetentionMonths | int | `13` | Months the daily sums are kept (`JOURNAL_DAILY_RETENTION_MONTHS`). |
 | journal.intake | object | see below | Limits of the OTLP intake `/v1/logs`. |
 | journal.intake.maxBodyMiB | int | `4` | Largest body of one export request in MiB, compressed and decoded; larger ones get 413 (`OTLP_MAX_BODY_MIB`). |

@@ -8,6 +8,7 @@ import {
   formatDuration,
   parseRange,
   rangeStart,
+  startsBeforeKept,
   statusTone,
 } from "./calls";
 
@@ -97,5 +98,15 @@ describe("cells", () => {
     expect(formatClock("2026-12-11T09:05:07.123456Z")).toBe("09:05:07");
     expect(formatCallTime("2026-12-11T09:05:07Z", NOW)).toBe("11 Dec, 09:05:07");
     expect(formatCallTime("2025-12-31T23:59:59Z", NOW)).toBe("31 Dec 2025, 23:59:59");
+  });
+});
+
+describe("startsBeforeKept", () => {
+  it("tells whether the range starts before the oldest kept single call", () => {
+    const kept_from = "2026-11-01T00:00:00Z";
+    expect(startsBeforeKept({ from: "2026-10-31T23:59:59Z", kept_from })).toBe(true);
+    expect(startsBeforeKept({ from: "1970-01-01T00:00:00Z", kept_from })).toBe(true);
+    expect(startsBeforeKept({ from: kept_from, kept_from })).toBe(false);
+    expect(startsBeforeKept({ from: "2026-12-10T14:10:00Z", kept_from })).toBe(false);
   });
 });

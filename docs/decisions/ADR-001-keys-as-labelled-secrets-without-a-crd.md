@@ -153,3 +153,10 @@ Postgres holds the journal and the sessions only.
   one second (verified on kind).
 - Rotation leaves the old generation valid until its new expiry (overlap of 0 to 14 days); a
   leaked key is revoked, not rotated.
+- Note of 2026-12-14 (issue #116, pull request #117): the overlap can now end early. "Revoke
+  previous key" (`POST /api/v1/keys/{name}/revoke-previous`) sets the expiry of every older
+  generation to now and writes a `previous_revoked` revision; the gateway refuses the previous key
+  value from then on through the expiry rule of the key policy, while the current one keeps
+  working. A leaked previous key therefore no longer needs a revoke of the whole key; a leaked
+  current key still does. Without the expiry rule the previous key works until the cleanup loop
+  deletes its Secret, as described under Consequences.

@@ -262,7 +262,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 1200,
-          "description": "Months the single calls are kept (JOURNAL_EVENT_RETENTION_MONTHS)."
+          "description": "Calendar months (UTC) of single calls kept before the current one; at 1 the current and the previous month (JOURNAL_EVENT_RETENTION_MONTHS)."
         },
         "dailyRetentionMonths": {
           "type": "integer",
