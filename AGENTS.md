@@ -205,7 +205,9 @@ Sigstore bundle and the two digest files from the GitHub release, verifies `SHA2
 from `oci://ghcr.io/mahauber/charts` with the image pinned by tag and digest, which the node pulls
 from GHCR. Through port-forwards it signs in as admin1 with the code flow of the test provider,
 issues keys through `/api/v1/keys` and checks through the gateway: a call with a new key (200), a
-model the key does not name (403), the old generation after a rotation with overlap 0 (403), the
+model the key does not name (403), the old generation after a rotation with overlap 0 (403), a
+rotation with an overlap of one day whose old value works until `revoke-previous` and gets 401 or 403
+within 10 seconds after it while the new value keeps working (a second call answers 409), the
 budget `limitOverride` (429 after the third call of €0.0098 on a budget of €0.02), a key with a
 soft budget (200 past it), a throttled key with 2 requests per minute (in the minute after its
 budget is used up 200, 200, 429, 429 with a `Retry-After` of at most 60 s, while the hard key's

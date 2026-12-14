@@ -211,6 +211,7 @@ async function checks(portal: Portal, gateway: string): Promise<string> {
   const run = Date.now().toString(36);
   const main = `e2e-${run}-main`;
   const expiry = `e2e-${run}-expiry`;
+  const previous = `e2e-${run}-previous`;
   const budget = `e2e-${run}-budget`;
   const price = `e2e-${run}-price`;
   let mainCalls = 0;
@@ -260,6 +261,51 @@ async function checks(portal: Portal, gateway: string): Promise<string> {
     return [
       (refused.status === 401 || refused.status === 403) && fresh.status === 200,
       `old generation HTTP ${refused.status} ${refused.ms} ms after the rotation (${refused.text.slice(0, 120)}); new generation HTTP ${fresh.status}`,
+    ];
+  });
+
+  await check("previous key revoked during the overlap is refused while the current key works", async () => {
+    const oldKey = await createKey(portal, previous, ["stub-priced"], "1");
+    const first = await until(
+      () => chat(gateway, oldKey, "stub-priced"),
+      (s) => s === 200,
+      30,
+    );
+    if (first.status !== 200) return [false, `the new key never worked: HTTP ${first.status}`];
+    const rotated = await portal.call("POST", `/keys/${previous}/rotate`, { overlap_days: 1, reason: "e2e overlap" });
+    if (rotated.status !== 200) return [false, `rotate: HTTP ${rotated.status} ${rotated.text}`];
+    const issued = JSON.parse(rotated.text) as { secret: string; key: { resource_version: string } };
+    const fresh = await until(
+      () => chat(gateway, issued.secret, "stub-priced"),
+      (s) => s === 200,
+      30,
+    );
+    const overlap = await chat(gateway, oldKey, "stub-priced");
+    if (fresh.status !== 200 || overlap.status !== 200) {
+      return [false, `during the overlap: new key HTTP ${fresh.status}, old key HTTP ${overlap.status}`];
+    }
+    const ifMatch = { "if-match": `"${issued.key.resource_version}"` };
+    const res = await portal.call(
+      "POST",
+      `/keys/${previous}/revoke-previous`,
+      { reason: "e2e revoke previous" },
+      ifMatch,
+    );
+    if (res.status !== 200) return [false, `revoke-previous: HTTP ${res.status} ${res.text}`];
+    const status = (JSON.parse(res.text) as { key: { status: string } }).key.status;
+    const refused = await until(
+      () => chat(gateway, oldKey, "stub-priced"),
+      (s) => s === 401 || s === 403,
+      10,
+    );
+    const current = await chat(gateway, issued.secret, "stub-priced");
+    const again = await portal.call("POST", `/keys/${previous}/revoke-previous`, { reason: "e2e again" }, ifMatch);
+    return [
+      (refused.status === 401 || refused.status === 403) &&
+        current.status === 200 &&
+        status !== "rotating" &&
+        again.status === 409,
+      `old key HTTP ${refused.status} ${refused.ms} ms after the revoke (${refused.text.slice(0, 120)}); current key HTTP ${current.status}; status ${status}; a second revoke HTTP ${again.status}`,
     ];
   });
 
