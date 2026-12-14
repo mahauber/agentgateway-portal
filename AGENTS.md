@@ -585,9 +585,14 @@ package cannot be made private again.
   `golangci-lint` hook lints `test/` too: an untracked `test/` package that needs an unstaged
   linter setting fails every commit until both are committed.
 - Dependabot's cooldown takes a publication date only from Docker Hub (`tag_last_pushed`). For
-  `cr.agentgateway.dev` it has none, logs `cooldown_date_unavailable` and proposes a new
+  `ghcr.io/agentgateway` it has none, logs `cooldown_date_unavailable` and proposes a new
   agentgateway version without waiting (dependabot-core `docker/README.md`, read 2026-12-12, not
   tried). `postgres` and `kindest/node` wait the 7 days.
+- `test/versions` pins the agentgateway images from `ghcr.io/agentgateway`, not from
+  `cr.agentgateway.dev`, which serves the same digests (checked 2026-12-14 for 1.8.0 and 1.8.1):
+  `cr.agentgateway.dev` answers every request with 401 and a bearer challenge, and Dependabot
+  stops there with "can't authenticate to a private package registry". The charts still come
+  from `oci://cr.agentgateway.dev/charts`; Dependabot does not read them.
 - Dependabot's `docker` ecosystem reads every file in `/test/versions` whose name contains
   `dockerfile` or `containerfile`, and every YAML file there (`file_fetcher.rb`, `file_parser.rb`
   of dependabot-core, read). `older.txt` must keep a name that matches neither, or Dependabot
