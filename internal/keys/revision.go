@@ -29,6 +29,8 @@ const (
 	ActionRevoked Action = "revoked"
 	ActionExpired Action = "expired"
 	ActionRemoved Action = "removed"
+
+	ActionPreviousRevoked Action = "previous_revoked"
 )
 
 // Result is the outcome of the action of a revision.

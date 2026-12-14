@@ -127,6 +127,12 @@ without it.
 - `mise run demo -- --superset` adds Superset with that dashboard to the demo at
   `http://localhost:31083`, signed in through the demo's OpenID provider; the demo seeds calls to a
   model without a price, so every chart has data. The README shows a screenshot of the dashboard.
+- A rotation's overlap can end early: "Revoke previous key" on the page of a rotating key sets the
+  expiry of every older generation to now, so the previous key value stops working at the gateway
+  within seconds while the current one keeps working; the cleanup loop removes the old Secrets as
+  after any overlap. The new route `POST /api/v1/keys/{name}/revoke-previous` (admin only, with
+  `If-Match`) answers 409 when the key has no older generation that still works, and writes a
+  revision with the new action `previous_revoked`, which the audit log can filter by.
 
 ### Changed
 

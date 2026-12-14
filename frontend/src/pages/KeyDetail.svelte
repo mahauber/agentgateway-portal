@@ -3,12 +3,14 @@
   import Ban from "@lucide/svelte/icons/ban";
   import Pencil from "@lucide/svelte/icons/pencil";
   import RotateCw from "@lucide/svelte/icons/rotate-cw";
+  import TimerOff from "@lucide/svelte/icons/timer-off";
   import Bar from "../components/Bar.svelte";
   import CallDrawer from "../components/CallDrawer.svelte";
   import CallTable from "../components/CallTable.svelte";
   import EditDialog from "../components/EditDialog.svelte";
   import PriceLosses from "../components/PriceLosses.svelte";
   import RevokeDialog from "../components/RevokeDialog.svelte";
+  import RevokePreviousDialog from "../components/RevokePreviousDialog.svelte";
   import RotateDialog from "../components/RotateDialog.svelte";
   import Segments from "../components/Segments.svelte";
   import SortHeader from "../components/SortHeader.svelte";
@@ -35,6 +37,7 @@
     ended,
     issuedAt,
     modeText,
+    previousKey,
     repeats,
     resultLabel,
     resultTone,
@@ -81,7 +84,7 @@
 
   let openCall: Call | null = $state(null);
 
-  let dialog: "edit" | "rotate" | "revoke" | null = $state(null);
+  let dialog: "edit" | "rotate" | "revoke-previous" | "revoke" | null = $state(null);
   let conflict = $state(false);
 
   const data = $derived(detail.data?.detail ?? null);
@@ -92,6 +95,7 @@
   const created = $derived(createdBy(revisions));
   const issued = $derived(issuedAt(revisions));
   const current = $derived(key ? currentGeneration(key) : undefined);
+  const previous = $derived(key ? previousKey(key, new Date()) : undefined);
   const namespace = $derived(list.data?.namespace ?? "");
   const baseUrl = $derived(gateway.data?.base_url || "https://<your gateway>/v1");
   const costCenters = $derived(distinct((list.data?.keys ?? []).map((k) => k.cost_center)));
@@ -139,6 +143,11 @@
     {#if key?.managed && !gone && list.data}
       <button type="button" class="btn" onclick={() => (dialog = "edit")}><Pencil size={16} />Edit</button>
       <button type="button" class="btn" onclick={() => (dialog = "rotate")}><RotateCw size={16} />Rotate</button>
+      {#if previous}
+        <button type="button" class="btn" onclick={() => (dialog = "revoke-previous")}
+          ><TimerOff size={16} />Revoke previous key</button
+        >
+      {/if}
       <button type="button" class="btn bad" onclick={() => (dialog = "revoke")}><Ban size={16} />Revoke</button>
     {/if}
     <a class="btn" href={gateways.href("/")}><ArrowLeft size={16} />All keys</a>
@@ -399,6 +408,14 @@
       {baseUrl}
       onclose={() => (dialog = null)}
       onrotated={reload}
+    />
+  {:else if dialog === "revoke-previous" && detail.data}
+    <RevokePreviousDialog
+      name={key.name}
+      etag={detail.data.etag}
+      onclose={() => (dialog = null)}
+      onrevoked={reload}
+      onconflict={() => (conflict = true)}
     />
   {:else if dialog === "revoke"}
     <RevokeDialog name={key.name} onclose={() => (dialog = null)} onrevoked={() => router.go(gateways.href("/"))} />

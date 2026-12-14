@@ -102,14 +102,16 @@ func works(t *testing.T, s *Service, clk *clock, name string, v Value) bool {
 }
 
 type existing struct {
-	key   Key
-	value Value
+	key     Key
+	value   Value
+	current Value
 }
 
 type writeCase struct {
 	name     string
 	action   Action
 	existing bool
+	rotated  bool
 	run      func(ctx context.Context, s *Service, name string, old existing) (Value, error)
 	done     func(t *testing.T, s *Service, clk *clock, name string, old existing, v Value)
 	kept     func(t *testing.T, s *Service, clk *clock, name string, old existing)
@@ -199,6 +201,25 @@ func writeCases() []writeCase {
 				expect(t, name+": old key", works(t, s, clk, name, old.value), true)
 			},
 		},
+		{
+			name:     "revoke-previous",
+			action:   ActionPreviousRevoked,
+			existing: true,
+			rotated:  true,
+			run: func(ctx context.Context, s *Service, name string, old existing) (Value, error) {
+				_, err := s.RevokePrevious(ctx, admin1, name, old.key.ResourceVersion, RevokePreviousInput{Reason: "leak"})
+
+				return Value{}, err
+			},
+			done: func(t *testing.T, s *Service, clk *clock, name string, old existing, _ Value) {
+				t.Helper()
+				expect(t, name+": old key, current key", []any{works(t, s, clk, name, old.value), works(t, s, clk, name, old.current)}, []any{false, true})
+			},
+			kept: func(t *testing.T, s *Service, clk *clock, name string, old existing) {
+				t.Helper()
+				expect(t, name+": old key, current key", []any{works(t, s, clk, name, old.value), works(t, s, clk, name, old.current)}, []any{true, true})
+			},
+		},
 	}
 }
 
@@ -210,8 +231,16 @@ func (tt writeCase) prepare(t *testing.T, s *Service, name string) existing {
 	}
 
 	k, v := createKey(t, s, name)
+	if !tt.rotated {
+		return existing{key: k, value: v}
+	}
 
-	return existing{key: k, value: v}
+	k, current, err := s.Rotate(t.Context(), admin1, name, RotateInput{Overlap: 7 * day, Reason: "routine"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return existing{key: k, value: v, current: current}
 }
 
 func (tt writeCase) cancelAfter(t *testing.T, s *Service, st *steps, clk *clock, at int) string {

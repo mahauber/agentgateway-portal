@@ -19,7 +19,7 @@ and chart are named `agentgateway-portal`.
   through its `secretSelector`: the gateway's own API key check reads them, and the portal adds
   no CRD ([ADR-001](docs/decisions/ADR-001-keys-as-labelled-secrets-without-a-crd.md)). Only the SHA-256
   hash of a key is stored; the value is shown once. A rotation can keep the old key working for a
-  few days, and both count on one budget.
+  few days, and both count on one budget; "Revoke previous key" ends that overlap early.
 - **Budgets and limits per key.** A key names its models, expiry and cost centre, a monthly budget
   in euro and optional requests and tokens per minute. The gateway enforces them with its rate
   limit service; the portal shows each key's spend against its budget.

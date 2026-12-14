@@ -188,7 +188,7 @@ export class MockApi {
   }
 
   async serve(route: Route, request: Request, url: URL, path: string, method: string, body: unknown) {
-    const keyMatch = /^\/keys\/([^/]+)(?:\/(rotate|revoke))?$/.exec(path);
+    const keyMatch = /^\/keys\/([^/]+)(?:\/(rotate|revoke-previous|revoke))?$/.exec(path);
     const name = keyMatch ? decodeURIComponent(keyMatch[1]) : "";
     const key = this.keys.find((k) => k.name === name);
     const withRevoked = url.searchParams.get("revoked") === "true";
@@ -248,6 +248,9 @@ export class MockApi {
       return this.update(route, key, body as KeyPatch, request.headers()["if-match"] ?? "");
     }
     if (key && keyMatch?.[2] === "rotate" && method === "POST") return this.rotate(route, key, body);
+    if (key && keyMatch?.[2] === "revoke-previous" && method === "POST") {
+      return this.revokePrevious(route, key, body, request.headers()["if-match"] ?? "");
+    }
     if (key && keyMatch?.[2] === "revoke" && method === "POST") return this.revoke(route, key, body);
     return error(route, 404, "not_found", "No such route.");
   }
@@ -405,6 +408,37 @@ export class MockApi {
     });
     const issued: Issued = { key, secret: this.data.rotatedKey };
     return route.fulfill({ json: issued, headers: { "Cache-Control": "no-store" } });
+  }
+
+  private revokePrevious(route: Route, key: Key, body: unknown, ifMatch: string) {
+    if (this.scenario.changedByOthers) {
+      this.bump(key.name);
+      this.scenario.changedByOthers = false;
+    }
+    if (ifMatch !== this.etag(key.name)) {
+      return error(route, 409, "conflict", "the key was changed by someone else");
+    }
+    const now = Date.parse(this.data.now);
+    const current = Math.max(...key.generations.map((g) => g.generation));
+    const older = key.generations.filter((g) => g.generation < current && Date.parse(g.expires) > now);
+    if (!older.length) return error(route, 409, "conflict", "the key has no previous key that still works");
+    const until = older
+      .map((g) => g.expires)
+      .sort()
+      .at(-1);
+    for (const g of older) g.expires = this.data.now;
+    if (key.status === "rotating") key.status = "active";
+    this.revise(key.name, {
+      action: "previous_revoked",
+      result: "done",
+      change: {
+        before: { generation: current, old_key_expires: until },
+        after: { generation: current, old_key_expires: this.data.now },
+      },
+      reason: (body as { reason: string }).reason,
+    });
+    const updated: Updated = { key };
+    return route.fulfill({ json: updated, headers: { ETag: this.etag(key.name) } });
   }
 
   private revoke(route: Route, key: Key, body: unknown) {

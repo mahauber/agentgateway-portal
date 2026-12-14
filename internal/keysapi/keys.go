@@ -603,3 +603,26 @@ func (h *handler) revokeKey(w http.ResponseWriter, r *http.Request, a identity.A
 
 	writeJSON(w, http.StatusOK, map[string]any{"name": name, "revoked": true})
 }
+
+type revokePreviousRequest struct {
+	Reason string `json:"reason"`
+}
+
+func (h *handler) revokePrevious(w http.ResponseWriter, r *http.Request, a identity.Actor) {
+	var req revokePreviousRequest
+	if err := decode(r, &req); err != nil {
+		h.fail(w, r, err)
+
+		return
+	}
+
+	k, err := h.gw.Keys.RevokePrevious(r.Context(), a, r.PathValue("name"), ifMatch(r), keys.RevokePreviousInput{Reason: req.Reason})
+	if err != nil {
+		h.fail(w, r, err)
+
+		return
+	}
+
+	w.Header().Set("ETag", `"`+k.ResourceVersion+`"`)
+	h.writeKey(w, r, k)
+}

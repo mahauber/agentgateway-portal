@@ -463,6 +463,94 @@ func TestRotateAndRevoke(t *testing.T) {
 	expect(t, "after revoke", s.admin(t, http.MethodGet, "/api/v1/keys/team-a", "", nil).Code, http.StatusNotFound)
 }
 
+func TestRevokePrevious(t *testing.T) {
+	t.Parallel()
+
+	s := newServer(t)
+	created := s.create(t, "team-a")
+	path := "/api/v1/keys/team-a/revoke-previous"
+
+	w := s.admin(t, http.MethodPost, path, `{"reason":"leak"}`, map[string]string{"If-Match": `"` + created.Key.ResourceVersion + `"`})
+	expect(t, "not rotating", []any{w.Code, decodeBody[errorBody](t, w).Error.Code}, []any{http.StatusConflict, "conflict"})
+
+	rotated := decodeBody[keyResponse](t, s.admin(t, http.MethodPost, "/api/v1/keys/team-a/rotate", `{"overlap_days":7,"reason":"routine"}`, nil))
+	etag := `"` + rotated.Key.ResourceVersion + `"`
+
+	tests := []struct {
+		name    string
+		body    string
+		ifMatch string
+		status  int
+		code    string
+	}{
+		{name: "without if-match", body: `{"reason":"leak"}`, status: http.StatusPreconditionRequired, code: "precondition_required"},
+		{name: "stale if-match", body: `{"reason":"leak"}`, ifMatch: `"1"`, status: http.StatusConflict, code: "conflict"},
+		{name: "no reason", body: `{}`, ifMatch: etag, status: http.StatusBadRequest, code: "invalid"},
+		{name: "unknown field", body: `{"reason":"leak","overlap_days":0}`, ifMatch: etag, status: http.StatusBadRequest, code: "invalid"},
+	}
+
+	for _, tt := range tests {
+		w := s.admin(t, http.MethodPost, path, tt.body, map[string]string{"If-Match": tt.ifMatch})
+		expect(t, tt.name, []any{w.Code, decodeBody[errorBody](t, w).Error.Code}, []any{tt.status, tt.code})
+	}
+
+	expect(t, "unknown key", s.admin(t, http.MethodPost, "/api/v1/keys/team-z/revoke-previous", `{"reason":"leak"}`, map[string]string{"If-Match": etag}).Code,
+		http.StatusNotFound)
+
+	w = s.admin(t, http.MethodPost, path, `{"reason":"leak"}`, map[string]string{"If-Match": etag})
+	k := decodeBody[keyResponse](t, w)
+	expect(t, "revoked previous", []any{w.Code, k.Key.Status, len(k.Key.Generations), w.Header().Get("ETag")}, []any{http.StatusOK, "active", 2, etag})
+
+	w = s.admin(t, http.MethodPost, path, `{"reason":"again"}`, map[string]string{"If-Match": etag})
+	expect(t, "again", []any{w.Code, decodeBody[errorBody](t, w).Error.Code}, []any{http.StatusConflict, "conflict"})
+
+	audit := decodeBody[[]map[string]any](t, s.admin(t, http.MethodGet, "/api/v1/audit?action=previous_revoked", "", nil))
+	results := []any{}
+
+	for _, r := range audit {
+		results = append(results, r["result"])
+	}
+
+	expect(t, "audit", results, []any{"done", "refused", "refused", "refused"})
+}
+
+func TestRevokePrevious_concurrent(t *testing.T) {
+	t.Parallel()
+
+	s := newServer(t)
+	s.create(t, "team-a")
+
+	rotated := decodeBody[keyResponse](t, s.admin(t, http.MethodPost, "/api/v1/keys/team-a/rotate", `{"overlap_days":7,"reason":"routine"}`, nil))
+	etag := `"` + rotated.Key.ResourceVersion + `"`
+
+	codes := make([]int, 3)
+
+	var wg sync.WaitGroup
+
+	for i := range 2 {
+		wg.Go(func() {
+			body := fmt.Sprintf(`{"reason":"leak %d"}`, i)
+			codes[i] = s.admin(t, http.MethodPost, "/api/v1/keys/team-a/revoke-previous", body, map[string]string{"If-Match": etag}).Code
+		})
+	}
+
+	wg.Go(func() {
+		codes[2] = s.admin(t, http.MethodPost, "/api/v1/keys/team-a/rotate", `{"overlap_days":1,"reason":"again"}`, nil).Code
+	})
+	wg.Wait()
+
+	for i, code := range codes {
+		if code != http.StatusOK && code != http.StatusConflict {
+			t.Errorf("call %d = %d, want 200 or 409", i, code)
+		}
+	}
+
+	k := decodeBody[keyResponse](t, s.admin(t, http.MethodGet, "/api/v1/keys/team-a", "", nil))
+	if codes[0] == http.StatusOK || codes[1] == http.StatusOK {
+		expect(t, "status after a revoke of the previous key", k.Key.Status == "rotating", codes[2] == http.StatusOK)
+	}
+}
+
 func TestAudit(t *testing.T) {
 	t.Parallel()
 
@@ -576,6 +664,7 @@ func TestGateways(t *testing.T) {
 		{http.MethodGet, "/api/v1/keys/team-a?gateway=nope", ""},
 		{http.MethodPost, "/api/v1/keys?gateway=nope", fmt.Sprintf(createBody, "team-b")},
 		{http.MethodPost, "/api/v1/keys/team-a/revoke?gateway=nope", `{"reason":"r","confirm_name":"team-a"}`},
+		{http.MethodPost, "/api/v1/keys/team-a/revoke-previous?gateway=nope", `{"reason":"r"}`},
 		{http.MethodGet, "/api/v1/audit?gateway=nope", ""},
 		{http.MethodGet, "/api/v1/gateway?gateway=nope", ""},
 	} {

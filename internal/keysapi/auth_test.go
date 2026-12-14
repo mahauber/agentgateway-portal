@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/mahauber/agentgateway-portal/internal/identity"
@@ -21,6 +22,7 @@ var routes = []route{
 	{method: http.MethodGet, path: "/api/v1/keys/route-test", ok: http.StatusOK},
 	{method: http.MethodPatch, path: "/api/v1/keys/route-test", body: `{"purpose":"q","reason":"r"}`, ok: http.StatusOK},
 	{method: http.MethodPost, path: "/api/v1/keys/route-test/rotate", body: `{"overlap_days":1,"reason":"r"}`, ok: http.StatusOK},
+	{method: http.MethodPost, path: "/api/v1/keys/route-test/revoke-previous", body: `{"reason":"r"}`, ok: http.StatusOK},
 	{method: http.MethodPost, path: "/api/v1/keys/route-test/revoke", body: `{"reason":"r","confirm_name":"route-test"}`, ok: http.StatusOK},
 	{method: http.MethodGet, path: "/api/v1/audit", ok: http.StatusOK},
 	{method: http.MethodGet, path: "/api/v1/audit.csv", ok: http.StatusOK},
@@ -90,7 +92,7 @@ func TestRegister_admin(t *testing.T) {
 func ifMatchFor(t *testing.T, s *server, rt route) string {
 	t.Helper()
 
-	if rt.method != http.MethodPatch {
+	if rt.method != http.MethodPatch && !strings.HasSuffix(rt.path, "/revoke-previous") {
 		return ""
 	}
 
