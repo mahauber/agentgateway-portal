@@ -4,6 +4,7 @@ import {
   barLevel,
   barWidth,
   describe as describeRevision,
+  ended,
   filterKeys,
   issuedAt,
   maskSecret,
@@ -11,12 +12,13 @@ import {
   oldGeneration,
   repeats,
   spendKnown,
+  spendSummary,
   statusLabel,
   statusTone,
   tokenParts,
   tokenTotal,
 } from "./keys";
-import type { Key, Revision, Usage } from "./types";
+import type { Key, KeyList, Revision, Usage } from "./types";
 
 const NOW = new Date("2026-12-11T14:10:00Z");
 
@@ -142,8 +144,9 @@ describe("filterKeys", () => {
       purpose: "Jira summaries",
       created_by: "admin2",
     }),
+    key({ name: "gamma", status: "revoked", cost_center: "CC-1", generations: [], revoked_at: "2026-12-04T11:15:00Z" }),
   ];
-  const none = { status: "", costCenter: "", model: "", search: "" };
+  const none = { status: "", costCenter: "", model: "", search: "", revoked: false };
 
   it("filters by status, cost centre, model and search", () => {
     expect(filterKeys(keys, none).map((k) => k.name)).toEqual(["alpha", "beta"]);
@@ -153,6 +156,51 @@ describe("filterKeys", () => {
     expect(filterKeys(keys, { ...none, search: "JIRA" }).map((k) => k.name)).toEqual(["beta"]);
     expect(filterKeys(keys, { ...none, search: "alp" }).map((k) => k.name)).toEqual(["alpha"]);
     expect(filterKeys(keys, { ...none, search: "Admin2" }).map((k) => k.name)).toEqual(["beta"]);
+  });
+
+  it("shows revoked keys only when asked, and then like any other", () => {
+    const revoked = { ...none, revoked: true };
+    expect(filterKeys(keys, revoked).map((k) => k.name)).toEqual(["alpha", "beta", "gamma"]);
+    expect(filterKeys(keys, { ...revoked, costCenter: "CC-1" }).map((k) => k.name)).toEqual(["alpha", "gamma"]);
+    expect(filterKeys(keys, { ...revoked, status: "revoked" }).map((k) => k.name)).toEqual(["gamma"]);
+    expect(filterKeys(keys, { ...none, status: "revoked" })).toEqual([]);
+  });
+});
+
+describe("revoked keys", () => {
+  it("are revoked or removed", () => {
+    expect(
+      ["active", "expired", "foreign", "revoked", "removed"].map((s) => ended(key({ status: s as Key["status"] }))),
+    ).toEqual([false, false, false, true, true]);
+    expect([statusLabel("revoked"), statusTone("revoked"), statusLabel("removed"), statusTone("removed")]).toEqual([
+      "Revoked",
+      "off",
+      "Removed",
+      "off",
+    ]);
+  });
+});
+
+describe("spendSummary", () => {
+  const list = (spend: string | null, revoked: string | null): KeyList => ({
+    namespace: "keys",
+    limits: {
+      max_monthly_budget: null,
+      default_monthly_budget: "1.00",
+      max_lifetime_days: 365,
+      remove_after_days: 30,
+      rotation_overlaps: [],
+    },
+    keys: [],
+    spend_month: spend,
+    revoked_spend_month: revoked,
+  });
+
+  it("gives the journal's total and the part of revoked keys", () => {
+    expect(spendSummary(list("1.24", "0.08"))).toBe("spend €1.24, of it €0.08 by revoked keys");
+    expect(spendSummary(list("1.24", "0.00"))).toBe("spend €1.24");
+    expect(spendSummary(list("0.00001", "0.00001"))).toBe("spend €0.00001, of it €0.00001 by revoked keys");
+    expect(spendSummary(list(null, null))).toBe("spend not available");
   });
 });
 

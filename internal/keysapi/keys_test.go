@@ -103,6 +103,128 @@ func TestListKeys(t *testing.T) {
 	expect(t, "without usage", []any{w.Code, len(l.Keys), l.Keys[0].SpendMonth == nil, l.Keys[0].Status}, []any{http.StatusOK, 2, true, "active"})
 }
 
+func TestListKeys_revoked(t *testing.T) {
+	t.Parallel()
+
+	s := newServer(t)
+	s.create(t, "team-a")
+	s.create(t, "team-b")
+	s.create(t, "team-c")
+	s.usage.totals["team-a"] = usage.Total{Spend: 116_000, Calls: 9}
+	s.usage.totals["team-b"] = usage.Total{Spend: 8_000, Calls: 2, LastCall: testNow.Add(-time.Hour)}
+	s.usage.totals["gone"] = usage.Total{Spend: 1}
+
+	for _, name := range []string{"team-b", "team-c"} {
+		body := fmt.Sprintf(`{"reason":"done","confirm_name":%q}`, name)
+		if w := s.admin(t, http.MethodPost, "/api/v1/keys/"+name+"/revoke", body, nil); w.Code != http.StatusOK {
+			t.Fatalf("revoke %s: %d %s", name, w.Code, w.Body)
+		}
+	}
+
+	type list struct {
+		SpendMonth        *string `json:"spend_month"`
+		RevokedSpendMonth *string `json:"revoked_spend_month"`
+		Keys              []struct {
+			Name        string   `json:"name"`
+			Status      string   `json:"status"`
+			Managed     bool     `json:"managed"`
+			CostCenter  string   `json:"cost_center"`
+			Models      []string `json:"models"`
+			SpendMonth  *string  `json:"spend_month"`
+			UsedPercent *int     `json:"used_percent"`
+			LastCall    *string  `json:"last_call"`
+			RevokedAt   *string  `json:"revoked_at"`
+			Generations []any    `json:"generations"`
+		} `json:"keys"`
+	}
+
+	for _, path := range []string{"/api/v1/keys", "/api/v1/keys?revoked=false"} {
+		l := decodeBody[list](t, s.admin(t, http.MethodGet, path, "", nil))
+		expect(t, path, []any{len(l.Keys), l.Keys[0].Name, *l.SpendMonth, *l.RevokedSpendMonth}, []any{1, "team-a", "1.24001", "0.08001"})
+	}
+
+	l := decodeBody[list](t, s.admin(t, http.MethodGet, "/api/v1/keys?revoked=true", "", nil))
+	expect(t, "totals with revoked", []any{*l.SpendMonth, *l.RevokedSpendMonth}, []any{"1.24001", "0.08001"})
+
+	got := []string{}
+	for _, k := range l.Keys {
+		got = append(got, k.Name+":"+k.Status)
+	}
+
+	expect(t, "keys with revoked", got, []string{"gone:removed", "team-a:active", "team-b:revoked", "team-c:revoked"})
+
+	gone, b, c := l.Keys[0], l.Keys[2], l.Keys[3]
+	expect(t, "team-b", []any{b.Managed, b.CostCenter, b.Models, *b.SpendMonth, *b.UsedPercent, *b.LastCall, *b.RevokedAt, len(b.Generations)},
+		[]any{true, "CC-1001", []string{"low", "medium"}, "0.08", 1, "2026-12-11T09:00:00Z", "2026-12-11T10:00:00Z", 0})
+	expect(t, "team-c without spend", []any{*c.SpendMonth, c.LastCall == nil}, []any{"0.00", true})
+	expect(t, "gone", []any{gone.Managed, gone.RevokedAt == nil, *gone.SpendMonth, len(gone.Models)}, []any{false, true, "0.00001", 0})
+
+	s.usage.mu.Lock()
+	s.usage.err = errors.New("journal down")
+	s.usage.mu.Unlock()
+
+	l = decodeBody[list](t, s.admin(t, http.MethodGet, "/api/v1/keys?revoked=true", "", nil))
+	got = []string{}
+
+	for _, k := range l.Keys {
+		got = append(got, fmt.Sprintf("%s:%s:%v", k.Name, k.Status, k.SpendMonth == nil))
+	}
+
+	expect(t, "without usage", []any{l.SpendMonth == nil, l.RevokedSpendMonth == nil, got},
+		[]any{true, true, []string{"team-a:active:true", "team-b:revoked:true", "team-c:revoked:true"}})
+
+	w := s.admin(t, http.MethodGet, "/api/v1/keys?revoked=maybe", "", nil)
+	expect(t, "revoked=maybe", []any{w.Code, decodeBody[errorBody](t, w).Error.Code}, []any{http.StatusBadRequest, "invalid"})
+}
+
+func TestGetKey_revoked(t *testing.T) {
+	t.Parallel()
+
+	s := newServer(t)
+	s.create(t, "team-a")
+	s.usage.totals["team-a"] = usage.Total{Spend: 8_000, Calls: 2}
+	s.usage.totals["gone"] = usage.Total{Spend: 1, Calls: 1}
+
+	if w := s.admin(t, http.MethodPost, "/api/v1/keys/team-a/revoke", `{"reason":"done","confirm_name":"team-a"}`, nil); w.Code != http.StatusOK {
+		t.Fatalf("revoke: %d %s", w.Code, w.Body)
+	}
+
+	expect(t, "without the parameter", s.admin(t, http.MethodGet, "/api/v1/keys/team-a", "", nil).Code, http.StatusNotFound)
+
+	type detail struct {
+		Key struct {
+			Name      string `json:"name"`
+			Status    string `json:"status"`
+			RevokedAt string `json:"revoked_at"`
+		} `json:"key"`
+		Usage struct {
+			Spend string `json:"spend"`
+		} `json:"usage"`
+		Revisions []struct {
+			Action string `json:"action"`
+		} `json:"revisions"`
+	}
+
+	w := s.admin(t, http.MethodGet, "/api/v1/keys/team-a?revoked=true", "", nil)
+	d := decodeBody[detail](t, w)
+	expect(t, "revoked key", []any{w.Code, w.Header().Get("ETag"), d.Key.Status, d.Key.RevokedAt, d.Usage.Spend, len(d.Revisions), d.Revisions[0].Action},
+		[]any{http.StatusOK, "", "revoked", "2026-12-11T10:00:00Z", "0.08", 2, "revoked"})
+
+	w = s.admin(t, http.MethodGet, "/api/v1/keys/gone?revoked=true", "", nil)
+	expect(t, "a caller without a Secret or revisions", []any{w.Code, decodeBody[detail](t, w).Key.Status}, []any{http.StatusOK, "removed"})
+
+	for _, path := range []string{"/api/v1/keys/team-x?revoked=true", "/api/v1/keys/Team%20X?revoked=true"} {
+		expect(t, path, s.admin(t, http.MethodGet, path, "", nil).Code, http.StatusNotFound)
+	}
+
+	expect(t, "revoked=maybe", s.admin(t, http.MethodGet, "/api/v1/keys/team-a?revoked=maybe", "", nil).Code, http.StatusBadRequest)
+
+	s.create(t, "team-b")
+
+	w = s.admin(t, http.MethodGet, "/api/v1/keys/team-b?revoked=true", "", nil)
+	expect(t, "a live key with the parameter", []any{w.Code, w.Header().Get("ETag") != "", decodeBody[detail](t, w).Key.Status}, []any{http.StatusOK, true, "active"})
+}
+
 func TestListKeys_noBudgetLimit(t *testing.T) {
 	t.Parallel()
 

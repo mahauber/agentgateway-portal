@@ -68,8 +68,11 @@ stands for several refusals as one.
 
 ### HTTP API
 
-`/api/v1` changes only by addition within v1: new routes, new optional request fields, new
-response fields, new values of documented enumerations (a key's `status`, a revision's `action`).
+`/api/v1` changes only by addition within v1: new routes, new optional request fields and query
+parameters, new response fields, new values of documented enumerations (a key's `status`, a
+revision's `action`). Entries that an earlier client would not expect come only behind a new query
+parameter: `GET /keys` lists keys without a Secret, with the statuses `revoked` and `removed`, only
+with `revoked=true`, and `GET /keys/{name}` answers such a name with 200 instead of 404 only then.
 A client must ignore response fields it does not know. `/api/v1/audit.csv` adds columns only at the
 end, so a reader that picks columns by header or by position keeps working. Removing or renaming a route or a field,
 changing a type, making an optional request field required, or changing the meaning of a status

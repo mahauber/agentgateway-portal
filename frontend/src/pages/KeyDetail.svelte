@@ -28,6 +28,7 @@
     currentGeneration,
     describe,
     distinct,
+    ended,
     issuedAt,
     repeats,
     resultLabel,
@@ -60,6 +61,7 @@
 
   const data = $derived(detail.data?.detail ?? null);
   const key = $derived(data?.key ?? null);
+  const gone = $derived(key !== null && ended(key));
   const usage = $derived(data?.usage ?? null);
   const revisions = $derived([...(data?.revisions ?? [])].sort((a, b) => b.revision - a.revision));
   const created = $derived(createdBy(revisions));
@@ -107,7 +109,7 @@
     {/if}
   </div>
   <div class="row">
-    {#if key?.managed && list.data}
+    {#if key?.managed && !gone && list.data}
       <button type="button" class="btn" onclick={() => (dialog = "edit")}><Pencil size={16} />Edit</button>
       <button type="button" class="btn" onclick={() => (dialog = "rotate")}><RotateCw size={16} />Rotate</button>
       <button type="button" class="btn bad" onclick={() => (dialog = "revoke")}><Ban size={16} />Revoke</button>
@@ -126,9 +128,21 @@
 {#if detail.status === 404}
   <div class="card notice" role="alert">
     <strong>There is no key named {name}.</strong>
-    <span>It may have been revoked. <a href={withQuery("/audit", { key: name })}>Its revisions are in the audit log.</a></span>
+    <span><a href={withQuery("/audit", { key: name })}>Look for it in the audit log.</a></span>
   </div>
 {:else if key}
+  {#if gone}
+    <div class="card notice" role="status">
+      <strong>
+        {key.status === "revoked" ? "Revoked" : "Removed"}{#if key.revoked_at}&nbsp;on {formatDateTime(key.revoked_at)}{/if}.
+      </strong>
+      <span>
+        {key.status === "revoked" ? "This key" : "This key has no Secret any more and"} no longer works at the gateway. What it
+        spent in {month} stays in the journal and in the total of the key list.
+      </span>
+    </div>
+  {/if}
+
   {#if conflict}
     <div class="card notice" role="alert">
       <strong>This key was changed by someone else since you opened it.</strong>
@@ -143,6 +157,8 @@
       <span class="big">{usage ? formatEuro(usage.spend) : "–"}</span>
       {#if !usage}
         <span class="hint">not available: the journal cannot be read</span>
+      {:else if gone}
+        <span class="hint">{statusLabel(key.status).toLowerCase()}, no further calls</span>
       {:else if key.monthly_budget}
         <Bar percent={key.used_percent} />
         <span class="hint">
@@ -210,7 +226,9 @@
         {#if gateway.data}
           <dt>At the gateway</dt>
           <dd>
-            {#if gateway.data.accepted && key.status !== "expired"}
+            {#if gone}
+              <Tone tone="off" label="No longer loaded" />
+            {:else if gateway.data.accepted && key.status !== "expired"}
               <Tone tone="ok" label="Loaded" />
             {:else if gateway.data.accepted}
               <Tone tone="off" label="Refused after expiry" />

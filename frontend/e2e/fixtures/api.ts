@@ -1,4 +1,5 @@
 import type { Page, Request, Route } from "@playwright/test";
+import { sumAmounts } from "../../src/lib/money.ts";
 import type {
   FocusRecord,
   Issued,
@@ -16,6 +17,7 @@ import { FIXTURES, type Fixtures } from "./data.ts";
 export interface Scenario {
   me?: Me | "signed-out";
   empty?: boolean;
+  revokedOnly?: boolean;
   changedByOthers?: boolean;
   journalDown?: boolean;
   noBudgetLimit?: boolean;
@@ -39,6 +41,7 @@ function error(route: Route, status: number, code: string, message: string) {
 export class MockApi {
   readonly calls: Recorded[] = [];
   keys: Key[];
+  revoked: Key[];
   revisions: Revision[];
   exportsRunning = 0;
   private exportGate: Promise<void> = Promise.resolve();
@@ -50,9 +53,13 @@ export class MockApi {
   constructor(scenario: Scenario = {}, data: Fixtures = FIXTURES) {
     this.scenario = scenario;
     this.data = data;
-    this.keys = scenario.empty ? [] : data.keys();
+    this.keys = scenario.empty || scenario.revokedOnly ? [] : data.keys();
+    this.revoked = scenario.empty ? [] : data.revokedKeys();
     if (scenario.journalDown) {
-      for (const k of this.keys) Object.assign(k, { spend_month: null, used_percent: null, last_call: null });
+      this.revoked = this.revoked.filter((k) => k.managed);
+      for (const k of [...this.keys, ...this.revoked]) {
+        Object.assign(k, { spend_month: null, used_percent: null, last_call: null });
+      }
     }
     this.revisions = scenario.empty ? [] : data.revisions();
     for (const k of this.keys) this.versions.set(k.name, 1);
@@ -93,6 +100,21 @@ export class MockApi {
     this.revisions.push({ name, revision, time: this.data.now, actor: this.data.admin.name, ...rev });
   }
 
+  private list(withRevoked: boolean) {
+    const limits = this.scenario.noBudgetLimit
+      ? { ...this.data.limits, max_monthly_budget: null, default_monthly_budget: "500.00" }
+      : this.data.limits;
+    const spend = (keys: Key[]) => sumAmounts(keys.map((k) => k.spend_month ?? "0"));
+    const keys = withRevoked ? [...this.keys, ...this.revoked] : this.keys;
+    return {
+      namespace: this.data.namespace,
+      limits,
+      keys,
+      spend_month: this.scenario.journalDown ? null : spend([...this.keys, ...this.revoked]),
+      revoked_spend_month: this.scenario.journalDown ? null : spend(this.revoked),
+    };
+  }
+
   private detail(key: Key): KeyDetail {
     return {
       key,
@@ -119,13 +141,10 @@ export class MockApi {
     const keyMatch = /^\/keys\/([^/]+)(?:\/(rotate|revoke))?$/.exec(path);
     const name = keyMatch ? decodeURIComponent(keyMatch[1]) : "";
     const key = this.keys.find((k) => k.name === name);
+    const withRevoked = url.searchParams.get("revoked") === "true";
+    const revoked = withRevoked ? this.revoked.find((k) => k.name === name) : undefined;
 
-    if (path === "/keys" && method === "GET") {
-      const limits = this.scenario.noBudgetLimit
-        ? { ...this.data.limits, max_monthly_budget: null, default_monthly_budget: "500.00" }
-        : this.data.limits;
-      return route.fulfill({ json: { namespace: this.data.namespace, limits, keys: this.keys } });
-    }
+    if (path === "/keys" && method === "GET") return route.fulfill({ json: this.list(withRevoked) });
     if (path === "/keys" && method === "POST") return this.create(route, body as NewKey);
     if (path === "/models") return route.fulfill({ json: this.data.models });
     if (path === "/gateway") {
@@ -146,6 +165,7 @@ export class MockApi {
     }
     if (path === "/focus") return this.export(route);
     if (path === "/focus/preview") return this.preview(route, url.searchParams);
+    if (revoked && !keyMatch?.[2] && method === "GET") return route.fulfill({ json: this.detail(revoked) });
     if (keyMatch && !key) return error(route, 404, "not_found", `There is no key named ${name}.`);
     if (key && !keyMatch?.[2] && method === "GET") {
       return route.fulfill({ json: this.detail(key), headers: { ETag: this.etag(key.name) } });
@@ -279,6 +299,13 @@ export class MockApi {
     }
     const current = Math.max(...key.generations.map((g) => g.generation));
     this.keys = this.keys.filter((k) => k !== key);
+    this.revoked.push({
+      ...key,
+      status: "revoked",
+      generations: [],
+      resource_version: "",
+      revoked_at: this.data.now,
+    });
     this.revise(key.name, { action: "revoked", result: "done", change: { before: { generation: current } }, reason });
     const revoked: Revoked = { name: key.name, revoked: true };
     return route.fulfill({ json: revoked });

@@ -136,6 +136,28 @@ function keys(): Key[] {
   return list.map(key);
 }
 
+function revokedKeys(): Key[] {
+  return [
+    {
+      name: "prototype-chat",
+      status: "revoked",
+      cost_center: "CC-4100",
+      models: ["low"],
+      monthly_budget: "5.00",
+      expires: "2027-02-28T00:00:00Z",
+      generations: [],
+      spend_month: "1.37",
+      used_percent: 27,
+      last_call: "2026-12-05T10:48:00Z",
+      managed: true,
+      purpose: "Chat prototype of the search team.",
+      created_by: "admin2",
+      resource_version: "",
+      revoked_at: "2026-12-05T11:15:00Z",
+    },
+  ];
+}
+
 function revisions(): Revision[] {
   return [
     {
@@ -347,6 +369,7 @@ export const SHOWCASE: Fixtures = {
   },
   routeOverride: "",
   keys,
+  revokedKeys,
   revisions,
   usage: (k) => (k.name === "team-search" ? TEAM_SEARCH_USAGE : emptyUsage(k.spend_month ?? "0")),
   summary: {
