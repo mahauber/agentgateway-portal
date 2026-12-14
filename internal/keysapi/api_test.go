@@ -51,9 +51,21 @@ var (
 )
 
 type fakeUsage struct {
-	mu     sync.Mutex
-	totals map[string]usage.Total
-	err    error
+	mu      sync.Mutex
+	totals  map[string]usage.Total
+	err     error
+	losses  []usage.PriceLoss
+	lossErr error
+	asked   []string
+}
+
+func (f *fakeUsage) PriceLosses(_ context.Context, since time.Time, kind usage.CallerKind, caller string) ([]usage.PriceLoss, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.asked = append(f.asked, fmt.Sprintf("%s %s/%s", since.Format(time.RFC3339), kind, caller))
+
+	return f.losses, f.lossErr
 }
 
 func (f *fakeUsage) Totals(_ context.Context, kind usage.CallerKind, month time.Time) (map[string]usage.Total, error) {
