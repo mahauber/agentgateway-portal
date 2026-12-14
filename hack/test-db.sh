@@ -7,30 +7,42 @@ readonly versions
 
 usage() {
   cat >&2 <<USAGE
-usage: $(basename "$0") [--postgres <major>] <command> [<argument>...]
+usage: $(basename "$0") [--postgres <major>] [--memory <size>] [--cpus <n>] [--setting <name>=<value>]...
+       <command> [<argument>...]
 
 Starts a throwaway Postgres container agp-db-<pid> with a memory limit on a random port of
 127.0.0.1, runs the command with TEST_DATABASE_URL pointing at its database postgres, and
 removes the container with its volumes afterwards. Needs Docker.
 
-  --postgres <major>  PostgreSQL major, one of the images of postgres in test/versions
-                      (hack/versions.sh refs postgres); default the newest
+  --postgres <major>        PostgreSQL major, one of the images of postgres in test/versions
+                            (hack/versions.sh refs postgres); default the newest
+  --memory <size>           memory limit of the container, also its /dev/shm; default 512m
+  --cpus <n>                CPUs the container may use; default no limit
+  --setting <name>=<value>  a server setting, passed as -c <name>=<value>; repeatable
 USAGE
   exit "${1:-2}"
 }
 
 main() {
-  local major=""
-  case "${1:-}" in
-    -h | --help) usage 0 ;;
-    --postgres)
-      major="${2:-}"
-      shift 2 || usage
-      ;;
-  esac
-  case "${1:-}" in
-    "" | -*) usage ;;
-  esac
+  local major="" memory=512m cpus="" settings=()
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      -h | --help) usage 0 ;;
+      --postgres | --memory | --cpus | --setting)
+        [[ $# -ge 2 ]] || usage
+        case "$1" in
+          --postgres) major="$2" ;;
+          --memory) memory="$2" ;;
+          --cpus) cpus="$2" ;;
+          --setting) settings+=(-c "$2") ;;
+        esac
+        shift 2
+        ;;
+      -*) usage ;;
+      *) break ;;
+    esac
+  done
+  [[ $# -gt 0 ]] || usage
   local refs ref image=""
   refs="$("$versions" refs postgres)"
   while IFS= read -r ref; do
@@ -45,8 +57,12 @@ main() {
     exit 2
   fi
 
-  docker run --detach --name "$name" --memory 512m --env POSTGRES_HOST_AUTH_METHOD=trust \
-    --publish 127.0.0.1::5432 "$image" >/dev/null
+  local limits=(--memory "$memory" --shm-size "$memory")
+  if [[ -n $cpus ]]; then
+    limits+=(--cpus "$cpus")
+  fi
+  docker run --detach --name "$name" "${limits[@]}" --env POSTGRES_HOST_AUTH_METHOD=trust \
+    --publish 127.0.0.1::5432 "$image" postgres ${settings[@]+"${settings[@]}"} >/dev/null
   trap 'docker rm --force --volumes "$name" >/dev/null' EXIT
 
   local ready=false
