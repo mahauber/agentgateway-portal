@@ -388,9 +388,9 @@ networkPolicy:
       ports: [443]
 
 # -- Optional AgentgatewayPolicies for the listener: one with `apiKeyAuthentication`,
-# authorization, the refusal of unpriced models and the global rate limit, one with the OTLP access
-# log to the portal. They own `traffic.apiKeyAuthentication`, `traffic.transformation`,
-# `traffic.rateLimit` and `frontend.accessLog` of that listener; see the chart README.
+# authorization and the global rate limit, one with the OTLP access log to the portal. They own
+# `traffic.apiKeyAuthentication`, `traffic.rateLimit` and `frontend.accessLog` of that listener;
+# see the chart README.
 # @default -- see below
 gatewayPolicy:
   # -- Render the policies; needs `gateway.namespace` to be the keys namespace.

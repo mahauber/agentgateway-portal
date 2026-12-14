@@ -1,21 +1,39 @@
-import { type ChildProcess, execFile, spawn } from "node:child_process";
+import { type ChildProcess, execFile, execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-export const VERSIONS: Record<string, { controller: string; proxy: string }> = {
-  "1.8.0": {
-    controller: "sha256:6253ccd8d8cd6f5aa3eef119b801fa183137d0e434e77520c28fcb18d6673e99",
-    proxy: "sha256:705a90611fced7546c14a15fcfbf36b705cf04fb37d1d2f0020c2b14896ceeb7",
-  },
-  "1.8.1": {
-    controller: "sha256:3020537a8a54041b7fdfe011e1510d24956056ca82788beb72e9e2643f465813",
-    proxy: "sha256:d6298255637ec9712b02287d7eb097dc419dd2093b0946567714b51838b9b695",
-  },
-};
-export const NEWEST = "1.8.1";
+export const root = resolve(import.meta.dir, "..");
+
+function imageRefs(stage: string): { ref: string; tag: string; digest: string }[] {
+  const out = execFileSync(join(root, "hack/versions.sh"), ["refs", stage], { encoding: "utf8" });
+  return out
+    .split("\n")
+    .filter((line) => line !== "")
+    .map((ref) => {
+      const at = ref.lastIndexOf("@");
+      const name = ref.slice(0, at);
+      return { ref, tag: name.slice(name.lastIndexOf(":") + 1), digest: ref.slice(at + 1) };
+    });
+}
+
+function agentgatewayVersions(): Record<string, { controller: string; proxy: string }> {
+  const proxies = new Map(imageRefs("agentgateway-proxy").map((image) => [image.tag, image.digest]));
+  const versions: Record<string, { controller: string; proxy: string }> = {};
+  for (const controller of imageRefs("agentgateway-controller")) {
+    const proxy = proxies.get(controller.tag);
+    if (!proxy) throw new Error(`test/versions: no agentgateway-proxy for controller ${controller.tag}`);
+    versions[controller.tag.replace(/^v/, "")] = { controller: controller.digest, proxy };
+  }
+  return versions;
+}
+
+export const VERSIONS = agentgatewayVersions();
+export const NEWEST = Object.keys(VERSIONS)[0];
+const NODE_IMAGE = imageRefs("kind-node")[0].ref;
+const POSTGRES_IMAGE = imageRefs("postgres")[0].ref;
 const CHARTS = "oci://cr.agentgateway.dev/charts";
 const GATEWAY_API = {
   url: "https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.0/standard-install.yaml",
@@ -30,7 +48,6 @@ const IDENTITY = `https://github.com/${REPOSITORY}/.github/workflows/release.yml
 const ISSUER = "https://token.actions.githubusercontent.com";
 export const IN_CLUSTER_ISSUER = "http://fixtures.agp-fixtures.svc.cluster.local:8080";
 
-export const root = resolve(import.meta.dir, "..");
 export const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 type RunResult = { code: number; output: string };
@@ -230,7 +247,7 @@ export class Kind {
     if (created) {
       this.say(`creating the kind cluster ${this.cluster}`);
       const file = join(this.work, "cluster.yaml");
-      await writeFile(file, config);
+      await writeFile(file, render(config, { NODE_IMAGE }));
       await this.must([
         "kind",
         "create",
@@ -402,6 +419,7 @@ export class Kind {
       ISSUER_URL: issuerURL,
       PROXY_TAG: `v${version}`,
       PROXY_DIGEST: digests.proxy,
+      POSTGRES_IMAGE,
     });
     if (extra) {
       this.say(`applying ${extra.path}`);

@@ -37,7 +37,7 @@ WHERE caller_kind = $1 AND caller_id = $2 AND day >= $3::date AND day < $4::date
 
 const byModelSQL = `
 SELECT model, real_model, sum(requests)::bigint, sum(input_tokens + output_tokens)::bigint,
-    sum(cost_eur)::text
+    sum(cost_eur)::text, sum(unpriced_requests)::bigint
 FROM journal_daily
 WHERE caller_kind = $1 AND caller_id = $2 AND day >= $3::date AND day < $4::date
 GROUP BY model, real_model
@@ -100,7 +100,7 @@ func (s *Store) detail(ctx context.Context, kind usage.CallerKind, caller string
 			spend string
 		)
 
-		if err := r.Scan(&m.Model, &m.RealModel, &m.Calls, &m.Tokens, &spend); err != nil {
+		if err := r.Scan(&m.Model, &m.RealModel, &m.Calls, &m.Tokens, &spend, &m.Unpriced); err != nil {
 			return m, err
 		}
 

@@ -44,6 +44,7 @@ describe("previewRows", () => {
         tokenDirection: "Input",
         tokenCacheAction: "—",
         tags: "CC-1001 · virtual_key · opencode-team-alpha",
+        unpriced: false,
       },
       {
         chargePeriodStart: "2026-11-30",
@@ -55,8 +56,14 @@ describe("previewRows", () => {
         tokenDirection: "Input",
         tokenCacheAction: "Read",
         tags: "CC-1001 · virtual_key · opencode-team-alpha",
+        unpriced: false,
       },
     ]);
+  });
+
+  it("marks rows with the tag of calls without a price", () => {
+    const rows = [{ ...ROWS[0], BilledCost: "0", Tags: { ...ALPHA_TAGS, "agentgateway/unpriced": true } }];
+    expect(previewRows(rows)[0]).toMatchObject({ billedCost: "0", unpriced: true });
   });
 
   it("returns nothing for an empty export", () => {
@@ -68,6 +75,7 @@ describe("previewRows", () => {
       billedCost: "0",
       tokenDirection: "—",
       tags: "— · — · —",
+      unpriced: false,
     });
   });
 });

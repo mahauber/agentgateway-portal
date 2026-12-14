@@ -26,7 +26,7 @@ main() {
   cd "$root"
 
   local assets
-  assets="$(setup-envtest use -p path 1.37.0)"
+  assets="$(setup-envtest use -p path "$(hack/versions.sh envtest)")"
 
   KUBEBUILDER_ASSETS="$assets" hack/test-db.sh go run ./test/e2e-real \
     -binary bin/agentgateway-portal -crds internal/gateway/testdata/crds -frontend frontend

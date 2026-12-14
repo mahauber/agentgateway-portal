@@ -1,6 +1,6 @@
 # Gateway configuration for the journal
 
-The journal records one priced model call per OTLP log record of agentgateway's access log. This
+The journal records one model call per OTLP log record of agentgateway's access log. This
 page lists what the gateway must export so that the journal can attribute each call and split its
 cost by token direction. The attribute names are fixed: `journal.DefaultMapping` reads exactly
 these, and the Helm chart renders them. Read against agentgateway 1.8.0.
@@ -32,7 +32,9 @@ spec:
 ```
 
 - The journal takes OTLP/HTTP with protobuf bodies (`application/x-protobuf`), plain or gzip, on
-  `/v1/logs`. A record without a model or a cost counts as `unpriced` and is not written.
+  `/v1/logs`. A record with a model but no cost is written at 0 and marked unpriced when its HTTP
+  status is 2xx (see [Calls without a price](#calls-without-a-price)). A record without a model,
+  or a failed call without a cost, counts as `no_cost` and is not written.
 - One request may carry at most `OTLP_MAX_RECORDS` records (chart value
   `journal.intake.maxRecords`, default 2048) in at most `OTLP_MAX_BODY_MIB` MiB (default 4); a
   larger one gets 413, which the gateway does not retry. agentgateway 1.8.0 sends at most 512
@@ -50,7 +52,7 @@ spec:
 
 | Attribute | Journal field | Note |
 |---|---|---|
-| `agw.ai.usage.cost.total` | total cost | the exact decimal as a string; without it the record is `unpriced` |
+| `agw.ai.usage.cost.total` | total cost | the exact decimal as a string; without it a call with HTTP status 2xx is recorded at 0 and marked unpriced, any other counts as `no_cost` |
 | `agw.ai.original_model`, else `gen_ai.request.model` | model | the model the caller named |
 | `gen_ai.request.model` | real model | the model that served the call |
 | `gen_ai.usage.input_tokens` | input tokens | includes the tokens read from and written to the prompt cache |
@@ -128,35 +130,25 @@ rate has those tokens priced as input, so their cost is in `llm.cost.input`, and
 
 ## Calls without a price
 
-A model without an entry in the price catalog has no `llm.cost`: the budget descriptor debits
-nothing and the journal drops the record as `unpriced`. The chart's policy therefore refuses such
-virtual-key calls with a response transformation; a gateway without the chart's policy can use the
-same snippet:
+A model without an entry in agentgateway's model catalog (`AgentgatewayParameters.spec.modelCatalog`)
+has no `llm.cost`. Calls to it pass: the chart's policy does not refuse them, and they cost
+nothing.
 
-```yaml
-spec:
-  traffic:
-    transformation:
-      response:
-        metadata:
-          agentgatewayPortalUnpriced: '(default(apiKey.name, "") != "" && default(llm.requestModel, "") != "" && !llm.streaming && response.code < 300 && !has(llm.costRates))'
-        set:
-          - name: ":status"
-            value: 'default(metadata.agentgatewayPortalUnpriced, false) ? 403 : response.code'
-          - name: content-type
-            value: 'default(metadata.agentgatewayPortalUnpriced, false) ? "application/json" : default(response.headers["content-type"], null)'
-        body: 'default(metadata.agentgatewayPortalUnpriced, false) ? toJson({"error": {"type": "invalid_request_error", "code": "model_not_priced", "message": "The model " + llm.requestModel + " has no price in the price catalog of the gateway. Virtual keys can call priced models only."}}) : null'
-```
+- The budget descriptor debits nothing, so they do not count on any budget, a key's included.
+- The journal records each successful call (HTTP 2xx) at 0 in every direction and marks it
+  unpriced: `journal_event.unpriced`, `journal_daily.unpriced_requests`, the FOCUS tag
+  `agentgateway/unpriced`, `unpriced_calls` in `/api/v1/costs/summary` and in a key's
+  `by_model[]`, and the counter `journal_records_unpriced_total`. The UI marks them "no price".
+- A model with an entry whose rates are 0 has `llm.cost` (`llm.costRates` is set also when the
+  rates are 0, `project` in `crates/agentgateway/src/llm/catalog/mod.rs`); its calls are recorded
+  at 0 € and not marked.
 
-- `llm.costRates` is set when the catalog has rates for the model, also when they are 0 (`project`
-  in `crates/agentgateway/src/llm/catalog/mod.rs`). A free model therefore needs an entry with
-  the price 0, and its calls are recorded with 0 €.
-- agentgateway 1.8 looks the model up in the catalog only for the response's CEL context
-  (`LLMContext::from_llm_info`, `crates/agentgateway/src/cel/types.rs`); no request-phase rule sees
-  the catalog. The refusal comes after the upstream answered, which may have billed the call.
-- Streamed calls are not refused: `process_streaming` (`crates/agentgateway/src/llm/mod.rs`) builds
-  their context without the catalog, so the rule skips `llm.streaming`, or it would refuse every
-  streamed call. Read at v1.8.1, not tried.
-- Tried on kind with 1.8.0 and 1.8.1 (`mise run test:kind`): a call to a model missing from the
-  catalog answered 403 with the error above and left no journal row; a call to a model priced at 0
-  answered 200 and was recorded with 0 €.
+Set a price in the model catalog for every model that should cost something, and give a
+deliberately free model an explicit price of 0. Access to a model is controlled by model lists: a
+key calls only the models of its `models`, and people and machines with tokens only those their
+group's model list in the operator's own policies admits. A key with `*` calls every model of the
+listener, also one added later without a price, and the UI warns about it.
+
+Tried on kind with 1.8.0 and 1.8.1 (`mise run test:kind`): a call to a model missing from the
+catalog answered 200, did not count on a budget of €0.00001 and was recorded at 0 € marked
+unpriced; a call to a model priced at 0 answered 200 and was recorded at 0 € without the mark.

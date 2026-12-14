@@ -3,6 +3,7 @@
 package journal
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -22,6 +23,8 @@ func usageEntries() []Entry {
 
 	person := key(day(3, 9), "p1", "low", "spark-base", "0.5", "claude-cli", 10, 1, 0, 0)
 	person.CallerKind, person.CallerID = usage.Person, "team-a"
+	free := key(day(4, 9), "k5", "free", "free-model", "0", "openai", 20, 2, 0, 0)
+	free.Unpriced = true
 
 	return []Entry{
 		key(day(2, 8), "k1", "low", "spark-base", "0.000004", "openai", 1000, 100, 400, 0),
@@ -30,6 +33,7 @@ func usageEntries() []Entry {
 		key(time.Date(2026, time.October, 31, 23, 59, 0, 0, time.UTC), "k0", "low", "spark-base", "9", "openai", 1, 1, 0, 0),
 		key(time.Date(2026, time.December, 1, 0, 0, 0, 0, time.UTC), "k4", "low", "spark-base", "9", "openai", 1, 1, 0, 0),
 		person,
+		free,
 	}
 }
 
@@ -48,7 +52,7 @@ func TestStoreTotals(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	expected := usage.Total{Spend: 120_001, Calls: 3, LastCall: time.Date(2026, time.November, 30, 23, 0, 0, 0, time.UTC), Client: "claude-cli"}
+	expected := usage.Total{Spend: 120_001, Calls: 4, LastCall: time.Date(2026, time.November, 30, 23, 0, 0, 0, time.UTC), Client: "claude-cli"}
 	if len(totals) != 1 || totals["team-a"] != expected {
 		t.Errorf("Totals() = %+v, want only team-a with %+v", totals, expected)
 	}
@@ -83,20 +87,21 @@ func TestStoreDetail(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if d.Spend != 120_001 || d.Calls != 3 || d.Client != "claude-cli" {
+	if d.Spend != 120_001 || d.Calls != 4 || d.Client != "claude-cli" {
 		t.Errorf("total = %+v", d.Total)
 	}
 
-	if d.Tokens != (usage.Tokens{Input: 3050, Output: 305, CacheRead: 400, CacheWrite: 300}) {
+	if d.Tokens != (usage.Tokens{Input: 3070, Output: 307, CacheRead: 400, CacheWrite: 300}) {
 		t.Errorf("tokens = %+v", d.Tokens)
 	}
 
 	expected := []usage.ModelSpend{
 		{Model: "high", RealModel: "big-model", Calls: 1, Tokens: 55, Spend: money.Units(120_000)},
 		{Model: "low", RealModel: "spark-base", Calls: 2, Tokens: 3300, Spend: money.Units(1)},
+		{Model: "free", RealModel: "free-model", Calls: 1, Tokens: 22, Spend: 0, Unpriced: 1},
 	}
 
-	if len(d.ByModel) != len(expected) || d.ByModel[0] != expected[0] || d.ByModel[1] != expected[1] {
+	if !slices.Equal(d.ByModel, expected) {
 		t.Errorf("by model = %+v, want %+v", d.ByModel, expected)
 	}
 
@@ -131,11 +136,11 @@ func TestStoreSummary(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if s.Cost != 170_001 || s.Calls != 4 || s.Tokens != 3366 {
-		t.Errorf("summary = %d units, %d calls, %d tokens; want 170001, 4, 3366", s.Cost, s.Calls, s.Tokens)
+	if s.Cost != 170_001 || s.Calls != 5 || s.Tokens != 3388 || s.Unpriced != 1 {
+		t.Errorf("summary = %d units, %d calls, %d tokens, %d unpriced; want 170001, 5, 3388, 1", s.Cost, s.Calls, s.Tokens, s.Unpriced)
 	}
 
-	expected := []KindSummary{{Kind: usage.VirtualKey, Cost: 120_001, Calls: 3}, {Kind: usage.Person, Cost: 50_000, Calls: 1}}
+	expected := []KindSummary{{Kind: usage.VirtualKey, Cost: 120_001, Calls: 4}, {Kind: usage.Person, Cost: 50_000, Calls: 1}}
 	if len(s.ByCallerKind) != 2 || s.ByCallerKind[0] != expected[0] || s.ByCallerKind[1] != expected[1] {
 		t.Errorf("by caller kind = %+v, want %+v", s.ByCallerKind, expected)
 	}

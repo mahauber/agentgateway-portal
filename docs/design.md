@@ -13,7 +13,7 @@ Two jobs:
 
 1. **Virtual key management, admin-only in v1**: issue, edit, rotate, revoke, expire; a key is
    shown once.
-2. **Cost data**: record every priced model call from the gateway's OTLP access log in Postgres
+2. **Cost data**: record every model call from the gateway's OTLP access log in Postgres
    (the "journal"), with its exact cost per token direction, and export it as **FOCUS 1.5** (the
    default) or **FOCUS 1.4** (CSV, Parquet) for other tools.
 
@@ -195,11 +195,18 @@ since a key lists exact names.
 - Port the journal of the platform this portal was extracted from (Go,
   tested). Its migrations 001 and 002 must stay compatible, so that the platform's existing
   database carries over. Migration 003 adds cache read and cache write token columns
-  (agentgateway 1.8 prices them), 005 the cost per direction.
+  (agentgateway 1.8 prices them), 005 the cost per direction, 008 the mark of calls without a
+  price.
 - OTLP/HTTP intake on `:4318/v1/logs` (protobuf, plain or gzip), deduplication by trace and span
-  id (hash fallback), 503 when Postgres is down so that the collector retries, a metric for
-  `unpriced` records. The OTLP decoding is fuzzed. Callers are people and machines (`jwt.sub`),
-  virtual keys (`virtual_key`) and agents (`agent_namespace`).
+  id (hash fallback), 503 when Postgres is down so that the collector retries. The OTLP decoding
+  is fuzzed. Callers are people and machines (`jwt.sub`), virtual keys (`virtual_key`) and agents
+  (`agent_namespace`).
+- **Calls without a price**: a successful call (HTTP 2xx) with a model but no cost, because its
+  model has no entry in agentgateway's model catalog, is recorded at 0 in every direction with
+  `journal_event.unpriced` set and counted in `journal_daily.unpriced_requests`. Metrics:
+  `journal_records_unpriced_total` counts these calls, `journal_records_ignored_total` the records
+  not written by reason: `no_cost` (no model, or a failed call without a cost), `no_caller`,
+  `invalid` and `out_of_range`.
 - **Exact cost per token direction**: the journal reads the cost of each direction from
   agentgateway's `llm.cost.*` through access log attributes and adds the parts up in exact
   decimals: output (with reasoning and output audio), cache read, cache write (with its one- and
@@ -224,7 +231,9 @@ since a key lists exact names.
     model and the direction, `SkuPriceDetails` JSON with `x_ModelId` (the real model),
     `x_TokenDirection` and `x_TokenCacheAction` (FOCUS 1.4 defines none of these keys, so they
     carry the `x_` prefix), `Tags` JSON with `agentgateway/caller`, `agentgateway/caller_kind`,
-    `agentgateway/client` and `agentgateway/cost_center` (provider-defined tags carry a prefix).
+    `agentgateway/client`, `agentgateway/cost_center` and `agentgateway/unpriced` (provider-defined
+    tags carry a prefix; `agentgateway/unpriced` is `true` on every row of a daily sum with at least
+    one call without a price and absent otherwise).
     Every mandatory column of FOCUS 1.4 and of "FOCUS for AI"
     (<https://focus.finops.org/technology-categories/focus-for-ai/>) is filled.
   - `focus_v1_5`, FOCUS 1.5: the same columns, `SkuPriceDetails` with the keys `ModelId`,
@@ -253,7 +262,7 @@ on GET and HEAD only; a bearer that fails its checks answers 401.
 | `GET /me` | | `{name, admin}` |
 | `GET /keys` | | `{namespace, limits, keys}`; `limits`: `max_monthly_budget` (null without a limit), `default_monthly_budget`, `max_lifetime_days`, `remove_after_days`, `rotation_overlaps`; each key: `name`, `status` (`active`, `budget_used`, `rotating`, `expiring`, `expired`, `foreign`), `managed` (bool), `purpose`, `cost_center`, `models`, `monthly_budget`, `requests_per_minute`, `tokens_per_minute`, `issued`, `expires`, `created_by`, `generations` `[{generation, expires, secret}]`, `spend_month`, `used_percent`, `last_call` (the last three null when the journal cannot be read), `resource_version` |
 | `POST /keys` | `{name, purpose, cost_center, models, monthly_budget (decimal string), expires (date), requests_per_minute?, tokens_per_minute?}` | 201 `{key, secret: "vk-…"}`; 409 `name_taken` |
-| `GET /keys/{name}` | | `{key, usage, revisions[]}` with `ETag` = `resource_version` for managed keys; `usage` is the month `{spend, calls, tokens_in, tokens_out, cache_read, cache_write, by_model[{model, real_model, calls, tokens, cost}], last_client, last_call}`, null when the journal cannot be read |
+| `GET /keys/{name}` | | `{key, usage, revisions[]}` with `ETag` = `resource_version` for managed keys; `usage` is the month `{spend, calls, tokens_in, tokens_out, cache_read, cache_write, by_model[{model, real_model, calls, tokens, cost, unpriced_calls}], last_client, last_call}`, null when the journal cannot be read; `by_model[].unpriced_calls` counts the calls of that model without a price, recorded at 0 and included in `calls` |
 | `PATCH /keys/{name}` | `{purpose?, models?, monthly_budget?, expires?, cost_center?, limits?: {requests_per_minute, tokens_per_minute}, reason}` with `If-Match` = `resource_version` | 200 `{key}` with the new `ETag`; 428 without `If-Match`; 409 when changed meanwhile or not from the portal |
 | `POST /keys/{name}/rotate` | `{overlap_days?, reason}` | `{key, secret}` |
 | `POST /keys/{name}/revoke` | `{reason, confirm_name}` | `{name, revoked: true}` |
@@ -261,7 +270,7 @@ on GET and HEAD only; a bearer that fails its checks answers 401.
 | `GET /audit.csv` | same filters | revisions as CSV with the columns `time`, `key`, `revision`, `actor`, `action`, `result`, `reason`, `change`, `actor_subject`, `actor_issuer`, `count` (1 for a single action) and `last_time` |
 | `GET /models` | | offered models `[{name, resource, virtual, accepted}]` (see Gateway side) |
 | `GET /gateway` | | policy status: `policy`, `found`, `accepted`, `attached`, `message`, `gateway`, `listener`, `selector`, `selector_matches`, `key_entries`, `budget_descriptor`, `checked_at`, `base_url`, `ancestors[]` |
-| `GET /costs/summary?from=&to=` | | `{from, to, currency, cost, calls, tokens, rows, by_caller_kind[], unpriced, journal_start}`; `unpriced` counts this process's records since it started |
+| `GET /costs/summary?from=&to=` | | `{from, to, currency, cost, calls, tokens, rows, by_caller_kind[], unpriced, unpriced_calls, journal_start}`; `unpriced_calls` is the stored number of calls without a price in the range, recorded at 0 and included in `calls`; `unpriced` counts the calls without a price this process received since it started (`journal_records_unpriced_total`) |
 | `GET /focus` | see above | CSV or Parquet stream |
 | `GET /focus/preview` | the filters and `version` of `/focus`, `limit` (1 to 100, default 10) | `{version, rows[]}`, the first `limit` rows of that export in its order, each an object keyed by FOCUS column: decimals and text as strings, times in RFC 3339, `SkuPriceDetails`, `Tags` and `RequesterDetails` as JSON objects, empty columns null; not counted against the export limit |
 

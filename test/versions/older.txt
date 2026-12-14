@@ -1,0 +1,3 @@
+FROM postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328 AS postgres
+FROM cr.agentgateway.dev/controller:v1.8.0@sha256:6253ccd8d8cd6f5aa3eef119b801fa183137d0e434e77520c28fcb18d6673e99 AS agentgateway-controller
+FROM cr.agentgateway.dev/agentgateway:v1.8.0@sha256:705a90611fced7546c14a15fcfbf36b705cf04fb37d1d2f0020c2b14896ceeb7 AS agentgateway-proxy

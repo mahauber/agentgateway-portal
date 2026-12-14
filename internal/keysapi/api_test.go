@@ -74,9 +74,12 @@ func (f *fakeUsage) Detail(_ context.Context, _ usage.CallerKind, caller string,
 	t := f.totals[caller]
 
 	return usage.Detail{
-		Total:   t,
-		Tokens:  usage.Tokens{Input: 10, Output: 5},
-		ByModel: []usage.ModelSpend{{Model: "low", RealModel: "qwen", Calls: t.Calls, Tokens: 15, Spend: t.Spend}},
+		Total:  t,
+		Tokens: usage.Tokens{Input: 10, Output: 5},
+		ByModel: []usage.ModelSpend{
+			{Model: "low", RealModel: "qwen", Calls: t.Calls, Tokens: 15, Spend: t.Spend},
+			{Model: "free", RealModel: "free", Calls: 1, Tokens: 4, Unpriced: 1},
+		},
 	}, f.err
 }
 
