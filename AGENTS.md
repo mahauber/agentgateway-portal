@@ -592,6 +592,12 @@ package cannot be made private again.
   `ghcr.io/agentgateway` it has none, logs `cooldown_date_unavailable` and proposes a new
   agentgateway version without waiting (dependabot-core `docker/README.md`, read 2026-12-12, not
   tried). `postgres` and `kindest/node` wait the 7 days.
+- Dependabot names the agentgateway images `agentgateway/controller` and
+  `agentgateway/agentgateway`; the group `agentgateway` in `.github/dependabot.yml` matches
+  `agentgateway/*` so that both move in one pull request. `ghcr.io/agentgateway/controller` also
+  holds old tags such as `v2.2.1` (created 2026-02-17, before the controller took agentgateway's
+  version numbers) that sort above `v1.8.1`; versions from 2.0.0 on are ignored until agentgateway
+  releases a 2.x, then drop the ignore.
 - `test/versions` pins the agentgateway images from `ghcr.io/agentgateway`, not from
   `cr.agentgateway.dev`, which serves the same digests (checked 2026-12-14 for 1.8.0 and 1.8.1):
   `cr.agentgateway.dev` answers every request with 401 and a bearer challenge, and Dependabot
