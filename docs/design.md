@@ -110,6 +110,11 @@ Life cycle:
   the same budget counter and the same journal caller. When a step fails after the new
   generation was created, every older generation the rotation shortened gets its previous expiry
   back, the new generation is deleted and the revision ends `failed` with the reason.
+- **Revoke the previous key**: end the overlap of a rotation at once, when the new value is in
+  place everywhere or the old one leaked: every older generation that still works gets
+  `metadata.expires` = now; the newest generation is untouched. The cleanup loop removes the older
+  Secrets as for any ended overlap, after `keys.removeAfter`. A failure leaves the generations it
+  already ended ended.
 - **Revoke**: delete the Secret of every generation.
 - **Names**: `^[a-z0-9]([a-z0-9-]{0,40}[a-z0-9])?$`, never reused: a name is taken while a key
   Secret of it exists or a revision of it with result `done` exists. Only a successful create
@@ -127,7 +132,7 @@ Name `vk-<name>.v<N>`; no selector label, no hash.
 - data `revision.json`:
 
   ```json
-  {"revision":N,"time":"…","actor":"admin1","actor_subject":"…","actor_issuer":"https://…","action":"created|updated|rotated|revoked|expired|removed","result":"pending|done|refused|failed","change":{"before":{…},"after":{…}},"reason":"…","message":"…","count":N,"last_time":"…"}
+  {"revision":N,"time":"…","actor":"admin1","actor_subject":"…","actor_issuer":"https://…","action":"created|updated|rotated|previous_revoked|revoked|expired|removed","result":"pending|done|refused|failed","change":{"before":{…},"after":{…}},"reason":"…","message":"…","count":N,"last_time":"…"}
   ```
 
   `message` says why an action was refused or failed. `actor` is the name shown for the person
@@ -136,6 +141,9 @@ Name `vk-<name>.v<N>`; no selector label, no hash.
   Both are missing in revisions of the background loop (actor `system`) and in revisions written
   before they were recorded; such a revision shows its `actor` alone. `count` and `last_time` are
   set on refused revisions only, see below.
+  `previous_revoked` records a revoke of the previous key: `change.before` and `change.after` hold
+  the newest `generation` and `old_key_expires`, the latest expiry of the older generations before
+  and now after.
 - Order of writes: the revision first (result `pending`), then the Secret, then the revision
   updated to `done` or `failed`. The key value is returned only when all of them succeeded.
   From the first write on, the sequence no longer follows the request: a client that goes away
@@ -320,6 +328,7 @@ name of a gateway; without it the default gateway answers, and an unknown name a
 | `GET /keys/{name}?revoked=` | `revoked` as for `GET /keys` | `{key, usage, revisions[]}` with `ETag` = `resource_version` for managed keys that have a Secret; with `revoked=true` a name without a key Secret that has a revision with result `done` or calls in the month answers as a revoked key instead of 404; `usage` is the month `{spend, calls, tokens_in, tokens_out, cache_read, cache_write, by_model[{model, real_model, calls, tokens, cost, unpriced_calls}], last_client, last_call}`, null when the journal cannot be read; `by_model[].unpriced_calls` counts the calls of that model without a price, recorded at 0 and included in `calls`; `usage.price_losses` lists the price losses (see "Price losses" below) whose calls without a price include calls of this key, with `unpriced_calls` counting only those |
 | `PATCH /keys/{name}` | `{purpose?, models?, monthly_budget?, budget_mode?, throttle_requests_per_minute?, expires?, cost_center?, limits?: {requests_per_minute, tokens_per_minute}, reason}` with `If-Match` = `resource_version`; a change of the mode writes an `updated` revision with `budget_mode` before and after | 200 `{key}` with the new `ETag`; 428 without `If-Match`; 409 when changed meanwhile or not from the portal |
 | `POST /keys/{name}/rotate` | `{overlap_days?, reason}` | `{key, secret}` |
+| `POST /keys/{name}/revoke-previous` | `{reason}` with `If-Match` = `resource_version` | 200 `{key}` with the `ETag`; 428 without `If-Match`; 409 when changed meanwhile, not from the portal, or without an older generation that still works |
 | `POST /keys/{name}/revoke` | `{reason, confirm_name}` | `{name, revoked: true}` |
 | `GET /audit?month=YYYY-MM&action=&actor=&key=` | | revisions, newest first, each with its key `name` and the fields of `revision.json`; `actor` matches the display name |
 | `GET /audit.csv` | same filters | revisions as CSV with the columns `time`, `key`, `revision`, `actor`, `action`, `result`, `reason`, `change`, `actor_subject`, `actor_issuer`, `count` (1 for a single action) and `last_time` |
@@ -398,8 +407,10 @@ gateway status line), empty state with gateway check, new key form (budget prefi
 configured default, with optional requests per minute and tokens per minute fields, and the budget
 mode with the throttle rate when more than one mode is offered), one-time key
 display, key detail (spend, calls, tokens, details, spend by model, the newest 10 calls with a link
-to the call log filtered to the key, revisions), edit form, rotate dialog, revoke dialog (type the
-name to confirm), call log, audit log, cost data (FOCUS export, summary, preview, curl example),
+to the call log filtered to the key, revisions), edit form, rotate dialog, "Revoke previous key"
+dialog (shown while the key is rotating: "The previous key stops working now. The current key keeps
+working." and a reason), revoke dialog (type the name to confirm), call log, audit log, cost data
+(FOCUS export, summary, preview, curl example),
 phone list, and a page for signed-in people who are not admins. With more than one gateway, a
 gateway switch in kagent's look sits at the top of the sidebar; the key list, the key detail, the
 dialogs and the audit log follow it, and the address keeps it as `gateway=<name>` (left out for the
@@ -429,8 +440,8 @@ filters and a count, then the table, whose empty text sits in the table; the emp
 its first-key panel and gateway check. The key list's filter "Revoked keys", off by default and
 kept in the address as `revoked=1`, adds the revoked keys with the status Revoked or Removed, their
 spend of the month in place of the budget bar and the date of the revocation in place of the
-expiry; their names open the key page read-only, with a notice and without Edit, Rotate and
-Revoke. The list's header gives the journal's spend of all keys in the month whether the filter is
+expiry; their names open the key page read-only, with a notice and without Edit, Rotate,
+Revoke previous key and Revoke. The list's header gives the journal's spend of all keys in the month whether the filter is
 on or off, and names the part of revoked keys when there is one ("spend €1.24, of it €0.08 by
 revoked keys"); the empty key list says so too when revoked keys spent in the month. The key detail follows kagent's detail pages
 (`EgressPolicyDetailsPage`, the stat tiles of `DashboardPage`): actions and a way back in the page
@@ -446,8 +457,8 @@ time opens a drawer with all its fields and the note that prompts and answers ar
 trace column links to the tracing UI when a template is configured. Tables have bold headers; the key list,
 the audit log and the spend by model sort by a column (a button in the header, `aria-sort` on it,
 ascending, descending, then the original order, kept in the address as `sort` and `dir`). The new
-key and edit forms open in a drawer on the right, rotate and revoke in a centred dialog; both are
-modal `<dialog>` elements that keep the focus inside, close with Escape and the close button
+key and edit forms open in a drawer on the right, rotate, revoke previous key and revoke in a
+centred dialog; all are modal `<dialog>` elements that keep the focus inside, close with Escape and the close button
 unless a key is shown that is not yet marked as stored, and return the focus to the button that
 opened them. No kagent or agentgateway logo, image or code is used. The UI works under
 `default-src 'self'` without `'unsafe-inline'`.

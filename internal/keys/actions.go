@@ -475,6 +475,76 @@ func (s *Service) Revoke(ctx context.Context, actor identity.Actor, name string,
 	return s.finish(ctx, rev, ResultDone, nil)
 }
 
+// RevokePreviousInput ends the overlap of a rotation at once.
+type RevokePreviousInput struct {
+	Reason string
+}
+
+// RevokePrevious sets the expiry of every older generation of a key that still works to now. The
+// newest generation, which must have resourceVersion, stays as it is.
+func (s *Service) RevokePrevious(ctx context.Context, actor identity.Actor, name, resourceVersion string, in RevokePreviousInput) (Key, error) {
+	gens, err := s.lookup(ctx, name)
+	if err != nil {
+		return Key{}, err
+	}
+
+	if resourceVersion == "" {
+		return Key{}, ErrPreconditionRequired
+	}
+
+	now := s.now()
+	newest := gens[len(gens)-1]
+	rev := s.newRevision(actor, name, ActionPreviousRevoked, in.Reason)
+	rev.Change.Before = &State{Generation: newest.number, OldKeyExpires: previousExpiry(gens, now)}
+	rev.Change.After = &State{Generation: newest.number, OldKeyExpires: now}
+
+	if err := invalid(checkReason(in.Reason)); err != nil {
+		return Key{}, s.refuse(ctx, rev, err)
+	}
+
+	if newest.obj.ResourceVersion != resourceVersion {
+		return Key{}, s.refuse(ctx, rev, conflict("the key was changed by someone else"))
+	}
+
+	if rev.Change.Before.OldKeyExpires.IsZero() {
+		return Key{}, s.refuse(ctx, rev, conflict("the key has no previous key that still works"))
+	}
+
+	ctx, cancel, err := s.detach(ctx)
+	if err != nil {
+		return Key{}, err
+	}
+	defer cancel()
+
+	if err := s.writeRevision(ctx, rev); err != nil {
+		return Key{}, err
+	}
+
+	if err := s.updateOlder(ctx, name, newest.number, func(_ *corev1.Secret, m *Metadata) {
+		m.Expires = earlier(m.Expires, now)
+	}); err != nil {
+		return Key{}, s.fail(ctx, rev, ResultFailed, err)
+	}
+
+	if err := s.finish(ctx, rev, ResultDone, nil); err != nil {
+		return Key{}, err
+	}
+
+	return s.reload(ctx, name)
+}
+
+func previousExpiry(gens []generation, now time.Time) time.Time {
+	var latest time.Time
+
+	for _, g := range gens[:len(gens)-1] {
+		if g.meta.Expires.After(now) && g.meta.Expires.After(latest) {
+			latest = g.meta.Expires
+		}
+	}
+
+	return latest
+}
+
 func (s *Service) deleteAll(ctx context.Context, name string) error {
 	for range revisionAttempts {
 		var list corev1.SecretList

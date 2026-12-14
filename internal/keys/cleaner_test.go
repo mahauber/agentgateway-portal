@@ -143,6 +143,41 @@ func TestCleaner_RunOnce_rotated(t *testing.T) {
 	}
 }
 
+func TestCleaner_RunOnce_previousRevoked(t *testing.T) {
+	t.Parallel()
+
+	s, _, clk := envService(t)
+	c := NewCleaner(s, slog.New(slog.DiscardHandler))
+	createKey(t, s, "team-r")
+
+	k, _, err := s.Rotate(t.Context(), admin1, "team-r", RotateInput{Overlap: 14 * day, Reason: "routine"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	clk.Add(time.Hour)
+
+	if _, err := s.RevokePrevious(t.Context(), admin1, "team-r", k.ResourceVersion, RevokePreviousInput{Reason: "done early"}); err != nil {
+		t.Fatal(err)
+	}
+
+	clk.Add(30 * day)
+	runTwice(t, c, false)
+	expect(t, "secrets on the last day", len(secretsOf(t, s, "team-r")), 2)
+
+	clk.Add(time.Second)
+	runTwice(t, c, false)
+
+	revs := revisionsOf(t, s, "team-r")
+	if countRevisions(revs, ActionExpired) != 0 || countRevisions(revs, ActionRemoved) != 1 {
+		t.Errorf("revisions = %+v; want the previous generation removed and no expiry", revs)
+	}
+
+	if left := secretsOf(t, s, "team-r"); len(left) != 1 || left[0].Name != "vk-team-r-2" {
+		t.Errorf("secrets = %v", left)
+	}
+}
+
 func TestCleaner_trim(t *testing.T) {
 	t.Parallel()
 
