@@ -31,7 +31,10 @@ const PRICED = { input: "0.005", output: "0.002", cacheRead: "0.0003", cacheWrit
 const TOKENS = { input: 1000, output: 100, cacheRead: 300, cacheWrite: 200 };
 const BUDGET = "0.02";
 
-const HELP = `Usage: bun run hack/test-kind.ts [--agentgateway-version <version>] [--release <version>] [--superset] [--cluster <name>] [--keep] [--logs <dir>]
+const REMOTE = { GATEWAY: "remote", NAMESPACE: "ai-gateway-2" };
+const OTLP_NODE_PORT = "31318";
+
+const HELP = `Usage: bun run hack/test-kind.ts [--agentgateway-version <version>] [--release <version>] [--superset] [--second-cluster] [--cluster <name>] [--keep] [--logs <dir>]
 
 Runs the portal end to end against a real agentgateway on a kind cluster of its own. Creates the
 cluster <name> (default agp-e2e) with a kubeconfig file of its own under the system's temporary
@@ -47,7 +50,16 @@ Then checks through the gateway, with a key issued through the portal's API, tha
 model the key does not name is refused, an expired generation is refused, the budget answers 429, a
 model without a price works, does not count on the budget and is journalled at 0 marked unpriced, a
 free one works, a revoked key gets 401 within seconds, and that the access log reaches the journal
-with the cost per direction and the FOCUS 1.5 export. With --superset it also installs the Superset
+with the cost per direction and the FOCUS 1.5 export. Without --release it also runs a second
+gateway, ${REMOTE.GATEWAY}, in the namespace ${REMOTE.NAMESPACE} with a stub upstream of its own, and gives the
+portal access to it the way a gateway in another cluster gets it: hack/remote-gateway.sh creates a
+ServiceAccount with its RBAC and admission policy there and the kubeconfig Secret beside the portal,
+which reaches the API server through it. It checks that a key issued for that gateway lives in its
+namespace and works there only, that the gateway check and the models are those of that gateway, that
+its calls reach the journal and the FOCUS export under its name, and that its revoke takes effect.
+With --second-cluster that gateway runs in a second kind cluster <name>-2 (default agp-e2e-2), whose
+API server the portal reaches over the kind network, and which sends its access log to a NodePort of
+the portal's OTLP port; the second cluster is created, reused and deleted like the first. With --superset it also installs the Superset
 Kubernetes Operator ${SUPERSET.operatorVersion} and Superset (${SUPERSET.tag.split("@")[0]}) with sign-in
 through the OpenID provider, creates the role focus_reader of superset/focus-reader.sql, imports the
 assets of superset/assets with a Job and checks that a chart of the dashboard returns the FOCUS rows of
@@ -62,6 +74,7 @@ const { values } = parseArgs({
     "agentgateway-version": { type: "string", default: NEWEST },
     release: { type: "string" },
     superset: { type: "boolean", default: false },
+    "second-cluster": { type: "boolean", default: false },
     cluster: { type: "string", default: "agp-e2e" },
     keep: { type: "boolean", default: false },
     logs: { type: "string" },
@@ -72,6 +85,7 @@ const { values } = parseArgs({
 
 const version = values["agentgateway-version"];
 const kind = new Kind(values.cluster, "test-kind");
+const second = values["second-cluster"] ? new Kind(`${values.cluster}-2`, "test-kind-2") : undefined;
 const logs = values.logs ?? join(tmpdir(), `agp-kind-${values.cluster}-logs`);
 
 function createKey(portal: Portal, name: string, models: string[], budget: string): Promise<string> {
@@ -380,26 +394,228 @@ async function checks(portal: Portal, gateway: string): Promise<string> {
   return `e2e-${run}-`;
 }
 
+async function remoteChecks(portal: Portal, gateway: string, remoteGateway: string, run: string) {
+  const name = `e2e-${run}-remote`;
+  const q = `gateway=${REMOTE.GATEWAY}`;
+  let key = "";
+  let calls = 0;
+
+  await check("key of the second gateway lives in its namespace only", async () => {
+    const expires = new Date(Date.now() + 30 * 86400_000).toISOString().slice(0, 10);
+    const res = await portal.call("POST", `/keys?${q}`, {
+      name,
+      purpose: "kind end-to-end test of a second gateway",
+      cost_center: "CC-E2E",
+      models: ["stub-priced"],
+      monthly_budget: "1",
+      expires,
+    });
+    if (res.status !== 201) return [false, `POST /keys?${q}: HTTP ${res.status} ${res.text}`];
+    key = (JSON.parse(res.text) as { secret: string }).secret;
+    const remoteList = JSON.parse((await portal.call("GET", `/keys?${q}`)).text) as {
+      gateway: string;
+      namespace: string;
+      keys: { name: string }[];
+    };
+    const defaultList = JSON.parse((await portal.call("GET", "/keys")).text) as { keys: { name: string }[] };
+    const secrets = await (second ?? kind).kubectl(
+      "get",
+      "secrets",
+      "--namespace",
+      REMOTE.NAMESPACE,
+      "--selector",
+      `agentgateway-portal.dev/name=${name}`,
+      "--output",
+      "name",
+    );
+    const listed = remoteList.keys.some((k) => k.name === name);
+    const leaked = defaultList.keys.some((k) => k.name === name);
+    return [
+      listed &&
+        !leaked &&
+        remoteList.gateway === REMOTE.GATEWAY &&
+        remoteList.namespace === REMOTE.NAMESPACE &&
+        secrets.trim() === `secret/vk-${name}-1`,
+      `listed on ${remoteList.gateway} in ${remoteList.namespace}: ${listed}; on the default gateway: ${leaked}; Secrets: ${secrets.trim()}`,
+    ];
+  });
+
+  await check("key of the second gateway works there and not at the default gateway", async () => {
+    const r = await until(
+      () => chat(remoteGateway, key, "stub-priced"),
+      (s) => s === 200,
+      60,
+    );
+    if (r.status === 200) calls++;
+    const other = await chat(gateway, key, "stub-priced");
+    return [
+      r.status === 200 && other.status === 401,
+      `second gateway HTTP ${r.status} after ${r.ms} ms; default gateway HTTP ${other.status}`,
+    ];
+  });
+
+  await check("gateway check and models are those of the second gateway", async () => {
+    const st = JSON.parse((await portal.call("GET", `/gateway?${q}`)).text) as {
+      found: boolean;
+      accepted: boolean;
+      gateway: string;
+      key_entries: number;
+    };
+    const models = JSON.parse((await portal.call("GET", `/models?${q}`)).text) as { name: string; resource: string }[];
+    const unknown = await portal.call("GET", "/keys?gateway=nope");
+    return [
+      st.found &&
+        st.accepted &&
+        st.gateway === `${REMOTE.NAMESPACE}/agentgateway` &&
+        st.key_entries >= 1 &&
+        models.length === 1 &&
+        models[0].name === "stub-priced" &&
+        unknown.status === 404,
+      `found ${st.found}, accepted ${st.accepted}, gateway ${st.gateway}, ${st.key_entries} key entries; models ${models.map((m) => m.name).join(",")}; unknown gateway HTTP ${unknown.status}`,
+    ];
+  });
+
+  await check("calls of the second gateway reach the journal under its name", async () => {
+    let rows: string[][] = [];
+    for (let i = 0; i < 90 && rows.length < calls; i++) {
+      rows = await kind.psql(
+        `SELECT gateway, cost_eur FROM journal_event WHERE caller_kind = 'virtual_key' AND caller_id = '${name}'`,
+      );
+      if (rows.length < calls) await sleep(1000);
+    }
+    const others = await kind.psql(
+      `SELECT DISTINCT gateway FROM journal_event WHERE caller_kind = 'virtual_key' AND caller_id LIKE 'e2e-${run}-%' AND caller_id <> '${name}'`,
+    );
+    return [
+      rows.length === calls &&
+        calls > 0 &&
+        rows.every((r) => r[0] === REMOTE.GATEWAY && units(r[1]) === units(PRICED.total)) &&
+        others.map((r) => r[0]).join(",") === "default",
+      `${rows.length} row(s) for ${name}: ${rows.map((r) => r.join(" ")).join(", ")}; the default gateway's keys under ${others.map((r) => r[0]).join(",")}`,
+    ];
+  });
+
+  await check("FOCUS export and cost summary filter by the gateway", async () => {
+    const day = (offset: number) => new Date(Date.now() + offset * 86400_000).toISOString().slice(0, 10);
+    const res = await portal.call("GET", `/focus?from=${day(-1)}&to=${day(1)}&format=csv&version=1.5&${q}`);
+    if (res.status !== 200) return [false, `GET /focus: HTTP ${res.status} ${res.text.slice(0, 200)}`];
+    const rows = parseCSV(res.text);
+    const tags = rows.map((r) => (JSON.parse(r.Tags) as Record<string, string>)["agentgateway/gateway"]);
+    const mine = rows.filter((r) => r.PrincipalId === `virtual_key:${name}`);
+    const summary = JSON.parse((await portal.call("GET", `/costs/summary?from=${day(-1)}&to=${day(1)}`)).text) as {
+      by_gateway: { gateway: string; calls: number }[];
+    };
+    const gateways = summary.by_gateway.map((g) => g.gateway).sort();
+    return [
+      mine.length > 0 && tags.every((t) => t === REMOTE.GATEWAY) && gateways.join(",") === `default,${REMOTE.GATEWAY}`,
+      `${rows.length} rows of ${REMOTE.GATEWAY}, ${mine.length} of ${name}, tags ${[...new Set(tags)].join(",")}; summary by gateway ${gateways.join(",")}`,
+    ];
+  });
+
+  await check("revoked key of the second gateway gets 401 within seconds", async () => {
+    const res = await portal.call("POST", `/keys/${name}/revoke?${q}`, { reason: "e2e revoke", confirm_name: name });
+    if (res.status !== 200) return [false, `revoke: HTTP ${res.status} ${res.text}`];
+    const r = await until(
+      () => chat(remoteGateway, key, "stub-priced"),
+      (s) => s === 401,
+      10,
+    );
+    return [r.status === 401, `HTTP ${r.status} ${r.ms} ms after the revoke`];
+  });
+}
+
 async function cleanup() {
   kind.stopForwards();
+  second?.stopForwards();
   if (values.keep) {
     kind.say(`kept the cluster ${kind.cluster}; kubeconfig ${kind.kubeconfig}`);
+    if (second) second.say(`kept the cluster ${second.cluster}; kubeconfig ${second.kubeconfig}`);
     return;
   }
   await kind.down();
+  await second?.down();
+}
+
+async function remoteSetup(fixtures: string): Promise<(cidrs: string[]) => string> {
+  const target = second ?? kind;
+  const vars: Record<string, string> = second
+    ? { ...REMOTE, OTLP_SERVICE: "portal-otlp", OTLP_NAMESPACE: REMOTE.NAMESPACE, OTLP_PORT: "4318" }
+    : { ...REMOTE, OTLP_SERVICE: "agentgateway-portal-otlp", OTLP_NAMESPACE: "agentgateway-portal", OTLP_PORT: "4318" };
+  let server = "https://kubernetes.default.svc";
+  let remoteIP = "";
+  if (second) {
+    const portalIP = await kind.nodeIP();
+    remoteIP = await second.nodeIP();
+    server = `https://${remoteIP}:6443`;
+    await kind.applyTemplate("test/kind/otlp-nodeport.yaml", { OTLP_NODE_PORT });
+    await second.installRemoteGateway(version, fixtures, vars, true, {
+      path: "test/kind/remote-otlp.yaml",
+      vars: { NAMESPACE: REMOTE.NAMESPACE, OTLP_NODE_PORT, PORTAL_NODE_IP: portalIP },
+    });
+  } else {
+    await kind.installRemoteGateway(version, fixtures, vars, false);
+  }
+  kind.say(`giving the portal access to the gateway ${REMOTE.GATEWAY} through hack/remote-gateway.sh (${server})`);
+  await kind.must([
+    join(root, "hack/remote-gateway.sh"),
+    "--name",
+    REMOTE.GATEWAY,
+    "--keys-namespace",
+    REMOTE.NAMESPACE,
+    "--portal-namespace",
+    "agentgateway-portal",
+    "--remote-kubeconfig",
+    target.kubeconfig,
+    "--portal-kubeconfig",
+    kind.kubeconfig,
+    "--server",
+    server,
+    "--duration",
+    "2h",
+  ]);
+  const proxy = { podSelector: { matchLabels: { "gateway.networking.k8s.io/gateway-name": "agentgateway" } } };
+  const ns = (name: string) => ({ namespaceSelector: { matchLabels: { "kubernetes.io/metadata.name": name } } });
+  return (cidrs) =>
+    JSON.stringify({
+      gateway: { displayName: "Primary" },
+      gateways: [
+        {
+          name: REMOTE.GATEWAY,
+          displayName: "Remote",
+          kubeconfigSecret: { name: `agentgateway-portal-${REMOTE.GATEWAY}` },
+          keysNamespace: REMOTE.NAMESPACE,
+          gatewayNamespace: REMOTE.NAMESPACE,
+          gatewayName: "agentgateway",
+          listener: "direct",
+          modelNamespace: REMOTE.NAMESPACE,
+        },
+      ],
+      networkPolicy: {
+        ingress: {
+          otlp: [
+            { ...ns("ai-gateway"), ...proxy },
+            second ? { ipBlock: { cidr: `${remoteIP}/32` } } : { ...ns(REMOTE.NAMESPACE), ...proxy },
+          ],
+        },
+        egress: { apiServer: { cidrs: second ? [...cidrs, `${remoteIP}/32`] : cidrs } },
+      },
+    });
 }
 
 async function main(): Promise<number> {
   const started = Date.now();
   let failed = false;
   try {
+    const config = await readFile(join(root, "test/kind/cluster.yaml"), "utf8");
     const [, fixtures, source] = await settle([
-      kind.up(await readFile(join(root, "test/kind/cluster.yaml"), "utf8")),
+      kind.up(config),
       kind.buildImage("agentgateway-portal-kind-fixtures", "test/kind/Dockerfile"),
       kind.portalSource(values.release),
+      second ? second.up(config) : Promise.resolve(false),
     ]);
     kind.say("loading the images into kind");
     await kind.load(fixtures);
+    if (second) await second.load(fixtures);
     if (source.image) await kind.load(source.image);
     const portalPort = await freePort();
     const supersetPort = values.superset ? await freePort() : 0;
@@ -412,12 +628,19 @@ async function main(): Promise<number> {
           (error: Error) => error,
         )
       : undefined;
-    await kind.installPortal(source, `http://127.0.0.1:${portalPort}`, IN_CLUSTER_ISSUER);
+    const remoteValues = values.release ? undefined : await remoteSetup(fixtures);
+    await kind.installPortal(source, `http://127.0.0.1:${portalPort}`, IN_CLUSTER_ISSUER, [], remoteValues);
     const portalURL = await kind.forward("agentgateway-portal", "agentgateway-portal", 8080, portalPort);
     const gateway = await kind.forward("ai-gateway", "agentgateway", 8080, await freePort());
     const issuer = await kind.forward("agp-fixtures", "fixtures", 8080, await freePort());
     kind.say(`running the checks against agentgateway ${version} and the portal from ${source.describe}`);
-    const prefix = await checks(new Portal(portalURL, issuer), gateway);
+    const portal = new Portal(portalURL, issuer);
+    const prefix = await checks(portal, gateway);
+    if (remoteValues) {
+      const remoteGateway = await (second ?? kind).forward(REMOTE.NAMESPACE, "agentgateway", 8080, await freePort());
+      kind.say(`running the checks of the gateway ${REMOTE.GATEWAY}${second ? ` in ${second.cluster}` : ""}`);
+      await remoteChecks(portal, gateway, remoteGateway, prefix.slice("e2e-".length, -1));
+    }
     if (superset) {
       kind.say("waiting for Superset");
       const error = await superset;
@@ -432,13 +655,36 @@ async function main(): Promise<number> {
     failed = true;
   }
   try {
-    if (failed) await kind.collectLogs(logs, values.superset ? SUPERSET_DUMPS : []);
+    if (failed) {
+      const remoteDumps: [string, string[]][] = second
+        ? []
+        : [
+            [
+              "remote.yaml",
+              ["get", "all,agentgatewaypolicies,secrets", "--namespace", REMOTE.NAMESPACE, "--output", "yaml"],
+            ],
+            [
+              "remote-proxy.log",
+              [
+                "logs",
+                "--namespace",
+                REMOTE.NAMESPACE,
+                "--selector",
+                "gateway.networking.k8s.io/gateway-name=agentgateway",
+                "--tail",
+                "-1",
+              ],
+            ],
+          ];
+      await kind.collectLogs(logs, [...(values.superset ? SUPERSET_DUMPS : []), ...remoteDumps]);
+      if (second) await second.collectLogs(`${logs}-2`);
+    }
   } finally {
     await cleanup();
   }
   const passed = results.filter((r) => r.ok).length;
   console.log(
-    `${failed ? "FAILED" : "PASSED"}: agentgateway ${version}, portal ${values.release ?? "working tree"}${values.superset ? ", Superset" : ""}, ${passed} of ${results.length} checks passed in ${Math.round((Date.now() - started) / 1000)} s`,
+    `${failed ? "FAILED" : "PASSED"}: agentgateway ${version}, portal ${values.release ?? "working tree"}${values.superset ? ", Superset" : ""}${second ? `, second cluster ${second.cluster}` : ""}, ${passed} of ${results.length} checks passed in ${Math.round((Date.now() - started) / 1000)} s`,
   );
   return failed ? 1 : 0;
 }

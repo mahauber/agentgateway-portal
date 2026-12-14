@@ -1,0 +1,231 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ${NAMESPACE}
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: v1.37
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: stub
+  namespace: ${NAMESPACE}
+  labels:
+    app.kubernetes.io/name: stub
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: stub
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: stub
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: fixtures
+          image: ${FIXTURES_IMAGE}
+          imagePullPolicy: IfNotPresent
+          args:
+            - -issuer-url=http://stub.${NAMESPACE}.svc.cluster.local:8080
+          ports:
+            - name: issuer
+              containerPort: 8080
+            - name: upstream
+              containerPort: 8081
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: upstream
+            periodSeconds: 2
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: stub
+  namespace: ${NAMESPACE}
+spec:
+  selector:
+    app.kubernetes.io/name: stub
+  ports:
+    - name: upstream
+      port: 8081
+      targetPort: upstream
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: model-prices
+  namespace: ${NAMESPACE}
+data:
+  catalog.json: |
+    {
+      "providers": {
+        "custom": {
+          "models": {
+            "stub-priced": {"rates": {"input": "10", "output": "20", "cacheRead": "1", "cacheWrite": "12.5"}}
+          }
+        }
+      }
+    }
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayParameters
+metadata:
+  name: agentgateway
+  namespace: ${NAMESPACE}
+spec:
+  deployment:
+    spec:
+      replicas: 1
+      template:
+        spec:
+          securityContext:
+            seccompProfile:
+              type: RuntimeDefault
+  service:
+    spec:
+      type: ClusterIP
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 512Mi
+  image:
+    tag: ${PROXY_TAG}
+    digest: ${PROXY_DIGEST}
+  modelCatalog:
+    sources:
+      - configMap:
+          name: model-prices
+          key: catalog.json
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: agentgateway
+  namespace: ${NAMESPACE}
+spec:
+  gatewayClassName: agentgateway
+  infrastructure:
+    parametersRef:
+      group: agentgateway.dev
+      kind: AgentgatewayParameters
+      name: agentgateway
+  listeners:
+    - name: direct
+      port: 8080
+      protocol: HTTP
+      allowedRoutes:
+        kinds:
+          - group: agentgateway.dev
+            kind: AgentgatewayModel
+          - group: gateway.networking.k8s.io
+            kind: HTTPRoute
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayModel
+metadata:
+  name: stub-priced
+  namespace: ${NAMESPACE}
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: agentgateway
+      sectionName: direct
+  provider: Custom
+  custom:
+    formats:
+      - type: Completions
+  baseURL: http://stub.${NAMESPACE}.svc.cluster.local:8081/v1
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: agentgateway-portal-keys
+  namespace: ${NAMESPACE}
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: agentgateway
+      sectionName: direct
+  strategy:
+    inheritance: Override
+  traffic:
+    apiKeyAuthentication:
+      mode: Strict
+      secretSelector:
+        matchLabels:
+          agentgateway-portal.dev/key: "true"
+    authorization:
+      action: Require
+      policy:
+        matchExpressions:
+          - '("*" in apiKey.models || llm.requestModel in apiKey.models) && request.startTime < timestamp(apiKey.expires)'
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: agentgateway-portal-keys-access-log
+  namespace: ${NAMESPACE}
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: agentgateway
+      sectionName: direct
+  frontend:
+    accessLog:
+      attributes:
+        add:
+          - name: portal.gateway
+            expression: '"${GATEWAY}"'
+          - name: caller_kind
+            expression: 'default(apiKey.name, "") != "" ? "virtual_key" : "person"'
+          - name: virtual_key
+            expression: apiKey.name
+          - name: cost_center
+            expression: apiKey.cost_center
+          - name: user_agent
+            expression: request.headers["user-agent"]
+          - name: agw.ai.usage.cost.output
+            expression: llm.cost.output
+          - name: agw.ai.usage.cost.reasoning
+            expression: llm.cost.reasoning
+          - name: agw.ai.usage.cost.output_audio
+            expression: llm.cost.outputAudio
+          - name: agw.ai.usage.cost.cache_read
+            expression: llm.cost.cacheRead
+          - name: agw.ai.usage.cost.cache_write
+            expression: llm.cost.cacheWrite
+      otlp:
+        backendRef:
+          kind: Service
+          name: ${OTLP_SERVICE}
+          namespace: ${OTLP_NAMESPACE}
+          port: ${OTLP_PORT}
+        protocol: HTTP
+        path: /v1/logs
+        filter: has(llm.requestModel)

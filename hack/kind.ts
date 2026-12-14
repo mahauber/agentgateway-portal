@@ -403,14 +403,7 @@ export class Kind {
     await this.kubectl("apply", "--server-side", "--force-conflicts", "-f", file);
   }
 
-  async installStack(
-    version: string,
-    fixturesImage: string,
-    issuerURL: string,
-    client: Client,
-    extra?: { path: string; vars: Record<string, string> },
-  ) {
-    const digests = VERSIONS[version];
+  async installCRDs(version: string) {
     this.say("installing the Gateway API CRDs and agentgateway's CRDs");
     await this.gatewayAPI();
     await this.helm(
@@ -425,6 +418,53 @@ export class Kind {
       "--create-namespace",
       "--wait",
     );
+  }
+
+  async installController(version: string) {
+    this.say(`installing the agentgateway controller ${version}`);
+    await this.helm(
+      "upgrade",
+      "--install",
+      "agentgateway",
+      `${CHARTS}/agentgateway`,
+      "--version",
+      `v${version}`,
+      "--namespace",
+      "agentgateway-system",
+      "--set-string",
+      `controller.image.tag=v${version}@${VERSIONS[version].controller}`,
+      "--set-string",
+      "podSecurityContext.seccompProfile.type=RuntimeDefault",
+      "--set-string",
+      "resources.limits.memory=512Mi",
+      "--wait",
+      "--timeout",
+      "5m",
+    );
+  }
+
+  async waitForGateway(namespace: string) {
+    await this.kubectl(
+      "wait",
+      "--namespace",
+      namespace,
+      "--for=condition=Programmed",
+      "gateway/agentgateway",
+      "--timeout",
+      "300s",
+    );
+    await this.kubectl("rollout", "status", "--namespace", namespace, "deployment/agentgateway", "--timeout", "300s");
+  }
+
+  async installStack(
+    version: string,
+    fixturesImage: string,
+    issuerURL: string,
+    client: Client,
+    extra?: { path: string; vars: Record<string, string> },
+  ) {
+    const digests = VERSIONS[version];
+    await this.installCRDs(version);
 
     this.say("applying the namespaces, Postgres, Valkey, the rate limit service, the fixtures and the Gateway");
     await this.applyTemplate("test/kind/stack.yaml", {
@@ -441,26 +481,7 @@ export class Kind {
       await this.applyTemplate(extra.path, extra.vars);
     }
 
-    this.say(`installing the agentgateway controller ${version}`);
-    await this.helm(
-      "upgrade",
-      "--install",
-      "agentgateway",
-      `${CHARTS}/agentgateway`,
-      "--version",
-      `v${version}`,
-      "--namespace",
-      "agentgateway-system",
-      "--set-string",
-      `controller.image.tag=v${version}@${digests.controller}`,
-      "--set-string",
-      "podSecurityContext.seccompProfile.type=RuntimeDefault",
-      "--set-string",
-      "resources.limits.memory=512Mi",
-      "--wait",
-      "--timeout",
-      "5m",
-    );
+    await this.installController(version);
 
     for (const [namespace, name] of [
       ["agp-fixtures", "postgres"],
@@ -470,27 +491,50 @@ export class Kind {
     ]) {
       await this.kubectl("rollout", "status", "--namespace", namespace, `deployment/${name}`, "--timeout", "300s");
     }
-    await this.kubectl(
-      "wait",
-      "--namespace",
-      "ai-gateway",
-      "--for=condition=Programmed",
-      "gateway/agentgateway",
-      "--timeout",
-      "300s",
-    );
-    await this.kubectl(
-      "rollout",
-      "status",
-      "--namespace",
-      "ai-gateway",
-      "deployment/agentgateway",
-      "--timeout",
-      "300s",
-    );
+    await this.waitForGateway("ai-gateway");
   }
 
-  async installPortal(source: PortalSource, publicURL: string, issuerURL: string, sets: string[] = []) {
+  async installRemoteGateway(
+    version: string,
+    fixturesImage: string,
+    vars: Record<string, string>,
+    agentgateway: boolean,
+    more?: { path: string; vars: Record<string, string> },
+  ) {
+    const namespace = vars.NAMESPACE;
+    if (agentgateway) await this.installCRDs(version);
+    this.say(`applying the gateway ${vars.GATEWAY} in ${namespace}`);
+    await this.applyTemplate("test/kind/remote.yaml", {
+      ...vars,
+      FIXTURES_IMAGE: fixturesImage,
+      PROXY_TAG: `v${version}`,
+      PROXY_DIGEST: VERSIONS[version].proxy,
+    });
+    if (more) await this.applyTemplate(more.path, more.vars);
+    if (agentgateway) await this.installController(version);
+    await this.kubectl("rollout", "status", "--namespace", namespace, "deployment/stub", "--timeout", "300s");
+    await this.waitForGateway(namespace);
+  }
+
+  async nodeIP(): Promise<string> {
+    return (
+      await this.must([
+        "docker",
+        "inspect",
+        "--format",
+        "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}",
+        `${this.cluster}-control-plane`,
+      ])
+    ).trim();
+  }
+
+  async installPortal(
+    source: PortalSource,
+    publicURL: string,
+    issuerURL: string,
+    sets: string[] = [],
+    extraValues?: (apiServerCIDRs: string[]) => string,
+  ) {
     this.say(`installing the portal from ${source.describe}`);
     await writeFile(join(this.work, "database-url"), DATABASE_URL);
     await writeFile(join(this.work, "client-secret"), await clientSecret());
@@ -535,6 +579,12 @@ export class Kind {
         API_SERVER_CIDRS: JSON.stringify(cidrs),
       }),
     );
+    const more: string[] = [];
+    if (extraValues) {
+      const file = join(this.work, "portal-values-more.yaml");
+      await writeFile(file, extraValues(cidrs));
+      more.push("--values", file);
+    }
     await this.helm(
       "upgrade",
       "--install",
@@ -544,6 +594,7 @@ export class Kind {
       "agentgateway-portal",
       "--values",
       values,
+      ...more,
       ...[...source.sets, ...sets].flatMap((set) => ["--set-string", set]),
       "--wait",
       "--timeout",
