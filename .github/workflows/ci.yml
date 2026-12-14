@@ -186,7 +186,7 @@ jobs:
   kind-superset:
     name: kind (Superset)
     needs: changes
-    if: needs.changes.outputs.go == 'true' || needs.changes.outputs.chart == 'true' || needs.changes.outputs.superset == 'true'
+    if: needs.changes.outputs.superset == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     permissions:

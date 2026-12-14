@@ -13,8 +13,9 @@ between the merge base of <base> and <head> (default HEAD), in the format of \$G
 - charts/ (README.md.gotmpl too, unlike the README.md that helm-docs generates from it),
   hack/validate-chart.sh, hack/crd-schemas.ts, hack/test-kind.ts and hack/kind.ts set chart.
 - superset/, hack/superset-*.ts and test/kind/superset*.yaml set superset.
-- test/versions/ sets go and chart: it holds the images and the envtest minor every Go, Postgres
-  and kind test uses.
+- internal/focus/, the FOCUS views and their migrations, sets go and superset.
+- test/versions/ sets go, chart and superset: it holds the images and the envtest minor every Go,
+  Postgres and kind test uses, Superset's and Bun's for the Superset test included.
 - mise.toml, mise.lock, .github/workflows/ci.yml, .github/actions/, hack/versions.sh and this
   script set go, frontend, chart and superset, and hooks=all.
 - .pre-commit-config.yaml, .codespellrc, .markdownlint-cli2.yaml, .github/actionlint.yaml and
@@ -49,9 +50,14 @@ main() {
       frontend/*) frontend=true ;;
       charts/* | hack/validate-chart.sh | hack/crd-schemas.ts | hack/test-kind.ts | hack/kind.ts) chart=true ;;
       superset/* | hack/superset-*.ts | test/kind/superset*.yaml) superset=true ;;
+      internal/focus/*)
+        go=true
+        superset=true
+        ;;
       test/versions/*)
         go=true
         chart=true
+        superset=true
         ;;
       mise.toml | mise.lock | .github/workflows/ci.yml | .github/actions/* | hack/versions.sh | hack/ci-changes.sh)
         go=true
