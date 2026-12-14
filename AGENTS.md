@@ -345,7 +345,11 @@ package cannot be made private again.
   log reloads only when one of its filters changes, not when the order does.
 - The key value lives only in the state of the dialog that shows it and is dropped on Done or
   close; never put it into storage, the URL or a log. The tests check that it is gone from the DOM
-  and from local and session storage.
+  and that local storage holds nothing but the theme choice under `theme` and session storage
+  nothing.
+- `frontend/public/theme.js` sets `data-theme` from the stored choice or the system before the first
+  paint, as a script file because the CSP refuses inline scripts; `src/lib/theme.ts` reads the same
+  key afterwards. Change both together.
 - betterleaks blocks a commit with a quoted literal that looks like a key next to a word such as
   `secret`. The fixture keys in `e2e/fixtures/data.ts` are joined from pieces for that reason.
 - A commit runs the frontend hooks with the unstaged changes stashed. When `package.json` and

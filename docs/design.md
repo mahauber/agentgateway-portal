@@ -311,12 +311,14 @@ preview, curl example), phone list, and a page for signed-in people who are not 
 The UI carries the display name "Portal for agentgateway" and its own logo, and a footer line that
 it is not affiliated with or endorsed by the agentgateway or kagent projects. Look and layout follow
 the kagent UI at v1.0.2 (`ui/src/theme/theme.ts`, `ui/src/components/Structure/`): its purple
-primary and its light and dark colour tokens as CSS variables in `app.css`, a dark mode that follows
-the system, corner radii of 8, 10 and 12 px, the system font stack and lucide icons
+primary and its light and dark colour tokens as CSS variables in `app.css`, light or dark as the
+system prefers until the person picks one with the theme toggle (the choice alone is kept in
+`localStorage` under `theme` and applied by the script `/theme.js` before the first paint), corner radii of 8, 10 and 12 px, the system font stack and lucide icons
 (`@lucide/svelte`). The shell is kagent's: a sticky full-width header of 56 px with the logo, the
 name, the person and sign-out; below it a sticky sidebar on the left with the pages and their icons
-(240 px, the current page highlighted), collapsed to a 68 px rail of icons below 992 px and by its
-Collapse button; the content uses the full width with 24 px padding. Every page starts with
+(240 px, the current page highlighted, its background down to the end of the page) and in its
+footer a link to the documentation in a new tab, the theme toggle and the Collapse button; it
+collapses to a 68 px rail of icons below 992 px and by that button; the content uses the full width with 24 px padding. Every page starts with
 kagent's page header: title, description and the page's actions on the right. The key list and the
 audit log follow kagent's list pages (`ModelsPage`, `AgentsPage`): a toolbar with a search field,
 filters and a count, then the table, whose empty text sits in the table; the empty key list keeps
