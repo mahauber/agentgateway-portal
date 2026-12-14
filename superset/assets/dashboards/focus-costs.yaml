@@ -1,0 +1,183 @@
+dashboard_title: FOCUS costs
+description: Model call costs from the FOCUS 1.5 view of agentgateway-portal.
+slug: focus-costs
+css: ""
+certified_by: null
+certification_details: null
+published: true
+uuid: 3f344855-ced9-4b7c-bdbf-000d4092a18d
+version: 1.0.0
+position:
+  DASHBOARD_VERSION_KEY: v2
+  ROOT_ID:
+    id: ROOT_ID
+    type: ROOT
+    children:
+      - GRID_ID
+  HEADER_ID:
+    id: HEADER_ID
+    type: HEADER
+    meta:
+      text: FOCUS costs
+  GRID_ID:
+    id: GRID_ID
+    type: GRID
+    parents:
+      - ROOT_ID
+    children:
+      - ROW-time
+      - ROW-callers
+      - ROW-unpriced
+  ROW-time:
+    id: ROW-time
+    type: ROW
+    parents:
+      - ROOT_ID
+      - GRID_ID
+    meta:
+      background: BACKGROUND_TRANSPARENT
+    children:
+      - CHART-month
+      - CHART-centre
+  ROW-callers:
+    id: ROW-callers
+    type: ROW
+    parents:
+      - ROOT_ID
+      - GRID_ID
+    meta:
+      background: BACKGROUND_TRANSPARENT
+    children:
+      - CHART-model
+      - CHART-key
+  ROW-unpriced:
+    id: ROW-unpriced
+    type: ROW
+    parents:
+      - ROOT_ID
+      - GRID_ID
+    meta:
+      background: BACKGROUND_TRANSPARENT
+    children:
+      - CHART-unpriced
+  CHART-unpriced:
+    id: CHART-unpriced
+    type: CHART
+    parents:
+      - ROOT_ID
+      - GRID_ID
+      - ROW-unpriced
+    children: []
+    meta:
+      chartId: 5
+      uuid: 47d2d4af-1a39-44ff-b68b-40cc81bb3c5f
+      sliceName: Calls without a price
+      width: 12
+      height: 50
+  CHART-month:
+    id: CHART-month
+    type: CHART
+    parents:
+      - ROOT_ID
+      - GRID_ID
+      - ROW-time
+    children: []
+    meta:
+      chartId: 1
+      uuid: 15c85297-9a9d-44dc-8780-f646ae00e737
+      sliceName: Cost per month
+      width: 8
+      height: 50
+  CHART-centre:
+    id: CHART-centre
+    type: CHART
+    parents:
+      - ROOT_ID
+      - GRID_ID
+      - ROW-time
+    children: []
+    meta:
+      chartId: 4
+      uuid: cda2db43-5d6a-4f61-bff6-f1044cd096a4
+      sliceName: Cost per cost centre
+      width: 4
+      height: 50
+  CHART-model:
+    id: CHART-model
+    type: CHART
+    parents:
+      - ROOT_ID
+      - GRID_ID
+      - ROW-callers
+    children: []
+    meta:
+      chartId: 2
+      uuid: 8e2bffca-df95-4f5e-ac94-5d775d36845d
+      sliceName: Cost per model
+      width: 6
+      height: 50
+  CHART-key:
+    id: CHART-key
+    type: CHART
+    parents:
+      - ROOT_ID
+      - GRID_ID
+      - ROW-callers
+    children: []
+    meta:
+      chartId: 3
+      uuid: 06b8024a-b717-47b0-9744-0c6bac57f3bc
+      sliceName: Cost per key
+      width: 6
+      height: 50
+metadata:
+  color_scheme: ""
+  cross_filters_enabled: true
+  default_filters: "{}"
+  expanded_slices: {}
+  label_colors: {}
+  shared_label_colors: []
+  refresh_frequency: 0
+  timed_refresh_immune_slices: []
+  native_filter_configuration:
+    - id: NATIVE_FILTER-charge-period
+      name: Charge period
+      type: NATIVE_FILTER
+      filterType: filter_time
+      description: ""
+      targets:
+        - {}
+      controlValues: {}
+      cascadeParentIds: []
+      defaultDataMask:
+        extraFormData: {}
+        filterState: {}
+        ownState: {}
+      scope:
+        rootPath:
+          - ROOT_ID
+        excluded: []
+    - id: NATIVE_FILTER-cost-centre
+      name: Cost centre
+      type: NATIVE_FILTER
+      filterType: filter_select
+      description: ""
+      targets:
+        - column:
+            name: cost_center
+          datasetUuid: 4e0b3ebb-7114-410f-b592-6c1d4c009d77
+      controlValues:
+        multiSelect: true
+        enableEmptyFilter: false
+        defaultToFirstItem: false
+        inverseSelection: false
+        searchAllOptions: false
+      cascadeParentIds: []
+      defaultDataMask:
+        extraFormData: {}
+        filterState: {}
+        ownState: {}
+      scope:
+        rootPath:
+          - ROOT_ID
+        excluded: []

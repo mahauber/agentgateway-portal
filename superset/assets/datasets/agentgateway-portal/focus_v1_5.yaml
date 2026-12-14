@@ -1,0 +1,511 @@
+table_name: focus_v1_5
+schema: public
+description: >-
+  FOCUS 1.5 rows of the agentgateway-portal journal, one row per day, caller, model and token
+  direction. Read through the role focus_reader.
+main_dttm_col: ChargePeriodStart
+default_endpoint: null
+offset: 0
+cache_timeout: null
+sql: null
+params: null
+template_params: null
+filter_select_enabled: true
+fetch_values_predicate: null
+extra: null
+normalize_columns: false
+always_filter_main_dttm: false
+uuid: 4e0b3ebb-7114-410f-b592-6c1d4c009d77
+database_uuid: 4a54ec62-9d3b-40cf-83a6-8320e0cfdf45
+version: 1.0.0
+metrics:
+  - metric_name: cost
+    verbose_name: Cost
+    metric_type: sum
+    expression: SUM("BilledCost")
+    description: Sum of BilledCost in the billing currency
+    d3format: ",.4f"
+    warning_text: null
+    extra: {}
+  - metric_name: tokens
+    verbose_name: Tokens
+    metric_type: sum
+    expression: SUM("ConsumedQuantity")
+    description: Sum of ConsumedQuantity, in tokens
+    d3format: ",d"
+    warning_text: null
+    extra: {}
+columns:
+  - column_name: BilledCost
+    type: NUMERIC
+    is_dttm: false
+    is_active: true
+    groupby: false
+    filterable: true
+    expression: null
+    verbose_name: null
+    description: null
+    python_date_format: null
+    extra: {}
+  - column_name: ContractedCost
+    type: NUMERIC
+    is_dttm: false
+    is_active: true
+    groupby: false
+    filterable: true
+    expression: null
+    verbose_name: null
+    description: null
+    python_date_format: null
+    extra: {}
+  - column_name: EffectiveCost
+    type: NUMERIC
+    is_dttm: false
+    is_active: true
+    groupby: false
+    filterable: true
+    expression: null
+    verbose_name: null
+    description: null
+    python_date_format: null
+    extra: {}
+  - column_name: ListCost
+    type: NUMERIC
+    is_dttm: false
+    is_active: true
+    groupby: false
+    filterable: true
+    expression: null
+    verbose_name: null
+    description: null
+    python_date_format: null
+    extra: {}
+  - column_name: ConsumedQuantity
+    type: NUMERIC
+    is_dttm: false
+    is_active: true
+    groupby: false
+    filterable: true
+    expression: null
+    verbose_name: null
+    description: null
+    python_date_format: null
+    extra: {}
+  - column_name: PricingQuantity
+    type: NUMERIC
+    is_dttm: false
+    is_active: true
+    groupby: false
+    filterable: true
+    expression: null
+    verbose_name: null
+    description: null
+    python_date_format: null
+    extra: {}
+  - column_name: BillingPeriodStart
+    type: TIMESTAMP WITH TIME ZONE
+    is_dttm: true
+    is_active: true
+    groupby: true
+    filterable: true
+    expression: null
+    verbose_name: null
+    description: null
+    python_date_format: null
+    extra: {}
+  - column_name: BillingPeriodEnd
+    type: TIMESTAMP WITH TIME ZONE
+    is_dttm: true
+    is_active: true
+    groupby: true
+    filterable: true
+    expression: null
+    verbose_name: null
+    description: null
+    python_date_format: null
+    extra: {}
+  - column_name: ChargePeriodStart
+    type: TIMESTAMP WITH TIME ZONE
+    is_dttm: true
+    is_active: true
+    groupby: true
+    filterable: true
+    expression: null
+    verbose_name: null
+    description: null
+    python_date_format: null
+    extra: {}
+  - column_name: ChargePeriodEnd
+    type: TIMESTAMP WITH TIME ZONE
+    is_dttm: true
+    is_active: true
+    groupby: true
+    filterable: true
+    expression: null
+    verbose_name: null
+    description: null
+    python_date_format: null
+    extra: {}
+  - column_name: BillingAccountId
+    type: TEXT
+    is_dttm: false
+    is_active: true
+    groupby: true
+    filterable: true
+    expression: null
+    verbose_name: null
+    description: null
+    python_date_format: null
+    extra: {}
+  - column_name: BillingAccountName
+    type: TEXT
+    is_dttm: false
+    is_active: true
+    groupby: true
+    filterable: true
+    expression: null
+    verbose_name: null
+    description: null
+    python_date_format: null
+    extra: {}
+  - column_name: BillingCurrency
+    type: TEXT
+    is_dttm: false
+    is_active: true
+    groupby: true
+    filterable: true
+    expression: null
+    verbose_name: null
+    description: null
+    python_date_format: null
+    extra: {}
+  - column_name: ChargeCategory
+    type: TEXT
+    is_dttm: false
+    is_active: true
+    groupby: true
+    filterable: true
+    expression: null
+    verbose_name: null
+    description: null
+    python_date_format: null
+    extra: {}
+  - column_name: ChargeClass
+    type: TEXT
+    is_dttm: false
+    is_active: true
+    groupby: true
+    filterable: true
+    expression: null
+    verbose_name: null
+    description: null
+    python_date_format: null
+    extra: {}
+  - column_name: ChargeDescription
+    type: TEXT
+    is_dttm: false
+    is_active: true
+    groupby: true
+    filterable: true
+    expression: null
+    verbose_name: null
+    description: null
+    python_date_format: null
+    extra: {}
+  - column_name: ChargeFrequency
+    type: TEXT
+    is_dttm: false
+    is_active: true
+    groupby: true
+    filterable: true
+    expression: null
+    verbose_name: null
+    description: null
+    python_date_format: null
+    extra: {}
+  - column_name: ConsumedUnit
+    type: TEXT
+    is_dttm: false
+    is_active: true
+    groupby: true
+    filterable: true
+    expression: null
+    verbose_name: null
+    description: null
+    python_date_format: null
+    extra: {}
+  - column_name: HostProviderName
+    type: TEXT
+    is_dttm: false
+    is_active: true
+    groupby: true
+    filterable: true
+    expression: null
+    verbose_name: null
+    description: null
+    python_date_format: null
+    extra: {}
+  - column_name: InvoiceIssuerName
+    type: TEXT
+    is_dttm: false
+    is_active: true
+    groupby: true
+    filterable: true
+    expression: null
+    verbose_name: null
+    description: null
+    python_date_format: null
+    extra: {}
+  - column_name: PricingUnit
+    type: TEXT
+    is_dttm: false
+    is_active: true
+    groupby: true
+    filterable: true
+    expression: null
+    verbose_name: null
+    description: null
+    python_date_format: null
+    extra: {}
+  - column_name: ResourceId
+    type: TEXT
+    is_dttm: false
+    is_active: true
+    groupby: true
+    filterable: true
+    expression: null
+    verbose_name: null
+    description: null
+    python_date_format: null
+    extra: {}
+  - column_name: ResourceName
+    type: TEXT
+    is_dttm: false
+    is_active: true
+    groupby: true
+    filterable: true
+    expression: null
+    verbose_name: null
+    description: null
+    python_date_format: null
+    extra: {}
+  - column_name: ResourceType
+    type: TEXT
+    is_dttm: false
+    is_active: true
+    groupby: true
+    filterable: true
+    expression: null
+    verbose_name: null
+    description: null
+    python_date_format: null
+    extra: {}
+  - column_name: ServiceCategory
+    type: TEXT
+    is_dttm: false
+    is_active: true
+    groupby: true
+    filterable: true
+    expression: null
+    verbose_name: null
+    description: null
+    python_date_format: null
+    extra: {}
+  - column_name: ServiceName
+    type: TEXT
+    is_dttm: false
+    is_active: true
+    groupby: true
+    filterable: true
+    expression: null
+    verbose_name: null
+    description: null
+    python_date_format: null
+    extra: {}
+  - column_name: ServiceProviderName
+    type: TEXT
+    is_dttm: false
+    is_active: true
+    groupby: true
+    filterable: true
+    expression: null
+    verbose_name: null
+    description: null
+    python_date_format: null
+    extra: {}
+  - column_name: ServiceSubcategory
+    type: TEXT
+    is_dttm: false
+    is_active: true
+    groupby: true
+    filterable: true
+    expression: null
+    verbose_name: null
+    description: null
+    python_date_format: null
+    extra: {}
+  - column_name: SkuId
+    type: TEXT
+    is_dttm: false
+    is_active: true
+    groupby: true
+    filterable: true
+    expression: null
+    verbose_name: null
+    description: null
+    python_date_format: null
+    extra: {}
+  - column_name: SkuMeter
+    type: TEXT
+    is_dttm: false
+    is_active: true
+    groupby: true
+    filterable: true
+    expression: null
+    verbose_name: null
+    description: null
+    python_date_format: null
+    extra: {}
+  - column_name: SkuPriceId
+    type: TEXT
+    is_dttm: false
+    is_active: true
+    groupby: true
+    filterable: true
+    expression: null
+    verbose_name: null
+    description: null
+    python_date_format: null
+    extra: {}
+  - column_name: CredentialId
+    type: TEXT
+    is_dttm: false
+    is_active: true
+    groupby: true
+    filterable: true
+    expression: null
+    verbose_name: null
+    description: null
+    python_date_format: null
+    extra: {}
+  - column_name: PrincipalId
+    type: TEXT
+    is_dttm: false
+    is_active: true
+    groupby: true
+    filterable: true
+    expression: null
+    verbose_name: null
+    description: null
+    python_date_format: null
+    extra: {}
+  - column_name: SkuPriceDetails
+    type: JSONB
+    is_dttm: false
+    is_active: true
+    groupby: false
+    filterable: true
+    expression: null
+    verbose_name: null
+    description: null
+    python_date_format: null
+    extra: {}
+  - column_name: Tags
+    type: JSONB
+    is_dttm: false
+    is_active: true
+    groupby: false
+    filterable: true
+    expression: null
+    verbose_name: null
+    description: null
+    python_date_format: null
+    extra: {}
+  - column_name: RequesterDetails
+    type: JSONB
+    is_dttm: false
+    is_active: true
+    groupby: false
+    filterable: true
+    expression: null
+    verbose_name: null
+    description: null
+    python_date_format: null
+    extra: {}
+  - column_name: caller
+    verbose_name: Caller
+    type: TEXT
+    is_dttm: false
+    is_active: true
+    groupby: true
+    filterable: true
+    expression: "\"Tags\" ->> 'agentgateway/caller'"
+    description: The key name, agent namespace or subject of the caller (tag agentgateway/caller)
+    python_date_format: null
+    extra: {}
+  - column_name: caller_kind
+    verbose_name: Caller kind
+    type: TEXT
+    is_dttm: false
+    is_active: true
+    groupby: true
+    filterable: true
+    expression: "\"Tags\" ->> 'agentgateway/caller_kind'"
+    description: virtual_key, person, machine or agent (tag agentgateway/caller_kind)
+    python_date_format: null
+    extra: {}
+  - column_name: cost_center
+    verbose_name: Cost centre
+    type: TEXT
+    is_dttm: false
+    is_active: true
+    groupby: true
+    filterable: true
+    expression: "\"Tags\" ->> 'agentgateway/cost_center'"
+    description: The cost centre of the call (tag agentgateway/cost_center)
+    python_date_format: null
+    extra: {}
+  - column_name: client
+    verbose_name: Client
+    type: TEXT
+    is_dttm: false
+    is_active: true
+    groupby: true
+    filterable: true
+    expression: "\"Tags\" ->> 'agentgateway/client'"
+    description: The client of the call, from its User-Agent (tag agentgateway/client)
+    python_date_format: null
+    extra: {}
+  - column_name: model_id
+    verbose_name: Model ID
+    type: TEXT
+    is_dttm: false
+    is_active: true
+    groupby: true
+    filterable: true
+    expression: "\"SkuPriceDetails\" ->> 'ModelId'"
+    description: The model the upstream answered with (SkuPriceDetails.ModelId)
+    python_date_format: null
+    extra: {}
+  - column_name: token_direction
+    verbose_name: Token direction
+    type: TEXT
+    is_dttm: false
+    is_active: true
+    groupby: true
+    filterable: true
+    expression: "\"SkuPriceDetails\" ->> 'TokenDirection'"
+    description: Input or Output (SkuPriceDetails.TokenDirection)
+    python_date_format: null
+    extra: {}
+  - column_name: unpriced
+    verbose_name: Without a price
+    type: TEXT
+    is_dttm: false
+    is_active: true
+    groupby: true
+    filterable: true
+    expression: "\"Tags\" ->> 'agentgateway/unpriced'"
+    description: true on every row of a daily sum with a call to a model without a price (tag agentgateway/unpriced), empty otherwise
+    python_date_format: null
+    extra: {}

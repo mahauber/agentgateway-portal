@@ -1,0 +1,43 @@
+slice_name: Cost per model
+description: BilledCost and tokens per model (ResourceName, the model name the caller asked for).
+viz_type: table
+cache_timeout: null
+certified_by: null
+certification_details: null
+uuid: 8e2bffca-df95-4f5e-ac94-5d775d36845d
+dataset_uuid: 4e0b3ebb-7114-410f-b592-6c1d4c009d77
+version: 1.0.0
+params:
+  datasource: 1__table
+  viz_type: table
+  query_mode: aggregate
+  groupby:
+    - ResourceName
+  metrics:
+    - cost
+    - tokens
+  all_columns: []
+  percent_metrics: []
+  timeseries_limit_metric: cost
+  order_desc: true
+  adhoc_filters:
+    - clause: WHERE
+      comparator: No filter
+      expressionType: SIMPLE
+      operator: TEMPORAL_RANGE
+      subject: ChargePeriodStart
+  row_limit: 1000
+  server_page_length: 10
+  show_cell_bars: true
+  color_pn: true
+  table_timestamp_format: smart_date
+  extra_form_data: {}
+query_context: |-
+  {"datasource": {"id": 1, "type": "table"}, "force": false,
+   "queries": [{"filters": [{"col": "ChargePeriodStart", "op": "TEMPORAL_RANGE", "val": "No filter"}],
+     "extras": {"having": "", "where": ""}, "applied_time_extras": {},
+     "columns": ["ResourceName"], "metrics": ["cost", "tokens"], "orderby": [["cost", false]],
+     "annotation_layers": [], "row_limit": 1000, "series_limit": 0, "order_desc": true,
+     "url_params": {}, "custom_params": {}, "custom_form_data": {}, "post_processing": [], "time_offsets": []}],
+   "form_data": {"datasource": "1__table", "viz_type": "table", "query_mode": "aggregate", "groupby": ["ResourceName"], "metrics": ["cost", "tokens"], "row_limit": 1000},
+   "result_format": "json", "result_type": "full"}
