@@ -19,6 +19,7 @@ export interface Fixtures {
   gateway: Gateway;
   routeOverride: string;
   keys: () => Key[];
+  revokedKeys: () => Key[];
   revisions: () => Revision[];
   usage: (key: Key) => Usage;
   summary: CostSummary;
@@ -220,6 +221,28 @@ export function keys(): Key[] {
     },
   ];
   return list.map(withMeta);
+}
+
+export function revokedKeys(): Key[] {
+  return [
+    {
+      name: "demo-old",
+      status: "revoked",
+      cost_center: "CC-1001",
+      models: ["low"],
+      monthly_budget: "1.00",
+      expires: "2027-01-31T00:00:00Z",
+      generations: [],
+      spend_month: "0.08",
+      used_percent: 8,
+      last_call: "2026-12-04T10:58:00Z",
+      managed: true,
+      purpose: "Demos at the autumn trade fair.",
+      created_by: "admin2",
+      resource_version: "",
+      revoked_at: "2026-12-04T11:15:00Z",
+    },
+  ];
 }
 
 export const ALPHA_USAGE: Usage = {
@@ -490,6 +513,7 @@ export const FIXTURES: Fixtures = {
   gateway: GATEWAY,
   routeOverride: ROUTE_OVERRIDE,
   keys,
+  revokedKeys,
   revisions,
   usage: (key) => (key.name === "opencode-team-alpha" ? ALPHA_USAGE : emptyUsage(key.spend_month ?? "0")),
   summary: SUMMARY,

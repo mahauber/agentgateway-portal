@@ -33,6 +33,14 @@ without it.
   calls.
 - The key page and the key dialog warn that a key with `*` calls every model, also one added
   later, and that a model without a price is free for it.
+- The key list shows revoked keys with their spend of the month behind the filter "Revoked keys",
+  off by default, and its header gives the journal's total of the month in either state, with the
+  part of revoked keys ("spend €1.24, of it €0.08 by revoked keys"); before, the total left out the
+  spend of revoked keys. A revoked key's page shows its spend and revisions, read-only.
+  `GET /api/v1/keys` gains `spend_month` and `revoked_spend_month` and, with `?revoked=true`, the
+  keys without a Secret that spent in the month or were revoked in it, with the new statuses
+  `revoked` and `removed` and the field `revoked_at`; `GET /api/v1/keys/{name}?revoked=true`
+  answers such a key instead of 404.
 
 ### Changed
 

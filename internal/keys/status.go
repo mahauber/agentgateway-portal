@@ -11,6 +11,8 @@ type Status string
 
 // The statuses of a key, in the order in which they take precedence.
 const (
+	StatusRevoked    Status = "revoked"
+	StatusRemoved    Status = "removed"
 	StatusForeign    Status = "foreign"
 	StatusExpired    Status = "expired"
 	StatusBudgetUsed Status = "budget_used"
@@ -25,6 +27,14 @@ const ExpiringWithin = 7 * 24 * time.Hour
 // StatusOf returns the status of k at now. spend is what the key spent this month; spendKnown
 // reports whether the journal could tell.
 func StatusOf(k Key, spend money.Units, spendKnown bool, now time.Time) Status {
+	if k.Ended == ActionRevoked {
+		return StatusRevoked
+	}
+
+	if k.Ended == ActionRemoved {
+		return StatusRemoved
+	}
+
 	if !k.Managed {
 		return StatusForeign
 	}

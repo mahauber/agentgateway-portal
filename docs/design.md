@@ -260,9 +260,9 @@ on GET and HEAD only; a bearer that fails its checks answers 401.
 | Method and path | Request | Response |
 |---|---|---|
 | `GET /me` | | `{name, admin}` |
-| `GET /keys` | | `{namespace, limits, keys}`; `limits`: `max_monthly_budget` (null without a limit), `default_monthly_budget`, `max_lifetime_days`, `remove_after_days`, `rotation_overlaps`; each key: `name`, `status` (`active`, `budget_used`, `rotating`, `expiring`, `expired`, `foreign`), `managed` (bool), `purpose`, `cost_center`, `models`, `monthly_budget`, `requests_per_minute`, `tokens_per_minute`, `issued`, `expires`, `created_by`, `generations` `[{generation, expires, secret}]`, `spend_month`, `used_percent`, `last_call` (the last three null when the journal cannot be read), `resource_version` |
+| `GET /keys?revoked=` | `revoked` (`true` or `false`, default `false`) | `{namespace, limits, keys, spend_month, revoked_spend_month}`; `limits`: `max_monthly_budget` (null without a limit), `default_monthly_budget`, `max_lifetime_days`, `remove_after_days`, `rotation_overlaps`; each key: `name`, `status` (`active`, `budget_used`, `rotating`, `expiring`, `expired`, `foreign`, and with `revoked=true` `revoked` or `removed`), `managed` (bool), `purpose`, `cost_center`, `models`, `monthly_budget`, `requests_per_minute`, `tokens_per_minute`, `issued`, `expires`, `created_by`, `generations` `[{generation, expires, secret}]`, `spend_month`, `used_percent`, `last_call` (the last three null when the journal cannot be read), `resource_version`, `revoked_at`; `spend_month` at the top is the journal's spend of every virtual key in the month and `revoked_spend_month` the part of names without a key Secret, both null when the journal cannot be read. See "Revoked keys" below |
 | `POST /keys` | `{name, purpose, cost_center, models, monthly_budget (decimal string), expires (date), requests_per_minute?, tokens_per_minute?}` | 201 `{key, secret: "vk-…"}`; 409 `name_taken` |
-| `GET /keys/{name}` | | `{key, usage, revisions[]}` with `ETag` = `resource_version` for managed keys; `usage` is the month `{spend, calls, tokens_in, tokens_out, cache_read, cache_write, by_model[{model, real_model, calls, tokens, cost, unpriced_calls}], last_client, last_call}`, null when the journal cannot be read; `by_model[].unpriced_calls` counts the calls of that model without a price, recorded at 0 and included in `calls` |
+| `GET /keys/{name}?revoked=` | `revoked` as for `GET /keys` | `{key, usage, revisions[]}` with `ETag` = `resource_version` for managed keys that have a Secret; with `revoked=true` a name without a key Secret that has a revision with result `done` or calls in the month answers as a revoked key instead of 404; `usage` is the month `{spend, calls, tokens_in, tokens_out, cache_read, cache_write, by_model[{model, real_model, calls, tokens, cost, unpriced_calls}], last_client, last_call}`, null when the journal cannot be read; `by_model[].unpriced_calls` counts the calls of that model without a price, recorded at 0 and included in `calls` |
 | `PATCH /keys/{name}` | `{purpose?, models?, monthly_budget?, expires?, cost_center?, limits?: {requests_per_minute, tokens_per_minute}, reason}` with `If-Match` = `resource_version` | 200 `{key}` with the new `ETag`; 428 without `If-Match`; 409 when changed meanwhile or not from the portal |
 | `POST /keys/{name}/rotate` | `{overlap_days?, reason}` | `{key, secret}` |
 | `POST /keys/{name}/revoke` | `{reason, confirm_name}` | `{name, revoked: true}` |
@@ -273,6 +273,17 @@ on GET and HEAD only; a bearer that fails its checks answers 401.
 | `GET /costs/summary?from=&to=` | | `{from, to, currency, cost, calls, tokens, rows, by_caller_kind[], unpriced, unpriced_calls, journal_start}`; `unpriced_calls` is the stored number of calls without a price in the range, recorded at 0 and included in `calls`; `unpriced` counts the calls without a price this process received since it started (`journal_records_unpriced_total`) |
 | `GET /focus` | see above | CSV or Parquet stream |
 | `GET /focus/preview` | the filters and `version` of `/focus`, `limit` (1 to 100, default 10) | `{version, rows[]}`, the first `limit` rows of that export in its order, each an object keyed by FOCUS column: decimals and text as strings, times in RFC 3339, `SkuPriceDetails`, `Tags` and `RequesterDetails` as JSON objects, empty columns null; not counted against the export limit |
+
+**Revoked keys.** Revoking deletes a key's Secrets; its calls stay in the journal. With
+`revoked=true` the key list adds every name that has no key Secret and either has spend in the
+journal's month or a `revoked` revision with result `done` in that month. Its `status` is
+`revoked` when its newest `done` revision is a revocation and `removed` otherwise (the cleanup loop
+removed it, or its Secret was deleted outside the portal); `revoked_at` is the time of that
+revocation or removal, absent when no revision records one; `managed` says whether it has
+revisions; `purpose`, `cost_center`, `models`, `monthly_budget`, the limits and `expires` are those
+of its newest `done` `created` or `updated` revision; `generations` is empty and
+`resource_version` empty. Such a key takes no writes. Without `revoked=true` both routes answer as
+before, so a client that does not ask sees only keys that have a Secret.
 
 Money: decimal strings in JSON, `numeric` in SQL. Errors: `{error: {code, message}}`. An export
 that fails before its first byte answers 503; one that fails later breaks the download.
@@ -322,7 +333,13 @@ collapses to a 68 px rail of icons below 992 px and by that button; the content 
 kagent's page header: title, description and the page's actions on the right. The key list and the
 audit log follow kagent's list pages (`ModelsPage`, `AgentsPage`): a toolbar with a search field,
 filters and a count, then the table, whose empty text sits in the table; the empty key list keeps
-its first-key panel and gateway check. The key detail follows kagent's detail pages
+its first-key panel and gateway check. The key list's filter "Revoked keys", off by default and
+kept in the address as `revoked=1`, adds the revoked keys with the status Revoked or Removed, their
+spend of the month in place of the budget bar and the date of the revocation in place of the
+expiry; their names open the key page read-only, with a notice and without Edit, Rotate and
+Revoke. The list's header gives the journal's spend of all keys in the month whether the filter is
+on or off, and names the part of revoked keys when there is one ("spend €1.24, of it €0.08 by
+revoked keys"); the empty key list says so too when revoked keys spent in the month. The key detail follows kagent's detail pages
 (`EgressPolicyDetailsPage`, the stat tiles of `DashboardPage`): actions and a way back in the page
 header, then stat tiles, and titled cards for the details (a bordered description list), the spend
 by model and the revisions. The cost data page puts its filters in the toolbar, the download in the

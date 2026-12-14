@@ -2,7 +2,10 @@ package keysapi
 
 import (
 	"context"
+	"errors"
 	"net/http"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -43,6 +46,7 @@ type keyJSON struct {
 	UsedPercent       *int             `json:"used_percent"`
 	LastCall          *time.Time       `json:"last_call"`
 	ResourceVersion   string           `json:"resource_version"`
+	RevokedAt         *time.Time       `json:"revoked_at,omitempty"`
 }
 
 type keyEnvelope struct {
@@ -133,6 +137,11 @@ func (h *handler) keyJSON(k keys.Key, total usage.Total, known bool) keyJSON {
 		out.Generations = append(out.Generations, generationJSON{Generation: g.Number, Expires: g.Expires.UTC(), Secret: g.Secret})
 	}
 
+	if !k.EndedAt.IsZero() {
+		at := k.EndedAt.UTC()
+		out.RevokedAt = &at
+	}
+
 	if known {
 		spend, pct := total.Spend, money.Percent(total.Spend, k.MonthlyBudget)
 		out.SpendMonth, out.UsedPercent = &spend, &pct
@@ -146,7 +155,47 @@ func (h *handler) keyJSON(k keys.Key, total usage.Total, known bool) keyJSON {
 	return out
 }
 
+func withRevoked(r *http.Request) (bool, error) {
+	v := r.URL.Query().Get("revoked")
+	if v == "" {
+		return false, nil
+	}
+
+	b, err := strconv.ParseBool(v)
+	if err != nil {
+		return false, &requestError{msg: "revoked must be true or false"}
+	}
+
+	return b, nil
+}
+
+type monthSpend struct {
+	total, revoked money.Units
+	revokedNames   []string
+}
+
+func spendOf(totals map[string]usage.Total, listed map[string]bool) monthSpend {
+	var m monthSpend
+
+	for name, t := range totals {
+		m.total += t.Spend
+		if !listed[name] {
+			m.revoked += t.Spend
+			m.revokedNames = append(m.revokedNames, name)
+		}
+	}
+
+	return m
+}
+
 func (h *handler) listKeys(w http.ResponseWriter, r *http.Request, _ identity.Actor) {
+	revoked, err := withRevoked(r)
+	if err != nil {
+		h.fail(w, r, err)
+
+		return
+	}
+
 	list, err := h.Keys.List(r.Context())
 	if err != nil {
 		h.fail(w, r, err)
@@ -154,18 +203,48 @@ func (h *handler) listKeys(w http.ResponseWriter, r *http.Request, _ identity.Ac
 		return
 	}
 
-	totals, err := h.Usage.Totals(r.Context(), usage.VirtualKey, h.month())
-	if err != nil {
-		h.usageUnavailable(r.Context(), err)
+	totals, uerr := h.Usage.Totals(r.Context(), usage.VirtualKey, h.month())
+	if uerr != nil {
+		h.usageUnavailable(r.Context(), uerr)
+
+		totals = nil
 	}
 
 	out := make([]keyJSON, 0, len(list))
+	listed := make(map[string]bool, len(list))
 
 	for _, k := range list {
 		t, ok := totals[k.Name]
-		out = append(out, h.keyJSON(k, t, err == nil && (ok || k.Managed)))
+		out = append(out, h.keyJSON(k, t, uerr == nil && (ok || k.Managed)))
+		listed[k.Name] = true
 	}
 
+	spend := spendOf(totals, listed)
+
+	if revoked {
+		ended, err := h.Keys.Ended(r.Context(), spend.revokedNames, h.month())
+		if err != nil {
+			h.fail(w, r, err)
+
+			return
+		}
+
+		for _, k := range ended {
+			out = append(out, h.keyJSON(k, totals[k.Name], uerr == nil))
+		}
+
+		slices.SortStableFunc(out, func(a, b keyJSON) int { return strings.Compare(a.Name, b.Name) })
+	}
+
+	body := map[string]any{"namespace": h.Keys.Bounds().Namespace, "limits": h.limits(), "keys": out, "spend_month": nil, "revoked_spend_month": nil}
+	if uerr == nil {
+		body["spend_month"], body["revoked_spend_month"] = spend.total, spend.revoked
+	}
+
+	writeJSON(w, http.StatusOK, body)
+}
+
+func (h *handler) limits() limitsJSON {
 	b := h.Keys.Bounds()
 	limits := limitsJSON{
 		DefaultMonthlyBudget: h.DefaultMonthlyBudget,
@@ -182,7 +261,7 @@ func (h *handler) listKeys(w http.ResponseWriter, r *http.Request, _ identity.Ac
 		limits.RotationOverlaps = append(limits.RotationOverlaps, int(o/day))
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{"namespace": b.Namespace, "limits": limits, "keys": out})
+	return limits
 }
 
 func (h *handler) usageUnavailable(ctx context.Context, err error) {
@@ -190,8 +269,19 @@ func (h *handler) usageUnavailable(ctx context.Context, err error) {
 }
 
 func (h *handler) getKey(w http.ResponseWriter, r *http.Request, _ identity.Actor) {
-	k, revs, err := h.Keys.Get(r.Context(), r.PathValue("name"))
+	revoked, err := withRevoked(r)
 	if err != nil {
+		h.fail(w, r, err)
+
+		return
+	}
+
+	name := r.PathValue("name")
+
+	k, revs, err := h.Keys.Get(r.Context(), name)
+	ended := revoked && errors.Is(err, keys.ErrNotFound) && keys.ValidName(name)
+
+	if err != nil && !ended {
 		h.fail(w, r, err)
 
 		return
@@ -199,14 +289,25 @@ func (h *handler) getKey(w http.ResponseWriter, r *http.Request, _ identity.Acto
 
 	var use *usageJSON
 
-	d, err := h.Usage.Detail(r.Context(), usage.VirtualKey, k.Name, h.month())
+	d, err := h.Usage.Detail(r.Context(), usage.VirtualKey, name, h.month())
 	if err != nil {
 		h.usageUnavailable(r.Context(), err)
 	} else {
 		use = detailJSON(d)
 	}
 
-	if k.Managed {
+	if ended {
+		var gerr error
+
+		k, revs, gerr = h.Keys.GetEnded(r.Context(), name, err == nil && d.Calls > 0)
+		if gerr != nil {
+			h.fail(w, r, gerr)
+
+			return
+		}
+	}
+
+	if k.Managed && !ended {
 		w.Header().Set("ETag", `"`+k.ResourceVersion+`"`)
 	}
 

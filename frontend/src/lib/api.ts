@@ -80,9 +80,9 @@ export interface AuditFilter extends Params {
 
 export const api = {
   me: () => call<Me>("GET", "/me"),
-  keys: () => call<KeyList>("GET", "/keys"),
+  keys: () => call<KeyList>("GET", "/keys?revoked=true"),
   key: async (name: string): Promise<{ detail: KeyDetail; etag: string }> => {
-    const res = await send("GET", keyUrl(name));
+    const res = await send("GET", `${keyUrl(name)}?revoked=true`);
     return { detail: (await res.json()) as KeyDetail, etag: res.headers.get("ETag") ?? "" };
   },
   createKey: (input: NewKey) => call<Issued>("POST", "/keys", input),

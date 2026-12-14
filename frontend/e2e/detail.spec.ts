@@ -97,6 +97,13 @@ test("revoking needs the name typed out", async ({ page, api }) => {
   await expect(page.getByRole("region", { name: "Keys" }).getByRole("link", { name: "demo", exact: true })).toHaveCount(
     0,
   );
+  await expect(
+    page.getByText("6 keys in ai-gateway-keys · December 2026 · spend €24.66, of it €0.20 by revoked keys"),
+  ).toBeVisible();
+  await page.getByRole("checkbox", { name: "Revoked keys" }).check();
+  await expect(page.getByRole("region", { name: "Keys" }).getByRole("row", { name: /demo / })).toContainText(
+    "€0.12 spent",
+  );
   const [write] = api.writes();
   expect(write.path).toBe("/keys/demo/revoke");
   expect(write.body).toEqual({ reason: "Demo over", confirm_name: "demo" });
@@ -178,12 +185,12 @@ test("a key not made in the portal is read-only", async ({ page }) => {
   );
 });
 
-test("a revoked key points to the audit log", async ({ page }) => {
-  await page.goto("/keys/demo-old");
-  await expect(page.getByText("There is no key named demo-old.")).toBeVisible();
-  await page.getByRole("link", { name: "Its revisions are in the audit log." }).click();
-  await expect(page).toHaveURL("/audit?key=demo-old");
-  await expect(page.getByRole("row", { name: /demo-old/ })).toContainText("Revoked");
+test("an unknown key points to the audit log", async ({ page }) => {
+  await page.goto("/keys/sales-bot");
+  await expect(page.getByText("There is no key named sales-bot.")).toBeVisible();
+  await page.getByRole("link", { name: "Look for it in the audit log." }).click();
+  await expect(page).toHaveURL("/audit?key=sales-bot");
+  await expect(page.getByRole("row", { name: /sales-bot/ })).toContainText("Failed");
 });
 
 test("a repeated refusal shows how often and when last", async ({ page }) => {

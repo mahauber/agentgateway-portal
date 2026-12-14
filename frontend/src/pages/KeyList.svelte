@@ -16,16 +16,18 @@
   import {
     attention,
     distinct,
+    ended,
     filterKeys,
     oldGeneration,
     removalDate,
     STATUSES,
     spendKnown,
+    spendSummary,
     statusLabel,
     statusTone,
   } from "../lib/keys";
   import { keyPath } from "../lib/links";
-  import { amountOrder, formatEuro, sumAmounts } from "../lib/money";
+  import { amountOrder, compareAmounts, formatEuro } from "../lib/money";
   import { Resource } from "../lib/resource.svelte";
   import { router } from "../lib/router.svelte";
   import { nextSort, parseSort, type SortKeys, sortParams, sortRows } from "../lib/sort";
@@ -41,13 +43,18 @@
   let creating = $state(false);
 
   const keys = $derived(list.data?.keys ?? []);
-  const empty = $derived(list.data !== null && keys.length === 0);
+  const live = $derived(keys.filter((k) => !ended(k)));
+  const empty = $derived(list.data !== null && live.length === 0);
+  const revokedSpend = $derived(compareAmounts(list.data?.revoked_spend_month ?? "0", "0") > 0);
   const filter = $derived({
     status: router.param("status"),
     costCenter: router.param("cost_center"),
     model: router.param("model"),
     search: router.param("q"),
+    revoked: router.param("revoked") === "1",
   });
+  const base = $derived(filter.revoked ? keys : live);
+  const statuses = $derived(filter.revoked ? STATUSES : STATUSES.filter((s) => s !== "revoked" && s !== "removed"));
   const sortKeys: SortKeys<Key> = {
     name: (k) => k.name,
     status: (k) => statusLabel(k.status),
@@ -60,12 +67,9 @@
   };
   const sort = $derived(parseSort(router.param("sort"), router.param("dir"), Object.keys(sortKeys)));
   const shown = $derived(sortRows(filterKeys(keys, filter), sort, sortKeys));
-  const notes = $derived(attention(keys, now));
-  const costCenters = $derived(distinct(keys.map((k) => k.cost_center)));
-  const modelNames = $derived(distinct(keys.flatMap((k) => k.models)));
-  const spend = $derived(
-    keys.every(spendKnown) ? formatEuro(sumAmounts(keys.map((k) => k.spend_month ?? "0"))) : "not available",
-  );
+  const notes = $derived(attention(live, now));
+  const costCenters = $derived(distinct(base.map((k) => k.cost_center)));
+  const modelNames = $derived(distinct(base.flatMap((k) => k.models)));
   const baseUrl = $derived(gateway.data?.base_url || "https://<your gateway>/v1");
 
   $effect(() => {
@@ -73,6 +77,10 @@
   });
 
   function expiresText(key: Key): { main: string; extra: string } {
+    if (ended(key)) {
+      const label = statusLabel(key.status).toLowerCase();
+      return { main: key.revoked_at ? `${label} ${formatDate(key.revoked_at)}` : label, extra: "" };
+    }
     const old = oldGeneration(key);
     if (key.status === "rotating" && old) {
       return { main: `old ${formatDate(old.expires)}`, extra: key.expires ? `new ${formatDate(key.expires)}` : "" };
@@ -86,6 +94,7 @@
   }
 
   function cardLine(key: Key): string {
+    if (ended(key)) return [key.cost_center || "–", expiresText(key).main].join(" · ");
     const old = oldGeneration(key);
     const until =
       key.status === "rotating" && old
@@ -110,12 +119,14 @@
     <h1 class="phone-sr">Virtual keys</h1>
     {#if list.data}
       <div class="sub desktop-only">
-        {#if empty}
+        {#if empty && revokedSpend}
+          No keys in <code>{list.data.namespace}</code> · {monthLabel(monthOf(now))} · {spendSummary(list.data)}
+        {:else if empty}
           No keys in <code>{list.data.namespace}</code> yet
         {:else}
-          {keys.length} {keys.length === 1 ? "key" : "keys"} in <code>{list.data.namespace}</code> · {monthLabel(
+          {live.length} {live.length === 1 ? "key" : "keys"} in <code>{list.data.namespace}</code> · {monthLabel(
             monthOf(now),
-          )} · spend {spend}
+          )} · {spendSummary(list.data)}
         {/if}
       </div>
     {/if}
@@ -216,7 +227,7 @@
       onchange={(e) => set("status", e.currentTarget.value)}
     >
       <option value="">All statuses</option>
-      {#each STATUSES as s (s)}<option value={s}>{statusLabel(s)}</option>{/each}
+      {#each statuses as s (s)}<option value={s}>{statusLabel(s)}</option>{/each}
     </select>
     <select
       class="input w190 desktop-only"
@@ -236,7 +247,15 @@
       <option value="">All models</option>
       {#each modelNames as m (m)}<option value={m}>{m}</option>{/each}
     </select>
-    <span class="summary desktop-only">{shown.length} of {keys.length} {keys.length === 1 ? "key" : "keys"}</span>
+    <label class="check desktop-only">
+      <input
+        type="checkbox"
+        checked={filter.revoked}
+        onchange={(e) => set("revoked", e.currentTarget.checked ? "1" : "")}
+      />
+      Revoked keys
+    </label>
+    <span class="summary desktop-only">{shown.length} of {base.length} {base.length === 1 ? "key" : "keys"}</span>
   </div>
 
   <section class="card list" class:desktop-only={shown.length > 0} aria-label="Keys">
@@ -270,7 +289,13 @@
                 </span>
               </td>
               <td>
-                {#if spendKnown(key)}<Bar percent={key.used_percent} />{:else}<span class="muted">not available</span>{/if}
+                {#if ended(key)}
+                  <span class="muted">{key.spend_month === null ? "not available" : `${formatEuro(key.spend_month)} spent`}</span>
+                {:else if spendKnown(key)}
+                  <Bar percent={key.used_percent} />
+                {:else}
+                  <span class="muted">not available</span>
+                {/if}
               </td>
               <td class="num">{formatEuro(key.monthly_budget)}</td>
               <td class="nowrap">
@@ -300,7 +325,13 @@
             <a href={keyPath(key.name)}>{key.name}</a>
             <Tone tone={statusTone(key.status)} label={statusLabel(key.status)} />
           </div>
-          {#if spendKnown(key)}<Bar percent={key.used_percent} />{:else}<span class="muted small">spend not available</span>{/if}
+          {#if ended(key)}
+            <span class="muted small">{key.spend_month === null ? "spend not available" : `${formatEuro(key.spend_month)} spent`}</span>
+          {:else if spendKnown(key)}
+            <Bar percent={key.used_percent} />
+          {:else}
+            <span class="muted small">spend not available</span>
+          {/if}
           <div class="small">{cardLine(key)}</div>
         </li>
       {/each}
@@ -322,7 +353,7 @@
   <NewKeyDialog
     limits={list.data.limits}
     listener={gateway.data?.listener ?? "?"}
-    {costCenters}
+    costCenters={distinct(live.map((k) => k.cost_center))}
     {baseUrl}
     onclose={() => (creating = false)}
     oncreated={() => list.load(() => api.keys())}

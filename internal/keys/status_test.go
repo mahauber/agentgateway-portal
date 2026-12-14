@@ -29,6 +29,8 @@ func TestStatusOf(t *testing.T) {
 	}{
 		{name: "active", key: key(far, far), spendKnown: true, expected: StatusActive},
 		{name: "foreign", key: Key{Settings: Settings{Expires: far}}, expected: StatusForeign},
+		{name: "revoked wins over everything", key: Key{Ended: ActionRevoked}, spend: 20 * money.PerEuro, spendKnown: true, expected: StatusRevoked},
+		{name: "removed", key: Key{Managed: true, Ended: ActionRemoved, Settings: Settings{Expires: far}}, expected: StatusRemoved},
 		{name: "expired", key: key(testNow, testNow), expected: StatusExpired},
 		{name: "expired wins over budget", key: key(testNow.Add(-time.Hour), testNow), spend: 20 * money.PerEuro, spendKnown: true, expected: StatusExpired},
 		{name: "budget used", key: key(far, far), spend: 10 * money.PerEuro, spendKnown: true, expected: StatusBudgetUsed},
