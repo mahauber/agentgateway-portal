@@ -166,7 +166,7 @@ func (a *API) calls(w http.ResponseWriter, r *http.Request) {
 
 	out := listJSON{
 		From: q.From, To: q.To, KeptFrom: a.opts.Retention.EventsKeptFrom(a.now()),
-		Calls: make([]callJSON, 0, min(len(calls), limit)),
+		Calls: []callJSON{},
 	}
 
 	if len(calls) > limit {
