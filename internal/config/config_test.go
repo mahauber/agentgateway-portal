@@ -111,11 +111,12 @@ func TestLoad_defaults(t *testing.T) {
 		{"warnings", cfg.BudgetWarnings, budget.Thresholds{80, 100}},
 		{"policy namespace", cfg.Gateway.PolicyNamespace, "ai-keys"},
 		{"gateway selector", cfg.Gateway.SelectorKey, "agentgateway-portal.dev/key"},
-		{"journal", []int{cfg.JournalRetention.EventMonths, cfg.JournalRetention.DailyMonths}, []int{13, 13}},
+		{"journal", []int{cfg.JournalRetention.EventMonths, cfg.JournalRetention.DailyMonths}, []int{1, 13}},
 		{"intake", []int{cfg.JournalIntake.MaxBodyBytes, cfg.JournalIntake.MaxRecords, cfg.JournalIntake.MaxConcurrent}, []int{4 << 20, 2048, 4}},
 		{"focus", []any{cfg.FOCUS.Currency, cfg.FOCUS.MaxRangeDays, cfg.FOCUS.MaxConcurrent}, []any{"EUR", 92, 2}},
 		{"lease", cfg.LeaderElectionID, "agentgateway-portal"},
 		{"trace url", cfg.Calls.TraceURL, ""},
+		{"call log retention", cfg.Calls.Retention, cfg.JournalRetention},
 	}
 
 	for _, c := range checks {

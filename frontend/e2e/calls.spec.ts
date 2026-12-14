@@ -107,6 +107,22 @@ test("the call log sorts by time on the server, oldest first on request", async 
   await expect(rows.first()).toContainText("11 Dec, 14:02:00");
 });
 
+test("the call log says how far back single calls are kept when the range starts earlier", async ({ page }) => {
+  const note = page.getByRole("note");
+  await page.goto("/calls?range=30d");
+  await expect(page.getByRole("region", { name: "Calls" }).locator("tbody tr")).not.toHaveCount(0);
+  await expect(note).toHaveCount(0);
+
+  for (const range of ["90d", "all"]) {
+    await page.goto(`/calls?range=${range}`);
+    await expect(note).toHaveText(
+      "Single calls are kept from 1 Nov 2026, so the call log shows none before that. The cost of older calls stays in the daily sums on Cost data.",
+    );
+  }
+  await note.getByRole("link", { name: "Cost data" }).click();
+  await expect(page).toHaveURL("/costs");
+});
+
 test("a call's details open in a drawer without any content", async ({ page }) => {
   await page.goto("/calls");
   const rows = page.getByRole("region", { name: "Calls" }).locator("tbody tr");

@@ -48,6 +48,9 @@ type Options struct {
 	// TraceURL is a URL template with TraceIDPlaceholder that links a call to the tracing UI;
 	// empty for no links. CheckTraceURL tells whether it is valid.
 	TraceURL string
+	// Retention is the journal's, from which each answer names the oldest time single calls are
+	// kept from.
+	Retention journal.Retention
 }
 
 // API holds the handler of the call log.
@@ -137,6 +140,7 @@ type callJSON struct {
 type listJSON struct {
 	From       time.Time  `json:"from"`
 	To         time.Time  `json:"to"`
+	KeptFrom   time.Time  `json:"kept_from"`
 	Calls      []callJSON `json:"calls"`
 	NextCursor *string    `json:"next_cursor"`
 }
@@ -160,7 +164,10 @@ func (a *API) calls(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	out := listJSON{From: q.From, To: q.To, Calls: make([]callJSON, 0, min(len(calls), limit))}
+	out := listJSON{
+		From: q.From, To: q.To, KeptFrom: a.opts.Retention.EventsKeptFrom(a.now()),
+		Calls: make([]callJSON, 0, min(len(calls), limit)),
+	}
 
 	if len(calls) > limit {
 		calls = calls[:limit]

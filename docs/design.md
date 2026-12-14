@@ -268,8 +268,23 @@ JSON file `GATEWAYS_FILE`.
   recorded without a duration) and the indexes the call log filters by: cost centre, model and
   client, each with time and request identity, and the calls without a price. The HTTP status was
   recorded from the start (`journal_event.http_status`).
-- Retention: `journal.eventRetentionMonths` for single calls and
-  `journal.dailyRetentionMonths` for the daily sums (default 13 each).
+- **Retention**: `journal_event` has one partition per calendar month in UTC. The maintenance,
+  run at each pod's start and hourly by the leader, keeps the partitions of the current month and
+  of the `journal.eventRetentionMonths` months before it and drops older ones; it creates the
+  partitions from the previous month to two months ahead. At the default of 1, single calls of the
+  current and of the whole previous month are kept: on December 14 those from November 1, on
+  January 1 those from December 1, and within the first hour of January the November partition
+  goes. That is exactly the range the journal still accepts records for (`out_of_range` refuses
+  anything older than the start of the previous month), so no late record ever lands in a month
+  that is about to be dropped, and every reader of single calls stays covered: the key list's and
+  key page's newest call of the current month, the price losses of the last 7 days and the key
+  page's newest calls. The call log reaches back to the start of the previous month only; its
+  answer names that time as `kept_from`, and the page says so when a range starts earlier. The
+  daily sums are kept for `journal.dailyRetentionMonths` (default 13), counted back from now by
+  day, and the monthly sums follow them; the cost data page, the FOCUS export and the dashboards
+  read only those. A larger `journal.eventRetentionMonths` lengthens the call log at the cost of
+  disk and index space ([scale.md](scale.md#sizing)). Lowering it drops the older partitions at the
+  next maintenance; raising it brings nothing back.
 - Monthly sums (migration 010): `journal_monthly`, one row per month, caller, cost centre, model,
   upstream model and client, kept equal to the daily sums of that month by triggers on
   `journal_daily` and read through the view `usage_monthly` by the Superset dashboard; the key list
@@ -335,7 +350,7 @@ name of a gateway; without it the default gateway answers, and an unknown name a
 | `GET /models` | | offered models `[{name, resource, virtual, accepted}]` (see Gateway side) |
 | `GET /gateway` | | policy status: `policy`, `found`, `accepted`, `attached`, `message`, `gateway`, `listener`, `selector`, `selector_matches`, `key_entries`, `budget_descriptor`, `budget_mode_warnings` (an offered mode that no descriptor of the policy reads: `apiKey.budget_mode` for soft and throttle, `apiKey.throttle_requests_per_minute` for throttle), `checked_at`, `base_url`, `ancestors[]` |
 | `GET /costs/summary?from=&to=&gateway=` | | `{from, to, currency, cost, calls, tokens, rows, by_caller_kind[], by_gateway[], unpriced, unpriced_calls, journal_start}`; `by_gateway` is `[{gateway, cost, calls}]`, the most expensive first; `unpriced_calls` is the stored number of calls without a price in the range, recorded at 0 and included in `calls`; `unpriced` counts the calls without a price this process received since it started (`journal_records_unpriced_total`); `price_losses` lists the price losses of every caller, independent of `from` and `to` (see "Price losses" below) |
-| `GET /calls` | `from`, `to` (RFC 3339; default the 24 hours before now), `caller_kind`, `caller`, `key` (shorthand for `caller_kind=virtual_key&caller=<key>`), `cost_center`, `model`, `client`, `gateway` (each an exact value), `unpriced` (`true` for the calls without a price only), `type` (`model`, the default and the only type yet), `dir` (`desc`, the default, newest first, or `asc`), `limit` (1 to 200, default 50), `cursor` | `{from, to, calls[], next_cursor}`; see "Call log" below |
+| `GET /calls` | `from`, `to` (RFC 3339; default the 24 hours before now), `caller_kind`, `caller`, `key` (shorthand for `caller_kind=virtual_key&caller=<key>`), `cost_center`, `model`, `client`, `gateway` (each an exact value), `unpriced` (`true` for the calls without a price only), `type` (`model`, the default and the only type yet), `dir` (`desc`, the default, newest first, or `asc`), `limit` (1 to 200, default 50), `cursor` | `{from, to, kept_from, calls[], next_cursor}`; see "Call log" below |
 | `GET /focus` | see above | CSV or Parquet stream |
 | `GET /focus/preview` | the filters and `version` of `/focus`, `limit` (1 to 100, default 10) | `{version, rows[]}`, the first `limit` rows of that export in its order, each an object keyed by FOCUS column: decimals and text as strings, times in RFC 3339, `SkuPriceDetails`, `Tags` and `RequesterDetails` as JSON objects, empty columns null; not counted against the export limit |
 

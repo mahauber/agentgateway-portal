@@ -369,7 +369,7 @@ exits. The chart sets every variable from its values, each described in
 | `GATEWAY_LISTENER` | `gateway.listener` | empty, the whole Gateway | listener (`sectionName`) whose models are offered |
 | `GATEWAY_MODEL_NAMESPACE` | `gateway.modelNamespace` | empty, every namespace | namespace of the AgentgatewayModels offered to keys |
 | `GATEWAY_BASE_URL` | `gateway.baseURL` | none | public OpenAI base URL of the gateway, shown with a new key |
-| `JOURNAL_EVENT_RETENTION_MONTHS` | `journal.eventRetentionMonths` | `13` | months single calls are kept |
+| `JOURNAL_EVENT_RETENTION_MONTHS` | `journal.eventRetentionMonths` | `1` | calendar months (UTC) of single calls kept before the current one; at 1 the current and the previous month ([design](docs/design.md#journal-and-focus)) |
 | `JOURNAL_DAILY_RETENTION_MONTHS` | `journal.dailyRetentionMonths` | `13` | months the daily sums are kept |
 | `OTLP_MAX_BODY_MIB` | `journal.intake.maxBodyMiB` | `4` | largest body of one OTLP request in MiB, compressed and decoded; larger ones get 413 |
 | `OTLP_MAX_RECORDS` | `journal.intake.maxRecords` | `2048` | most log records in one OTLP request, with at most 128 protobuf messages per record; more get 413 |

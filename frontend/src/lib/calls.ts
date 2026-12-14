@@ -30,6 +30,10 @@ export function rangeStart(range: Range, now: Date): string {
   return hours ? new Date(now.getTime() - hours * 3_600_000).toISOString() : EPOCH;
 }
 
+export function startsBeforeKept(list: { from: string; kept_from: string }): boolean {
+  return Date.parse(list.from) < Date.parse(list.kept_from);
+}
+
 export interface CallFilter {
   range: Range;
   caller_kind: CallerKind | "";

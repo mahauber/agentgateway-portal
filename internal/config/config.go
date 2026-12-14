@@ -111,7 +111,7 @@ func Load(getenv func(string) string, readFile func(string) ([]byte, error)) (Co
 		SessionMaxAge:    r.duration("SESSION_MAX_AGE", 10*time.Hour),
 		LeaderElectionID: r.text("LEADER_ELECTION_ID", "agentgateway-portal"),
 		JournalRetention: journal.Retention{
-			EventMonths: r.integer("JOURNAL_EVENT_RETENTION_MONTHS", 13, 1, 1200),
+			EventMonths: r.integer("JOURNAL_EVENT_RETENTION_MONTHS", 1, 1, 1200),
 			DailyMonths: r.integer("JOURNAL_DAILY_RETENTION_MONTHS", 13, 1, 1200),
 		},
 		JournalIntake: journal.Limits{
@@ -150,7 +150,7 @@ func Load(getenv func(string) string, readFile func(string) ([]byte, error)) (Co
 		Keys:        cfg.Keys,
 		Check:       cfg.Gateway,
 	}}, r.gateways(cfg.Keys, cfg.Gateway)...)
-	cfg.Calls = callsapi.Options{TraceURL: r.getenv("TRACE_URL_TEMPLATE")}
+	cfg.Calls = callsapi.Options{TraceURL: r.getenv("TRACE_URL_TEMPLATE"), Retention: cfg.JournalRetention}
 
 	if cfg.Calls.TraceURL != "" {
 		if err := callsapi.CheckTraceURL(cfg.Calls.TraceURL); err != nil {

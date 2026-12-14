@@ -136,6 +136,17 @@ without it.
 
 ### Changed
 
+- Breaking: `journal.eventRetentionMonths` (`JOURNAL_EVENT_RETENTION_MONTHS`) defaults to 1
+  instead of 13. The journal keeps the single calls of the current and of the whole previous
+  calendar month in UTC, the months it still accepts records for
+  ([docs/design.md](docs/design.md#journal-and-focus)). **Warning**: an installation that did not
+  set the value keeps only these newest single calls after the upgrade; the first maintenance drops
+  every older monthly partition of `journal_event`, and nothing brings them back. Set
+  `journal.eventRetentionMonths: 13` before upgrading to keep them. The daily and monthly sums
+  (`journal.dailyRetentionMonths`, still 13), the cost data page, the key pages, the FOCUS export
+  and the Superset dashboards are unaffected. The call log reaches back to the start of the
+  previous month; `GET /api/v1/calls` names that time as `kept_from`, and the Calls page says so
+  when the chosen range starts earlier.
 - Migration 012 adds `gateway` to the primary keys of `journal_daily` and `journal_monthly` and
   rebuilds both, while the journal's writes wait; at the size of `mise run test:scale -- --ci`
   (about 2.4 million daily sums) migrations 010 to 012 of this change, now numbered 010, 012 and 013, took 14 s together, the full size was not

@@ -57,7 +57,7 @@ func (s *Store) Maintain(ctx context.Context, now time.Time) (Maintenance, error
 		}
 
 		for m := range existing {
-			if m >= current-month(s.retention.EventMonths) {
+			if m >= monthOf(s.retention.EventsKeptFrom(now)) {
 				continue
 			}
 
@@ -84,6 +84,12 @@ func (s *Store) Maintain(ctx context.Context, now time.Time) (Maintenance, error
 	}
 
 	return done, nil
+}
+
+// EventsKeptFrom returns the start of the oldest month whose single calls Maintain keeps at now:
+// EventMonths months before the month of now in UTC. Older months are dropped by the next run.
+func (r Retention) EventsKeptFrom(now time.Time) time.Time {
+	return (monthOf(now) - month(r.EventMonths)).start()
 }
 
 // KeepMaintained runs Maintain every hour until ctx is cancelled and logs what each run changed.

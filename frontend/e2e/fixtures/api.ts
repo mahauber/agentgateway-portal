@@ -308,7 +308,9 @@ export class MockApi {
     const limit = Number(q.get("limit") ?? 50);
     const page = all.slice(start, start + limit);
     const next = start + limit < all.length ? btoa(String(start + limit)) : null;
-    return route.fulfill({ json: { from, to, calls: page, next_cursor: next } });
+    const now = new Date(this.data.now);
+    const kept_from = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1)).toISOString();
+    return route.fulfill({ json: { from, to, kept_from, calls: page, next_cursor: next } });
   }
 
   private create(route: Route, input: NewKey) {

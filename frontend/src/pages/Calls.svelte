@@ -15,9 +15,10 @@
     RANGES,
     rangeLabel,
     rangeStart,
+    startsBeforeKept,
   } from "../lib/calls";
   import { CALLER_KINDS } from "../lib/focus";
-  import { formatCount } from "../lib/format";
+  import { formatCount, formatDate } from "../lib/format";
   import { gateways } from "../lib/gateways.svelte";
   import { distinct } from "../lib/keys";
   import { Resource } from "../lib/resource.svelte";
@@ -210,6 +211,13 @@
   {/if}
 </div>
 
+{#if first.data && startsBeforeKept(first.data)}
+  <p class="muted kept" role="note">
+    Single calls are kept from {formatDate(first.data.kept_from)}, so the call log shows none before that. The cost of
+    older calls stays in the daily sums on <a href={gateways.href("/costs")}>Cost data</a>.
+  </p>
+{/if}
+
 <Status loading={first.loading} error={first.error} hasData={first.data !== null} what="The call log" />
 
 {#if first.data}
@@ -256,6 +264,10 @@
   }
 
   .none {
+    margin: 0;
+  }
+
+  .kept {
     margin: 0;
   }
 

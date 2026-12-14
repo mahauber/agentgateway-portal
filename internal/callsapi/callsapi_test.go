@@ -137,13 +137,16 @@ func TestCalls_rows(t *testing.T) {
 	t.Parallel()
 
 	j := &fakeJournal{calls: []journal.Call{priced(), bare()}}
-	w := get(t, newMux(j, Options{TraceURL: "https://grafana.example.org/explore?trace={traceId}&again={traceId}"}), "/api/v1/calls", admin)
+	w := get(t, newMux(j, Options{
+		TraceURL:  "https://grafana.example.org/explore?trace={traceId}&again={traceId}",
+		Retention: journal.Retention{EventMonths: 1, DailyMonths: 13},
+	}), "/api/v1/calls", admin)
 
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d: %s", w.Code, w.Body)
 	}
 
-	expected := `{"from":"2026-12-13T09:30:00Z","to":"2026-12-14T09:30:00Z","calls":[` +
+	expected := `{"from":"2026-12-13T09:30:00Z","to":"2026-12-14T09:30:00Z","kept_from":"2026-11-01T00:00:00Z","calls":[` +
 		`{"type":"model","time":"2026-12-14T09:12:03.456789Z","request_id":"` + traceID + `-00f067aa0ba902b7",` +
 		`"trace_id":"` + traceID + `","trace_url":"https://grafana.example.org/explore?trace=` + traceID + `&again=` + traceID + `",` +
 		`"caller_kind":"virtual_key","caller":"team-search","cost_center":"CC-1001","client":"openai-python","gateway":"staging","status":200,` +

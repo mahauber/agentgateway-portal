@@ -317,6 +317,7 @@ export interface Call {
 export interface CallList {
   from: string;
   to: string;
+  kept_from: string;
   calls: Call[];
   next_cursor: string | null;
 }
