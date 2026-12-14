@@ -1,6 +1,6 @@
-import { addDays, formatDate, formatDayMonth, monthName, nextMonthStart } from "./format";
+import { addDays, formatDate, formatDayMonth, formatTokens, monthName, nextMonthStart } from "./format";
 import { compareAmounts, formatEuro } from "./money";
-import type { Generation, Key, KeyFields, KeyStatus, Revision, RevisionResult } from "./types";
+import type { Generation, Key, KeyFields, KeyStatus, Revision, RevisionResult, Usage } from "./types";
 
 export const NAME_PATTERN = /^[a-z0-9]([a-z0-9-]{0,40}[a-z0-9])?$/;
 
@@ -324,4 +324,22 @@ export function repeats(rev: Revision): number {
 
 export function maskSecret(secret: string): string {
   return secret.length > 12 ? `${secret.slice(0, 7)}…${secret.slice(-3)}` : "…";
+}
+
+export function tokenTotal(usage: Usage): number {
+  return usage.tokens_in + usage.tokens_out;
+}
+
+export function tokenParts(usage: Usage): string {
+  const cached = usage.cache_read + usage.cache_write;
+  const parts: [string, number][] = [
+    [cached > 0 ? "uncached input" : "input", Math.max(usage.tokens_in - cached, 0)],
+    ["output", usage.tokens_out],
+    ["cache read", usage.cache_read],
+    ["cache write", usage.cache_write],
+  ];
+  return parts
+    .filter(([, n]) => n > 0)
+    .map(([label, n]) => `${label} ${formatTokens(n)}`)
+    .join(" · ");
 }

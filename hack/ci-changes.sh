@@ -11,12 +11,13 @@ the merge base of <base> and <head> (default HEAD), in the format of \$GITHUB_OU
 - Documentation alone (*.md, also under charts/, docs/, LICENSE, issue templates) sets nothing.
 - frontend/ sets frontend.
 - charts/ (README.md.gotmpl too, unlike the README.md that helm-docs generates from it),
-  hack/validate-chart.sh, hack/crd-schemas.ts and hack/test-kind.ts set chart.
+  hack/validate-chart.sh, hack/crd-schemas.ts, hack/test-kind.ts and hack/kind.ts set chart.
 - test/versions/ sets go and chart: it holds the images and the envtest minor every Go, Postgres
   and kind test uses.
 - mise.toml, mise.lock, .github/workflows/ci.yml, .github/actions/, hack/versions.sh and this
   script set go, frontend and chart, and hooks=all.
-- .pre-commit-config.yaml, .codespellrc and .markdownlint-cli2.yaml set hooks=all.
+- .pre-commit-config.yaml, .codespellrc, .markdownlint-cli2.yaml, .github/actionlint.yaml and
+  .github/zizmor.yml set hooks=all.
 - Any other file sets go.
 - A deleted file that is not documentation sets hooks=all, since the hooks see only files that
   exist.
@@ -45,7 +46,7 @@ main() {
     case "$file" in
       "" | *.md | docs/* | LICENSE | .github/ISSUE_TEMPLATE/*) continue ;;
       frontend/*) frontend=true ;;
-      charts/* | hack/validate-chart.sh | hack/crd-schemas.ts | hack/test-kind.ts) chart=true ;;
+      charts/* | hack/validate-chart.sh | hack/crd-schemas.ts | hack/test-kind.ts | hack/kind.ts) chart=true ;;
       test/versions/*)
         go=true
         chart=true
@@ -56,7 +57,7 @@ main() {
         chart=true
         hooks=all
         ;;
-      .pre-commit-config.yaml | .codespellrc | .markdownlint-cli2.yaml) hooks=all ;;
+      .pre-commit-config.yaml | .codespellrc | .markdownlint-cli2.yaml | .github/actionlint.yaml | .github/zizmor.yml) hooks=all ;;
       *) go=true ;;
     esac
     if [[ $status == D ]]; then

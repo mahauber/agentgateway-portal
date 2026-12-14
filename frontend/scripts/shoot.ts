@@ -1,11 +1,10 @@
-import { spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { type Browser, chromium, type Page } from "@playwright/test";
 import { MockApi, type Scenario } from "../e2e/fixtures/api.ts";
 import { NOW } from "../e2e/fixtures/data.ts";
+import { base, withPreview } from "./preview.ts";
 
-const base = "http://127.0.0.1:4173";
 const [outArg, ...names] = process.argv.slice(2);
 if (!outArg || names.length === 0) {
   console.error("usage: node scripts/shoot.ts <folder> <shot>[:dark] …");
@@ -67,20 +66,6 @@ const SHOTS: Record<string, Shot> = {
   "m-keys": { path: "/" },
 };
 
-async function waitForServer() {
-  for (let i = 0; i < 100; i++) {
-    if (
-      await fetch(base).then(
-        (r) => r.ok,
-        () => false,
-      )
-    )
-      return;
-    await new Promise((r) => setTimeout(r, 100));
-  }
-  throw new Error(`nothing answers at ${base}`);
-}
-
 async function shoot(browser: Browser, spec: string): Promise<string[]> {
   const [name, variant] = spec.split(":");
   const shot = SHOTS[name];
@@ -122,15 +107,12 @@ async function shoot(browser: Browser, spec: string): Promise<string[]> {
   return problems;
 }
 
-const server = spawn("npx", ["vite", "preview"], { stdio: "ignore", detached: true });
-let failed = false;
-try {
-  await waitForServer();
+const failed = await withPreview(async () => {
   mkdirSync(out, { recursive: true });
   const browser = await chromium.launch();
+  let failed = false;
   for (const name of names) failed = (await shoot(browser, name)).length > 0 || failed;
   await browser.close();
-} finally {
-  if (server.pid) process.kill(-server.pid);
-}
+  return failed;
+});
 process.exit(failed ? 1 : 0);

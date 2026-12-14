@@ -2,6 +2,8 @@ config:
   MD013: false
   MD024:
     siblings_only: true
+  MD033:
+    allowed_elements: [details, summary]
   MD041: false
   MD060: false
 ignores:

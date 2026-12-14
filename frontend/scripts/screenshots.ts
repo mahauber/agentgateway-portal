@@ -1,0 +1,121 @@
+import { mkdirSync } from "node:fs";
+import { resolve } from "node:path";
+import { type Browser, chromium, type Page } from "@playwright/test";
+import { MockApi, type Scenario } from "../e2e/fixtures/api.ts";
+import { SHOWCASE } from "../e2e/fixtures/showcase.ts";
+import { base, withPreview } from "./preview.ts";
+
+const origin = "http://portal.example.org";
+
+const [outArg] = process.argv.slice(2);
+if (!outArg) {
+  console.error("usage: node scripts/screenshots.ts <folder>");
+  process.exit(2);
+}
+const out = resolve(outArg);
+
+interface Shot {
+  name: string;
+  path: string;
+  scenario?: Scenario;
+  fullPage?: boolean;
+  before?: (page: Page) => Promise<void>;
+}
+
+async function newKey(page: Page) {
+  await page.getByRole("button", { name: "+ New key" }).first().click();
+  const dialog = page.getByRole("dialog", { name: "New virtual key" });
+  await dialog.getByLabel("Name").fill("ticket-classifier");
+  await dialog
+    .getByLabel("Purpose")
+    .fill("Classifies incoming tickets in the nightly data pipeline of the service desk.");
+  await dialog.getByLabel("Cost centre").fill("CC-4200");
+  await dialog.getByLabel("Monthly budget (EUR)").fill("15.00");
+  await dialog.getByLabel("Expires").fill("2027-06-30");
+  await dialog.getByRole("checkbox", { name: "low" }).check();
+  await dialog.getByRole("checkbox", { name: "medium" }).check();
+  await dialog.getByLabel("Requests per minute").fill("120");
+}
+
+const SHOTS: Shot[] = [
+  { name: "keys", path: "/", fullPage: true },
+  { name: "new-key", path: "/", before: newKey },
+  {
+    name: "key-created",
+    path: "/",
+    before: async (page) => {
+      await newKey(page);
+      await page.getByRole("button", { name: "Create key" }).click();
+      await page.getByLabel("I have stored the key").check();
+    },
+  },
+  { name: "key-detail", path: "/keys/team-search", fullPage: true },
+  {
+    name: "rotate-key",
+    path: "/keys/team-search",
+    before: async (page) => {
+      await page.getByRole("button", { name: "Rotate" }).click();
+      await page.getByRole("dialog").getByLabel("Reason").fill("Quarterly rotation");
+    },
+  },
+  {
+    name: "costs",
+    path: "/costs",
+    fullPage: true,
+    before: async (page) => {
+      await page.getByRole("table").waitFor();
+    },
+  },
+  { name: "audit", path: "/audit", fullPage: true },
+  { name: "gateway-check", path: "/", scenario: { empty: true } },
+];
+
+async function shoot(browser: Browser, shot: Shot): Promise<boolean> {
+  const context = await browser.newContext({
+    baseURL: origin,
+    viewport: { width: 1440, height: 900 },
+    deviceScaleFactor: 1.5,
+    colorScheme: "light",
+    reducedMotion: "reduce",
+    locale: "en-GB",
+    timezoneId: "UTC",
+  });
+  await context.route(`${origin}/**`, async (route) =>
+    route.fulfill({ response: await route.fetch({ url: route.request().url().replace(origin, base) }) }),
+  );
+  const page = await context.newPage();
+  const problems: string[] = [];
+  page.on("pageerror", (e) => problems.push(e.message));
+  page.on("console", (m) => {
+    if (m.type() === "error" || m.type() === "warning") problems.push(m.text());
+  });
+  await page.clock.setFixedTime(new Date(SHOWCASE.now));
+  await new MockApi(shot.scenario, SHOWCASE).install(page);
+  const file = `${out}/${shot.name}.png`;
+  try {
+    await page.goto(shot.path);
+    await page.getByRole("heading", { level: 1 }).first().waitFor({ state: "attached" });
+    await page.getByText("Loading…").first().waitFor({ state: "detached" });
+    await page.evaluate(() => document.fonts.ready);
+    await shot.before?.(page);
+    await page.getByText("Loading…").first().waitFor({ state: "detached" });
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.mouse.move(0, 0);
+    await page.screenshot({ path: file, fullPage: shot.fullPage, animations: "disabled", caret: "hide" });
+  } catch (error) {
+    problems.push(String(error));
+  }
+  await context.close();
+  console.log(problems.length ? `failed ${file}\n  ${problems.join("\n  ")}` : file);
+  return problems.length === 0;
+}
+
+const ok = await withPreview(async () => {
+  mkdirSync(out, { recursive: true });
+  const browser = await chromium.launch({ args: ["--lang=en-GB"] });
+  let ok = true;
+  for (const shot of SHOTS) ok = (await shoot(browser, shot)) && ok;
+  await browser.close();
+  return ok;
+});
+process.exit(ok ? 0 : 1);

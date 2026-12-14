@@ -1,12 +1,8 @@
-image:
-  repository: agentgateway-portal
-  tag: ${PORTAL_TAG}
-  pullPolicy: IfNotPresent
-publicURL: http://127.0.0.1:${PORTAL_PORT}
+publicURL: ${PUBLIC_URL}
 database:
   existingSecret: portal-database
 oidc:
-  issuer: http://fixtures.agp-fixtures.svc.cluster.local:8080
+  issuer: ${ISSUER_URL}
   clientId: agentgateway-portal
   existingSecret: portal-oidc
 keys:
