@@ -65,6 +65,14 @@ export interface ModelUsage {
   unpriced_calls: number;
 }
 
+export interface PriceLoss {
+  model: string;
+  real_model: string;
+  last_priced: string;
+  first_unpriced: string;
+  unpriced_calls: number;
+}
+
 export interface Usage {
   spend: string;
   calls: number;
@@ -75,6 +83,7 @@ export interface Usage {
   by_model: ModelUsage[];
   last_client?: string | null;
   last_call?: string | null;
+  price_losses: PriceLoss[];
 }
 
 export type RevisionAction =
@@ -224,6 +233,7 @@ export interface CostSummary {
   unpriced: number;
   unpriced_calls: number;
   journal_start?: string | null;
+  price_losses: PriceLoss[];
 }
 
 export type FocusRecord = Record<string, unknown>;

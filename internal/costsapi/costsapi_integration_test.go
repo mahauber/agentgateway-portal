@@ -110,6 +110,10 @@ func TestRoutes_endToEnd(t *testing.T) {
 		t.Errorf("summary = %v", s)
 	}
 
+	if losses, ok := s["price_losses"].([]any); !ok || len(losses) != 0 {
+		t.Errorf("price_losses = %#v, want an empty list", s["price_losses"])
+	}
+
 	for _, tt := range []struct {
 		query        string
 		expectedLast string

@@ -267,7 +267,7 @@ on GET and HEAD only; a bearer that fails its checks answers 401.
 | `GET /me` | | `{name, admin}` |
 | `GET /keys?revoked=` | `revoked` (`true` or `false`, default `false`) | `{namespace, limits, keys, spend_month, revoked_spend_month}`; `limits`: `max_monthly_budget` (null without a limit), `default_monthly_budget`, `max_lifetime_days`, `remove_after_days`, `rotation_overlaps`; each key: `name`, `status` (`active`, `budget_used`, `rotating`, `expiring`, `expired`, `foreign`, and with `revoked=true` `revoked` or `removed`), `managed` (bool), `purpose`, `cost_center`, `models`, `monthly_budget`, `requests_per_minute`, `tokens_per_minute`, `issued`, `expires`, `created_by`, `generations` `[{generation, expires, secret}]`, `spend_month`, `used_percent`, `last_call` (the last three null when the journal cannot be read), `resource_version`, `revoked_at`; `spend_month` at the top is the journal's spend of every virtual key in the month and `revoked_spend_month` the part of names without a key Secret, both null when the journal cannot be read. See "Revoked keys" below |
 | `POST /keys` | `{name, purpose, cost_center, models, monthly_budget (decimal string), expires (date), requests_per_minute?, tokens_per_minute?}` | 201 `{key, secret: "vk-…"}`; 409 `name_taken` |
-| `GET /keys/{name}?revoked=` | `revoked` as for `GET /keys` | `{key, usage, revisions[]}` with `ETag` = `resource_version` for managed keys that have a Secret; with `revoked=true` a name without a key Secret that has a revision with result `done` or calls in the month answers as a revoked key instead of 404; `usage` is the month `{spend, calls, tokens_in, tokens_out, cache_read, cache_write, by_model[{model, real_model, calls, tokens, cost, unpriced_calls}], last_client, last_call}`, null when the journal cannot be read; `by_model[].unpriced_calls` counts the calls of that model without a price, recorded at 0 and included in `calls` |
+| `GET /keys/{name}?revoked=` | `revoked` as for `GET /keys` | `{key, usage, revisions[]}` with `ETag` = `resource_version` for managed keys that have a Secret; with `revoked=true` a name without a key Secret that has a revision with result `done` or calls in the month answers as a revoked key instead of 404; `usage` is the month `{spend, calls, tokens_in, tokens_out, cache_read, cache_write, by_model[{model, real_model, calls, tokens, cost, unpriced_calls}], last_client, last_call}`, null when the journal cannot be read; `by_model[].unpriced_calls` counts the calls of that model without a price, recorded at 0 and included in `calls`; `usage.price_losses` lists the price losses (see "Price losses" below) whose calls without a price include calls of this key, with `unpriced_calls` counting only those |
 | `PATCH /keys/{name}` | `{purpose?, models?, monthly_budget?, expires?, cost_center?, limits?: {requests_per_minute, tokens_per_minute}, reason}` with `If-Match` = `resource_version` | 200 `{key}` with the new `ETag`; 428 without `If-Match`; 409 when changed meanwhile or not from the portal |
 | `POST /keys/{name}/rotate` | `{overlap_days?, reason}` | `{key, secret}` |
 | `POST /keys/{name}/revoke` | `{reason, confirm_name}` | `{name, revoked: true}` |
@@ -275,7 +275,7 @@ on GET and HEAD only; a bearer that fails its checks answers 401.
 | `GET /audit.csv` | same filters | revisions as CSV with the columns `time`, `key`, `revision`, `actor`, `action`, `result`, `reason`, `change`, `actor_subject`, `actor_issuer`, `count` (1 for a single action) and `last_time` |
 | `GET /models` | | offered models `[{name, resource, virtual, accepted}]` (see Gateway side) |
 | `GET /gateway` | | policy status: `policy`, `found`, `accepted`, `attached`, `message`, `gateway`, `listener`, `selector`, `selector_matches`, `key_entries`, `budget_descriptor`, `checked_at`, `base_url`, `ancestors[]` |
-| `GET /costs/summary?from=&to=` | | `{from, to, currency, cost, calls, tokens, rows, by_caller_kind[], unpriced, unpriced_calls, journal_start}`; `unpriced_calls` is the stored number of calls without a price in the range, recorded at 0 and included in `calls`; `unpriced` counts the calls without a price this process received since it started (`journal_records_unpriced_total`) |
+| `GET /costs/summary?from=&to=` | | `{from, to, currency, cost, calls, tokens, rows, by_caller_kind[], unpriced, unpriced_calls, journal_start}`; `unpriced_calls` is the stored number of calls without a price in the range, recorded at 0 and included in `calls`; `unpriced` counts the calls without a price this process received since it started (`journal_records_unpriced_total`); `price_losses` lists the price losses of every caller, independent of `from` and `to` (see "Price losses" below) |
 | `GET /focus` | see above | CSV or Parquet stream |
 | `GET /focus/preview` | the filters and `version` of `/focus`, `limit` (1 to 100, default 10) | `{version, rows[]}`, the first `limit` rows of that export in its order, each an object keyed by FOCUS column: decimals and text as strings, times in RFC 3339, `SkuPriceDetails`, `Tags` and `RequesterDetails` as JSON objects, empty columns null; not counted against the export limit |
 
@@ -289,6 +289,14 @@ revisions; `purpose`, `cost_center`, `models`, `monthly_budget`, the limits and 
 of its newest `done` `created` or `updated` revision; `generations` is empty and
 `resource_version` empty. Such a key takes no writes. Without `revoked=true` both routes answer as
 before, so a client that does not ask sees only keys that have a Secret.
+
+**Price losses.** A model whose calls had a price and then stopped having one, as when the
+gateway falls back to its built-in price catalog: within the last 7 days a call of it, as the
+caller named it with the model that served it, had a price, and calls without a price followed
+the last such call. Each entry is `{model, real_model, last_priced, first_unpriced,
+unpriced_calls}`: the time of that last call with a price, the first call without one after it,
+and how many followed; the newest loss comes first, an empty list means none. A model priced at
+0 has a price and never appears, nor does a model that never had a price in those 7 days.
 
 Money: decimal strings in JSON, `numeric` in SQL. Errors: `{error: {code, message}}`. An export
 that fails before its first byte answers 503; one that fails later breaks the download.
@@ -322,7 +330,10 @@ gateway status line), empty state with gateway check, new key form (budget prefi
 configured default, with optional requests per minute and tokens per minute fields), one-time key
 display, key detail (spend, calls, tokens, details, spend by model, revisions), edit form, rotate
 dialog, revoke dialog (type the name to confirm), audit log, cost data (FOCUS export, summary,
-preview, curl example), phone list, and a page for signed-in people who are not admins.
+preview, curl example), phone list, and a page for signed-in people who are not admins. The cost
+data page and the key detail warn about price losses above their stat tiles, the key detail about
+those of its own calls: which model had a price until when, how many calls since have none, and
+to check the gateway's price catalog.
 
 The UI carries the display name "Portal for agentgateway" and its own logo, and a footer line that
 it is not affiliated with or endorsed by the agentgateway or kagent projects. Look and layout follow

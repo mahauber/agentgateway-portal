@@ -85,7 +85,7 @@ func (failingSessions) Lookup(context.Context, string) (Session, bool, error) {
 
 func (failingSessions) Delete(context.Context, string) error { return errDown }
 
-func startIssuer(t *testing.T) *oidctest.Issuer {
+func startIssuer(t *testing.T, client oidctest.Client) *oidctest.Issuer {
 	t.Helper()
 
 	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
@@ -93,7 +93,7 @@ func startIssuer(t *testing.T) *oidctest.Issuer {
 		t.Fatal(err)
 	}
 
-	iss := oidctest.Start(ln)
+	iss := oidctest.Start(ln, client)
 	t.Cleanup(iss.Close)
 
 	return iss
@@ -101,13 +101,14 @@ func startIssuer(t *testing.T) *oidctest.Issuer {
 
 type portal struct {
 	srv      *httptest.Server
+	iss      *oidctest.Issuer
 	auth     *Auth
 	sessions *memSessions
 	client   *http.Client
 	now      time.Time
 }
 
-func newPortal(t *testing.T, iss *oidctest.Issuer, secure bool) *portal {
+func newPortal(t *testing.T, secure bool) *portal {
 	t.Helper()
 
 	p := &portal{sessions: newMemSessions(), now: time.Date(2026, time.December, 11, 12, 0, 0, 0, time.UTC)}
@@ -115,13 +116,18 @@ func newPortal(t *testing.T, iss *oidctest.Issuer, secure bool) *portal {
 	p.srv = httptest.NewServer(mux)
 	t.Cleanup(p.srv.Close)
 
+	p.iss = startIssuer(t, oidctest.Client{
+		RedirectURIs:           []string{p.srv.URL + "/auth/callback"},
+		PostLogoutRedirectURIs: []string{p.srv.URL + "/"},
+	})
+
 	public, err := url.Parse(p.srv.URL)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	a, err := New(t.Context(), Options{
-		Issuer: iss.URL(), ClientID: oidctest.ClientID, ClientSecret: oidctest.ClientSecret,
+		Issuer: p.iss.URL(), ClientID: oidctest.ClientID, ClientSecret: oidctest.ClientSecret,
 		RedirectURL: p.srv.URL + "/auth/callback", Scopes: []string{"openid", "profile"},
 		AdminClaim: "realm_access.roles", AdminValue: oidctest.AdminRole, NameClaim: "preferred_username",
 		BearerAudience: audience, PublicURL: public, SessionMaxAge: 10 * time.Hour, CookieSecure: secure,
@@ -249,21 +255,21 @@ func (p *portal) me(t *testing.T, header http.Header) (identity.Actor, int) {
 func TestAuth_signIn(t *testing.T) {
 	t.Parallel()
 
-	iss := startIssuer(t)
-
 	tests := []struct {
 		user     string
 		expected identity.Actor
 	}{
-		{user: "admin1", expected: identity.Actor{Name: "admin1", Subject: "0b6f3c1e-admin1", Issuer: iss.URL(), Admin: true}},
-		{user: "employee1", expected: identity.Actor{Name: "employee1", Subject: "9c4e1f20-employee1", Issuer: iss.URL(), Admin: false}},
+		{user: "admin1", expected: identity.Actor{Name: "admin1", Subject: "0b6f3c1e-admin1", Admin: true}},
+		{user: "employee1", expected: identity.Actor{Name: "employee1", Subject: "9c4e1f20-employee1", Admin: false}},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.user, func(t *testing.T) {
 			t.Parallel()
 
-			p := newPortal(t, iss, false)
+			p := newPortal(t, false)
+			expected := tt.expected
+			expected.Issuer = p.iss.URL()
 
 			done := p.signIn(t, tt.user)
 			if done.status != http.StatusFound || done.location != "/" {
@@ -282,8 +288,8 @@ func TestAuth_signIn(t *testing.T) {
 				t.Fatalf("session cookie = %+v, want HttpOnly, Lax and two hours", session)
 			}
 
-			if actor, status := p.me(t, nil); status != http.StatusOK || actor != tt.expected {
-				t.Errorf("me = %d %+v, want %+v", status, actor, tt.expected)
+			if actor, status := p.me(t, nil); status != http.StatusOK || actor != expected {
+				t.Errorf("me = %d %+v, want %+v", status, actor, expected)
 			}
 
 			if !p.sessions.expires[session.Value].Equal(p.now.Add(2 * time.Hour)) {
@@ -295,8 +301,6 @@ func TestAuth_signIn(t *testing.T) {
 
 func TestAuth_signIn_return(t *testing.T) {
 	t.Parallel()
-
-	iss := startIssuer(t)
 
 	tests := []struct {
 		name     string
@@ -315,7 +319,7 @@ func TestAuth_signIn_return(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			p := newPortal(t, iss, false)
+			p := newPortal(t, false)
 
 			login := p.srv.URL + "/auth/login"
 			if tt.target != "" {
@@ -332,8 +336,7 @@ func TestAuth_signIn_return(t *testing.T) {
 func TestAuth_signIn_forgedReturn(t *testing.T) {
 	t.Parallel()
 
-	iss := startIssuer(t)
-	p := newPortal(t, iss, false)
+	p := newPortal(t, false)
 
 	login := p.get(t, p.srv.URL+"/auth/login?return="+url.QueryEscape("/audit"))
 
@@ -426,8 +429,7 @@ func TestReturnPath(t *testing.T) {
 func TestAuth_secureCookies(t *testing.T) {
 	t.Parallel()
 
-	iss := startIssuer(t)
-	p := newPortal(t, iss, true)
+	p := newPortal(t, true)
 
 	login := p.get(t, p.srv.URL+"/auth/login")
 	if len(login.cookies) != 1 || login.cookies[0].Name != "__Host-agp_flow" || !login.cookies[0].Secure {
@@ -442,8 +444,7 @@ func TestAuth_secureCookies(t *testing.T) {
 func TestAuth_callbackRefused(t *testing.T) {
 	t.Parallel()
 
-	iss := startIssuer(t)
-	p := newPortal(t, iss, false)
+	p := newPortal(t, false)
 
 	if h := p.get(t, p.srv.URL+"/auth/callback?code=x&state=y"); h.status != http.StatusBadRequest {
 		t.Errorf("callback without a sign-in = %d, want 400", h.status)
@@ -473,8 +474,7 @@ func TestAuth_callbackRefused(t *testing.T) {
 func TestAuth_logout_otherOrigin(t *testing.T) {
 	t.Parallel()
 
-	iss := startIssuer(t)
-	p := newPortal(t, iss, false)
+	p := newPortal(t, false)
 	p.signIn(t, "admin1")
 
 	tests := []struct {
@@ -501,8 +501,8 @@ func TestAuth_logout_otherOrigin(t *testing.T) {
 func TestAuth_logout(t *testing.T) {
 	t.Parallel()
 
-	iss := startIssuer(t)
-	p := newPortal(t, iss, false)
+	p := newPortal(t, false)
+	iss := p.iss
 	p.signIn(t, "admin1")
 
 	out := p.send(t, http.MethodPost, p.srv.URL+"/auth/logout", http.Header{"Origin": {p.srv.URL}})
@@ -566,14 +566,14 @@ func TestAuth_sessionEnd(t *testing.T) {
 func TestAuth_Middleware_bearer(t *testing.T) {
 	t.Parallel()
 
-	iss := startIssuer(t)
-	p := newPortal(t, iss, false)
+	p := newPortal(t, false)
+	iss := p.iss
 
 	expired := iss.Sign(map[string]any{
 		"iss": iss.URL(), "aud": audience, "sub": "x", "exp": time.Now().Add(-time.Hour).Unix(),
 		"realm_access": map[string]any{"roles": []string{oidctest.AdminRole}},
 	})
-	otherIssuer := startIssuer(t)
+	otherIssuer := startIssuer(t, oidctest.Client{})
 	alsoPortal := iss.Sign(map[string]any{
 		"iss": iss.URL(), "aud": []string{audience, oidctest.ClientID}, "sub": "x", "exp": time.Now().Add(time.Minute).Unix(),
 		"preferred_username": "admin1", "realm_access": map[string]any{"roles": []string{oidctest.AdminRole}},
@@ -629,7 +629,7 @@ func TestAuth_Middleware_bearer(t *testing.T) {
 func TestAuth_verifyBearer_portalClient(t *testing.T) {
 	t.Parallel()
 
-	iss := startIssuer(t)
+	iss := startIssuer(t, oidctest.Client{})
 
 	a, err := New(t.Context(), Options{
 		Issuer: iss.URL(), ClientID: oidctest.ClientID, BearerAudience: oidctest.ClientID,

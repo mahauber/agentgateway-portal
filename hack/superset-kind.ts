@@ -111,6 +111,10 @@ async function ensureSecret(kind: Kind) {
   ]);
 }
 
+export function supersetRedirectURI(supersetURL: string): string {
+  return `${supersetURL}/oauth-authorized/oidc`;
+}
+
 export async function installSuperset(kind: Kind, issuerURL: string, clientID: string) {
   kind.say(`installing the Superset operator ${SUPERSET.operatorVersion} and Superset ${SUPERSET.tag.split("@")[0]}`);
   await applyObjects(

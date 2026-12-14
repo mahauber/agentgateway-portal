@@ -1,6 +1,7 @@
 package keysapi
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -314,6 +315,46 @@ func TestGetKey(t *testing.T) {
 
 	expect(t, "unknown key", s.admin(t, http.MethodGet, "/api/v1/keys/team-x", "", nil).Code, http.StatusNotFound)
 	expect(t, "invalid name", s.admin(t, http.MethodGet, "/api/v1/keys/Team%20X", "", nil).Code, http.StatusNotFound)
+}
+
+func TestGetKey_priceLosses(t *testing.T) {
+	t.Parallel()
+
+	s := newServer(t)
+	s.create(t, "team-a")
+	s.usage.totals["team-a"] = usage.Total{Spend: 120, Calls: 2}
+
+	type detail struct {
+		Key struct {
+			SpendMonth *string `json:"spend_month"`
+		} `json:"key"`
+		Usage *struct {
+			PriceLosses json.RawMessage `json:"price_losses"`
+		} `json:"usage"`
+	}
+
+	d := decodeBody[detail](t, s.admin(t, http.MethodGet, "/api/v1/keys/team-a", "", nil))
+	expect(t, "no price losses", string(d.Usage.PriceLosses), "[]")
+
+	s.usage.mu.Lock()
+	s.usage.losses = []usage.PriceLoss{{
+		Model: "chat-large", RealModel: "chat-large", LastPriced: time.Date(2026, 12, 10, 9, 30, 0, 0, time.UTC),
+		FirstUnpriced: time.Date(2026, 12, 10, 9, 31, 0, 0, time.UTC), Unpriced: 3,
+	}}
+	s.usage.mu.Unlock()
+
+	d = decodeBody[detail](t, s.admin(t, http.MethodGet, "/api/v1/keys/team-a", "", nil))
+	expect(t, "price losses", string(d.Usage.PriceLosses),
+		`[{"model":"chat-large","real_model":"chat-large","last_priced":"2026-12-10T09:30:00Z","first_unpriced":"2026-12-10T09:31:00Z","unpriced_calls":3}]`)
+
+	s.usage.mu.Lock()
+	expect(t, "asked", s.usage.asked, []string{"2026-12-04T10:00:00Z virtual_key/team-a", "2026-12-04T10:00:00Z virtual_key/team-a"})
+	s.usage.lossErr = errors.New("journal down")
+	s.usage.mu.Unlock()
+
+	w := s.admin(t, http.MethodGet, "/api/v1/keys/team-a", "", nil)
+	d = decodeBody[detail](t, w)
+	expect(t, "price losses unavailable", []any{w.Code, d.Usage == nil, *d.Key.SpendMonth}, []any{http.StatusOK, true, "0.0012"})
 }
 
 func TestEditKey(t *testing.T) {

@@ -13,6 +13,17 @@ without it.
 
 ### Added
 
+- The cost data page and the key page warn when a model lost its price: it had a price within the
+  last 7 days, and calls without one followed its last priced call, as when agentgateway falls
+  back to its built-in price catalog because it cannot parse the configured one. The warning names
+  the model, the time of its last call with a price and the number of calls since, and points to
+  the gateway's price catalog. `GET /api/v1/costs/summary` and a key's `usage` gain
+  `price_losses`. A model priced at 0, or one that never had a price, gets no warning.
+- The chart can render a PrometheusRule (`prometheusRule.enabled`, off by default) with the alert
+  `AgentgatewayPortalUnpricedCalls` on `journal_records_unpriced_total`, for the series of its
+  ServiceMonitor. [docs/gateway.md](docs/gateway.md#a-price-catalog-that-fails-to-parse) describes
+  the failure mode and how to check the catalog after a change.
+
 - The chart's `values.yaml` describes every key; its README lists them in a table from helm-docs.
 - `mise run demo` brings up a demo with seeded keys and model calls on the kind cluster
   `agp-demo`, from the working tree or with `--release <version>` from a published release;

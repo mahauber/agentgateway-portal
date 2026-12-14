@@ -20,8 +20,19 @@ import (
 )
 
 type fakeJournal struct {
-	err      error
-	from, to time.Time
+	err        error
+	lossErr    error
+	losses     []usage.PriceLoss
+	from, to   time.Time
+	since      time.Time
+	lossKind   usage.CallerKind
+	lossCaller string
+}
+
+func (f *fakeJournal) PriceLosses(_ context.Context, since time.Time, kind usage.CallerKind, caller string) ([]usage.PriceLoss, error) {
+	f.since, f.lossKind, f.lossCaller = since, kind, caller
+
+	return f.losses, f.lossErr
 }
 
 func (f *fakeJournal) Summary(_ context.Context, from, to time.Time) (journal.Summary, error) {
@@ -91,9 +102,13 @@ func (fakeCounter) Unpriced() uint64 {
 	return 17
 }
 
+var testNow = time.Date(2026, time.December, 11, 14, 10, 0, 0, time.UTC)
+
 func newMux(j *fakeJournal, e *fakeExporter) *http.ServeMux {
 	mux := http.NewServeMux()
-	New(j, e, fakeCounter{}, slog.New(slog.DiscardHandler)).Register(mux)
+	a := New(j, e, fakeCounter{}, slog.New(slog.DiscardHandler))
+	a.now = func() time.Time { return testNow }
+	a.Register(mux)
 
 	return mux
 }
@@ -180,7 +195,8 @@ func TestSummary(t *testing.T) {
 
 	expected := `{"from":"2026-11-01","to":"2026-11-30","currency":"EUR","cost":"412.36","calls":31904,"tokens":248000000,` +
 		`"rows":4812,"by_caller_kind":[{"caller_kind":"person","cost":"244.10","calls":20410},` +
-		`{"caller_kind":"machine","cost":"7.64","calls":364}],"unpriced":17,"unpriced_calls":12,"journal_start":"2026-11-11T00:00:00Z"}`
+		`{"caller_kind":"machine","cost":"7.64","calls":364}],"unpriced":17,"unpriced_calls":12,"journal_start":"2026-11-11T00:00:00Z",` +
+		`"price_losses":[]}`
 
 	if w.Code != http.StatusOK || w.Body.String() != expected {
 		t.Errorf("summary = %d %s\nwant %s", w.Code, w.Body.String(), expected)
@@ -188,6 +204,33 @@ func TestSummary(t *testing.T) {
 
 	if !j.from.Equal(time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC)) || !j.to.Equal(time.Date(2026, time.November, 30, 0, 0, 0, 0, time.UTC)) {
 		t.Errorf("summary range %v to %v", j.from, j.to)
+	}
+}
+
+func TestSummary_priceLosses(t *testing.T) {
+	t.Parallel()
+
+	j := &fakeJournal{losses: []usage.PriceLoss{{
+		Model: "chat-large", RealModel: "chat-large-2026", LastPriced: time.Date(2026, time.December, 10, 9, 30, 0, 0, time.UTC),
+		FirstUnpriced: time.Date(2026, time.December, 10, 9, 31, 5, 0, time.UTC), Unpriced: 37,
+	}}}
+	w := get(t, newMux(j, newFakeExporter()), "/api/v1/costs/summary?from=2026-11-01&to=2026-11-30", admin)
+
+	var out struct {
+		PriceLosses jsontext.Value `json:"price_losses"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || w.Code != http.StatusOK {
+		t.Fatalf("summary = %d %s: %v", w.Code, w.Body.String(), err)
+	}
+
+	expected := `[{"model":"chat-large","real_model":"chat-large-2026","last_priced":"2026-12-10T09:30:00Z",` +
+		`"first_unpriced":"2026-12-10T09:31:05Z","unpriced_calls":37}]`
+	if string(out.PriceLosses) != expected {
+		t.Errorf("price_losses = %s, want %s", out.PriceLosses, expected)
+	}
+
+	if !j.since.Equal(testNow.Add(-7*24*time.Hour)) || j.lossKind != "" || j.lossCaller != "" {
+		t.Errorf("price losses asked since %v for %q/%q, want since %v for every caller", j.since, j.lossKind, j.lossCaller, testNow.Add(-7*24*time.Hour))
 	}
 }
 
@@ -205,6 +248,7 @@ func TestSummary_errors(t *testing.T) {
 		{name: "to before from", path: "/api/v1/costs/summary?from=2026-11-02&to=2026-11-01", journal: &fakeJournal{}, expected: http.StatusBadRequest, expectedCode: "invalid_request"},
 		{name: "not a day", path: "/api/v1/costs/summary?from=2026-11-01T00:00:00Z&to=2026-11-30", journal: &fakeJournal{}, expected: http.StatusBadRequest, expectedCode: "invalid_request"},
 		{name: "database down", path: "/api/v1/costs/summary?from=2026-11-01&to=2026-11-30", journal: &fakeJournal{err: errors.New("connection refused")}, expected: http.StatusServiceUnavailable, expectedCode: "unavailable"},
+		{name: "price losses fail", path: "/api/v1/costs/summary?from=2026-11-01&to=2026-11-30", journal: &fakeJournal{lossErr: errors.New("connection refused")}, expected: http.StatusServiceUnavailable, expectedCode: "unavailable"},
 	}
 
 	for _, tt := range tests {
