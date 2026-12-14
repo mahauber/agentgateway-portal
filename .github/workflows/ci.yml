@@ -131,6 +131,39 @@ jobs:
           save: "false"
       - run: mise run test:offline
 
+  test-scale:
+    needs: changes
+    if: needs.changes.outputs.go == 'true' || needs.changes.outputs.superset == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ github.event_name == 'schedule' && 150 || 30 }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - uses: ./.github/actions/go-cache
+        with:
+          save: "false"
+      - if: github.event_name == 'schedule'
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      - run: |
+          preset=(--ci)
+          if [[ $GITHUB_EVENT_NAME == schedule ]]; then
+            preset=()
+          fi
+          mise run test:scale -- "${preset[@]}" -out "${RUNNER_TEMP}/scale.md"
+      - if: always()
+        run: cat "${RUNNER_TEMP}/scale.md" >>"$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: scale-report
+          path: ${{ runner.temp }}/scale.md
+          retention-days: 30
+          if-no-files-found: ignore
+
   test-e2e:
     needs: changes
     if: needs.changes.outputs.frontend == 'true'
@@ -207,7 +240,7 @@ jobs:
 
   ci-ok:
     if: always()
-    needs: [cache, changes, test, test-db, test-offline, test-e2e, kind, kind-superset]
+    needs: [cache, changes, test, test-db, test-offline, test-scale, test-e2e, kind, kind-superset]
     runs-on: ubuntu-24.04
     permissions: {}
     steps:

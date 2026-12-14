@@ -346,6 +346,7 @@ func TestMigrate_costSplitKeepsExistingRows(t *testing.T) {
 	}
 
 	sumsMatchEvents(t, pool)
+	monthlyMatchesDaily(t, pool)
 }
 
 func TestJournalMaintain_partitions(t *testing.T) {
@@ -554,6 +555,7 @@ func TestJournalWrite_concurrentRedelivery(t *testing.T) {
 	}
 
 	sumsMatchEvents(t, pool)
+	monthlyMatchesDaily(t, pool)
 }
 
 func writeRetrying(j *Store, entries []Entry) (int, int, error) {
@@ -618,6 +620,8 @@ func TestJournalMaintain_retention(t *testing.T) {
 	if day := scalar[time.Time](t, pool, "SELECT min(day) FROM journal_daily"); !day.Equal(time.Date(2026, time.August, 10, 0, 0, 0, 0, time.UTC)) {
 		t.Errorf("oldest daily sum is %v, want 2026-08-10", day)
 	}
+
+	monthlyMatchesDaily(t, pool)
 }
 
 func TestIngest_endToEnd(t *testing.T) {

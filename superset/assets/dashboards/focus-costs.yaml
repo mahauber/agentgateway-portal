@@ -1,5 +1,5 @@
 dashboard_title: FOCUS costs
-description: Model call costs from the FOCUS 1.5 view of Portal for agentgateway.
+description: Model call costs from the monthly sums (usage_monthly) of Portal for agentgateway.
 slug: focus-costs
 css: ""
 certified_by: null
@@ -165,13 +165,13 @@ metadata:
       targets:
         - column:
             name: cost_center
-          datasetUuid: 4e0b3ebb-7114-410f-b592-6c1d4c009d77
+          datasetUuid: 2ca1eba8-a557-49bf-ada7-60a58a75d207
       controlValues:
         multiSelect: true
         enableEmptyFilter: false
         defaultToFirstItem: false
         inverseSelection: false
-        searchAllOptions: false
+        searchAllOptions: true
       cascadeParentIds: []
       defaultDataMask:
         extraFormData: {}

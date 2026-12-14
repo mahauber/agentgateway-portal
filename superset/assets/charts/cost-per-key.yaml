@@ -1,11 +1,11 @@
 slice_name: Cost per key
-description: BilledCost and tokens per virtual key (tag agentgateway/caller of rows with caller kind virtual_key).
+description: Cost and tokens per virtual key of usage_monthly (caller of the rows with caller kind virtual_key).
 viz_type: table
 cache_timeout: null
 certified_by: null
 certification_details: null
 uuid: 06b8024a-b717-47b0-9744-0c6bac57f3bc
-dataset_uuid: 4e0b3ebb-7114-410f-b592-6c1d4c009d77
+dataset_uuid: 2ca1eba8-a557-49bf-ada7-60a58a75d207
 version: 1.0.0
 params:
   datasource: 1__table
@@ -25,7 +25,7 @@ params:
       comparator: No filter
       expressionType: SIMPLE
       operator: TEMPORAL_RANGE
-      subject: ChargePeriodStart
+      subject: month
     - clause: WHERE
       comparator: virtual_key
       expressionType: SIMPLE
@@ -39,7 +39,7 @@ params:
   extra_form_data: {}
 query_context: |-
   {"datasource": {"id": 1, "type": "table"}, "force": false,
-   "queries": [{"filters": [{"col": "ChargePeriodStart", "op": "TEMPORAL_RANGE", "val": "No filter"}, {"col": "caller_kind", "op": "==", "val": "virtual_key"}],
+   "queries": [{"filters": [{"col": "month", "op": "TEMPORAL_RANGE", "val": "No filter"}, {"col": "caller_kind", "op": "==", "val": "virtual_key"}],
      "extras": {"having": "", "where": ""}, "applied_time_extras": {},
      "columns": ["caller"], "metrics": ["cost", "tokens"], "orderby": [["cost", false]],
      "annotation_layers": [], "row_limit": 1000, "series_limit": 0, "order_desc": true,

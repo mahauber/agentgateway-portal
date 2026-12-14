@@ -3,6 +3,7 @@ package journal
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -16,30 +17,37 @@ var _ usage.Source = (*Store)(nil)
 const totalsSQL = `
 WITH sums AS (
     SELECT caller_id, sum(cost_eur)::text AS spend, sum(requests)::bigint AS calls
-    FROM journal_daily
-    WHERE caller_kind = $1 AND ($2 = '' OR caller_id = $2) AND day >= $3::date AND day < $4::date
+    FROM journal_monthly
+    WHERE caller_kind = $1 AND month = $2::date{{caller}}
     GROUP BY caller_id
-), last AS (
-    SELECT DISTINCT ON (caller_id) caller_id, occurred_at, client
-    FROM journal_event
-    WHERE caller_kind = $1 AND ($2 = '' OR caller_id = $2) AND occurred_at >= $5 AND occurred_at < $6
-    ORDER BY caller_id, occurred_at DESC, request_id DESC
 )
 SELECT s.caller_id, s.spend, s.calls, l.occurred_at, coalesce(l.client, '')
-FROM sums s LEFT JOIN last l USING (caller_id)
+FROM sums s
+LEFT JOIN LATERAL (
+    SELECT e.occurred_at, e.client
+    FROM journal_event e
+    WHERE e.caller_kind = $1 AND e.caller_id = s.caller_id AND e.occurred_at >= $3 AND e.occurred_at < $4
+    ORDER BY e.occurred_at DESC, e.request_id DESC
+    LIMIT 1
+) l ON true
 ORDER BY s.caller_id`
+
+var (
+	totalsAllSQL = strings.Replace(totalsSQL, "{{caller}}", "", 1)
+	totalsOneSQL = strings.Replace(totalsSQL, "{{caller}}", " AND caller_id = $5", 1)
+)
 
 const directionSumsSQL = `
 SELECT coalesce(sum(input_tokens), 0)::bigint, coalesce(sum(output_tokens), 0)::bigint,
     coalesce(sum(cache_read_tokens), 0)::bigint, coalesce(sum(cache_write_tokens), 0)::bigint
-FROM journal_daily
-WHERE caller_kind = $1 AND caller_id = $2 AND day >= $3::date AND day < $4::date`
+FROM journal_monthly
+WHERE caller_kind = $1 AND caller_id = $2 AND month = $3::date`
 
 const byModelSQL = `
 SELECT model, real_model, sum(requests)::bigint, sum(input_tokens + output_tokens)::bigint,
     sum(cost_eur)::text, sum(unpriced_requests)::bigint
-FROM journal_daily
-WHERE caller_kind = $1 AND caller_id = $2 AND day >= $3::date AND day < $4::date
+FROM journal_monthly
+WHERE caller_kind = $1 AND caller_id = $2 AND month = $3::date
 GROUP BY model, real_model
 ORDER BY sum(cost_eur) DESC, model, real_model`
 
@@ -81,15 +89,15 @@ func (s *Store) detail(ctx context.Context, kind usage.CallerKind, caller string
 	}
 
 	d.Total = totals[caller]
-	start, end := monthDays(month)
+	start, _ := monthDays(month)
 
-	if err := s.pool.QueryRow(ctx, directionSumsSQL, string(kind), caller, start, end).Scan(
+	if err := s.pool.QueryRow(ctx, directionSumsSQL, string(kind), caller, start).Scan(
 		&d.Tokens.Input, &d.Tokens.Output, &d.Tokens.CacheRead, &d.Tokens.CacheWrite,
 	); err != nil {
 		return d, fmt.Errorf("tokens: %w", err)
 	}
 
-	rows, err := s.pool.Query(ctx, byModelSQL, string(kind), caller, start, end)
+	rows, err := s.pool.Query(ctx, byModelSQL, string(kind), caller, start)
 	if err != nil {
 		return d, fmt.Errorf("by model: %w", err)
 	}
@@ -116,10 +124,15 @@ func (s *Store) detail(ctx context.Context, kind usage.CallerKind, caller string
 }
 
 func (s *Store) totals(ctx context.Context, kind usage.CallerKind, caller string, month time.Time) (map[string]usage.Total, error) {
-	startDay, endDay := monthDays(month)
+	startDay, _ := monthDays(month)
 	start, end := monthBounds(month)
 
-	rows, err := s.pool.Query(ctx, totalsSQL, string(kind), caller, startDay, endDay, start, end)
+	query, args := totalsAllSQL, []any{string(kind), startDay, start, end}
+	if caller != "" {
+		query, args = totalsOneSQL, append(args, caller)
+	}
+
+	rows, err := s.pool.Query(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
