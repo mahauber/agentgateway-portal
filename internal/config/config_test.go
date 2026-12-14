@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mahauber/agentgateway-portal/internal/budget"
 	"github.com/mahauber/agentgateway-portal/internal/money"
 )
 
@@ -92,6 +93,9 @@ func TestLoad_defaults(t *testing.T) {
 		{"remove after", cfg.Keys.RemoveAfter, 720 * time.Hour},
 		{"audit retention", cfg.Keys.AuditRetentionMonths, 13},
 		{"units", cfg.Keys.UnitsPerEuro, int64(100_000)},
+		{"budget modes", cfg.Keys.BudgetModes, []budget.Mode{budget.Hard}},
+		{"throttle rate", cfg.DefaultThrottleRequestsPerMinute, int64(2)},
+		{"warnings", cfg.BudgetWarnings, budget.Thresholds{80, 100}},
 		{"policy namespace", cfg.Gateway.PolicyNamespace, "ai-keys"},
 		{"gateway selector", cfg.Gateway.SelectorKey, "agentgateway-portal.dev/key"},
 		{"journal", []int{cfg.JournalRetention.EventMonths, cfg.JournalRetention.DailyMonths}, []int{13, 13}},
@@ -121,6 +125,14 @@ func equal(a, b any) bool {
 		y, ok := b.([]int)
 
 		return ok && slices.Equal(x, y)
+	case []budget.Mode:
+		y, ok := b.([]budget.Mode)
+
+		return ok && slices.Equal(x, y)
+	case budget.Thresholds:
+		y, ok := b.(budget.Thresholds)
+
+		return ok && slices.Equal(x, y)
 	case []any:
 		y, ok := b.([]any)
 
@@ -134,22 +146,25 @@ func TestLoad_values(t *testing.T) {
 	t.Parallel()
 
 	cfg, err := load(t, with(map[string]string{
-		"PORTAL_URL":                   "http://127.0.0.1:8080/",
-		"LOG_FORMAT":                   "text",
-		"HSTS_MAX_AGE":                 "8760h",
-		"OIDC_REDIRECT_URL":            "http://localhost:8080/auth/callback",
-		"OIDC_SCOPES":                  "openid groups",
-		"OIDC_BEARER_AUDIENCE":         "agentgateway-portal",
-		"KEYS_SELECTOR":                "team.example/key=yes",
-		"KEYS_MAX_MONTHLY_BUDGET":      "1000",
-		"KEYS_DEFAULT_MONTHLY_BUDGET":  "12.50",
-		"KEYS_ROTATION_OVERLAP_DAYS":   "0, 3, 3",
-		"GATEWAY_BASE_URL":             "https://ai.example.org/v1",
-		"GATEWAY_LISTENER":             "direct",
-		"OTLP_MAX_BODY_MIB":            "8",
-		"OTLP_MAX_RECORDS":             "512",
-		"OTLP_MAX_CONCURRENT_REQUESTS": "2",
-		"FOCUS_MAX_CONCURRENT_EXPORTS": "1",
+		"PORTAL_URL":                                "http://127.0.0.1:8080/",
+		"LOG_FORMAT":                                "text",
+		"HSTS_MAX_AGE":                              "8760h",
+		"OIDC_REDIRECT_URL":                         "http://localhost:8080/auth/callback",
+		"OIDC_SCOPES":                               "openid groups",
+		"OIDC_BEARER_AUDIENCE":                      "agentgateway-portal",
+		"KEYS_SELECTOR":                             "team.example/key=yes",
+		"KEYS_MAX_MONTHLY_BUDGET":                   "1000",
+		"KEYS_DEFAULT_MONTHLY_BUDGET":               "12.50",
+		"KEYS_ROTATION_OVERLAP_DAYS":                "0, 3, 3",
+		"KEYS_BUDGET_MODES":                         "soft, throttle",
+		"KEYS_BUDGET_WARNINGS":                      "50,90,100",
+		"KEYS_DEFAULT_THROTTLE_REQUESTS_PER_MINUTE": "6",
+		"GATEWAY_BASE_URL":                          "https://ai.example.org/v1",
+		"GATEWAY_LISTENER":                          "direct",
+		"OTLP_MAX_BODY_MIB":                         "8",
+		"OTLP_MAX_RECORDS":                          "512",
+		"OTLP_MAX_CONCURRENT_REQUESTS":              "2",
+		"FOCUS_MAX_CONCURRENT_EXPORTS":              "1",
 	}))
 	if err != nil {
 		t.Fatalf("Load: %v", err)
@@ -170,6 +185,9 @@ func TestLoad_values(t *testing.T) {
 		{"max budget", cfg.Keys.MaxMonthlyBudget, 1000 * money.PerEuro},
 		{"default budget", cfg.DefaultMonthlyBudget, money.Units(1_250_000)},
 		{"overlaps", cfg.Keys.RotationOverlaps, []time.Duration{0, 3 * day}},
+		{"budget modes", cfg.Keys.BudgetModes, []budget.Mode{budget.Soft, budget.Throttle}},
+		{"throttle rate", cfg.DefaultThrottleRequestsPerMinute, int64(6)},
+		{"warnings", cfg.BudgetWarnings, budget.Thresholds{50, 90, 100}},
 		{"base url", cfg.Gateway.BaseURL, "https://ai.example.org/v1"},
 		{"listener", cfg.Gateway.ListenerName, "direct"},
 		{"intake", []int{cfg.JournalIntake.MaxBodyBytes, cfg.JournalIntake.MaxRecords, cfg.JournalIntake.MaxConcurrent}, []int{8 << 20, 512, 2}},
@@ -245,6 +263,10 @@ func TestLoad_rejects(t *testing.T) {
 		{"default budget zero", map[string]string{"KEYS_DEFAULT_MONTHLY_BUDGET": "0"}, "KEYS_DEFAULT_MONTHLY_BUDGET: must be positive"},
 		{"default over max", map[string]string{"KEYS_MAX_MONTHLY_BUDGET": "100"}, "must not exceed KEYS_MAX_MONTHLY_BUDGET"},
 		{"overlaps", map[string]string{"KEYS_ROTATION_OVERLAP_DAYS": "1,x"}, "KEYS_ROTATION_OVERLAP_DAYS"},
+		{"budget mode", map[string]string{"KEYS_BUDGET_MODES": "hard,loose"}, "KEYS_BUDGET_MODES: unknown budget mode"},
+		{"warnings order", map[string]string{"KEYS_BUDGET_WARNINGS": "100,80"}, "KEYS_BUDGET_WARNINGS: thresholds must ascend"},
+		{"warnings text", map[string]string{"KEYS_BUDGET_WARNINGS": "80,x"}, "KEYS_BUDGET_WARNINGS: must list whole percentages"},
+		{"throttle rate", map[string]string{"KEYS_DEFAULT_THROTTLE_REQUESTS_PER_MINUTE": "0"}, "KEYS_DEFAULT_THROTTLE_REQUESTS_PER_MINUTE"},
 		{"remove after", map[string]string{"KEYS_REMOVE_AFTER": "-1h"}, "KEYS_REMOVE_AFTER"},
 		{"retention", map[string]string{"AUDIT_RETENTION_MONTHS": "0"}, "AUDIT_RETENTION_MONTHS"},
 		{"units", map[string]string{"BUDGET_UNITS_PER_EURO": "0"}, "BUDGET_UNITS_PER_EURO"},

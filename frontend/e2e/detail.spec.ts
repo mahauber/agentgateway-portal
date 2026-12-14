@@ -173,6 +173,33 @@ test("an edit sends only the changes with If-Match", async ({ page, api }) => {
   await expect(page.getByRole("region", { name: "Details" })).toContainText("30 requests per minute");
 });
 
+test("an edit switches the budget mode and the revision says so", async ({ page, api }) => {
+  await page.goto("/keys/demo");
+  await expect(page.getByRole("region", { name: "Details" })).toContainText("€1.00 · Hard: calls get 429 once used up");
+  await page.getByRole("button", { name: "Edit" }).click();
+  const dialog = page.getByRole("dialog", { name: "Edit demo" });
+  await dialog.getByRole("group", { name: "Budget mode" }).getByRole("button", { name: "Soft" }).click();
+  await dialog.getByLabel("Reason").fill("Demos must not stop");
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  const [write] = api.writes();
+  expect(write.body).toEqual({ budget_mode: "soft", reason: "Demos must not stop" });
+  await expect(page.getByRole("region", { name: "Details" })).toContainText("€1.00 · Soft: warns, never refuses calls");
+  await expect(page.getByRole("region", { name: "Revisions" })).toContainText("Budget mode changed");
+  await expect(page.getByRole("region", { name: "Revisions" })).toContainText("Hard → Soft");
+});
+
+test("a key past a warning threshold says what happens at 100 %", async ({ page }) => {
+  await page.goto("/keys/opencode-team-alpha");
+  await expect(page.getByRole("status").filter({ hasText: "91 %" })).toContainText(
+    "opencode-team-alpha has spent 91 % of its budget for December; at 100 % calls slow down to 2 requests per minute.",
+  );
+  await expect(page.getByRole("region", { name: "Details" })).toContainText(
+    "Throttle: 2 requests per minute once used up",
+  );
+});
+
 test("a key with * warns that models without a price are free for it", async ({ page, api }) => {
   const demo = api.keys.find((k) => k.name === "demo");
   if (!demo) throw new Error("fixture key demo is missing");

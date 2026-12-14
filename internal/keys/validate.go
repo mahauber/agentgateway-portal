@@ -10,6 +10,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/mahauber/agentgateway-portal/internal/budget"
 	"github.com/mahauber/agentgateway-portal/internal/money"
 )
 
@@ -24,19 +25,37 @@ const (
 	maxReason  = 500
 	maxModels  = 64
 	maxLimit   = 1_000_000_000_000
+	// MaxThrottleRequestsPerMinute is the highest rate of a throttled key.
+	MaxThrottleRequestsPerMinute = 1_000_000_000
 	// AllModels in a key's models admits every model.
 	AllModels = "*"
 )
 
-// Settings are the parts of a key an admin chooses. A limit of 0 is unset.
+// Settings are the parts of a key an admin chooses. A limit of 0 is unset. BudgetMode is what
+// happens once the monthly budget is used up; ThrottleRequestsPerMinute is the rate of a key in
+// the mode budget.Throttle and 0 in every other mode.
 type Settings struct {
-	Purpose           string
-	CostCenter        string
-	Models            []string
-	MonthlyBudget     money.Units
-	Expires           time.Time
-	RequestsPerMinute int64
-	TokensPerMinute   int64
+	Purpose                   string
+	CostCenter                string
+	Models                    []string
+	MonthlyBudget             money.Units
+	BudgetMode                budget.Mode
+	ThrottleRequestsPerMinute int64
+	Expires                   time.Time
+	RequestsPerMinute         int64
+	TokensPerMinute           int64
+}
+
+func (v Settings) normalized() Settings {
+	if v.BudgetMode == "" {
+		v.BudgetMode = budget.Hard
+	}
+
+	if v.BudgetMode != budget.Throttle {
+		v.ThrottleRequestsPerMinute = 0
+	}
+
+	return v
 }
 
 // ValidName reports whether name is a valid key name.
@@ -45,6 +64,8 @@ func ValidName(name string) bool {
 }
 
 func (s *Service) checkSettings(v Settings) []string {
+	v = v.normalized()
+
 	var p []string
 
 	if v.Purpose == "" {
@@ -70,6 +91,8 @@ func (s *Service) checkSettings(v Settings) []string {
 		}
 	}
 
+	p = append(p, checkMode(v)...)
+
 	if v.RequestsPerMinute < 0 || v.RequestsPerMinute > maxLimit {
 		p = append(p, "requests_per_minute must be positive")
 	}
@@ -79,6 +102,26 @@ func (s *Service) checkSettings(v Settings) []string {
 	}
 
 	return p
+}
+
+func checkMode(v Settings) []string {
+	if !v.BudgetMode.Valid() {
+		return []string{fmt.Sprintf("budget_mode must be one of %v", budget.Modes)}
+	}
+
+	if v.BudgetMode == budget.Throttle && (v.ThrottleRequestsPerMinute < 1 || v.ThrottleRequestsPerMinute > MaxThrottleRequestsPerMinute) {
+		return []string{fmt.Sprintf("throttle_requests_per_minute must be 1 to %d in the budget mode throttle", MaxThrottleRequestsPerMinute)}
+	}
+
+	return nil
+}
+
+func (s *Service) checkOffered(m budget.Mode) []string {
+	if m.Valid() && !slices.Contains(s.opts.BudgetModes, m) {
+		return []string{fmt.Sprintf("budget_mode %s is not offered; offered are %v", m, s.opts.BudgetModes)}
+	}
+
+	return nil
 }
 
 func (s *Service) checkExpires(t, now time.Time) []string {

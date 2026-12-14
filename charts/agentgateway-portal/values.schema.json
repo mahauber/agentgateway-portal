@@ -152,6 +152,25 @@
           "minItems": 1,
           "description": "Days the old key keeps working after a rotation, offered in the rotate dialog, which preselects 7 when listed and the first entry otherwise (KEYS_ROTATION_OVERLAP_DAYS)."
         },
+        "budgetModes": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["hard", "soft", "throttle"] },
+          "uniqueItems": true,
+          "description": "Budget modes offered for a key: hard refuses calls once the monthly budget is used up, soft never refuses calls for the budget and only warns, throttle lets calls go on at the key's requests per minute once the budget is used up. Empty offers all three while gatewayPolicy.enabled renders the key policy, and hard alone for an installation that keeps its own policies. throttle needs quota_mode on the budget and throttle descriptors in the rate limit service (chart README); while it is offered, the chart's key policy renders the throttle descriptors. The first entry is what the new-key form preselects (KEYS_BUDGET_MODES)."
+        },
+        "defaultThrottleRequestsPerMinute": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000000,
+          "description": "Requests per minute the new-key form suggests for a key in the budget mode throttle (KEYS_DEFAULT_THROTTLE_REQUESTS_PER_MINUTE)."
+        },
+        "budgetWarnings": {
+          "type": "array",
+          "items": { "type": "integer", "minimum": 1, "maximum": 1000 },
+          "uniqueItems": true,
+          "minItems": 1,
+          "description": "Shares of a key's monthly budget in percent, ascending, at which the portal warns: the key list and the key page mark the key, and the gauge keys_budget_warning counts the keys at each threshold (KEYS_BUDGET_WARNINGS)."
+        },
         "removeAfter": {
           "$ref": "#/definitions/duration",
           "description": "How long after its expiry a key generation is deleted, a duration (KEYS_REMOVE_AFTER)."
@@ -542,6 +561,12 @@
               "minLength": 1,
               "maxLength": 64,
               "description": "Descriptor entry name of the monthly budget per key; the portal's gateway check looks for it."
+            },
+            "throttleDescriptor": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "Descriptor entry name of the per-minute counter of keys in the budget mode throttle; rendered while keys.budgetModes offers throttle."
             },
             "costExpression": {
               "type": "string",

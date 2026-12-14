@@ -112,17 +112,19 @@ func (s *Service) endedKey(name string, revs []Revision) Key {
 
 func settingsOf(st State) Settings {
 	v := Settings{
-		Purpose:           st.Purpose,
-		CostCenter:        st.CostCenter,
-		Models:            slices.Clone(st.Models),
-		Expires:           st.Expires,
-		RequestsPerMinute: st.RequestsPerMinute,
-		TokensPerMinute:   st.TokensPerMinute,
+		Purpose:                   st.Purpose,
+		CostCenter:                st.CostCenter,
+		Models:                    slices.Clone(st.Models),
+		Expires:                   st.Expires,
+		RequestsPerMinute:         st.RequestsPerMinute,
+		TokensPerMinute:           st.TokensPerMinute,
+		BudgetMode:                st.BudgetMode,
+		ThrottleRequestsPerMinute: st.ThrottleRequestsPerMinute,
 	}
 
 	if st.MonthlyBudget != nil {
 		v.MonthlyBudget = *st.MonthlyBudget
 	}
 
-	return v
+	return v.normalized()
 }

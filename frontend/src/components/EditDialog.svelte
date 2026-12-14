@@ -28,7 +28,7 @@
 
   const now = new Date();
   const uid = Math.random().toString(36).slice(2);
-  let form: KeyForm = $state(untrack(() => formOf(keyData)));
+  let form: KeyForm = $state(untrack(() => formOf(keyData, limits)));
   let reason = $state("");
   let errors: KeyFormErrors = $state({});
   let reasonError = $state("");

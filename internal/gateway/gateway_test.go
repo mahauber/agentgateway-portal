@@ -11,6 +11,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/mahauber/agentgateway-portal/internal/budget"
 	"github.com/mahauber/agentgateway-portal/internal/kubetest"
 )
 
@@ -167,8 +168,8 @@ func TestChecker_Status(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	expect(t, "status", []any{st.Found, st.Accepted, st.Attached, st.SelectorMatches, len(st.Ancestors), st.BudgetDescriptor, st.Message},
-		[]any{true, true, true, true, 1, "virtual_key", ""})
+	expect(t, "status", []any{st.Found, st.Accepted, st.Attached, st.SelectorMatches, len(st.Ancestors), st.BudgetDescriptor, st.Message, len(st.ModeWarnings)},
+		[]any{true, true, true, true, 1, "virtual_key", "", 0})
 	expect(t, "ancestor", []any{st.Ancestors[0].Kind, st.Ancestors[0].SectionName, st.Ancestors[0].Conditions[0].Type}, []any{"Gateway", "direct", "Accepted"})
 
 	p.Object["status"] = map[string]any{"ancestors": []any{
@@ -348,4 +349,33 @@ func TestChecker_Models(t *testing.T) {
 	}
 
 	expect(t, "models", got, []string{"high virtual=true accepted=true", "low virtual=false accepted=false", "medium virtual=false accepted=false"})
+}
+
+func TestModeWarnings(t *testing.T) {
+	t.Parallel()
+
+	d := func(override string) descriptor { return descriptor{LimitOverride: override} }
+	hardOnly := []descriptor{d(`{"unit":"month","requestsPerUnit": int(apiKey.monthly_budget_units)}`)}
+	soft := []descriptor{d(`{"unit":"month","requestsPerUnit": default(apiKey.budget_mode, "hard") == "hard" ? int(apiKey.monthly_budget_units) : 4294967295}`)}
+	throttle := []descriptor{soft[0], d(`{"unit":"minute","requestsPerUnit": int(apiKey.throttle_requests_per_minute)}`)}
+	all := []budget.Mode{budget.Hard, budget.Soft, budget.Throttle}
+
+	for _, tc := range []struct {
+		name    string
+		offered []budget.Mode
+		ds      []descriptor
+		want    int
+	}{
+		{"hard only", []budget.Mode{budget.Hard}, hardOnly, 0},
+		{"soft on an old policy", []budget.Mode{budget.Hard, budget.Soft}, hardOnly, 1},
+		{"soft", []budget.Mode{budget.Hard, budget.Soft}, soft, 0},
+		{"throttle without its descriptor", all, soft, 1},
+		{"throttle on an old policy", all, hardOnly, 2},
+		{"throttle", all, throttle, 0},
+		{"no rate limit", all, nil, 2},
+	} {
+		if got := modeWarnings(tc.offered, tc.ds); len(got) != tc.want {
+			t.Errorf("%s: %v, want %d warnings", tc.name, got, tc.want)
+		}
+	}
 }

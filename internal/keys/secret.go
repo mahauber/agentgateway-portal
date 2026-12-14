@@ -11,6 +11,8 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/mahauber/agentgateway-portal/internal/budget"
 )
 
 // Metadata is the metadata of a key entry as the gateway reads it (apiKey.*).
@@ -23,6 +25,9 @@ type Metadata struct {
 	MonthlyBudgetUnits int64     `json:"monthly_budget_units"`
 	RequestsPerMinute  int64     `json:"requests_per_minute,omitempty"`
 	TokensPerMinute    int64     `json:"tokens_per_minute,omitempty"`
+	// BudgetMode is empty for budget.Hard.
+	BudgetMode                string `json:"budget_mode,omitempty"`
+	ThrottleRequestsPerMinute int64  `json:"throttle_requests_per_minute,omitempty"`
 }
 
 type entry struct {
@@ -184,16 +189,22 @@ func (s *Service) managedKey(gens []generation) Key {
 
 func (s *Service) keyFromMeta(m Metadata, obj *corev1.Secret) Key {
 	k := Key{
-		Name:              m.Name,
-		Purpose:           obj.Annotations[AnnotationPurpose],
-		CostCenter:        m.CostCenter,
-		Models:            m.Models,
-		MonthlyBudget:     s.budgetMoney(m.MonthlyBudgetUnits),
-		Expires:           m.Expires,
-		RequestsPerMinute: m.RequestsPerMinute,
-		TokensPerMinute:   m.TokensPerMinute,
-		Issued:            m.Issued,
-		CreatedBy:         obj.Annotations[AnnotationCreatedBy],
+		Name:                      m.Name,
+		Purpose:                   obj.Annotations[AnnotationPurpose],
+		CostCenter:                m.CostCenter,
+		Models:                    m.Models,
+		MonthlyBudget:             s.budgetMoney(m.MonthlyBudgetUnits),
+		Expires:                   m.Expires,
+		RequestsPerMinute:         m.RequestsPerMinute,
+		TokensPerMinute:           m.TokensPerMinute,
+		Issued:                    m.Issued,
+		BudgetMode:                budget.Mode(m.BudgetMode),
+		ThrottleRequestsPerMinute: m.ThrottleRequestsPerMinute,
+		CreatedBy:                 obj.Annotations[AnnotationCreatedBy],
+	}
+
+	if k.BudgetMode == "" {
+		k.BudgetMode = budget.Hard
 	}
 
 	if t, err := time.Parse(time.RFC3339, obj.Annotations[AnnotationCreatedAt]); err == nil {

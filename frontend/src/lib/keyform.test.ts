@@ -6,6 +6,7 @@ import {
   expiryHint,
   formOf,
   type KeyForm,
+  modeChoices,
   toNewKey,
   toPatch,
   validate,
@@ -19,6 +20,9 @@ const LIMITS: KeyLimits = {
   max_lifetime_days: 365,
   remove_after_days: 30,
   rotation_overlaps: [0, 1, 7, 14],
+  budget_modes: ["hard", "soft"],
+  default_throttle_requests_per_minute: 2,
+  budget_warnings: [80, 100],
 };
 
 const FORM: KeyForm = {
@@ -26,6 +30,8 @@ const FORM: KeyForm = {
   purpose: " opencode for team Beta ",
   costCenter: "CC-1002",
   budget: "15",
+  mode: "hard",
+  throttle: "2",
   expires: "2027-06-11",
   models: ["low", "medium"],
   rpm: "",
@@ -38,6 +44,8 @@ const KEY: Key = {
   cost_center: "CC-1001",
   models: ["low", "medium"],
   monthly_budget: "1.00",
+  budget_mode: "hard",
+  budget_warning: null,
   requests_per_minute: 60,
   expires: "2027-11-11T00:00:00Z",
   generations: [],
@@ -101,8 +109,37 @@ describe("requests", () => {
       cost_center: "CC-1002",
       models: ["low", "medium"],
       monthly_budget: "15.00",
+      budget_mode: "hard",
       expires: "2027-06-11",
       tokens_per_minute: 200000,
+    });
+  });
+
+  it("sends the throttle rate only in the budget mode throttle", () => {
+    expect(toNewKey({ ...FORM, mode: "throttle", throttle: " 5 " })).toMatchObject({
+      budget_mode: "throttle",
+      throttle_requests_per_minute: 5,
+    });
+    expect(toNewKey({ ...FORM, mode: "soft" })).not.toHaveProperty("throttle_requests_per_minute");
+    expect(toPatch({ ...formOf(KEY, LIMITS), mode: "throttle" }, KEY, "r")).toEqual({
+      budget_mode: "throttle",
+      throttle_requests_per_minute: 2,
+      reason: "r",
+    });
+    expect(toPatch({ ...formOf(KEY, LIMITS), mode: "soft" }, KEY, "r")).toEqual({ budget_mode: "soft", reason: "r" });
+    const throttled: Key = { ...KEY, budget_mode: "throttle", throttle_requests_per_minute: 3 };
+    expect(toPatch({ ...formOf(throttled), throttle: "4" }, throttled, "r")).toEqual({
+      throttle_requests_per_minute: 4,
+      reason: "r",
+    });
+  });
+
+  it("preselects the first offered mode and keeps a mode that is no longer offered", () => {
+    expect(emptyForm(NOW, { ...LIMITS, budget_modes: ["soft", "hard"] }).mode).toBe("soft");
+    expect(modeChoices(LIMITS, "throttle")).toEqual(["hard", "soft", "throttle"]);
+    expect(modeChoices(LIMITS, "soft")).toEqual(["hard", "soft"]);
+    expect(validate({ ...FORM, mode: "throttle", throttle: "0" }, NOW, LIMITS, true)).toEqual({
+      throttle: "A whole number above zero.",
     });
   });
 

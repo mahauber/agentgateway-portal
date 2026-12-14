@@ -1,6 +1,17 @@
 <script lang="ts">
-  import { budgetHint, expiryHint, type KeyForm, type KeyFormErrors, maxExpiry, minExpiry } from "../lib/keyform";
+  import { untrack } from "svelte";
+  import {
+    budgetHint,
+    expiryHint,
+    type KeyForm,
+    type KeyFormErrors,
+    maxExpiry,
+    minExpiry,
+    modeChoices,
+  } from "../lib/keyform";
+  import { modeLabel, modeText } from "../lib/keys";
   import type { KeyLimits } from "../lib/types";
+  import Segmented from "./Segmented.svelte";
 
   let {
     form = $bindable(),
@@ -25,6 +36,7 @@
   const uid = Math.random().toString(36).slice(2);
   const id = (field: string) => `${field}-${uid}`;
   const choices = $derived([...new Set([...models, ...form.models])]);
+  const modes = untrack(() => modeChoices(limits, form.mode)).map((m) => ({ value: m, label: modeLabel(m) }));
 </script>
 
 {#if isNew}
@@ -99,6 +111,33 @@
     </span>
   </div>
 </div>
+{#if modes.length > 1 || form.mode !== "hard"}
+  <div class="two">
+    <div class="field">
+      <span class="label strong">When the budget is used up</span>
+      <Segmented label="Budget mode" options={modes} bind:value={form.mode} />
+      <span class="hint">{modeText(form.mode, Number(form.throttle) || null)}</span>
+    </div>
+    {#if form.mode === "throttle"}
+      <div class="field">
+        <label class="label strong" for={id("throttle")}>Throttle rate per minute</label>
+        <input
+          id={id("throttle")}
+          class="input"
+          inputmode="numeric"
+          autocomplete="off"
+          bind:value={form.throttle}
+          aria-invalid={errors.throttle ? "true" : undefined}
+          aria-describedby={id("throttle-hint")}
+        />
+        <span id={id("throttle-hint")} class="hint">
+          {#if errors.throttle}<span class="error-text">{errors.throttle}</span>{:else}Until the month ends or the budget
+            is raised{/if}
+        </span>
+      </div>
+    {/if}
+  </div>
+{/if}
 <fieldset class="field" aria-describedby={id("models-hint")}>
   <legend class="label strong">Models</legend>
   <div class="checks">

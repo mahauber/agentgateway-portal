@@ -20,6 +20,8 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/mahauber/agentgateway-portal/internal/budget"
 )
 
 const (
@@ -38,8 +40,10 @@ var (
 
 // Options names the policy, the listener and the key selector. ModelNamespace empty lists
 // AgentgatewayModels in every namespace. BaseURL is the public OpenAI base URL of the gateway,
-// shown to admins as it is.
+// shown to admins as it is. BudgetModes are the budget modes the portal offers; the status warns
+// when the policy cannot enforce one of them.
 type Options struct {
+	BudgetModes      []budget.Mode
 	PolicyNamespace  string
 	PolicyName       string
 	GatewayNamespace string
@@ -123,6 +127,7 @@ type Status struct {
 	SelectorMatches  bool       `json:"selector_matches"`
 	KeyEntries       int        `json:"key_entries"`
 	BudgetDescriptor string     `json:"budget_descriptor"`
+	ModeWarnings     []string   `json:"budget_mode_warnings"`
 	CheckedAt        time.Time  `json:"checked_at"`
 	BaseURL          string     `json:"base_url,omitempty"`
 	Ancestors        []Ancestor `json:"ancestors"`
@@ -198,14 +203,15 @@ type policy struct {
 func (c *Checker) Status(ctx context.Context) (Status, error) {
 	selector := map[string]string{c.opts.SelectorKey: c.opts.SelectorValue}
 	st := Status{
-		Policy:    c.opts.PolicyName,
-		Gateway:   c.opts.GatewayNamespace + "/" + c.opts.GatewayName,
-		Listener:  c.opts.ListenerName,
-		Selector:  c.opts.SelectorKey + "=" + c.opts.SelectorValue,
-		BaseURL:   c.opts.BaseURL,
-		Ancestors: []Ancestor{},
-		Warnings:  []string{},
-		CheckedAt: c.opts.Now().UTC(),
+		Policy:       c.opts.PolicyName,
+		Gateway:      c.opts.GatewayNamespace + "/" + c.opts.GatewayName,
+		Listener:     c.opts.ListenerName,
+		Selector:     c.opts.SelectorKey + "=" + c.opts.SelectorValue,
+		BaseURL:      c.opts.BaseURL,
+		Ancestors:    []Ancestor{},
+		Warnings:     []string{},
+		ModeWarnings: []string{},
+		CheckedAt:    c.opts.Now().UTC(),
 	}
 
 	var secrets corev1.SecretList
@@ -240,9 +246,13 @@ func (c *Checker) Status(ctx context.Context) (Status, error) {
 	st.SelectorMatches = p.Spec.Traffic.APIKeyAuthentication != nil &&
 		maps.Equal(p.Spec.Traffic.APIKeyAuthentication.SecretSelector.MatchLabels, selector)
 
+	var descriptors []descriptor
 	if g := p.Spec.Traffic.RateLimit.Global; g != nil {
-		st.BudgetDescriptor = budgetDescriptor(g.Descriptors)
+		descriptors = g.Descriptors
+		st.BudgetDescriptor = budgetDescriptor(descriptors)
 	}
+
+	st.ModeWarnings = modeWarnings(c.opts.BudgetModes, descriptors)
 
 	problems := st.readAncestors(p)
 	if !st.SelectorMatches {
@@ -398,6 +408,24 @@ func notTrue(conds []metav1.Condition, types ...string) []string {
 		} else if c.Status != metav1.ConditionTrue {
 			out = append(out, strings.TrimSpace(fmt.Sprintf("%s: %s %s", t, c.Reason, c.Message)))
 		}
+	}
+
+	return out
+}
+
+func modeWarnings(offered []budget.Mode, ds []descriptor) []string {
+	reads := func(field string) bool {
+		return slices.ContainsFunc(ds, func(d descriptor) bool { return strings.Contains(d.LimitOverride, field) })
+	}
+
+	out := []string{}
+
+	if (slices.Contains(offered, budget.Soft) || slices.Contains(offered, budget.Throttle)) && !reads("apiKey.budget_mode") {
+		out = append(out, "no rate limit descriptor reads apiKey.budget_mode; soft and throttled keys are refused like hard ones once their budget is used up")
+	}
+
+	if slices.Contains(offered, budget.Throttle) && !reads("apiKey.throttle_requests_per_minute") {
+		out = append(out, "throttle is offered, but no rate limit descriptor reads apiKey.throttle_requests_per_minute; throttled keys are refused like hard ones once their budget is used up")
 	}
 
 	return out

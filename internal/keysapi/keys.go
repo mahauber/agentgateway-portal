@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mahauber/agentgateway-portal/internal/budget"
 	"github.com/mahauber/agentgateway-portal/internal/identity"
 	"github.com/mahauber/agentgateway-portal/internal/keys"
 	"github.com/mahauber/agentgateway-portal/internal/money"
@@ -36,6 +37,9 @@ type keyJSON struct {
 	CostCenter        string           `json:"cost_center"`
 	Models            []string         `json:"models"`
 	MonthlyBudget     *money.Units     `json:"monthly_budget"`
+	BudgetMode        budget.Mode      `json:"budget_mode"`
+	ThrottleRPM       *int64           `json:"throttle_requests_per_minute,omitempty"`
+	BudgetWarning     *int             `json:"budget_warning"`
 	RequestsPerMinute *int64           `json:"requests_per_minute,omitempty"`
 	TokensPerMinute   *int64           `json:"tokens_per_minute,omitempty"`
 	Issued            time.Time        `json:"issued,omitzero"`
@@ -65,11 +69,14 @@ type keyDetail struct {
 }
 
 type limitsJSON struct {
-	MaxMonthlyBudget     *money.Units `json:"max_monthly_budget"`
-	DefaultMonthlyBudget money.Units  `json:"default_monthly_budget"`
-	MaxLifetimeDays      int          `json:"max_lifetime_days"`
-	RemoveAfterDays      int          `json:"remove_after_days"`
-	RotationOverlaps     []int        `json:"rotation_overlaps"`
+	MaxMonthlyBudget     *money.Units  `json:"max_monthly_budget"`
+	DefaultMonthlyBudget money.Units   `json:"default_monthly_budget"`
+	MaxLifetimeDays      int           `json:"max_lifetime_days"`
+	RemoveAfterDays      int           `json:"remove_after_days"`
+	RotationOverlaps     []int         `json:"rotation_overlaps"`
+	BudgetModes          []budget.Mode `json:"budget_modes"`
+	DefaultThrottleRPM   int64         `json:"default_throttle_requests_per_minute"`
+	BudgetWarnings       []int         `json:"budget_warnings"`
 }
 
 type modelSpendJSON struct {
@@ -124,6 +131,8 @@ func (h *handler) keyJSON(k keys.Key, total usage.Total, known bool) keyJSON {
 		Purpose:           k.Purpose,
 		CostCenter:        k.CostCenter,
 		Models:            append([]string{}, k.Models...),
+		BudgetMode:        k.BudgetMode,
+		ThrottleRPM:       optional(k.ThrottleRequestsPerMinute),
 		RequestsPerMinute: optional(k.RequestsPerMinute),
 		TokensPerMinute:   optional(k.TokensPerMinute),
 		Issued:            k.Issued.UTC(),
@@ -154,6 +163,10 @@ func (h *handler) keyJSON(k keys.Key, total usage.Total, known bool) keyJSON {
 	if known {
 		spend, pct := total.Spend, money.Percent(total.Spend, k.MonthlyBudget)
 		out.SpendMonth, out.UsedPercent = &spend, &pct
+
+		if w := h.BudgetWarnings.Reached(total.Spend, k.MonthlyBudget); w > 0 && k.Ended == "" {
+			out.BudgetWarning = &w
+		}
 
 		if !total.LastCall.IsZero() {
 			last := total.LastCall.UTC()
@@ -260,6 +273,9 @@ func (h *handler) limits() limitsJSON {
 		MaxLifetimeDays:      int(b.MaxLifetime / day),
 		RemoveAfterDays:      int(b.RemoveAfter / day),
 		RotationOverlaps:     []int{},
+		BudgetModes:          b.BudgetModes,
+		DefaultThrottleRPM:   h.DefaultThrottleRequestsPerMinute,
+		BudgetWarnings:       append([]int{}, h.BudgetWarnings...),
 	}
 
 	if b.MaxMonthlyBudget > 0 {
@@ -367,6 +383,8 @@ type createRequest struct {
 	Expires           string   `json:"expires"`
 	RequestsPerMinute *int64   `json:"requests_per_minute"`
 	TokensPerMinute   *int64   `json:"tokens_per_minute"`
+	BudgetMode        string   `json:"budget_mode"`
+	ThrottleRPM       *int64   `json:"throttle_requests_per_minute"`
 }
 
 func parseBudget(s string) (money.Units, error) {
@@ -395,7 +413,7 @@ func (h *handler) createKey(w http.ResponseWriter, r *http.Request, a identity.A
 		return
 	}
 
-	budget, err := parseBudget(req.MonthlyBudget)
+	monthly, err := parseBudget(req.MonthlyBudget)
 	if err != nil {
 		h.fail(w, r, err)
 
@@ -410,14 +428,16 @@ func (h *handler) createKey(w http.ResponseWriter, r *http.Request, a identity.A
 	}
 
 	k, value, err := h.Keys.Create(r.Context(), a, keys.CreateInput{
-		Name:              req.Name,
-		Purpose:           req.Purpose,
-		CostCenter:        req.CostCenter,
-		Models:            req.Models,
-		MonthlyBudget:     budget,
-		Expires:           expires,
-		RequestsPerMinute: deref(req.RequestsPerMinute),
-		TokensPerMinute:   deref(req.TokensPerMinute),
+		Name:                      req.Name,
+		Purpose:                   req.Purpose,
+		CostCenter:                req.CostCenter,
+		Models:                    req.Models,
+		MonthlyBudget:             monthly,
+		Expires:                   expires,
+		RequestsPerMinute:         deref(req.RequestsPerMinute),
+		TokensPerMinute:           deref(req.TokensPerMinute),
+		BudgetMode:                budget.Mode(req.BudgetMode),
+		ThrottleRequestsPerMinute: deref(req.ThrottleRPM),
 	})
 	if err != nil {
 		h.fail(w, r, err)
@@ -448,11 +468,20 @@ type editRequest struct {
 	MonthlyBudget *string        `json:"monthly_budget"`
 	Expires       *string        `json:"expires"`
 	Limits        *limitsRequest `json:"limits"`
+	BudgetMode    *string        `json:"budget_mode"`
+	ThrottleRPM   *int64         `json:"throttle_requests_per_minute"`
 	Reason        string         `json:"reason"`
 }
 
 func (req editRequest) input() (keys.EditInput, error) {
-	in := keys.EditInput{Purpose: req.Purpose, CostCenter: req.CostCenter, Models: req.Models, Reason: req.Reason}
+	in := keys.EditInput{
+		Purpose: req.Purpose, CostCenter: req.CostCenter, Models: req.Models, ThrottleRequestsPerMinute: req.ThrottleRPM, Reason: req.Reason,
+	}
+
+	if req.BudgetMode != nil {
+		m := budget.Mode(*req.BudgetMode)
+		in.BudgetMode = &m
+	}
 
 	if req.MonthlyBudget != nil {
 		b, err := parseBudget(*req.MonthlyBudget)

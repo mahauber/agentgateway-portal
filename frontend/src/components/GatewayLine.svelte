@@ -19,6 +19,12 @@
     {formatRecent(gateway.checked_at, now)}
   </span>
 </div>
+{#each gateway.budget_mode_warnings ?? [] as warning (warning)}
+  <div class="okline">
+    <TriangleAlert size={16} class="tone-warn" />
+    <span>Budget modes: {warning}</span>
+  </div>
+{/each}
 {#each gateway.warnings ?? [] as warning (warning)}
   <div class="okline">
     <TriangleAlert size={16} class="tone-warn" />
