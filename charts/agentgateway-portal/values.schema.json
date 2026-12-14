@@ -477,7 +477,7 @@
     "gatewayPolicy": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Optional AgentgatewayPolicies for the listener: one with apiKeyAuthentication, authorization, the refusal of unpriced models and the global rate limit, one with the OTLP access log to the portal. They own traffic.apiKeyAuthentication, traffic.transformation, traffic.rateLimit and frontend.accessLog of that listener; see the chart README.",
+      "description": "Optional AgentgatewayPolicies for the listener: one with apiKeyAuthentication, authorization and the global rate limit, one with the OTLP access log to the portal. They own traffic.apiKeyAuthentication, traffic.rateLimit and frontend.accessLog of that listener; see the chart README.",
       "properties": {
         "enabled": {
           "type": "boolean",

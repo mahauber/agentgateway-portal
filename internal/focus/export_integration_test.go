@@ -137,8 +137,8 @@ func TestExport_parquet(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if len(rows14) != 11 || len(rows15) != 11 {
-		t.Fatalf("read %d and %d rows, want 11 each", len(rows14), len(rows15))
+	if len(rows14) != 13 || len(rows15) != 13 {
+		t.Fatalf("read %d and %d rows, want 13 each", len(rows14), len(rows15))
 	}
 
 	csv14, err := csv.NewReader(bytes.NewReader(export(t, e, november(), Version14, CSV))).ReadAll()
@@ -196,10 +196,10 @@ func TestExport_filters(t *testing.T) {
 		filter   Filter
 		expected int
 	}{
-		{name: "all", filter: november(), expected: 11},
-		{name: "virtual keys", filter: Filter{From: date("2026-11-01"), To: date("2026-11-30"), CallerKind: usage.VirtualKey}, expected: 7},
+		{name: "all", filter: november(), expected: 13},
+		{name: "virtual keys", filter: Filter{From: date("2026-11-01"), To: date("2026-11-30"), CallerKind: usage.VirtualKey}, expected: 9},
 		{name: "cost centre", filter: Filter{From: date("2026-11-01"), To: date("2026-11-30"), CostCenter: "4711"}, expected: 2},
-		{name: "one day", filter: Filter{From: date("2026-11-03"), To: date("2026-11-03")}, expected: 2},
+		{name: "one day", filter: Filter{From: date("2026-11-03"), To: date("2026-11-03")}, expected: 4},
 		{name: "last day", filter: Filter{From: date("2026-11-30"), To: date("2026-11-30")}, expected: 3},
 		{name: "nothing", filter: Filter{From: date("2026-10-01"), To: date("2026-10-31")}, expected: 0},
 	}
@@ -235,12 +235,12 @@ func TestExporterCount(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if n, err := e.Count(t.Context(), november()); err != nil || n != 11 {
-		t.Errorf("Count() = %d, %v; want 11", n, err)
+	if n, err := e.Count(t.Context(), november()); err != nil || n != 13 {
+		t.Errorf("Count() = %d, %v; want 13", n, err)
 	}
 
-	if n, err := e.Count(t.Context(), Filter{From: date("2000-01-01"), To: date("2999-12-31")}); err != nil || n != 11 {
-		t.Errorf("Count() of a millennium = %d, %v; want 11", n, err)
+	if n, err := e.Count(t.Context(), Filter{From: date("2000-01-01"), To: date("2999-12-31")}); err != nil || n != 13 {
+		t.Errorf("Count() of a millennium = %d, %v; want 13", n, err)
 	}
 }
 
@@ -349,7 +349,7 @@ func TestExporterPreview(t *testing.T) {
 		expected int
 	}{
 		{name: "first four", filter: november(), limit: 4, expected: 4},
-		{name: "more than there are", filter: november(), limit: MaxPreviewRows, expected: 11},
+		{name: "more than there are", filter: november(), limit: MaxPreviewRows, expected: 13},
 		{name: "virtual keys", filter: Filter{From: date("2026-11-01"), To: date("2026-11-30"), CallerKind: usage.VirtualKey}, limit: 3, expected: 3},
 		{name: "cost centre", filter: Filter{From: date("2026-11-01"), To: date("2026-11-30"), CostCenter: "4711"}, limit: 10, expected: 2},
 		{name: "nothing", filter: Filter{From: date("2026-10-01"), To: date("2026-10-31")}, limit: 4, expected: 0},

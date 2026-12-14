@@ -250,8 +250,8 @@ const TEAM_SEARCH_USAGE: Usage = {
   cache_read: 3_100_000,
   cache_write: 0,
   by_model: [
-    { model: "medium", real_model: "base-model", calls: 1604, tokens: 9_050_000, cost: "17.85" },
-    { model: "high", real_model: "big-model", calls: 308, tokens: 3_500_000, cost: "9.50" },
+    { model: "medium", real_model: "base-model", calls: 1604, tokens: 9_050_000, cost: "17.85", unpriced_calls: 0 },
+    { model: "high", real_model: "big-model", calls: 308, tokens: 3_500_000, cost: "9.50", unpriced_calls: 0 },
   ],
   last_client: "opencode 1.18",
 };
@@ -364,6 +364,7 @@ export const SHOWCASE: Fixtures = {
       { caller_kind: "machine", cost: "18.38", calls: 494 },
     ],
     unpriced: 3,
+    unpriced_calls: 0,
     journal_start: "2026-09-01T00:00:00Z",
   },
   focusRows: FOCUS_ROWS,

@@ -8,8 +8,6 @@
 {{- with .Values.gateway.listener }}{{ $_ := set $target "sectionName" . }}{{ end }}
 {{- $cost := printf "int(math.round(%s * %d.0))" $p.rateLimit.costExpression (int64 .Values.keys.unitsPerEuro) }}
 {{- $sel := .Values.keys.selector }}
-{{- $unpriced := `(default(apiKey.name, "") != "" && default(llm.requestModel, "") != "" && !llm.streaming && response.code < 300 && !has(llm.costRates))` }}
-{{- $refuse := `default(metadata.agentgatewayPortalUnpriced, false)` }}
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayPolicy
 metadata:
@@ -33,16 +31,6 @@ spec:
       policy:
         matchExpressions:
           - '("*" in apiKey.models || llm.requestModel in apiKey.models) && request.startTime < timestamp(apiKey.expires)'
-    transformation:
-      response:
-        metadata:
-          agentgatewayPortalUnpriced: {{ $unpriced | squote }}
-        set:
-          - name: ":status"
-            value: {{ printf "%s ? 403 : response.code" $refuse | squote }}
-          - name: content-type
-            value: {{ printf "%s ? \"application/json\" : default(response.headers[\"content-type\"], null)" $refuse | squote }}
-        body: {{ printf "%s ? toJson({\"error\": {\"type\": \"invalid_request_error\", \"code\": \"model_not_priced\", \"message\": \"The model \" + llm.requestModel + \" has no price in the price catalog of the gateway. Virtual keys can call priced models only.\"}}) : null" $refuse | squote }}
     rateLimit:
       global:
         backendRef:

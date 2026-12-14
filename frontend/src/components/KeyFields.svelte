@@ -109,6 +109,12 @@
   <span id={id("models-hint")} class="hint">
     {#if errors.models}<span class="error-text">{errors.models}</span>{/if}
     From the AgentgatewayModels on listener <code>{listener}</code>
+    {#if form.models.includes("*")}
+      <span class="warn-text"
+        ><code>*</code> admits every model, also those added later; a model without a price in the gateway's catalog is
+        free for this key.</span
+      >
+    {/if}
   </span>
 </fieldset>
 <div class="two">

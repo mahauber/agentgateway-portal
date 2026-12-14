@@ -14,6 +14,7 @@ type Metrics struct {
 	duplicate atomic.Uint64
 	failed    atomic.Uint64
 	unsplit   atomic.Uint64
+	unpriced  atomic.Uint64
 	ignored   [len(reasons)]atomic.Uint64
 }
 
@@ -25,6 +26,12 @@ func NewMetrics() *Metrics {
 // Ignored returns how many records this process ignored for reason since it started.
 func (m *Metrics) Ignored(reason Reason) uint64 {
 	return m.ignoredOf(reason).Load()
+}
+
+// Unpriced returns how many calls without a price this process received since it started; the
+// journal records them at 0.
+func (m *Metrics) Unpriced() uint64 {
+	return m.unpriced.Load()
 }
 
 func (m *Metrics) ignoredOf(reason Reason) *atomic.Uint64 {
@@ -40,9 +47,9 @@ func (m *Metrics) ignoredOf(reason Reason) *atomic.Uint64 {
 func (m *Metrics) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
 	var b strings.Builder
 
-	counter(&b, "journal_records_accepted_total", "Priced model calls written to the journal.")
+	counter(&b, "journal_records_accepted_total", "Model calls written to the journal.")
 	fmt.Fprintf(&b, "journal_records_accepted_total %d\n", m.accepted.Load())
-	counter(&b, "journal_records_duplicate_total", "Priced model calls received again and not counted twice.")
+	counter(&b, "journal_records_duplicate_total", "Model calls received again and not counted twice.")
 	fmt.Fprintf(&b, "journal_records_duplicate_total %d\n", m.duplicate.Load())
 	counter(&b, "journal_records_ignored_total", "Log records that are not journal entries, by reason.")
 
@@ -52,7 +59,9 @@ func (m *Metrics) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
 
 	counter(&b, "journal_records_unsplit_total", "Priced model calls recorded without a cost per direction; the FOCUS export puts their whole cost on the uncached input tokens.")
 	fmt.Fprintf(&b, "journal_records_unsplit_total %d\n", m.unsplit.Load())
-	counter(&b, "journal_records_failed_total", "Priced model calls in export requests that could not be written; the sender retries them.")
+	counter(&b, "journal_records_unpriced_total", "Model calls without a price in the gateway's catalog, recorded at 0 and marked unpriced.")
+	fmt.Fprintf(&b, "journal_records_unpriced_total %d\n", m.unpriced.Load())
+	counter(&b, "journal_records_failed_total", "Model calls in export requests that could not be written; the sender retries them.")
 	fmt.Fprintf(&b, "journal_records_failed_total %d\n", m.failed.Load())
 
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")

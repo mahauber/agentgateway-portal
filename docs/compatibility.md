@@ -87,8 +87,8 @@ with the same columns in the same order:
 
 | Version | View | Migrations | Golden files in `internal/focus/testdata/` |
 |---|---|---|---|
-| FOCUS 1.5 | `focus_v1_5` | 007 | `focus_v1_5.golden`, `export_v1_5.csv.golden` |
-| FOCUS 1.4 | `focus_v1_4` | 004, 006 | `focus_v1_4.golden`, `export_v1_4.csv.golden` |
+| FOCUS 1.5 | `focus_v1_5` | 007, 009 | `focus_v1_5.golden`, `export_v1_5.csv.golden` |
+| FOCUS 1.4 | `focus_v1_4` | 004, 006, 009 | `focus_v1_4.golden`, `export_v1_4.csv.golden` |
 
 The parameter `version` takes `1.5` or `1.4`; without it the export serves 1.5. Any other value
 answers 400 `invalid_request`.
@@ -110,7 +110,9 @@ Both views return the same rows in the same order. Stable within a view version:
   `Principal` with `Type` (`User`, `Service Account`, `API Key` or `Agent`) and, for keys and
   agents, `Name`; `CredentialId` null;
 - in both, `Tags` with the keys `agentgateway/caller`, `agentgateway/caller_kind`,
-  `agentgateway/client` and `agentgateway/cost_center`.
+  `agentgateway/client`, `agentgateway/cost_center` and `agentgateway/unpriced`; the last is
+  `true` on every row of a daily sum with at least one call without a price, and absent
+  otherwise.
 
 Within a view version the column names, their order and types and the meaning of each value stay
 as fixed by its golden files; a fix that changes a value for a correct reading of that FOCUS
@@ -125,7 +127,9 @@ until the next major release.
   with those of the platform the journal was ported from, so that its database carries over.
 - All migrations share one numbering under the app `journal` in `schema_migration`, the FOCUS
   views included: 004 creates `focus_v1_4`, 006 the shared view `focus_token_charge` and
-  `focus_v1_4` again on top of it, 007 `focus_v1_5`.
+  `focus_v1_4` again on top of it, 007 `focus_v1_5`, 008 the columns `journal_event.unpriced`
+  and `journal_daily.unpriced_requests`, 009 `focus_token_charge` again with the tag
+  `agentgateway/unpriced`.
 - A binary refuses to start on a database whose schema is newer than its own migrations
   ("schema is at version N, newer than the M migrations of this binary"). A downgrade across a
   release that added a migration therefore needs the database restored from before the upgrade.

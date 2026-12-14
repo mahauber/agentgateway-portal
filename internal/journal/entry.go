@@ -30,22 +30,23 @@ const (
 // Reason tells why a log record was not written to the journal.
 type Reason string
 
-// The reasons for ignoring a record.
+// The reasons for ignoring a record. ReasonNoCost covers records without a model, such as tool
+// calls, and model calls without a cost that did not succeed.
 const (
-	ReasonUnpriced   Reason = "unpriced"
+	ReasonNoCost     Reason = "no_cost"
 	ReasonNoCaller   Reason = "no_caller"
 	ReasonInvalid    Reason = "invalid"
 	ReasonOutOfRange Reason = "out_of_range"
 )
 
-var reasons = [...]Reason{ReasonUnpriced, ReasonNoCaller, ReasonInvalid, ReasonOutOfRange}
+var reasons = [...]Reason{ReasonNoCost, ReasonNoCaller, ReasonInvalid, ReasonOutOfRange}
 
 // Reasons lists every Reason.
 func Reasons() []Reason {
 	return slices.Clone(reasons[:])
 }
 
-// Entry is one priced model call as the journal records it. It never holds prompt or answer content.
+// Entry is one model call as the journal records it. It never holds prompt or answer content.
 type Entry struct {
 	OccurredAt   time.Time
 	RequestID    string
@@ -64,6 +65,9 @@ type Entry struct {
 	// Split is the cost per token direction. Its parts add up to CostEUR, or are all empty when
 	// the record carries no usable cost per direction.
 	Split Split
+	// Unpriced marks a successful call that the gateway logged without a cost because the model
+	// has no price in its catalog; CostEUR and every part of Split are then 0.
+	Unpriced bool
 }
 
 // Split is the cost of one call per token direction, as decimal strings. Input holds what the
@@ -114,7 +118,8 @@ var (
 	errNotPresent = errors.New("not present")
 )
 
-// Decide turns a log record into an entry, or says why it is ignored.
+// Decide turns a log record into an entry, or says why it is ignored. A record with a model but no
+// cost becomes an unpriced entry at 0 when its HTTP status is 2xx, and is ignored otherwise.
 func (m Mapping) Decide(rec *logspb.LogRecord, res *resourcepb.Resource, window Window) Decision {
 	attrs := make(map[string]*commonpb.AnyValue, len(rec.GetAttributes()))
 	for _, kv := range rec.GetAttributes() {
@@ -123,9 +128,14 @@ func (m Mapping) Decide(rec *logspb.LogRecord, res *resourcepb.Resource, window 
 
 	model, modelErr := text(attrs, m.Model)
 	cost, costErr := costOf(attrs, m.Cost)
+	unpriced := errors.Is(costErr, errNotPresent)
 
-	if errors.Is(modelErr, errNotPresent) || errors.Is(costErr, errNotPresent) {
-		return Decision{Reason: ReasonUnpriced}
+	if errors.Is(modelErr, errNotPresent) || unpriced && !m.succeeded(attrs) {
+		return Decision{Reason: ReasonNoCost}
+	}
+
+	if unpriced {
+		cost, costErr = "0", nil
 	}
 
 	kind, caller, callerErr := m.caller(attrs)
@@ -138,7 +148,7 @@ func (m Mapping) Decide(rec *logspb.LogRecord, res *resourcepb.Resource, window 
 		return Decision{Reason: ReasonInvalid}
 	}
 
-	e.Model, e.CostEUR, e.CallerKind, e.CallerID = model, cost, kind, caller
+	e.Model, e.CostEUR, e.CallerKind, e.CallerID, e.Unpriced = model, cost, kind, caller, unpriced
 	if e.RealModel == "" {
 		e.RealModel = model
 	}
@@ -152,10 +162,22 @@ func (m Mapping) Decide(rec *logspb.LogRecord, res *resourcepb.Resource, window 
 		return Decision{Reason: ReasonOutOfRange}
 	}
 
+	if unpriced {
+		e.Split = Split{Input: "0", Output: "0", CacheRead: "0", CacheWrite: "0"}
+
+		return Decision{Entry: e}
+	}
+
 	split, ok := m.split(attrs, cost)
 	e.Split = split
 
 	return Decision{Entry: e, Unsplit: !ok}
+}
+
+func (m Mapping) succeeded(attrs map[string]*commonpb.AnyValue) bool {
+	status, err := count(attrs, m.HTTPStatus, maxStatus)
+
+	return err == nil && status >= 200 && status < 300
 }
 
 func (m Mapping) entry(rec *logspb.LogRecord, res *resourcepb.Resource, attrs map[string]*commonpb.AnyValue) (Entry, error) {
