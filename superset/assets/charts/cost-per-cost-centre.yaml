@@ -1,0 +1,42 @@
+slice_name: Cost per cost centre
+description: BilledCost per cost centre (tag agentgateway/cost_center); calls without one are empty.
+viz_type: pie
+cache_timeout: null
+certified_by: null
+certification_details: null
+uuid: cda2db43-5d6a-4f61-bff6-f1044cd096a4
+dataset_uuid: 4e0b3ebb-7114-410f-b592-6c1d4c009d77
+version: 1.0.0
+params:
+  datasource: 1__table
+  viz_type: pie
+  groupby:
+    - cost_center
+  metric: cost
+  adhoc_filters:
+    - clause: WHERE
+      comparator: No filter
+      expressionType: SIMPLE
+      operator: TEMPORAL_RANGE
+      subject: ChargePeriodStart
+  row_limit: 100
+  sort_by_metric: true
+  show_legend: true
+  legendType: scroll
+  legendOrientation: top
+  show_labels: true
+  label_type: key_percent
+  number_format: ",.2f"
+  donut: true
+  innerRadius: 40
+  outerRadius: 70
+  extra_form_data: {}
+query_context: |-
+  {"datasource": {"id": 1, "type": "table"}, "force": false,
+   "queries": [{"filters": [{"col": "ChargePeriodStart", "op": "TEMPORAL_RANGE", "val": "No filter"}],
+     "extras": {"having": "", "where": ""}, "applied_time_extras": {},
+     "columns": ["cost_center"], "metrics": ["cost"], "orderby": [["cost", false]],
+     "annotation_layers": [], "row_limit": 100, "series_limit": 0, "order_desc": true,
+     "url_params": {}, "custom_params": {}, "custom_form_data": {}}],
+   "form_data": {"datasource": "1__table", "viz_type": "pie", "groupby": ["cost_center"], "metric": "cost", "row_limit": 100},
+   "result_format": "json", "result_type": "full"}

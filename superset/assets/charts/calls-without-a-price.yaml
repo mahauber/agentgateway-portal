@@ -1,0 +1,51 @@
+slice_name: Calls without a price
+description: >-
+  Tokens per caller and model of the daily sums with at least one call to a model without a price in
+  the gateway's catalog (tag agentgateway/unpriced); such calls are recorded at 0.
+viz_type: table
+cache_timeout: null
+certified_by: null
+certification_details: null
+uuid: 47d2d4af-1a39-44ff-b68b-40cc81bb3c5f
+dataset_uuid: 4e0b3ebb-7114-410f-b592-6c1d4c009d77
+version: 1.0.0
+params:
+  datasource: 1__table
+  viz_type: table
+  query_mode: aggregate
+  groupby:
+    - caller
+    - ResourceName
+  metrics:
+    - tokens
+    - cost
+  all_columns: []
+  percent_metrics: []
+  timeseries_limit_metric: tokens
+  order_desc: true
+  adhoc_filters:
+    - clause: WHERE
+      comparator: No filter
+      expressionType: SIMPLE
+      operator: TEMPORAL_RANGE
+      subject: ChargePeriodStart
+    - clause: WHERE
+      comparator: "true"
+      expressionType: SIMPLE
+      operator: "=="
+      subject: unpriced
+  row_limit: 1000
+  server_page_length: 10
+  show_cell_bars: true
+  color_pn: true
+  table_timestamp_format: smart_date
+  extra_form_data: {}
+query_context: |-
+  {"datasource": {"id": 1, "type": "table"}, "force": false,
+   "queries": [{"filters": [{"col": "ChargePeriodStart", "op": "TEMPORAL_RANGE", "val": "No filter"}, {"col": "unpriced", "op": "==", "val": "true"}],
+     "extras": {"having": "", "where": ""}, "applied_time_extras": {},
+     "columns": ["caller", "ResourceName"], "metrics": ["tokens", "cost"], "orderby": [["tokens", false]],
+     "annotation_layers": [], "row_limit": 1000, "series_limit": 0, "order_desc": true,
+     "url_params": {}, "custom_params": {}, "custom_form_data": {}, "post_processing": [], "time_offsets": []}],
+   "form_data": {"datasource": "1__table", "viz_type": "table", "query_mode": "aggregate", "groupby": ["caller", "ResourceName"], "metrics": ["tokens", "cost"], "row_limit": 1000},
+   "result_format": "json", "result_type": "full"}

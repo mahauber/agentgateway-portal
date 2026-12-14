@@ -1,0 +1,18 @@
+database_name: Portal for agentgateway
+sqlalchemy_uri: postgresql+psycopg2://focus_reader:XXXXXXXXXX@postgres.example.org:5432/agentgateway_portal
+cache_timeout: null
+expose_in_sqllab: true
+allow_run_async: false
+allow_ctas: false
+allow_cvas: false
+allow_dml: false
+allow_csv_upload: false
+impersonate_user: false
+extra:
+  allows_virtual_table_explore: true
+  disable_data_preview: false
+  metadata_params: {}
+  engine_params: {}
+  schemas_allowed_for_csv_upload: []
+uuid: 4a54ec62-9d3b-40cf-83a6-8320e0cfdf45
+version: 1.0.0

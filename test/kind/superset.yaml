@@ -1,0 +1,106 @@
+apiVersion: superset.apache.org/v1alpha1
+kind: Superset
+metadata:
+  name: superset
+  namespace: superset
+spec:
+  image:
+    repository: ${SUPERSET_REPOSITORY}
+    tag: ${SUPERSET_TAG}
+  secretKeyFrom:
+    name: superset
+    key: secret-key
+  metastore:
+    uriFrom:
+      name: superset
+      key: metastore-uri
+  podTemplate:
+    podSecurityContext:
+      runAsNonRoot: true
+      runAsUser: 1000
+      runAsGroup: 1000
+      seccompProfile:
+        type: RuntimeDefault
+    container:
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
+      env:
+        - name: OIDC_CLIENT_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: superset
+              key: oidc-client-secret
+      resources:
+        requests:
+          cpu: 100m
+          memory: 384Mi
+        limits:
+          memory: 1Gi
+  config: |
+    import os
+
+    from flask_appbuilder.security.manager import AUTH_OAUTH
+    from superset.security import SupersetSecurityManager
+
+
+    class OIDCSecurityManager(SupersetSecurityManager):
+        def get_oauth_user_info(self, provider, resp):
+            claims = resp["userinfo"]
+            return {
+                "username": claims["preferred_username"],
+                "email": claims.get("email", ""),
+                "first_name": claims.get("given_name", ""),
+                "last_name": claims.get("family_name", ""),
+                "role_keys": claims.get("groups", []),
+            }
+
+
+    CUSTOM_SECURITY_MANAGER = OIDCSecurityManager
+    AUTH_TYPE = AUTH_OAUTH
+    AUTH_USER_REGISTRATION = True
+    AUTH_USER_REGISTRATION_ROLE = "Public"
+    AUTH_ROLES_SYNC_AT_LOGIN = True
+    AUTH_ROLES_MAPPING = {"platform-admin": ["Admin"]}
+    OAUTH_PROVIDERS = [
+        {
+            "name": "oidc",
+            "icon": "fa-key",
+            "token_key": "access_token",
+            "remote_app": {
+                "client_id": "${CLIENT_ID}",
+                "client_secret": os.environ["OIDC_CLIENT_SECRET"],
+                "server_metadata_url": "${ISSUER_URL}/.well-known/openid-configuration",
+                "client_kwargs": {"scope": "openid profile email", "code_challenge_method": "S256"},
+            },
+        }
+    ]
+  webServer:
+    gunicorn:
+      preset: conservative
+    podTemplate:
+      container:
+        startupProbe:
+          httpGet:
+            path: /health
+            port: 8088
+          periodSeconds: 5
+          failureThreshold: 60
+  lifecycle:
+    podTemplate:
+      container:
+        env:
+          - name: IMPORTER_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: superset
+                key: importer-password
+    init:
+      command:
+        - /bin/sh
+        - -c
+        - >-
+          superset init &&
+          superset fab create-admin --username importer --firstname Asset --lastname Import
+          --email importer@superset.invalid --password "$IMPORTER_PASSWORD"

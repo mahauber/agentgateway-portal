@@ -41,6 +41,13 @@ without it.
   keys without a Secret that spent in the month or were revoked in it, with the new statuses
   `revoked` and `removed` and the field `revoked_at`; `GET /api/v1/keys/{name}?revoked=true`
   answers such a key instead of 404.
+- A cost dashboard for Apache Superset as code (`superset/assets`): the dataset on `focus_v1_5`,
+  charts of the cost per month, model, key and cost centre and of the calls without a price, and
+  the dashboard `FOCUS costs`.
+  `superset/focus-reader.sql` creates the role `focus_reader`, which reads only the FOCUS views;
+  `mise run superset:pack` packs the assets for `POST /api/v1/assets/import/`
+  ([docs/superset.md](docs/superset.md), ADR-002). `mise run test:kind -- --superset` checks them on
+  kind with Superset 6.1.0 and the Superset Kubernetes Operator 0.4.0.
 
 ### Changed
 
