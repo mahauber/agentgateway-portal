@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { api, errorMessage } from "../lib/api";
+  import { gateways } from "../lib/gateways.svelte";
   import { addDays, formatDateTime } from "../lib/format";
   import type { Issued, KeyLimits } from "../lib/types";
   import Dialog from "./Dialog.svelte";
@@ -35,7 +36,7 @@
     if (reasonError) return;
     busy = true;
     try {
-      issued = await api.rotateKey(name, overlap, reason.trim());
+      issued = await api.rotateKey(name, overlap, reason.trim(), gateways.selected);
       onrotated();
     } catch (error) {
       failure = errorMessage(error);

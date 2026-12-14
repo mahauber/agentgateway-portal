@@ -4,6 +4,7 @@ import type {
   CostSummary,
   FocusPreview,
   Gateway,
+  GatewayList,
   Issued,
   KeyDetail,
   KeyList,
@@ -70,33 +71,37 @@ export function errorMessage(error: unknown): string {
 }
 
 const keyUrl = (name: string) => `/keys/${encodeURIComponent(name)}`;
+const at = (path: string, gateway?: string, params: Params = {}) => withQuery(path, { ...params, gateway });
 
 export interface AuditFilter extends Params {
   month?: string;
   action?: string;
   actor?: string;
   key?: string;
+  gateway?: string;
 }
 
 export const api = {
   me: () => call<Me>("GET", "/me"),
-  keys: () => call<KeyList>("GET", "/keys?revoked=true"),
-  key: async (name: string): Promise<{ detail: KeyDetail; etag: string }> => {
-    const res = await send("GET", `${keyUrl(name)}?revoked=true`);
+  gateways: () => call<GatewayList>("GET", "/gateways"),
+  keys: (gateway?: string) => call<KeyList>("GET", at("/keys", gateway, { revoked: "true" })),
+  key: async (name: string, gateway?: string): Promise<{ detail: KeyDetail; etag: string }> => {
+    const res = await send("GET", at(keyUrl(name), gateway, { revoked: "true" }));
     return { detail: (await res.json()) as KeyDetail, etag: res.headers.get("ETag") ?? "" };
   },
-  createKey: (input: NewKey) => call<Issued>("POST", "/keys", input),
-  updateKey: (name: string, etag: string, patch: KeyPatch) =>
-    call<Updated>("PATCH", keyUrl(name), patch, { "If-Match": etag }),
-  rotateKey: (name: string, overlapDays: number, reason: string) =>
-    call<Issued>("POST", `${keyUrl(name)}/rotate`, { overlap_days: overlapDays, reason }),
-  revokeKey: (name: string, reason: string, confirmName: string) =>
-    call<Revoked>("POST", `${keyUrl(name)}/revoke`, { reason, confirm_name: confirmName }),
+  createKey: (input: NewKey, gateway?: string) => call<Issued>("POST", at("/keys", gateway), input),
+  updateKey: (name: string, etag: string, patch: KeyPatch, gateway?: string) =>
+    call<Updated>("PATCH", at(keyUrl(name), gateway), patch, { "If-Match": etag }),
+  rotateKey: (name: string, overlapDays: number, reason: string, gateway?: string) =>
+    call<Issued>("POST", at(`${keyUrl(name)}/rotate`, gateway), { overlap_days: overlapDays, reason }),
+  revokeKey: (name: string, reason: string, confirmName: string, gateway?: string) =>
+    call<Revoked>("POST", at(`${keyUrl(name)}/revoke`, gateway), { reason, confirm_name: confirmName }),
   audit: (filter: AuditFilter) => call<Revision[]>("GET", withQuery("/audit", filter)),
   auditCsvUrl: (filter: AuditFilter) => withQuery(`${BASE}/audit.csv`, filter),
-  models: () => call<Model[]>("GET", "/models"),
-  gateway: () => call<Gateway>("GET", "/gateway"),
-  costSummary: (from: string, to: string) => call<CostSummary>("GET", withQuery("/costs/summary", { from, to })),
+  models: (gateway?: string) => call<Model[]>("GET", at("/models", gateway)),
+  gateway: (gateway?: string) => call<Gateway>("GET", at("/gateway", gateway)),
+  costSummary: (from: string, to: string, gateway?: string) =>
+    call<CostSummary>("GET", withQuery("/costs/summary", { from, to, gateway })),
   focusPreview: (query: FocusQuery, limit: number) =>
     call<FocusPreview>("GET", focusPreviewPath(query, limit).slice(BASE.length)),
 };

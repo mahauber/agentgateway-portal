@@ -1,6 +1,7 @@
 <script lang="ts">
   import LogOut from "@lucide/svelte/icons/log-out";
   import UserRound from "@lucide/svelte/icons/user-round";
+  import { gateways } from "../lib/gateways.svelte";
   import { PRODUCT } from "../lib/routes";
   import type { Me } from "../lib/types";
 
@@ -8,7 +9,7 @@
 </script>
 
 <header>
-  <a class="brand" href="/" aria-label={PRODUCT}>
+  <a class="brand" href={gateways.href("/")} aria-label={PRODUCT}>
     <svg viewBox="0 0 32 32" aria-hidden="true">
       <rect width="32" height="32" rx="7" class="logo" />
       <circle cx="12" cy="16" r="5" fill="none" stroke="#fff" stroke-width="2.6" />

@@ -49,6 +49,7 @@ export interface KeyLimits {
 }
 
 export interface KeyList {
+  gateway?: string;
   namespace: string;
   limits: KeyLimits;
   keys: Key[];
@@ -213,10 +214,26 @@ export interface Gateway {
   warnings?: string[];
 }
 
+export interface GatewayInfo {
+  name: string;
+  display_name: string;
+  default: boolean;
+}
+
+export interface GatewayList {
+  gateways: GatewayInfo[];
+}
+
 export type CallerKind = "person" | "agent" | "virtual_key" | "machine";
 
 export interface CallerKindCost {
   caller_kind: CallerKind;
+  cost: string;
+  calls: number;
+}
+
+export interface GatewayCost {
+  gateway: string;
   cost: string;
   calls: number;
 }
@@ -230,6 +247,7 @@ export interface CostSummary {
   tokens: number;
   rows: number;
   by_caller_kind: CallerKindCost[];
+  by_gateway?: GatewayCost[];
   unpriced: number;
   unpriced_calls: number;
   journal_start?: string | null;

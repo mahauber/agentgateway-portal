@@ -7,11 +7,15 @@
   import PanelLeftClose from "@lucide/svelte/icons/panel-left-close";
   import PanelLeftOpen from "@lucide/svelte/icons/panel-left-open";
   import ScrollText from "@lucide/svelte/icons/scroll-text";
+  import Server from "@lucide/svelte/icons/server";
   import Sun from "@lucide/svelte/icons/sun";
   import { untrack } from "svelte";
+  import { switchTarget } from "../lib/gateways";
+  import { gateways } from "../lib/gateways.svelte";
+  import { router } from "../lib/router.svelte";
   import type { Theme } from "../lib/theme";
 
-  let { section, theme }: { section: string; theme: Theme } = $props();
+  let { section, page, theme }: { section: string; page: string; theme: Theme } = $props();
 
   const DOCS_URL = "https://github.com/mahauber/agentgateway-portal#readme";
 
@@ -33,16 +37,50 @@
   });
 
   $effect(() => theme.subscribe((next) => (mode = next)));
+
+  const costs = $derived(section === "costs");
+  const defaultName = $derived(gateways.list.find((g) => g.default)?.name ?? "");
+  const chosen = $derived(gateways.selected || (costs ? "" : defaultName));
+  const gatewayTitle = $derived(costs && !gateways.selected ? "All gateways" : gateways.label);
+
+  function choose(event: Event) {
+    const next = (event.currentTarget as HTMLSelectElement).value;
+    if (costs) router.update({ gateway: next });
+    else router.go(switchTarget(page, router.path, gateways.list, next));
+  }
 </script>
 
 <aside class="sider" class:collapsed>
   <div class="inner">
+    {#if gateways.several}
+      <div class="gateway">
+        {#if collapsed}
+          <button
+            type="button"
+            class="row"
+            aria-label="Gateway {gatewayTitle}, expand the sidebar to switch"
+            title="Gateway: {gatewayTitle}"
+            onclick={() => (collapsed = false)}
+          >
+            <Server size={16} />
+          </button>
+        {:else}
+          <label for="gateway-switch"><Server size={14} />Gateway</label>
+          <select id="gateway-switch" class="input" value={chosen} onchange={choose}>
+            {#if costs}<option value="">All gateways</option>{/if}
+            {#each gateways.list as g (g.name)}
+              <option value={g.name}>{g.display_name || g.name}</option>
+            {/each}
+          </select>
+        {/if}
+      </div>
+    {/if}
     <nav aria-label="Main navigation">
       <ul>
         {#each links as link (link.key)}
           <li>
             <a
-              href={link.href}
+              href={gateways.href(link.href)}
               aria-current={section === link.key ? "page" : undefined}
               title={collapsed ? link.label : undefined}
             >
@@ -102,6 +140,33 @@
     flex-direction: column;
     height: calc(100vh - 56px);
     padding-top: 8px;
+  }
+
+  .gateway {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0 8px 8px;
+    padding: 0 4px 10px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .gateway label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .gateway select {
+    width: 100%;
+  }
+
+  .collapsed .gateway {
+    margin: 0 0 8px;
+    padding: 0 8px 8px;
   }
 
   nav {

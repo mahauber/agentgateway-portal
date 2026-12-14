@@ -13,7 +13,15 @@ import type {
   Updated,
   Usage,
 } from "../../src/lib/types.ts";
-import { FIXTURES, type Fixtures, PRICE_LOSS } from "./data.ts";
+import {
+  FIXTURES,
+  type Fixtures,
+  GATEWAYS,
+  PRICE_LOSS,
+  STAGING_GATEWAY,
+  STAGING_NAMESPACE,
+  stagingKeys,
+} from "./data.ts";
 
 export interface Scenario {
   me?: Me | "signed-out";
@@ -24,6 +32,7 @@ export interface Scenario {
   noBudgetLimit?: boolean;
   routeOverride?: boolean;
   priceLoss?: boolean;
+  gateways?: boolean;
 }
 
 export interface Recorded {
@@ -51,10 +60,27 @@ export class MockApi {
 
   readonly scenario: Scenario;
   readonly data: Fixtures;
+  readonly gatewayName: string;
+  private staging?: MockApi;
 
-  constructor(scenario: Scenario = {}, data: Fixtures = FIXTURES) {
+  constructor(scenario: Scenario = {}, data: Fixtures = FIXTURES, gatewayName = "default") {
     this.scenario = scenario;
     this.data = data;
+    this.gatewayName = gatewayName;
+    if (scenario.gateways && gatewayName === "default") {
+      this.staging = new MockApi(
+        { me: scenario.me },
+        {
+          ...data,
+          namespace: STAGING_NAMESPACE,
+          gateway: STAGING_GATEWAY,
+          keys: stagingKeys,
+          revokedKeys: () => [],
+          revisions: () => [],
+        },
+        "staging",
+      );
+    }
     this.keys = scenario.empty || scenario.revokedOnly ? [] : data.keys();
     this.revoked = scenario.empty ? [] : data.revokedKeys();
     if (scenario.journalDown) {
@@ -109,6 +135,7 @@ export class MockApi {
     const spend = (keys: Key[]) => sumAmounts(keys.map((k) => k.spend_month ?? "0"));
     const keys = withRevoked ? [...this.keys, ...this.revoked] : this.keys;
     return {
+      gateway: this.gatewayName,
       namespace: this.data.namespace,
       limits,
       keys,
@@ -145,7 +172,20 @@ export class MockApi {
     if (method !== "GET" && request.headers()["x-portal-request"] !== "1") {
       return error(route, 403, "csrf", "The request header X-Portal-Request is missing.");
     }
+    if (path === "/gateways") {
+      return route.fulfill({ json: { gateways: this.scenario.gateways ? GATEWAYS : GATEWAYS.slice(0, 1) } });
+    }
+    const gateway = url.searchParams.get("gateway") ?? "";
+    const known = this.scenario.gateways ? GATEWAYS.map((g) => g.name) : ["default"];
+    if (gateway && !known.includes(gateway)) return error(route, 404, "unknown_gateway", "no such gateway");
+    const perGateway = !/^\/(costs|focus)(\/|$)/.test(path);
+    if (gateway === "staging" && perGateway && this.staging) {
+      return this.staging.serve(route, request, url, path, method, body);
+    }
+    return this.serve(route, request, url, path, method, body);
+  }
 
+  async serve(route: Route, request: Request, url: URL, path: string, method: string, body: unknown) {
     const keyMatch = /^\/keys\/([^/]+)(?:\/(rotate|revoke))?$/.exec(path);
     const name = keyMatch ? decodeURIComponent(keyMatch[1]) : "";
     const key = this.keys.find((k) => k.name === name);
@@ -167,12 +207,24 @@ export class MockApi {
       return route.fulfill({ contentType: "text/csv", body: "time,key,action,actor,result\n" });
     }
     if (path === "/costs/summary") {
+      const gateway = url.searchParams.get("gateway") ?? "";
+      const byGateway = [
+        {
+          gateway: "default",
+          cost: (Number(this.data.summary.cost) - 1.2).toFixed(2),
+          calls: this.data.summary.calls - 12,
+        },
+        { gateway: "staging", cost: "1.20", calls: 12 },
+      ];
       return route.fulfill({
         json: {
           ...this.data.summary,
           from: url.searchParams.get("from"),
           to: url.searchParams.get("to"),
           price_losses: this.scenario.priceLoss ? PRICE_LOSS.summary : this.data.summary.price_losses,
+          ...(this.scenario.gateways
+            ? { by_gateway: gateway ? byGateway.filter((g) => g.gateway === gateway) : byGateway }
+            : {}),
         },
       });
     }
@@ -214,7 +266,8 @@ export class MockApi {
       .filter(
         (row) =>
           (!q.get("caller_kind") || tag(row, "caller_kind") === q.get("caller_kind")) &&
-          (!q.get("cost_center") || tag(row, "cost_center") === q.get("cost_center")),
+          (!q.get("cost_center") || tag(row, "cost_center") === q.get("cost_center")) &&
+          (!q.get("gateway") || tag(row, "gateway") === q.get("gateway")),
       )
       .slice(0, Number(q.get("limit") ?? 10));
     return route.fulfill({ json: { version: q.get("version") ?? "1.5", rows } });
