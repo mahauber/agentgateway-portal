@@ -35,6 +35,10 @@ and chart are named `agentgateway-portal`.
 - **Gateway check.** The UI shows whether the AgentgatewayPolicy that reads the keys is accepted
   and attached, which models the configured listener offers, and policies on the listener's
   HTTPRoutes that override the key check or the limits.
+- **Several gateways.** One portal can manage the keys and record the costs of several
+  gateways, in its own cluster or in others reached with a ServiceAccount token; the UI then
+  shows a gateway switch ([docs/remote-gateways.md](docs/remote-gateways.md),
+  [ADR-003](docs/decisions/ADR-003-one-portal-for-several-gateways-and-clusters.md)).
 
 Sign-in is OpenID Connect; only people with the configured admin claim may use the portal. The
 design is in [docs/design.md](docs/design.md).
@@ -434,6 +438,7 @@ Every pull request closes an issue. A change to a contract of
 
 - [docs/design.md](docs/design.md): storage formats, API, screens and quality bar
 - [docs/gateway.md](docs/gateway.md): what the gateway's access log must carry for the journal
+- [docs/remote-gateways.md](docs/remote-gateways.md): one portal for several gateways and clusters
 - [docs/compatibility.md](docs/compatibility.md): what stays stable between releases
 - [docs/supported-versions.md](docs/supported-versions.md): agentgateway, Kubernetes and
   PostgreSQL versions

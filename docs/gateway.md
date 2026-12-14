@@ -75,6 +75,18 @@ spec:
 A record with `caller_kind` `person` or `machine` but no `jwt.sub`, or `virtual_key` but no
 `virtual_key`, counts as `no_caller` and is not written.
 
+## Gateway attribute
+
+| Attribute | CEL expression | Journal use |
+|---|---|---|
+| `portal.gateway` | the gateway's name as a string literal, such as `'"staging"'` | the gateway of the call, a name of `gateways` in the chart's values ([remote-gateways.md](remote-gateways.md)); a record without it belongs to `default`, the gateway in the portal's own cluster |
+
+The chart's access log policy sets it to `"default"`. A value that is not 1 to 32 characters of
+`a-z`, `0-9` and `-` makes the record `invalid`. agentgateway writes an attribute `gateway` of its
+own with the Gateway's `<namespace>/<name>`; the journal does not read it, since two clusters can
+have Gateways of the same name. A name that is not configured is recorded as it is: its costs
+appear in the cost data and FOCUS, but no key page shows them.
+
 ## Cost per direction
 
 agentgateway 1.8.0 logs only the total cost; the cost of each direction reaches the access log only

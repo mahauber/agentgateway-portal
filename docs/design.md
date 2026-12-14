@@ -1,7 +1,8 @@
 # Portal for agentgateway v1: design
 
 Approved by the owner on 2026-12-11 and brought in line with the decisions the owner made during
-the build and with the code on `main`. A change to this design needs the owner's word; the reasons
+the build and with the code on `main`; several gateways and clusters were added on the owner's
+decision of 2026-12-14 ([ADR-003](decisions/ADR-003-one-portal-for-several-gateways-and-clusters.md)). A change to this design needs the owner's word; the reasons
 behind the main decisions are in [docs/decisions/](decisions/).
 
 ## Product
@@ -17,7 +18,10 @@ Two jobs:
    (the "journal"), with its exact cost per token direction, and export it as **FOCUS 1.5** (the
    default) or **FOCUS 1.4** (CSV, Parquet) for other tools.
 
-Not in v1: self-service, approval flow, per-key routing or guardrails, multi-cluster, own
+One portal serves several gateways, in its own cluster or in others (see "Several gateways"
+below).
+
+Not in v1: self-service, approval flow, per-key routing or guardrails, own
 analytics beyond the screens listed under UI, OpenCost plugin (after v1), budget raises, models
 attached through a ListenerSet (later).
 
@@ -41,8 +45,9 @@ history, and signed commits.
 - **Kubernetes objects are the source of truth for keys** (Helm-style: data in labelled objects).
   No CRD, no separate controller. Postgres holds the journal and the sessions only.
 - **controller-runtime** for a cached client (restricted to the keys namespace) and the
-  leader-only runnables, elected by a Lease in the keys namespace: the key cleanup loop and the
-  journal maintenance (partitions and retention).
+  leader-only runnables, elected by a Lease in the default gateway's keys namespace: the key
+  cleanup loop of each gateway and the journal maintenance (partitions and retention). A gateway
+  in another cluster gets a `cluster.Cluster` of its own, reached through a kubeconfig.
 - Generic **OIDC** sign-in (authorization code flow with PKCE, state and nonce); admin from a
   configurable claim (dotted path and value) of the ID token, read at sign-in. Tools read the API
   with a bearer JWT.
@@ -190,6 +195,17 @@ with the configured listener or no `sectionName`; models attached through a List
 offered yet. Models with `visibility: Internal` and models that match a wildcard are left out,
 since a key lists exact names.
 
+## Several gateways
+
+The gateway of `keys.namespace` and `gateway` in the values is the gateway `default`, in the
+portal's own cluster, reached with the pod's ServiceAccount. `gateways` adds further ones, each
+with a `name` (1 to 32 characters of `a-z`, `0-9` and `-`), a display name, its keys namespace,
+Gateway, listener and key policy, and either no cluster access (the portal's own cluster; the chart
+grants the keys namespace) or a kubeconfig Secret of another cluster with a ServiceAccount token
+([remote-gateways.md](remote-gateways.md)). Keys belong to one gateway; a key name is unique per
+gateway. Key settings, the selector and the limits are shared. The binary reads the list from the
+JSON file `GATEWAYS_FILE`.
+
 ## Journal and FOCUS
 
 - Port the journal of the platform this portal was extracted from (Go,
@@ -201,6 +217,9 @@ since a key lists exact names.
   id (hash fallback), 503 when Postgres is down so that the collector retries. The OTLP decoding
   is fuzzed. Callers are people and machines (`jwt.sub`), virtual keys (`virtual_key`) and agents
   (`agent_namespace`).
+- **Gateway**: each call is recorded under the gateway the access log attribute `portal.gateway`
+  names, `default` without it (migration 011: `gateway` in `journal_event`, `journal_daily`,
+  `journal_monthly` and `usage_monthly`). Price losses are found per gateway.
 - **Calls without a price**: a successful call (HTTP 2xx) with a model but no cost, because its
   model has no entry in agentgateway's model catalog, is recorded at 0 in every direction with
   `journal_event.unpriced` set and counted in `journal_daily.unpriced_requests`. Metrics:
@@ -236,9 +255,9 @@ since a key lists exact names.
     model and the direction, `SkuPriceDetails` JSON with `x_ModelId` (the real model),
     `x_TokenDirection` and `x_TokenCacheAction` (FOCUS 1.4 defines none of these keys, so they
     carry the `x_` prefix), `Tags` JSON with `agentgateway/caller`, `agentgateway/caller_kind`,
-    `agentgateway/client`, `agentgateway/cost_center` and `agentgateway/unpriced` (provider-defined
-    tags carry a prefix; `agentgateway/unpriced` is `true` on every row of a daily sum with at least
-    one call without a price and absent otherwise).
+    `agentgateway/client`, `agentgateway/cost_center`, `agentgateway/gateway` and
+    `agentgateway/unpriced` (provider-defined tags carry a prefix; `agentgateway/unpriced` is `true`
+    on every row of a daily sum with at least one call without a price and absent otherwise).
     Every mandatory column of FOCUS 1.4 and of "FOCUS for AI"
     (<https://focus.finops.org/technology-categories/focus-for-ai/>) is filled.
   - `focus_v1_5`, FOCUS 1.5: the same columns, `SkuPriceDetails` with the keys `ModelId`,
@@ -246,7 +265,7 @@ since a key lists exact names.
     them: `CredentialId` stays null (the journal records neither the key generation nor a
     session), `PrincipalId` is `<caller_kind>:<caller>`, `RequesterDetails` holds one `Principal`
     of type `User`, `Service Account`, `API Key` or `Agent`.
-- Export `GET /api/v1/focus?from=YYYY-MM-DD&to=YYYY-MM-DD[&version=1.5|1.4][&format=csv|parquet][&caller_kind=…][&cost_center=…]`,
+- Export `GET /api/v1/focus?from=YYYY-MM-DD&to=YYYY-MM-DD[&version=1.5|1.4][&format=csv|parquet][&caller_kind=…][&cost_center=…][&gateway=…]`,
   version 1.5 and format CSV by default, streamed, range limited (`focus.maxRangeDays`, default
   92 days), admin only (session, or a bearer JWT with the admin claim). Sums of `BilledCost`
   equal the journal's. The output is validated with the FinOps Foundation's `focus-validator`
@@ -262,10 +281,15 @@ whose `Origin` is not exactly the portal's URL (sign-out included), and the head
 `X-Portal-Request: 1` on writes. Bearer JWTs with the audience `oidc.bearerAudience` are accepted
 on GET and HEAD only; a bearer that fails its checks answers 401.
 
+Every route of keys, audit, models and the gateway check takes the query parameter `gateway`, the
+name of a gateway; without it the default gateway answers, and an unknown name answers 404
+`unknown_gateway`. The cost routes take `gateway` as a filter and cover every gateway without it.
+
 | Method and path | Request | Response |
 |---|---|---|
 | `GET /me` | | `{name, admin}` |
-| `GET /keys?revoked=` | `revoked` (`true` or `false`, default `false`) | `{namespace, limits, keys, spend_month, revoked_spend_month}`; `limits`: `max_monthly_budget` (null without a limit), `default_monthly_budget`, `max_lifetime_days`, `remove_after_days`, `rotation_overlaps`; each key: `name`, `status` (`active`, `budget_used`, `rotating`, `expiring`, `expired`, `foreign`, and with `revoked=true` `revoked` or `removed`), `managed` (bool), `purpose`, `cost_center`, `models`, `monthly_budget`, `requests_per_minute`, `tokens_per_minute`, `issued`, `expires`, `created_by`, `generations` `[{generation, expires, secret}]`, `spend_month`, `used_percent`, `last_call` (the last three null when the journal cannot be read), `resource_version`, `revoked_at`; `spend_month` at the top is the journal's spend of every virtual key in the month and `revoked_spend_month` the part of names without a key Secret, both null when the journal cannot be read. See "Revoked keys" below |
+| `GET /gateways` | | `{gateways: [{name, display_name, default}]}`, the default gateway first |
+| `GET /keys?revoked=` | `revoked` (`true` or `false`, default `false`) | `{gateway, namespace, limits, keys, spend_month, revoked_spend_month}`; `limits`: `max_monthly_budget` (null without a limit), `default_monthly_budget`, `max_lifetime_days`, `remove_after_days`, `rotation_overlaps`; each key: `name`, `status` (`active`, `budget_used`, `rotating`, `expiring`, `expired`, `foreign`, and with `revoked=true` `revoked` or `removed`), `managed` (bool), `purpose`, `cost_center`, `models`, `monthly_budget`, `requests_per_minute`, `tokens_per_minute`, `issued`, `expires`, `created_by`, `generations` `[{generation, expires, secret}]`, `spend_month`, `used_percent`, `last_call` (the last three null when the journal cannot be read), `resource_version`, `revoked_at`; `spend_month` at the top is the journal's spend of every virtual key in the month and `revoked_spend_month` the part of names without a key Secret, both null when the journal cannot be read. See "Revoked keys" below |
 | `POST /keys` | `{name, purpose, cost_center, models, monthly_budget (decimal string), expires (date), requests_per_minute?, tokens_per_minute?}` | 201 `{key, secret: "vk-…"}`; 409 `name_taken` |
 | `GET /keys/{name}?revoked=` | `revoked` as for `GET /keys` | `{key, usage, revisions[]}` with `ETag` = `resource_version` for managed keys that have a Secret; with `revoked=true` a name without a key Secret that has a revision with result `done` or calls in the month answers as a revoked key instead of 404; `usage` is the month `{spend, calls, tokens_in, tokens_out, cache_read, cache_write, by_model[{model, real_model, calls, tokens, cost, unpriced_calls}], last_client, last_call}`, null when the journal cannot be read; `by_model[].unpriced_calls` counts the calls of that model without a price, recorded at 0 and included in `calls`; `usage.price_losses` lists the price losses (see "Price losses" below) whose calls without a price include calls of this key, with `unpriced_calls` counting only those |
 | `PATCH /keys/{name}` | `{purpose?, models?, monthly_budget?, expires?, cost_center?, limits?: {requests_per_minute, tokens_per_minute}, reason}` with `If-Match` = `resource_version` | 200 `{key}` with the new `ETag`; 428 without `If-Match`; 409 when changed meanwhile or not from the portal |
@@ -275,7 +299,7 @@ on GET and HEAD only; a bearer that fails its checks answers 401.
 | `GET /audit.csv` | same filters | revisions as CSV with the columns `time`, `key`, `revision`, `actor`, `action`, `result`, `reason`, `change`, `actor_subject`, `actor_issuer`, `count` (1 for a single action) and `last_time` |
 | `GET /models` | | offered models `[{name, resource, virtual, accepted}]` (see Gateway side) |
 | `GET /gateway` | | policy status: `policy`, `found`, `accepted`, `attached`, `message`, `gateway`, `listener`, `selector`, `selector_matches`, `key_entries`, `budget_descriptor`, `checked_at`, `base_url`, `ancestors[]` |
-| `GET /costs/summary?from=&to=` | | `{from, to, currency, cost, calls, tokens, rows, by_caller_kind[], unpriced, unpriced_calls, journal_start}`; `unpriced_calls` is the stored number of calls without a price in the range, recorded at 0 and included in `calls`; `unpriced` counts the calls without a price this process received since it started (`journal_records_unpriced_total`); `price_losses` lists the price losses of every caller, independent of `from` and `to` (see "Price losses" below) |
+| `GET /costs/summary?from=&to=&gateway=` | | `{from, to, currency, cost, calls, tokens, rows, by_caller_kind[], by_gateway[], unpriced, unpriced_calls, journal_start}`; `by_gateway` is `[{gateway, cost, calls}]`, the most expensive first; `unpriced_calls` is the stored number of calls without a price in the range, recorded at 0 and included in `calls`; `unpriced` counts the calls without a price this process received since it started (`journal_records_unpriced_total`); `price_losses` lists the price losses of every caller, independent of `from` and `to` (see "Price losses" below) |
 | `GET /focus` | see above | CSV or Parquet stream |
 | `GET /focus/preview` | the filters and `version` of `/focus`, `limit` (1 to 100, default 10) | `{version, rows[]}`, the first `limit` rows of that export in its order, each an object keyed by FOCUS column: decimals and text as strings, times in RFC 3339, `SkuPriceDetails`, `Tags` and `RequesterDetails` as JSON objects, empty columns null; not counted against the export limit |
 
@@ -293,8 +317,9 @@ before, so a client that does not ask sees only keys that have a Secret.
 **Price losses.** A model whose calls had a price and then stopped having one, as when the
 gateway falls back to its built-in price catalog: within the last 7 days a call of it, as the
 caller named it with the model that served it, had a price, and calls without a price followed
-the last such call. Each entry is `{model, real_model, last_priced, first_unpriced,
-unpriced_calls}`: the time of that last call with a price, the first call without one after it,
+the last such call. Each entry is `{gateway, model, real_model, last_priced, first_unpriced,
+unpriced_calls}` in the cost summary and `{model, real_model, last_priced, first_unpriced,
+unpriced_calls}` in a key's `usage`, which looks at the key's gateway only: the time of that last call with a price, the first call without one after it,
 and how many followed; the newest loss comes first, an empty list means none. A model priced at
 0 has a price and never appears, nor does a model that never had a price in those 7 days.
 
@@ -330,8 +355,11 @@ gateway status line), empty state with gateway check, new key form (budget prefi
 configured default, with optional requests per minute and tokens per minute fields), one-time key
 display, key detail (spend, calls, tokens, details, spend by model, revisions), edit form, rotate
 dialog, revoke dialog (type the name to confirm), audit log, cost data (FOCUS export, summary,
-preview, curl example), phone list, and a page for signed-in people who are not admins. The cost
-data page and the key detail warn about price losses above their stat tiles, the key detail about
+preview, curl example), phone list, and a page for signed-in people who are not admins. With more than one gateway, a gateway switch in kagent's look sits at the top of the
+sidebar; the key list, the key detail, the dialogs and the audit log follow it, and the address keeps
+it as `gateway=<name>` (left out for the default gateway). The cost data page filters by gateway, all
+gateways by default, and shows the spend per gateway. With one gateway nothing of this shows. The
+cost data page and the key detail warn about price losses above their stat tiles, the key detail about
 those of its own calls: which model had a price until when, how many calls since have none, and
 to check the gateway's price catalog.
 

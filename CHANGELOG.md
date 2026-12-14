@@ -13,6 +13,29 @@ without it.
 
 ### Added
 
+- One portal manages the keys and records the costs of several gateways, in its own cluster or in
+  others ([ADR-003](docs/decisions/ADR-003-one-portal-for-several-gateways-and-clusters.md),
+  [docs/remote-gateways.md](docs/remote-gateways.md)). The existing `gateway` and `keys.namespace`
+  values are the gateway `default`; the new chart value `gateways` adds further ones, each in this
+  cluster or, with `kubeconfigSecret`, in another one reached with a ServiceAccount token, and
+  `gateway.displayName` names the default in the UI. Existing installations need no change.
+  `hack/remote-gateway.sh` creates the ServiceAccount, RBAC and admission policy in a remote
+  cluster and the kubeconfig Secret beside the portal, and rotates its token.
+- `GET /api/v1/gateways` lists the gateways. Every key, audit, model and gateway route takes the
+  query parameter `gateway`, the default gateway without it; `GET /api/v1/keys` answers with
+  `gateway`. `GET /api/v1/costs/summary`, `/focus` and `/focus/preview` filter by `gateway` and
+  cover all gateways without it; the summary gains `by_gateway`, and a price loss names its
+  `gateway`, since each gateway prices with its own catalog.
+- The UI shows a gateway switch with more than one gateway; key pages and the audit log follow
+  it, the cost data page filters by gateway or shows all.
+- The journal records the gateway of each call from the access log attribute `portal.gateway`,
+  which the chart's access log policy sets to `default`; a record without it counts under
+  `default`. Migration 011 adds the column `gateway` to `journal_event`, `journal_daily`,
+  `journal_monthly` and, as the last column, `usage_monthly`, with `default` on existing rows;
+  migration 012 adds the tag `agentgateway/gateway` to every row of `focus_v1_5` and `focus_v1_4`.
+- `mise run test:kind` runs a second gateway reached through a kubeconfig Secret, and with
+  `--second-cluster` in a second kind cluster `agp-e2e-2`.
+
 - The cost data page and the key page warn when a model lost its price: it had a price within the
   last 7 days, and calls without one followed its last priced call, as when agentgateway falls
   back to its built-in price catalog because it cannot parse the configured one. The warning names
@@ -73,6 +96,12 @@ without it.
   model without a price, so every chart has data. The README shows a screenshot of the dashboard.
 
 ### Changed
+
+- Migration 011 adds `gateway` to the primary keys of `journal_daily` and `journal_monthly` and
+  rebuilds both; on a large journal this takes minutes (the load test's size measures it), and the
+  journal's writes wait meanwhile. The previous release cannot write the journal after it: during
+  the rolling upgrade its pods answer the OTLP intake with 503, which the gateway retries, until
+  they are replaced. A downgrade needs the database from before the upgrade.
 
 - The released chart runs the image of its own release by digest: the release workflow sets
   `image.digest` to the digest of the image it built and signed in the same run (the release
