@@ -160,25 +160,32 @@ also calls the model `chat-preview`, which has no price, so the chart "Calls wit
 rows. Superset pulls about 700 MB of image and needs about 1 GiB more memory; on a demo cluster
 from before port 31083 was mapped, run `mise run demo:down` first.
 
-The screenshots below are taken by hand from `mise run demo -- --release 0.1.0`, the portal
-against a real agentgateway; the ones under [Screenshots](#screenshots) are rendered from fixtures
-by `mise run screenshots`. They show the look of release 0.1.0, before the UI followed kagent's,
-until they are retaken from the next release.
+The screenshots below are taken from `mise run demo -- --release 0.2.0 --superset`, the published
+release against a real agentgateway, in the dark theme; the ones under [Screenshots](#screenshots)
+are rendered from fixtures by `mise run screenshots`.
 
 <details>
-<summary>Key list, audit log and cost data of the demo</summary>
+<summary>Key list, key page, calls, audit log and cost data of the demo</summary>
 
-The key list with a rotation in progress and a budget at 89 %:
+The key list with a rotation in progress, a budget at 89 % and the spend of a revoked key:
 
-![The key list of the demo: four virtual keys, ci-nightly rotating with the old key valid until 18 Dec 2026, support-triage at 89 % of its budget, and the gateway check below](docs/images/demo/demo-keys.jpg)
+![The key list of the demo in the dark theme: four virtual keys, ci-nightly rotating with the old key valid until 21 Dec 2026, support-triage at 89 % of its budget, December spend €1.24 of it €0.08 by revoked keys, and the gateway check below](docs/images/demo/demo-keys.jpg)
+
+The page of support-triage with its spend, calls and tokens of the month:
+
+![The key page of support-triage in the dark theme: €0.89 of €1.00 spent in December, 50 calls, 55 k tokens split into uncached input, output, cache read and cache write, and the key's details with a hard budget](docs/images/demo/demo-key-detail.jpg)
+
+The call log, one row per model call from the journal:
+
+![The Calls page of the demo in the dark theme: the newest model calls of ci-nightly to code-medium with caller, client, tokens, cost, status and duration, filters for time range, kind of caller, cost centre, model and client](docs/images/demo/demo-calls.jpg)
 
 The audit log of the seeded actions:
 
-![The audit log of the demo: five keys created, a budget raised, a rotation and a revocation, all by admin1](docs/images/demo/demo-audit.jpg)
+![The audit log of the demo in the dark theme: six keys created, a budget raised, a rotation and a revocation, all by admin1](docs/images/demo/demo-audit.jpg)
 
 The cost data of the synthetic November month with the FOCUS preview:
 
-![The cost data page of the demo for November 2026: 676 rows, 437 calls and €3.69 from virtual keys, and the first FOCUS rows by token direction and cache action](docs/images/demo/demo-costs.jpg)
+![The cost data page of the demo in the dark theme for November 2026: 732 rows, 457 calls and €3.69 from virtual keys, 20 calls without a price, and the first FOCUS rows by token direction and cache action](docs/images/demo/demo-costs.jpg)
 
 </details>
 
