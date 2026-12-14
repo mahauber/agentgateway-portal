@@ -85,10 +85,20 @@ func runTests(ctx context.Context, log *slog.Logger, binary, crds, frontend stri
 		return 0, err
 	}
 
-	issuer := oidctest.Start(issuerListener)
+	addrs, err := freeAddrs(ctx, 3)
+	if err != nil {
+		return 0, err
+	}
+
+	portalURL := "http://" + addrs[0]
+
+	issuer := oidctest.Start(issuerListener, oidctest.Client{
+		RedirectURIs:           []string{portalURL + "/auth/callback"},
+		PostLogoutRedirectURIs: []string{portalURL + "/"},
+	})
 	defer issuer.Close()
 
-	p, err := startPortal(ctx, binary, tmp, kubeconfig, issuer.URL(), dbURL)
+	p, err := startPortal(ctx, binary, tmp, kubeconfig, issuer.URL(), dbURL, addrs)
 	if err != nil {
 		return 0, err
 	}
@@ -148,6 +158,20 @@ func freeAddr(ctx context.Context) (string, error) {
 	return addr, ln.Close()
 }
 
+func freeAddrs(ctx context.Context, n int) ([]string, error) {
+	addrs := make([]string, n)
+	for i := range addrs {
+		a, err := freeAddr(ctx)
+		if err != nil {
+			return nil, err
+		}
+
+		addrs[i] = a
+	}
+
+	return addrs, nil
+}
+
 func startCluster(ctx context.Context, crds, tmp string) (string, func(), error) {
 	env := &envtest.Environment{CRDDirectoryPaths: []string{crds}, ErrorIfCRDPathMissing: true}
 
@@ -204,17 +228,7 @@ type portal struct {
 	waitErr error
 }
 
-func startPortal(ctx context.Context, binary, tmp, kubeconfig, issuer, dbURL string) (*portal, error) {
-	addrs := make([]string, 3)
-	for i := range addrs {
-		a, err := freeAddr(ctx)
-		if err != nil {
-			return nil, err
-		}
-
-		addrs[i] = a
-	}
-
+func startPortal(ctx context.Context, binary, tmp, kubeconfig, issuer, dbURL string, addrs []string) (*portal, error) {
 	files := map[string]string{"db-url": dbURL, "oidc-secret": oidctest.ClientSecret}
 	for name, v := range files {
 		if err := os.WriteFile(filepath.Join(tmp, name), []byte(v), 0o600); err != nil {

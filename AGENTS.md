@@ -21,7 +21,7 @@ FOCUS 1.5 or 1.4. One Go binary with an embedded Svelte 5 frontend.
 | `cmd/agentgateway-portal/` | `main.go`: reads the config, opens and migrates Postgres, discovers the OIDC provider, starts the controller-runtime manager (cache restricted to the keys namespace, leader election by a Lease there, `keys.Cleaner` and the journal maintenance as leader-only runnables) and serves the three listeners until SIGTERM; `dist/` holds the built frontend, embedded with `//go:embed all:dist` |
 | `internal/config/` | every setting from the environment, secrets from the files `DATABASE_URL_FILE` and `OIDC_CLIENT_SECRET_FILE` name; `Load` reports every problem at once |
 | `internal/auth/` | OIDC sign-in (code flow with PKCE, `/auth/login`, `/auth/callback`, `POST /auth/logout` with `id_token_hint`), sessions in the table `auth_session` under the SHA-256 of an opaque cookie (migrations in `migrations/`, app `auth` in `schema_migration`), bearer JWTs of tools, and the middleware that puts the `identity.Actor` into the context |
-| `internal/oidctest/` | an OpenID provider for tests (users admin1, admin2, employee1, their roles in `realm_access.roles` and in `groups`; a chooser page without `login_hint`); never imported by the binary |
+| `internal/oidctest/` | an OpenID provider for tests (users admin1, admin2, employee1, their roles in `realm_access.roles` and in `groups`; a chooser page without `login_hint`; sends the browser back only to a redirect or post-logout redirect URI registered in its `Client`, and answers 400 to any other); never imported by the binary |
 | `internal/redact/` | the `slog` `ReplaceAttr` that masks key values (`vk-` + 43 base64url characters) anywhere and the values of `Authorization`, `Cookie` and `Set-Cookie` |
 | `internal/server/` | the handler of `:8080` (middleware, `/api/v1/me`, the SPA), of `:4318` (`/v1/logs`) and of `:9090` (`/metrics`, `/healthz`, `/readyz`), the HTTP metrics and `Serve` with graceful shutdown |
 | `test/e2e-real/` | the driver of `mise run test:e2e-real`: envtest, the test provider, the binary, the seeded journal and Playwright; not in the image |
@@ -244,8 +244,9 @@ among them; employee1 signs in with `Public` only and gets 403 for a chart. The 
 keeps it; it never reads or changes another kubeconfig or cluster. kind maps the host ports 31080
 (portal), 31081 (test provider), 31082 (gateway) and 31083 (Superset) on `127.0.0.1` to NodePort
 Services of `test/kind/demo.yaml` and `test/kind/demo-superset.yaml`; a cluster from before 31083
-was mapped serves the demo without `--superset` and refuses it with. The portal runs at `http://localhost:31080`, because the test provider sends
-the browser back only to `localhost` or `127.0.0.1`; the provider's issuer URL is
+was mapped serves the demo without `--superset` and refuses it with. The portal runs at `http://localhost:31080` and Superset at
+`http://localhost:31083`, the addresses the demo registers with the test provider, which sends the browser back to registered
+URIs only (`portalClient` in `hack/kind.ts`, `supersetRedirectURI` in `hack/superset-kind.ts`); the provider's issuer URL is
 `http://issuer.localtest.me:31081` for the browser and the portal alike, through public DNS on the
 host and a `rewrite name exact` line in the cluster's CoreDNS that points the name at the Service
 `issuer`. On a new cluster it signs in as admin1 and seeds five keys through the API (an edit of
@@ -721,7 +722,10 @@ package cannot be made private again.
 - The test provider makes a new signing key at every start, always with the key ID `test`, and
   Superset's OIDC client keeps the keys it fetched first; after the fixtures pod restarts, Superset
   answers every sign-in with `bad_signature` until its web server restarts. On a reused cluster the
-  kind test therefore deletes the web server pod after applying the `Superset` resource.
+  kind test therefore deletes the web server pod after applying the `Superset` resource. The kind
+  test registers the ports of its port-forwards to the portal and Superset with the provider
+  (`-redirect-uris` and `-post-logout-redirect-uris` of the fixtures), so every run on a kept
+  cluster restarts the fixtures pod.
 - Dependabot compares Docker tags only with the same suffix, so `superset` stays on `-dev` and `bun`
   on `-distroless`. It treats a tag with `dev` in it as a pre-release and then keeps pre-release
   candidates; Superset's release candidates (`7.0.0rc3-dev`) do not parse as a version with a suffix

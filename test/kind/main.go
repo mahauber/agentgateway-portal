@@ -35,6 +35,8 @@ func main() {
 func start() int {
 	issuerAddr := flag.String("issuer-addr", ":8080", "listen address of the OpenID provider")
 	issuerURL := flag.String("issuer-url", "", "the issuer URL clients reach the provider at")
+	redirectURIs := flag.String("redirect-uris", "", "comma-separated redirect URIs the provider sends the browser back to after sign-in")
+	postLogoutURIs := flag.String("post-logout-redirect-uris", "", "comma-separated URIs the provider sends the browser back to after sign-out")
 	upstreamAddr := flag.String("upstream-addr", ":8081", "listen address of the model upstream")
 
 	flag.Parse()
@@ -50,7 +52,9 @@ func start() int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	if err := run(ctx, log, *issuerAddr, *issuerURL, *upstreamAddr); err != nil {
+	client := oidctest.Client{RedirectURIs: list(*redirectURIs), PostLogoutRedirectURIs: list(*postLogoutURIs)}
+
+	if err := run(ctx, log, *issuerAddr, *issuerURL, client, *upstreamAddr); err != nil {
 		log.Error("fixtures", "error", err)
 
 		return 1
@@ -59,7 +63,15 @@ func start() int {
 	return 0
 }
 
-func run(ctx context.Context, log *slog.Logger, issuerAddr, issuerURL, upstreamAddr string) error {
+func list(s string) []string {
+	if s == "" {
+		return nil
+	}
+
+	return strings.Split(s, ",")
+}
+
+func run(ctx context.Context, log *slog.Logger, issuerAddr, issuerURL string, client oidctest.Client, upstreamAddr string) error {
 	lc := net.ListenConfig{}
 
 	issuerListener, err := lc.Listen(ctx, "tcp", issuerAddr)
@@ -67,7 +79,7 @@ func run(ctx context.Context, log *slog.Logger, issuerAddr, issuerURL, upstreamA
 		return err
 	}
 
-	issuer := oidctest.StartAt(issuerListener, issuerURL)
+	issuer := oidctest.StartAt(issuerListener, issuerURL, client)
 	defer issuer.Close()
 
 	upstream := &http.Server{Addr: upstreamAddr, Handler: upstreamHandler(log), ReadHeaderTimeout: 5 * time.Second}
@@ -76,7 +88,7 @@ func run(ctx context.Context, log *slog.Logger, issuerAddr, issuerURL, upstreamA
 
 	go func() { errs <- upstream.ListenAndServe() }()
 
-	log.Info("serving", "issuer", issuerURL, "upstream", upstreamAddr)
+	log.Info("serving", "issuer", issuerURL, "redirect_uris", client.RedirectURIs, "post_logout_redirect_uris", client.PostLogoutRedirectURIs, "upstream", upstreamAddr)
 
 	select {
 	case err := <-errs:

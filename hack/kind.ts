@@ -54,6 +54,12 @@ type RunResult = { code: number; output: string };
 
 export type PortalSource = { chart: string; sets: string[]; describe: string; image?: string };
 
+export type Client = { redirectURIs: string[]; postLogoutRedirectURIs: string[] };
+
+export function portalClient(portalURL: string): Client {
+  return { redirectURIs: [`${portalURL}/auth/callback`], postLogoutRedirectURIs: [`${portalURL}/`] };
+}
+
 export function render(text: string, vars: Record<string, string>): string {
   return text.replace(/\$\{([A-Z_]+)\}/g, (_, name: string) => {
     if (!(name in vars)) throw new Error(`no value for \${${name}}`);
@@ -401,6 +407,7 @@ export class Kind {
     version: string,
     fixturesImage: string,
     issuerURL: string,
+    client: Client,
     extra?: { path: string; vars: Record<string, string> },
   ) {
     const digests = VERSIONS[version];
@@ -423,6 +430,8 @@ export class Kind {
     await this.applyTemplate("test/kind/stack.yaml", {
       FIXTURES_IMAGE: fixturesImage,
       ISSUER_URL: issuerURL,
+      REDIRECT_URIS: client.redirectURIs.join(","),
+      POST_LOGOUT_REDIRECT_URIS: client.postLogoutRedirectURIs.join(","),
       PROXY_TAG: `v${version}`,
       PROXY_DIGEST: digests.proxy,
       POSTGRES_IMAGE,
