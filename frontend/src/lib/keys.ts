@@ -98,6 +98,12 @@ export function oldGeneration(key: Key): Generation | undefined {
   return byGeneration(key)[1];
 }
 
+export function previousKey(key: Key, now: Date): Generation | undefined {
+  return byGeneration(key)
+    .slice(1)
+    .find((g) => Date.parse(g.expires) > now.getTime());
+}
+
 export function removalDate(key: Key, removeAfterDays: number): string | null {
   return key.expires ? addDays(new Date(key.expires), removeAfterDays).toISOString() : null;
 }
@@ -362,6 +368,7 @@ const ACTIONS: Record<string, string> = {
   created: "Created",
   updated: "Updated",
   rotated: "Rotated",
+  previous_revoked: "Previous key revoked",
   revoked: "Revoked",
   expired: "Expired",
   removed: "Removed",
@@ -399,6 +406,13 @@ export function describe(rev: Revision): Described {
       return {
         title: "Rotated",
         detail: [overlap ? `old key valid until ${formatDate(until)}` : "old key off at once"],
+      };
+    }
+    case "previous_revoked": {
+      const until = before.old_key_expires;
+      return {
+        title: "Previous key revoked",
+        detail: [until ? `old key off, was valid until ${formatDate(until)}` : "old key off"],
       };
     }
     case "removed":

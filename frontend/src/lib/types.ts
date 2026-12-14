@@ -101,6 +101,7 @@ export type RevisionAction =
   | "created"
   | "updated"
   | "rotated"
+  | "previous_revoked"
   | "revoked"
   | "expired"
   | "removed"

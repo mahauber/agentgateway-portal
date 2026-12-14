@@ -117,6 +117,48 @@ test("rotating issues a new key with the chosen overlap", async ({ page, api }) 
   expect(await page.content()).not.toContain(ROTATED_KEY);
 });
 
+test("revoking the previous key ends the overlap and keeps the current key", async ({ page, api }) => {
+  await page.goto("/keys/grafana-assistant");
+  await expect(page.getByText("Rotating", { exact: true })).toBeVisible();
+  const opener = page.getByRole("button", { name: "Revoke previous key" });
+  await opener.click();
+  const dialog = page.getByRole("dialog", { name: "Revoke the previous key of grafana-assistant?" });
+  await expect(dialog).toContainText("The previous key stops working now. The current key keeps working.");
+  const submit = dialog.getByRole("button", { name: "Revoke previous key" });
+  await submit.click();
+  await expect(dialog.getByText("A reason is required.")).toBeVisible();
+  expect(api.writes()).toHaveLength(0);
+  await dialog.getByLabel("Reason").fill("New key is in place everywhere");
+  await submit.click();
+
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const [write] = api.writes();
+  expect(write.path).toBe("/keys/grafana-assistant/revoke-previous");
+  expect(write.body).toEqual({ reason: "New key is in place everywhere" });
+  expect(write.headers["if-match"]).toBe('"grafana-assistant-1"');
+  expect(write.headers["x-portal-request"]).toBe("1");
+
+  await expect(opener).toHaveCount(0);
+  await expect(page.getByText("Active", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Rotate" })).toBeVisible();
+  const revisions = page.getByRole("region", { name: "Revisions" }).getByRole("listitem");
+  await expect(revisions.first()).toContainText(
+    "Previous key revoked old key off, was valid until 18 Dec 2026 · admin1",
+  );
+  await expect(revisions.first()).toContainText("“New key is in place everywhere”");
+
+  await page.getByRole("link", { name: "All keys" }).click();
+  const attention = page.getByRole("region", { name: "Needs attention · 3" });
+  await expect(attention).toBeVisible();
+  await expect(attention).not.toContainText("grafana-assistant");
+});
+
+test("only a rotating key offers to revoke its previous key", async ({ page }) => {
+  await page.goto("/keys/demo");
+  await expect(page.getByRole("button", { name: "Rotate" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Revoke previous key" })).toHaveCount(0);
+});
+
 test("revoking needs the name typed out", async ({ page, api }) => {
   await page.goto("/keys/demo");
   await page.getByRole("button", { name: "Revoke" }).click();
@@ -235,6 +277,20 @@ test.describe("when someone else changed the key", () => {
     await notice.getByRole("button", { name: "Reload" }).click();
     await expect(notice).toHaveCount(0);
     await expect(page.getByRole("region", { name: "Details" })).toContainText("€25.00");
+  });
+
+  test("revoking the previous key gets 409 and offers to reload", async ({ page, api }) => {
+    await page.goto("/keys/grafana-assistant");
+    await page.getByRole("button", { name: "Revoke previous key" }).click();
+    const dialog = page.getByRole("dialog", { name: "Revoke the previous key of grafana-assistant?" });
+    await dialog.getByLabel("Reason").fill("Leaked");
+    await dialog.getByRole("button", { name: "Revoke previous key" }).click();
+
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    const notice = page.getByRole("alert").filter({ hasText: "changed by someone else" });
+    await expect(notice).toContainText("Your change was not saved.");
+    expect(api.writes()).toHaveLength(1);
+    await expect(page.getByRole("button", { name: "Revoke previous key" })).toBeVisible();
   });
 });
 

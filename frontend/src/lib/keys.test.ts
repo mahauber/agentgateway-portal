@@ -10,6 +10,7 @@ import {
   maskSecret,
   nameError,
   oldGeneration,
+  previousKey,
   repeats,
   spendKnown,
   spendSummary,
@@ -187,6 +188,20 @@ describe("attention", () => {
     });
     expect(oldGeneration(k)?.generation).toBe(2);
   });
+
+  it("finds a previous key only while it still works", () => {
+    const now = new Date("2026-12-11T14:10:00Z");
+    const k = key({
+      generations: [
+        { generation: 1, expires: "2026-12-11T14:10:00Z", secret: "vk-demo-1" },
+        { generation: 3, expires: "2027-12-11T00:00:00Z", secret: "vk-demo-3" },
+        { generation: 2, expires: "2026-12-18T00:00:00Z", secret: "vk-demo-2" },
+      ],
+    });
+    expect(previousKey(k, now)?.generation).toBe(2);
+    expect(previousKey(k, new Date("2026-12-18T00:00:00Z"))).toBeUndefined();
+    expect(previousKey(key({}), now)).toBeUndefined();
+  });
 });
 
 describe("filterKeys", () => {
@@ -351,6 +366,19 @@ describe("revision descriptions", () => {
     );
     expect(removed.title).toBe("Old key removed");
     expect(describeRevision(rev({ action: "revoked" })).title).toBe("Revoked");
+    const previous = describeRevision(
+      rev({
+        action: "previous_revoked",
+        change: {
+          before: { generation: 3, old_key_expires: "2026-12-18T14:10:00Z" },
+          after: { generation: 3, old_key_expires: "2026-12-11T14:10:00Z" },
+        },
+      }),
+    );
+    expect([previous.title, text(previous.detail)]).toEqual([
+      "Previous key revoked",
+      "old key off, was valid until 18 Dec 2026",
+    ]);
   });
 
   it("finds when the current key was issued", () => {
