@@ -4,15 +4,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { chat, freePort, Kind, NEWEST, Portal, root, settle, sleep, until, VERSIONS } from "./kind.ts";
+import { createReader, importAssets, installSuperset, SUPERSET, SUPERSET_DUMPS, Superset } from "./superset-kind.ts";
 
 const CLUSTER = "agp-demo";
 const PORTAL_PORT = 31080;
 const ISSUER_PORT = 31081;
 const GATEWAY_PORT = 31082;
+const SUPERSET_PORT = 31083;
 const ISSUER_HOST = "issuer.localtest.me";
 const PORTAL_URL = `http://localhost:${PORTAL_PORT}`;
 const ISSUER_URL = `http://${ISSUER_HOST}:${ISSUER_PORT}`;
 const GATEWAY_URL = `http://localhost:${GATEWAY_PORT}`;
+const SUPERSET_URL = `http://localhost:${SUPERSET_PORT}`;
+const CLIENT_ID = "agentgateway-portal";
 
 type DemoKey = {
   name: string;
@@ -71,28 +75,31 @@ const KEYS: DemoKey[] = [
     name: "bi-notebooks",
     purpose: "SQL drafts in the BI team's notebooks",
     cost_center: "CC-4500",
-    models: ["chat-small", "code-medium"],
+    models: ["chat-small", "code-medium", "chat-preview"],
     monthly_budget: "15",
     client: "notebook/3.1",
     calls: [
       ["code-medium", 8],
       ["chat-small", 6],
+      ["chat-preview", 5],
     ],
   },
 ];
 
-const HELP = `Usage: bun run hack/demo.ts [--release <version>] [--agentgateway-version <version>]
+const HELP = `Usage: bun run hack/demo.ts [--release <version>] [--agentgateway-version <version>] [--superset]
        bun run hack/demo.ts --down
 
 Brings up the demo on the kind cluster ${CLUSTER}, with a kubeconfig file of its own under the system's
 temporary folder; never reads or changes any other kubeconfig or cluster. Creates the cluster with the
-host ports ${PORTAL_PORT}, ${ISSUER_PORT} and ${GATEWAY_PORT} on 127.0.0.1, or reuses it when it exists, and keeps it.
-Installs the same stack as hack/test-kind.ts (agentgateway at the given version, default ${NEWEST};
-supported: ${Object.keys(VERSIONS).join(", ")}), three demo models with prices, and the portal: by
+host ports ${PORTAL_PORT}, ${ISSUER_PORT}, ${GATEWAY_PORT} and ${SUPERSET_PORT} on 127.0.0.1, or reuses it when it exists, and
+keeps it. Installs the same stack as hack/test-kind.ts (agentgateway at the given version, default ${NEWEST};
+supported: ${Object.keys(VERSIONS).join(", ")}), three demo models with prices and one without, and the portal: by
 default from the working tree; with --release, the published chart and image of that release (such as
 0.1.0), verified with cosign first. Makes pods resolve ${ISSUER_HOST} to the test OpenID provider,
 so that one issuer URL works in the browser and in the portal. On a new cluster, signs in as admin1 and
 seeds keys, an edit, a rotation, a revocation and model calls through the gateway, then prints the URLs.
+With --superset it also installs Superset as hack/test-kind.ts --superset does, with the role focus_reader
+and the dashboard of superset/assets, publishes it on port ${SUPERSET_PORT} and checks that every chart has rows.
 --down deletes the cluster ${CLUSTER} and nothing else.
 Needs Docker and public DNS for localtest.me; kind, kubectl, helm and cosign come from mise.`;
 
@@ -101,6 +108,7 @@ const { values } = parseArgs({
   options: {
     "agentgateway-version": { type: "string", default: NEWEST },
     release: { type: "string" },
+    superset: { type: "boolean", default: false },
     down: { type: "boolean", default: false },
     help: { type: "boolean", short: "h", default: false },
   },
@@ -109,7 +117,8 @@ const { values } = parseArgs({
 
 const version = values["agentgateway-version"];
 const kind = new Kind(CLUSTER, "demo");
-const ports = [PORTAL_PORT, ISSUER_PORT, GATEWAY_PORT];
+const ports = [PORTAL_PORT, ISSUER_PORT, GATEWAY_PORT, SUPERSET_PORT];
+const needed = values.superset ? ports : ports.filter((port) => port !== SUPERSET_PORT);
 
 async function clusterConfig(): Promise<string> {
   const base = (await readFile(join(root, "test/kind/cluster.yaml"), "utf8")).trimEnd();
@@ -133,7 +142,7 @@ async function hostPortsFree() {
 
 async function hostPortsMapped() {
   const mapped = await kind.must(["docker", "port", `${CLUSTER}-control-plane`]);
-  for (const port of ports) {
+  for (const port of needed) {
     if (!mapped.includes(`${port}/tcp -> 127.0.0.1:${port}`)) {
       throw new Error(`the cluster ${CLUSTER} does not map port ${port}; remove it with mise run demo:down`);
     }
@@ -238,7 +247,7 @@ async function waitJournal(count: number) {
   throw new Error(`${rows} of ${count} calls reached the journal`);
 }
 
-type Call = { cost: string[]; tokens: number[] };
+type Call = { cost: string[] | null; tokens: number[] };
 
 const COST_ATTRIBUTES = [
   "agw.ai.usage.cost.total",
@@ -288,10 +297,13 @@ function logRecord(at: Date, attributes: Record<string, string | number>): numbe
 
 async function lastMonth(): Promise<number> {
   const rows = await kind.psql(
-    "SELECT DISTINCT ON (model) model, cost_eur, cost_output_eur, cost_cache_read_eur, cost_cache_write_eur, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens FROM journal_event WHERE caller_kind = 'virtual_key' ORDER BY model, occurred_at DESC",
+    "SELECT DISTINCT ON (model) model, unpriced, cost_eur, cost_output_eur, cost_cache_read_eur, cost_cache_write_eur, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens FROM journal_event WHERE caller_kind = 'virtual_key' ORDER BY model, occurred_at DESC",
   );
   const priced = new Map<string, Call>(
-    rows.map(([model, ...rest]) => [model, { cost: rest.slice(0, 4), tokens: rest.slice(4).map(Number) }]),
+    rows.map(([model, unpriced, ...rest]) => [
+      model,
+      { cost: unpriced === "t" ? null : rest.slice(0, 4), tokens: rest.slice(4).map(Number) },
+    ]),
   );
   const now = new Date();
   const start = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1);
@@ -301,6 +313,7 @@ async function lastMonth(): Promise<number> {
     key.calls.forEach(([model, count], m) => {
       const call = priced.get(model);
       if (!call) throw new Error(`no journal row of ${model} to copy its price from`);
+      const cost = call.cost;
       for (let day = 0; day < days; day++) {
         const midnight = start + day * 86400_000;
         const weekday = new Date(midnight).getUTCDay();
@@ -311,7 +324,7 @@ async function lastMonth(): Promise<number> {
           records.push(
             logRecord(at, {
               "gen_ai.request.model": model,
-              ...Object.fromEntries(COST_ATTRIBUTES.map((name, j) => [name, call.cost[j]])),
+              ...(cost ? Object.fromEntries(COST_ATTRIBUTES.map((name, j) => [name, cost[j]])) : {}),
               ...Object.fromEntries(TOKEN_ATTRIBUTES.map((name, j) => [name, call.tokens[j]])),
               "http.response.status_code": 200,
               caller_kind: "virtual_key",
@@ -345,6 +358,29 @@ async function lastMonth(): Promise<number> {
   return records.length;
 }
 
+async function superset() {
+  await createReader(kind);
+  kind.say("importing the assets of superset/assets");
+  await importAssets(kind);
+  await kind.applyTemplate("test/kind/demo-superset.yaml", { SUPERSET_PORT: String(SUPERSET_PORT) });
+  const admin = new Superset(SUPERSET_URL, `http://127.0.0.1:${ISSUER_PORT}`);
+  await until(
+    async () => ({ status: (await fetch(`${SUPERSET_URL}/health`).catch(() => ({ status: 0 }))).status, text: "" }),
+    (s) => s === 200,
+    60,
+  );
+  await admin.signIn("admin1");
+  const empty: string[] = [];
+  for (const chart of await admin.charts()) {
+    const data = await admin.chartData(chart.id);
+    if (data.status !== 200)
+      throw new Error(`chart ${chart.slice_name}: HTTP ${data.status} ${data.text.slice(0, 200)}`);
+    kind.say(`chart ${chart.slice_name}: ${data.rows.length} row(s)`);
+    if (data.rows.length === 0) empty.push(chart.slice_name);
+  }
+  if (empty.length > 0) throw new Error(`charts without rows: ${empty.join(", ")}`);
+}
+
 async function memory(): Promise<string> {
   const result = await kind.run("docker", [
     "stats",
@@ -372,6 +408,12 @@ async function up(): Promise<number> {
     vars: { PORTAL_PORT: String(PORTAL_PORT), ISSUER_PORT: String(ISSUER_PORT), GATEWAY_PORT: String(GATEWAY_PORT) },
   });
   await issuerDNS();
+  const installed = values.superset
+    ? installSuperset(kind, ISSUER_URL, CLIENT_ID).then(
+        () => undefined,
+        (error: Error) => error,
+      )
+    : undefined;
   await kind.installPortal(source, PORTAL_URL, ISSUER_URL, [`gateway.baseURL=${GATEWAY_URL}/v1`]);
 
   const portal = new Portal(PORTAL_URL, `http://127.0.0.1:${ISSUER_PORT}`);
@@ -389,6 +431,12 @@ async function up(): Promise<number> {
     await waitJournal(live);
     await waitJournal(live + (await lastMonth()));
   }
+  if (installed) {
+    kind.say("waiting for Superset");
+    const error = await installed;
+    if (error) throw error;
+    await superset();
+  }
 
   console.log(`
 The demo runs on the kind cluster ${CLUSTER} (portal from ${source.describe}, agentgateway ${version}).
@@ -400,7 +448,13 @@ The demo runs on the kind cluster ${CLUSTER} (portal from ${source.describe}, ag
   Gateway   ${GATEWAY_URL}/v1  (OpenAI-compatible; issue a key in the portal, then
             curl ${GATEWAY_URL}/v1/chat/completions -H "Authorization: Bearer <key>" \\
               -H 'content-type: application/json' -d '{"model":"chat-small","messages":[{"role":"user","content":"hi"}]}')
-  kubectl   kubectl --kubeconfig ${kind.kubeconfig} get pods --all-namespaces
+${
+  values.superset
+    ? `  Superset  ${SUPERSET_URL}/superset/dashboard/focus-costs/
+            sign in with OIDC as admin1 (role Admin); Superset ${SUPERSET.tag.split("@")[0]}
+`
+    : ""
+}  kubectl   kubectl --kubeconfig ${kind.kubeconfig} get pods --all-namespaces
   Memory    ${await memory()}
 
 Remove it with: mise run demo:down
@@ -420,7 +474,7 @@ async function main(): Promise<number> {
   } catch (error) {
     console.error(`[demo] failed: ${(error as Error).message}`);
     if (await kind.exists().catch(() => false)) {
-      await kind.collectLogs(join(tmpdir(), `agp-kind-${CLUSTER}-logs`));
+      await kind.collectLogs(join(tmpdir(), `agp-kind-${CLUSTER}-logs`), values.superset ? SUPERSET_DUMPS : []);
       console.error(`[demo] kept the cluster ${CLUSTER}; remove it with mise run demo:down`);
     }
     return 1;

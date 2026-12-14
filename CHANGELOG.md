@@ -40,6 +40,9 @@ without it.
   `mise run superset:pack` packs the assets for `POST /api/v1/assets/import/`
   ([docs/superset.md](docs/superset.md), ADR-002). `mise run test:kind -- --superset` checks them on
   kind with Superset 6.1.0 and the Superset Kubernetes Operator 0.4.0.
+- `mise run demo -- --superset` adds Superset with that dashboard to the demo at
+  `http://localhost:31083`, signed in through the demo's OpenID provider; the demo seeds calls to a
+  model without a price, so every chart has data. The README shows a screenshot of the dashboard.
 
 ### Changed
 

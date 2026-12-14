@@ -116,3 +116,20 @@ spec:
     formats:
       - type: Completions
   baseURL: http://fixtures.agp-fixtures.svc.cluster.local:8081/v1
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayModel
+metadata:
+  name: chat-preview
+  namespace: ai-gateway
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: agentgateway
+      sectionName: direct
+  provider: Custom
+  custom:
+    formats:
+      - type: Completions
+  baseURL: http://fixtures.agp-fixtures.svc.cluster.local:8081/v1
