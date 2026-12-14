@@ -1,0 +1,4 @@
+paths:
+  .github/workflows/*.yml:
+    ignore:
+      - 'unexpected key "cache-mode" for "(workflow|job)" section'

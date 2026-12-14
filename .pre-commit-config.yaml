@@ -44,6 +44,12 @@ repos:
         language: system
         entry: actionlint
         files: ^\.github/workflows/.+\.ya?ml$
+      - id: zizmor
+        name: zizmor
+        language: system
+        entry: zizmor --offline .github
+        files: ^\.github/(workflows/|actions/|dependabot\.yml$|zizmor\.yml$)
+        pass_filenames: false
       - id: biome
         name: biome
         language: system
