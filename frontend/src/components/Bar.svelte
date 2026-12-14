@@ -40,15 +40,15 @@
   }
 
   .fill {
-    fill: var(--blue);
+    fill: var(--primary);
   }
 
   .fill.warn {
-    fill: var(--amber-bar);
+    fill: var(--warn);
   }
 
   .fill.bad {
-    fill: var(--red);
+    fill: var(--bad);
   }
 
   .pct {

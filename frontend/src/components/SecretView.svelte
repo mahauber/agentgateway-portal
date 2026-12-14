@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Copy from "@lucide/svelte/icons/copy";
   import { onMount } from "svelte";
   import { formatDate } from "../lib/format";
   import { maskSecret } from "../lib/keys";
@@ -32,7 +33,7 @@
 </div>
 <div class="secret">
   <span class="value" aria-label="Key">{issued.secret}</span>
-  <button type="button" class="btn copy" bind:this={copyButton} onclick={copy}>Copy</button>
+  <button type="button" class="btn copy" bind:this={copyButton} onclick={copy}><Copy size={16} />Copy</button>
 </div>
 <p class="small copied" role="status">{copied}</p>
 <div class="field">
@@ -61,8 +62,8 @@ export OPENAI_API_KEY={maskSecret(issued.secret)}</pre>
     align-items: center;
     gap: 12px;
     padding: 14px 16px;
-    border: 2px dashed var(--blue);
-    border-radius: 8px;
+    border: 2px dashed var(--primary-text);
+    border-radius: var(--radius-lg);
     background: var(--selected);
     font-family: var(--mono);
     font-size: 15px;
@@ -75,8 +76,6 @@ export OPENAI_API_KEY={maskSecret(issued.secret)}</pre>
   }
 
   .copy {
-    min-height: 36px;
-    font-size: 14px;
     padding: 0 12px;
     font-family: var(--sans);
   }

@@ -1,3 +1,5 @@
+export const PRODUCT = "Portal for agentgateway";
+
 export type Route =
   | { page: "keys" }
   | { page: "key"; name: string }
@@ -36,4 +38,8 @@ export function matchRoute(path: string): Route {
 
 export function navSection(route: Route): string {
   return route.page === "key" ? "keys" : route.page;
+}
+
+export function documentTitle(page: string): string {
+  return `${page} · ${PRODUCT}`;
 }

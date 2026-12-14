@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to agentgateway-portal are documented in this file. The format follows
+All notable changes to Portal for agentgateway are documented in this file. The format follows
 [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html) as described in
 [docs/compatibility.md](docs/compatibility.md).
@@ -60,6 +60,19 @@ without it.
   process received and recorded at 0, no longer the records it ignored.
 - Migrations 008 and 009 are new; a downgrade to 0.1.0 needs the database restored from before the
   upgrade.
+- The UI and the documentation call the portal "Portal for agentgateway". The repository, Go
+  module, image, chart, Helm release names, metrics, labels and URLs keep `agentgateway-portal`.
+  The UI footer and the README say that the portal is not affiliated with or endorsed by the
+  agentgateway or kagent projects.
+- The UI follows the look and layout of the kagent UI (v1.0.2): its purple and its light and dark
+  colours, its corner radius, the system font stack instead of Inter and Space Grotesk, lucide
+  icons, a full-width header with the pages in a collapsible sidebar on the left, whose footer has a
+  link to the documentation and a light and dark theme toggle (the choice is kept in the browser
+  under `theme`; without one the portal follows the system as before), its page header,
+  list pages with a toolbar of search and filters, the key detail as stat tiles and titled cards,
+  bold table headers that sort the key list, the audit log and the
+  spend by model (the order stays in the address as `sort` and `dir`), and the new key and edit
+  forms in a side drawer instead of a centred dialog.
 
 ### Removed
 

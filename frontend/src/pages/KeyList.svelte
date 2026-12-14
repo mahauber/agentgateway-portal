@@ -1,7 +1,14 @@
 <script lang="ts">
+  import CircleCheck from "@lucide/svelte/icons/circle-check";
+  import CircleX from "@lucide/svelte/icons/circle-x";
+  import KeyRound from "@lucide/svelte/icons/key-round";
+  import Plus from "@lucide/svelte/icons/plus";
+  import Search from "@lucide/svelte/icons/search";
+  import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import Bar from "../components/Bar.svelte";
   import GatewayLine from "../components/GatewayLine.svelte";
   import NewKeyDialog from "../components/NewKeyDialog.svelte";
+  import SortHeader from "../components/SortHeader.svelte";
   import Status from "../components/Status.svelte";
   import Tone from "../components/Tone.svelte";
   import { api } from "../lib/api";
@@ -18,9 +25,10 @@
     statusTone,
   } from "../lib/keys";
   import { keyPath } from "../lib/links";
-  import { formatEuro, sumAmounts } from "../lib/money";
+  import { amountOrder, formatEuro, sumAmounts } from "../lib/money";
   import { Resource } from "../lib/resource.svelte";
   import { router } from "../lib/router.svelte";
+  import { nextSort, parseSort, type SortKeys, sortParams, sortRows } from "../lib/sort";
   import type { Gateway, Key, KeyList, Model } from "../lib/types";
 
   const now = new Date();
@@ -40,7 +48,18 @@
     model: router.param("model"),
     search: router.param("q"),
   });
-  const shown = $derived(filterKeys(keys, filter));
+  const sortKeys: SortKeys<Key> = {
+    name: (k) => k.name,
+    status: (k) => statusLabel(k.status),
+    cost_center: (k) => k.cost_center,
+    models: (k) => k.models.join(", "),
+    used: (k) => (spendKnown(k) ? k.used_percent : null),
+    budget: (k) => (k.monthly_budget ? amountOrder(k.monthly_budget) : null),
+    expires: (k) => k.expires,
+    last_call: (k) => k.last_call,
+  };
+  const sort = $derived(parseSort(router.param("sort"), router.param("dir"), Object.keys(sortKeys)));
+  const shown = $derived(sortRows(filterKeys(keys, filter), sort, sortKeys));
   const notes = $derived(attention(keys, now));
   const costCenters = $derived(distinct(keys.map((k) => k.cost_center)));
   const modelNames = $derived(distinct(keys.flatMap((k) => k.models)));
@@ -80,6 +99,10 @@
   function set(name: string, value: string) {
     router.update({ [name]: value });
   }
+
+  function sortBy(column: string) {
+    router.update(sortParams(nextSort(sort, column)));
+  }
 </script>
 
 <div class="titlerow">
@@ -98,7 +121,7 @@
     {/if}
   </div>
   {#if list.data}
-    <button type="button" class="primary desktop-only" onclick={() => (creating = true)}>+ New key</button>
+    <button type="button" class="primary desktop-only" onclick={() => (creating = true)}><Plus size={16} />New key</button>
   {/if}
 </div>
 
@@ -106,64 +129,66 @@
 
 {#if empty}
   <section class="card empty" aria-labelledby="first-key">
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path
-        d="M12.65 10A6 6 0 1 0 12.65 14H17v4h4v-4h2v-4H12.65zM7 14a2 2 0 1 1 0-4 2 2 0 0 1 0 4z"
-        fill="currentColor"
-      />
-    </svg>
+    <KeyRound size={48} strokeWidth={1.5} class="empty-icon" />
     <h2 id="first-key">Issue the first key</h2>
     <p class="muted intro">
       A virtual key lets a tool that cannot sign in through your identity provider call models at the gateway. It has
       its own models, monthly budget and expiry date. You see the key once; the gateway stores only its hash.
     </p>
-    <button type="button" class="primary" onclick={() => (creating = true)}>+ New key</button>
+    <button type="button" class="primary" onclick={() => (creating = true)}><Plus size={16} />New key</button>
   </section>
-  <section class="card" aria-labelledby="gateway-check">
-    <h2 id="gateway-check">Gateway check</h2>
-    <Status loading={gateway.loading} error={gateway.error} hasData={gateway.data !== null} what="The gateway check" />
-    {#if gateway.data}
-      {@const g = gateway.data}
-      <div class="okline">
-        <span class={g.accepted ? "tone-ok" : "tone-bad"} aria-hidden="true">●</span>
-        Policy <code>{g.policy}</code>
-        {g.accepted ? "found and accepted" : "not accepted"}, selects Secrets with <code>{g.selector}</code>
-        {#if !g.accepted && g.message}: {g.message}{/if}
-      </div>
-      <div class="okline">
-        <span class={g.budget_descriptor ? "tone-ok" : "tone-bad"} aria-hidden="true">●</span>
-        {#if g.budget_descriptor}
-          Rate limit descriptor <code>{g.budget_descriptor}</code> with a budget from
-          <code>apiKey.monthly_budget_units</code>
-        {:else}
-          No rate limit descriptor with a budget; keys work, but their budgets are not enforced
-        {/if}
-      </div>
-      {#each g.warnings ?? [] as warning (warning)}
+  <section class="card titled" aria-labelledby="gateway-check">
+    <h2 id="gateway-check" class="card-head">Gateway check</h2>
+    <div class="card-body">
+      <Status loading={gateway.loading} error={gateway.error} hasData={gateway.data !== null} what="The gateway check" />
+      {#if gateway.data}
+        {@const g = gateway.data}
         <div class="okline">
-          <span class="tone-warn" aria-hidden="true">●</span>
-          Route override: {warning}
+          {#if g.accepted}<CircleCheck size={16} class="tone-ok" />{:else}<CircleX size={16} class="tone-bad" />{/if}
+          Policy <code>{g.policy}</code>
+          {g.accepted ? "found and accepted" : "not accepted"}, selects Secrets with <code>{g.selector}</code>
+          {#if !g.accepted && g.message}: {g.message}{/if}
         </div>
-      {/each}
-    {/if}
-    {#if models.data}
-      <div class="okline">
-        <span class={models.data.length ? "tone-ok" : "tone-bad"} aria-hidden="true">●</span>
-        {models.data.length}
-        {models.data.length === 1 ? "model" : "models"} offered{models.data.length ? ":" : ""}
-        <span class="chips">
-          {#each models.data as m (m.name)}<span class="chip model">{m.name}</span>{/each}
-        </span>
-      </div>
-    {/if}
+        <div class="okline">
+          {#if g.budget_descriptor}<CircleCheck size={16} class="tone-ok" />{:else}<CircleX size={16} class="tone-bad" />{/if}
+          {#if g.budget_descriptor}
+            Rate limit descriptor <code>{g.budget_descriptor}</code> with a budget from
+            <code>apiKey.monthly_budget_units</code>
+          {:else}
+            No rate limit descriptor with a budget; keys work, but their budgets are not enforced
+          {/if}
+        </div>
+        {#each g.warnings ?? [] as warning (warning)}
+          <div class="okline">
+            <TriangleAlert size={16} class="tone-warn" />
+            Route override: {warning}
+          </div>
+        {/each}
+      {/if}
+      {#if models.data}
+        <div class="okline">
+          {#if models.data.length}<CircleCheck size={16} class="tone-ok" />{:else}<CircleX size={16} class="tone-bad" />{/if}
+          {models.data.length}
+          {models.data.length === 1 ? "model" : "models"} offered{models.data.length ? ":" : ""}
+          <span class="chips">
+            {#each models.data as m (m.name)}<span class="chip model">{m.name}</span>{/each}
+          </span>
+        </div>
+      {/if}
+    </div>
   </section>
 {:else if list.data}
   {#if notes.length}
     <section class="card notice attention desktop-only" aria-labelledby="attention">
-      <h2 id="attention">Needs attention · {notes.length}</h2>
-      {#each notes as note (note.name)}
-        <div><b>{note.name}</b> {note.text}</div>
-      {/each}
+      <div class="alert-row">
+        <TriangleAlert size={16} class="tone-warn" />
+        <div class="alert-text">
+          <h2 id="attention">Needs attention · {notes.length}</h2>
+          {#each notes as note (note.name)}
+            <div><b>{note.name}</b> {note.text}</div>
+          {/each}
+        </div>
+      </div>
     </section>
     <section class="card notice compact phone-only" aria-labelledby="attention-phone">
       <b id="attention-phone">Needs attention · {notes.length}</b>
@@ -171,93 +196,103 @@
     </section>
   {/if}
 
-  <div class="row filters">
-    <div class="field desktop-only">
-      <label class="label" for="f-status">Status</label>
-      <select id="f-status" class="input w170" value={filter.status} onchange={(e) => set("status", e.currentTarget.value)}>
-        <option value="">All</option>
-        {#each STATUSES as s (s)}<option value={s}>{statusLabel(s)}</option>{/each}
-      </select>
-    </div>
-    <div class="field desktop-only">
-      <label class="label" for="f-cc">Cost centre</label>
-      <select id="f-cc" class="input w170" value={filter.costCenter} onchange={(e) => set("cost_center", e.currentTarget.value)}>
-        <option value="">All</option>
-        {#each costCenters as cc (cc)}<option value={cc}>{cc}</option>{/each}
-      </select>
-    </div>
-    <div class="field desktop-only">
-      <label class="label" for="f-model">Model</label>
-      <select id="f-model" class="input w150" value={filter.model} onchange={(e) => set("model", e.currentTarget.value)}>
-        <option value="">All</option>
-        {#each modelNames as m (m)}<option value={m}>{m}</option>{/each}
-      </select>
-    </div>
-    <div class="field grow">
-      <label class="label phone-sr" for="f-search">Search</label>
+  <div class="toolbar">
+    <div class="search">
+      <Search size={14} />
       <input
         id="f-search"
         class="input"
         type="search"
-        placeholder="Name or purpose"
+        aria-label="Search"
+        placeholder="Search names and purposes"
         value={filter.search}
         oninput={(e) => set("q", e.currentTarget.value)}
       />
     </div>
+    <select
+      class="input w190 desktop-only"
+      aria-label="Status"
+      value={filter.status}
+      onchange={(e) => set("status", e.currentTarget.value)}
+    >
+      <option value="">All statuses</option>
+      {#each STATUSES as s (s)}<option value={s}>{statusLabel(s)}</option>{/each}
+    </select>
+    <select
+      class="input w190 desktop-only"
+      aria-label="Cost centre"
+      value={filter.costCenter}
+      onchange={(e) => set("cost_center", e.currentTarget.value)}
+    >
+      <option value="">All cost centres</option>
+      {#each costCenters as cc (cc)}<option value={cc}>{cc}</option>{/each}
+    </select>
+    <select
+      class="input w190 desktop-only"
+      aria-label="Model"
+      value={filter.model}
+      onchange={(e) => set("model", e.currentTarget.value)}
+    >
+      <option value="">All models</option>
+      {#each modelNames as m (m)}<option value={m}>{m}</option>{/each}
+    </select>
+    <span class="summary desktop-only">{shown.length} of {keys.length} {keys.length === 1 ? "key" : "keys"}</span>
   </div>
 
-  {#if shown.length === 0}
-    <p class="muted none">No key matches the filters.</p>
-  {:else}
-    <section class="card list desktop-only" aria-label="Keys">
-      <div class="scroll">
-        <table>
-          <thead>
+  <section class="card list" class:desktop-only={shown.length > 0} aria-label="Keys">
+    <div class="scroll">
+      <table>
+        <thead class="desktop-only">
+          <tr>
+            <SortHeader label="Name" column="name" {sort} onsort={sortBy} />
+            <SortHeader label="Status" column="status" {sort} onsort={sortBy} />
+            <SortHeader label="Cost centre" column="cost_center" {sort} onsort={sortBy} />
+            <SortHeader label="Models" column="models" {sort} onsort={sortBy} />
+            <SortHeader label="Budget used this month" column="used" {sort} onsort={sortBy} />
+            <SortHeader label="Budget" column="budget" num {sort} onsort={sortBy} />
+            <SortHeader label="Expires" column="expires" {sort} onsort={sortBy} />
+            <SortHeader label="Last call" column="last_call" {sort} onsort={sortBy} />
+          </tr>
+        </thead>
+        <tbody>
+          {#each shown as key (key.name)}
+            {@const exp = expiresText(key)}
             <tr>
-              <th>Name</th>
-              <th>Status</th>
-              <th>Cost centre</th>
-              <th>Models</th>
-              <th>Budget used this month</th>
-              <th class="num">Budget</th>
-              <th>Expires</th>
-              <th>Last call</th>
+              <td class="name">
+                <a href={keyPath(key.name)}>{key.name}</a>
+                {#if !key.managed && key.status !== "foreign"}<span class="chip">not from portal</span>{/if}
+              </td>
+              <td><Tone tone={statusTone(key.status)} label={statusLabel(key.status)} /></td>
+              <td>{key.cost_center || "–"}</td>
+              <td>
+                <span class="chips">
+                  {#each key.models as m (m)}<span class="chip model">{m}</span>{/each}
+                </span>
+              </td>
+              <td>
+                {#if spendKnown(key)}<Bar percent={key.used_percent} />{:else}<span class="muted">not available</span>{/if}
+              </td>
+              <td class="num">{formatEuro(key.monthly_budget)}</td>
+              <td class="nowrap">
+                {exp.main}{#if exp.extra}<br /><span class="small">{exp.extra}</span>{/if}
+              </td>
+              <td class="nowrap">{formatRecent(key.last_call, now)}</td>
             </tr>
-          </thead>
-          <tbody>
-            {#each shown as key (key.name)}
-              {@const exp = expiresText(key)}
-              <tr>
-                <td class="name">
-                  <a href={keyPath(key.name)}>{key.name}</a>
-                  {#if !key.managed && key.status !== "foreign"}<span class="chip">not from portal</span>{/if}
-                </td>
-                <td><Tone tone={statusTone(key.status)} label={statusLabel(key.status)} /></td>
-                <td>{key.cost_center || "–"}</td>
-                <td>
-                  <span class="chips">
-                    {#each key.models as m (m)}<span class="chip model">{m}</span>{/each}
-                  </span>
-                </td>
-                <td>
-                  {#if spendKnown(key)}<Bar percent={key.used_percent} />{:else}<span class="muted">not available</span>{/if}
-                </td>
-                <td class="num">{formatEuro(key.monthly_budget)}</td>
-                <td class="nowrap">
-                  {exp.main}{#if exp.extra}<br /><span class="small">{exp.extra}</span>{/if}
-                </td>
-                <td class="nowrap">{formatRecent(key.last_call, now)}</td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
-      </div>
+          {:else}
+            <tr><td colspan="8" class="empty-cell">No key matches the filters.</td></tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
+    {#if shown.length}
       <div class="legend">
-        <span>Bars: blue below 75 %, amber from 75 %, red from 90 %</span>
+        <span>Bars: purple below 75 %, amber from 75 %, red from 90 %</span>
         <span>Spend from the journal, budget state from the rate limit service</span>
       </div>
-    </section>
+    {/if}
+  </section>
 
+  {#if shown.length}
     <ul class="mcards phone-only" aria-label="Keys">
       {#each shown as key (key.name)}
         <li class="mcard">
@@ -275,12 +310,12 @@
   {#if gateway.data}
     <GatewayLine gateway={gateway.data} />
   {:else if gateway.error}
-    <div class="okline" role="alert"><span class="tone-bad">●</span> Gateway check failed: {gateway.error}</div>
+    <div class="okline" role="alert"><CircleX size={16} class="tone-bad" /> Gateway check failed: {gateway.error}</div>
   {/if}
 {/if}
 
 {#if list.data}
-  <button type="button" class="primary fab phone-only" onclick={() => (creating = true)}>+ New key</button>
+  <button type="button" class="primary fab phone-only" onclick={() => (creating = true)}><Plus size={16} />New key</button>
 {/if}
 
 {#if creating && list.data}
@@ -294,9 +329,31 @@
   />
 {/if}
 
+
 <style>
+  .attention {
+    padding: 16px 24px;
+  }
+
+  .alert-row {
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+  }
+
+  .alert-row :global(.lucide) {
+    margin-top: 4px;
+  }
+
+  .alert-text {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
   .attention h2 {
-    margin-bottom: 2px;
+    font-size: 16px;
+    margin-bottom: 4px;
   }
 
   .compact {
@@ -304,12 +361,8 @@
     gap: 6px;
   }
 
-  .w170 {
-    width: 170px;
-  }
-
-  .w150 {
-    width: 150px;
+  .w190 {
+    width: 190px;
   }
 
   .name a {
@@ -322,11 +375,7 @@
   }
 
   .legend {
-    padding: 12px 12px 0;
-  }
-
-  .none {
-    margin: 0;
+    padding: 12px 16px 0;
   }
 
   .empty {
@@ -336,10 +385,8 @@
     gap: 16px;
   }
 
-  .empty svg {
-    width: 56px;
-    height: 56px;
-    color: var(--control);
+  .empty :global(.empty-icon) {
+    color: var(--primary-text);
   }
 
   .intro {
@@ -358,9 +405,9 @@
 
   .mcard {
     position: relative;
-    background: var(--surface);
+    background: var(--surface-card);
     border: 1px solid var(--line);
-    border-radius: 8px;
+    border-radius: var(--radius-lg);
     padding: 14px 16px;
     display: flex;
     flex-direction: column;
@@ -384,11 +431,11 @@
     content: "";
     position: absolute;
     inset: 0;
-    border-radius: 8px;
+    border-radius: var(--radius-lg);
   }
 
   .mcard:has(a:focus-visible) {
-    outline: 3px solid var(--blue);
+    outline: 2px solid var(--primary-text);
     outline-offset: 2px;
   }
 
@@ -412,7 +459,8 @@
       display: contents;
     }
 
-    .filters .field.grow {
+    .toolbar .search {
+      max-width: none;
       flex-basis: 100%;
     }
   }

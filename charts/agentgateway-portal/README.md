@@ -1,6 +1,6 @@
 # agentgateway-portal chart
 
-Installs agentgateway-portal: one Deployment (two replicas by default, one of them holding the
+Installs Portal for agentgateway: one Deployment (two replicas by default, one of them holding the
 leader Lease for the cleanup loop), three Services, RBAC, a NetworkPolicy, a PodDisruptionBudget,
 optionally a ServiceMonitor, a ValidatingAdmissionPolicy for the portal's own writes, and optionally
 the AgentgatewayPolicies of a Gateway listener.
