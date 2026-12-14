@@ -1,4 +1,4 @@
-database_name: agentgateway-portal
+database_name: Portal for agentgateway
 sqlalchemy_uri: postgresql+psycopg2://focus_reader:XXXXXXXXXX@postgres.example.org:5432/agentgateway_portal
 cache_timeout: null
 expose_in_sqllab: true

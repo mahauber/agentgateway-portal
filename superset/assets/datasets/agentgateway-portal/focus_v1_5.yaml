@@ -1,7 +1,7 @@
 table_name: focus_v1_5
 schema: public
 description: >-
-  FOCUS 1.5 rows of the agentgateway-portal journal, one row per day, caller, model and token
+  FOCUS 1.5 rows of the journal of Portal for agentgateway, one row per day, caller, model and token
   direction. Read through the role focus_reader.
 main_dttm_col: ChargePeriodStart
 default_endpoint: null
