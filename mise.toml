@@ -115,6 +115,10 @@ run = 'hack/test-db.sh ${usage_major:+--postgres "$usage_major"} go test -tags i
 description = "Write a sample FOCUS export (CSV and Parquet) from fixture rows through a throwaway Postgres container and validate it with the FinOps Foundation's focus-validator 2.3.0 against FOCUS 1.4 through uvx; fails on any failed rule beyond the known failures of that validator version; needs Docker and network access"
 run = "hack/test-focus.sh"
 
+[tasks."test:scale"]
+description = "Fill a throwaway Postgres container (4 GiB, 4 CPUs) with a synthetic journal of 100,000 people over 13 months and measure the journal's writes, the portal's cost and key queries, the FOCUS export and every Superset chart query; with --ci a tenth of the size and the limits of docs/scale.md: mise run test:scale -- [--ci] [<flag of test/scale>...]; needs Docker; not part of test"
+run = "hack/test-scale.sh"
+
 [tasks."test:offline"]
 description = "Download the Go modules and the Linux envtest binaries, then run go test -race ./... in a throwaway golang container without network (--network none); a test that reaches the network fails; needs Docker"
 run = "hack/test-offline.sh"
