@@ -52,20 +52,20 @@ The following was read in the sources at the versions named, on 2026-12-14:
 - **The assets are code.** `superset/assets/` holds, in the format of Superset's asset import, the
   database connection without a password, a dataset on `focus_v1_5` with the metrics `cost` and
   `tokens` and calculated columns for the tags `agentgateway/caller`, `/caller_kind`,
-  `/cost_center` and `/client`, four charts (cost per month, per model, per key, per cost centre)
-  and the dashboard `FOCUS costs` with filters for the charge period and the cost centre. Every
-  chart carries its saved query, so its data can be read through the API.
-  `mise run superset:pack` checks the references and writes the ZIP with the database URI of an
-  installation; [docs/superset.md](../superset.md) says how to import it.
-- **Unpriced calls are not on the dashboard yet.** They show in the FOCUS rows only once the
-  journal records them with the tag `agentgateway/unpriced` (pull request #70, not merged on
-  2026-12-14); a chart for them follows with that change.
+  `/cost_center`, `/client` and `/unpriced`, five charts (cost per month, per model, per key, per
+  cost centre, and calls without a price) and the dashboard `FOCUS costs` with filters for the
+  charge period and the cost centre. Every chart carries its saved query, so its data can be read
+  through the API. `mise run superset:pack` checks the references and writes the ZIP with the
+  database URI of an installation; [docs/superset.md](../superset.md) says how to import it.
+- **Calls without a price are visible.** The journal records a call to a model without a price at
+  0 and tags every FOCUS row of its daily sum `agentgateway/unpriced: true` (migration 009); the
+  chart "Calls without a price" lists their tokens per caller and model.
 - **The kind test proves the interface.** `mise run test:kind -- --superset` installs the
   operator v0.4.0 and Superset from `apache/superset:6.1.0-dev`, both pinned by digest, with
   memory limits, signs in through OIDC against the test provider with the role taken from the
-  `groups` claim, imports the assets with a Job through the REST API, and checks that the chart
-  "Cost per key" returns exactly the FOCUS rows of the keys the test called the gateway with. CI
-  runs it as the job `kind-superset`.
+  `groups` claim, imports the assets with a Job through the REST API, and checks that the charts
+  "Cost per key" and "Calls without a price" return exactly the FOCUS rows of the keys the test
+  called the gateway with. CI runs it as the job `kind-superset`.
 
 The portal's chart and image do not change; Superset is not part of a release.
 
