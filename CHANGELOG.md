@@ -23,6 +23,16 @@ without it.
   `mise run screenshots` renders them again.
 - The README's "Try it locally" shows screenshots of the kind demo: key list, audit log and cost data.
 - PostgreSQL 18 is supported besides 19; the journal's tests run against both.
+- The journal records a successful call to a model without a price in agentgateway's model
+  catalog at 0 in every direction and marks it unpriced (migration 008: `journal_event.unpriced`,
+  `journal_daily.unpriced_requests`); the new metric `journal_records_unpriced_total` counts such
+  calls. The FOCUS 1.5 and 1.4 exports tag every row of a daily sum with such a call
+  `agentgateway/unpriced: true` (migration 009). `GET /api/v1/costs/summary` gains
+  `unpriced_calls` for its range, and a key's `usage.by_model[]` gains `unpriced_calls`. The cost
+  data page shows the number and marks preview rows "no price"; the key page marks models with such
+  calls.
+- The key page and the key dialog warn that a key with `*` calls every model, also one added
+  later, and that a model without a price is free for it.
 
 ### Changed
 
@@ -30,6 +40,25 @@ without it.
   `image.digest` to the digest of the image it built and signed in the same run (the release
   asset `image-digest.txt`) and names `<image>:<version>@<digest>` in `artifacthub.io/images`. To
   run another tag, set `image.digest` to that image's digest or to `""`.
+- A call to a model without a price in agentgateway's model catalog is no longer refused: it
+  passes, costs nothing, does not count on any budget and is journalled at 0 marked unpriced. Set
+  a price in the model catalog (`AgentgatewayParameters.spec.modelCatalog`) for every model that
+  should cost something, and an explicit price of 0 for a deliberately free one; which models a
+  key calls is decided by its model list.
+- Breaking: the reason `unpriced` of `journal_records_ignored_total` is renamed `no_cost` and
+  counts only records without a model and failed calls without a cost. Alerts and dashboards on
+  `journal_records_ignored_total{reason="unpriced"}` must move to `reason="no_cost"`, or to
+  `journal_records_unpriced_total` for the calls without a price.
+- Breaking: `unpriced` in `GET /api/v1/costs/summary` counts the calls without a price this
+  process received and recorded at 0, no longer the records it ignored.
+- Migrations 008 and 009 are new; a downgrade to 0.1.0 needs the database restored from before the
+  upgrade.
+
+### Removed
+
+- The chart's gateway policy no longer sets `traffic.transformation`: the 403 with the error
+  `model_not_priced` for a virtual-key call to a model without a price is gone, and the policy no
+  longer owns `traffic.transformation` of its listener.
 
 ### Fixed
 
