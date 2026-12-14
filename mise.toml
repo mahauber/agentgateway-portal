@@ -133,7 +133,7 @@ description = "Check the Superset assets of superset/assets and pack them into a
 run = "bun run hack/superset-pack.ts"
 
 [tasks.demo]
-description = "Bring up the demo on the kind cluster agp-demo (kept, kubeconfig of its own, host ports 31080-31082 on 127.0.0.1): the stack of test:kind, the portal from the working tree or with --release from the published chart and image (verified with cosign), seeded keys and model calls; prints the URLs and how to sign in: mise run demo -- [--release <version>] [--agentgateway-version <1.8.0|1.8.1>]; needs Docker; touches no other cluster"
+description = "Bring up the demo on the kind cluster agp-demo (kept, kubeconfig of its own, host ports 31080-31083 on 127.0.0.1): the stack of test:kind, the portal from the working tree or with --release from the published chart and image (verified with cosign), seeded keys and model calls, with --superset also Superset with the FOCUS dashboard of superset/assets on port 31083; prints the URLs and how to sign in: mise run demo -- [--release <version>] [--agentgateway-version <1.8.0|1.8.1>] [--superset]; needs Docker; touches no other cluster"
 run = "bun run hack/demo.ts"
 
 [tasks."demo:down"]

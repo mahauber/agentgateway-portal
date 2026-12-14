@@ -73,7 +73,7 @@ position:
       uuid: 47d2d4af-1a39-44ff-b68b-40cc81bb3c5f
       sliceName: Calls without a price
       width: 12
-      height: 50
+      height: 30
   CHART-month:
     id: CHART-month
     type: CHART
@@ -115,7 +115,7 @@ position:
       uuid: 8e2bffca-df95-4f5e-ac94-5d775d36845d
       sliceName: Cost per model
       width: 6
-      height: 50
+      height: 40
   CHART-key:
     id: CHART-key
     type: CHART
@@ -129,7 +129,7 @@ position:
       uuid: 06b8024a-b717-47b0-9744-0c6bac57f3bc
       sliceName: Cost per key
       width: 6
-      height: 50
+      height: 40
 metadata:
   color_scheme: ""
   cross_filters_enabled: true

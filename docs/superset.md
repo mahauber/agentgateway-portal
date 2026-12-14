@@ -8,7 +8,8 @@ format of Superset's asset import. The decision and its alternatives are in
 
 What the repository ships is the assets under `superset/assets`, the role's SQL
 `superset/focus-reader.sql` and this page. Superset itself, the Superset Kubernetes Operator and
-the Bun image of the import Job appear only in the kind test (`mise run test:kind -- --superset`);
+the Bun image of the import Job appear only in the kind test (`mise run test:kind -- --superset`)
+and the demo (`mise run demo -- --superset`, see the README's "Try it locally");
 installing Superset is the job of whoever runs the platform, and this page assumes one that runs.
 
 Tested with Superset 6.1.0 (`apache/superset:6.1.0-dev`) on the Superset Kubernetes Operator 0.4.0

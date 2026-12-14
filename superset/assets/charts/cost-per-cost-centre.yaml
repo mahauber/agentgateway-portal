@@ -22,14 +22,14 @@ params:
   row_limit: 100
   sort_by_metric: true
   show_legend: true
-  legendType: scroll
-  legendOrientation: top
+  legendType: plain
+  legendOrientation: bottom
   show_labels: true
-  label_type: key_percent
+  label_type: percent
   number_format: ",.2f"
   donut: true
-  innerRadius: 40
-  outerRadius: 70
+  innerRadius: 35
+  outerRadius: 60
   extra_form_data: {}
 query_context: |-
   {"datasource": {"id": 1, "type": "table"}, "force": false,

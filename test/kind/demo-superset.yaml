@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: superset-demo
+  namespace: superset
+spec:
+  type: NodePort
+  selector:
+    app.kubernetes.io/instance: superset
+    app.kubernetes.io/component: web-server
+  ports:
+    - name: http
+      port: ${SUPERSET_PORT}
+      nodePort: ${SUPERSET_PORT}
+      targetPort: 8088

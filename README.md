@@ -135,8 +135,16 @@ previous month for the cost page straight to the journal, then prints the URLs: 
 `http://localhost:31080`, where you sign in as `admin1` on the test provider's page without a
 password, and the gateway at `http://localhost:31082/v1`. The provider runs at
 `http://issuer.localtest.me:31081`, so the machine needs public DNS for `localtest.me`, and the
-ports 31080 to 31082 must be free. The demo uses its own kubeconfig file and touches no other
+ports 31080 to 31083 must be free. The demo uses its own kubeconfig file and touches no other
 cluster. `mise run demo:down` deletes it.
+
+`mise run demo -- --superset` (also with `--release`) adds Apache Superset with the
+[FOCUS dashboard](docs/superset.md) of `superset/assets`, reading the demo's FOCUS rows through the
+role `focus_reader`. It opens at `http://localhost:31083/superset/dashboard/focus-costs/`: sign in
+with OIDC on the same test provider as `admin1`, who gets Superset's role `Admin`. One demo key
+also calls the model `chat-preview`, which has no price, so the chart "Calls without a price" has
+rows. Superset pulls about 700 MB of image and needs about 1 GiB more memory; on a demo cluster
+from before port 31083 was mapped, run `mise run demo:down` first.
 
 The screenshots below are taken by hand from `mise run demo -- --release 0.1.0`, the portal
 against a real agentgateway; the ones under [Screenshots](#screenshots) are rendered from fixtures
@@ -159,6 +167,10 @@ The cost data of the synthetic November month with the FOCUS preview:
 ![The cost data page of the demo for November 2026: 676 rows, 437 calls and €3.69 from virtual keys, and the first FOCUS rows by token direction and cache action](docs/images/demo/demo-costs.jpg)
 
 </details>
+
+The FOCUS dashboard in Superset from `mise run demo -- --superset`, signed in as `admin1`:
+
+![The Superset dashboard FOCUS costs of the demo: cost per month for November and December 2026, cost per cost centre as a donut, tables of cost and tokens per model and per key, and the calls of bi-notebooks to chat-preview without a price at 0](docs/images/demo/superset.jpg)
 
 ## Install
 
