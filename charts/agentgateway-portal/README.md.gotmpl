@@ -188,7 +188,10 @@ target `gateway.name`, listener `gateway.listener`, and a third while `throttle`
   `traffic.transformation` of the listener's `PreRouting` phase.
 - `<gateway.policyName>-access-log`: the access log of the listener as OTLP/HTTP to
   `<fullname>-otlp` on `/v1/logs`, with the attributes of `gatewayPolicy.accessLog.attributes`,
-  by default the caller attributes and the cost per direction of `docs/gateway.md`.
+  by default the caller attributes and the cost per direction of `docs/gateway.md`, and for each
+  name of `keys.metadataNames` the attribute `portal.tags.<name>` with the expression
+  `apiKey.tags["<name>"]`, the key's metadata, which the journal records and the FOCUS export
+  writes as the tag `agentgateway/<name>`.
 
 Rules that come with them:
 

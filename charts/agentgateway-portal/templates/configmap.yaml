@@ -40,6 +40,9 @@ data:
   KEYS_BUDGET_MODES: {{ include "agp.budgetModes" . | quote }}
   KEYS_DEFAULT_THROTTLE_REQUESTS_PER_MINUTE: {{ int64 .Values.keys.defaultThrottleRequestsPerMinute | quote }}
   KEYS_BUDGET_WARNINGS: {{ join "," .Values.keys.budgetWarnings | quote }}
+  {{- with .Values.keys.metadataNames }}
+  KEYS_METADATA_NAMES: {{ join "," . | quote }}
+  {{- end }}
   KEYS_REMOVE_AFTER: {{ .Values.keys.removeAfter | quote }}
   AUDIT_RETENTION_MONTHS: {{ .Values.keys.auditRetentionMonths | quote }}
   BUDGET_UNITS_PER_EURO: {{ int64 .Values.keys.unitsPerEuro | quote }}
