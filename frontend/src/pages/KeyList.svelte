@@ -70,7 +70,7 @@
   };
   const sort = $derived(parseSort(router.param("sort"), router.param("dir"), Object.keys(sortKeys)));
   const shown = $derived(sortRows(filterKeys(keys, filter), sort, sortKeys));
-  const notes = $derived(attention(live, now));
+  const notes = $derived(attention(live, now, list.data?.limits.max_lifetime_days));
   const costCenters = $derived(distinct(base.map((k) => k.cost_center)));
   const modelNames = $derived(distinct(base.flatMap((k) => k.models)));
   const baseUrl = $derived(gateway.data?.base_url || "https://<your gateway>/v1");
@@ -89,6 +89,7 @@
       return { main: `old ${formatDate(old.expires)}`, extra: key.expires ? `new ${formatDate(key.expires)}` : "" };
     }
     const main = key.expires ? formatDate(key.expires) : "–";
+    if (key.beyond_max_lifetime) return { main, extra: "beyond max lifetime" };
     if (key.status === "expired" && list.data) {
       const removal = removalDate(key, list.data.limits.remove_after_days);
       return { main, extra: removal ? `removed ${formatDate(removal).replace(/ \d{4}$/, "")}` : "" };
@@ -205,7 +206,7 @@
         <TriangleAlert size={16} class="tone-warn" />
         <div class="alert-text">
           <h2 id="attention">Needs attention · {notes.length}</h2>
-          {#each notes as note (note.name)}
+          {#each notes as note (`${note.name} ${note.short}`)}
             <div><b>{note.name}</b> {note.text}</div>
           {/each}
         </div>
@@ -291,7 +292,10 @@
                 <a href={gateways.href(keyPath(key.name))}>{key.name}</a>
                 {#if !key.managed && key.status !== "foreign"}<span class="chip">not from portal</span>{/if}
               </td>
-              <td><Tone tone={statusTone(key.status)} label={statusLabel(key.status)} /></td>
+              <td>
+                <Tone tone={statusTone(key.status)} label={statusLabel(key.status)} />
+                {#if key.rotation_due}<br /><Tone tone="warn" label="Rotation due" />{/if}
+              </td>
               <td>{key.cost_center || "–"}</td>
               <td>
                 <span class="chips">
@@ -337,7 +341,10 @@
         <li class="mcard">
           <div class="top">
             <a href={gateways.href(keyPath(key.name))}>{key.name}</a>
-            <Tone tone={statusTone(key.status)} label={statusLabel(key.status)} />
+            <span>
+              {#if key.rotation_due}<Tone tone="warn" label="Rotation due" />{/if}
+              <Tone tone={statusTone(key.status)} label={statusLabel(key.status)} />
+            </span>
           </div>
           {#if ended(key)}
             <span class="muted small">{key.spend_month === null ? "spend not available" : `${formatEuro(key.spend_month)} spent`}</span>

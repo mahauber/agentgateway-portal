@@ -5,6 +5,7 @@ import {
   emptyForm,
   expiryHint,
   formOf,
+  intervalChoices,
   type KeyForm,
   modeChoices,
   toNewKey,
@@ -20,6 +21,7 @@ const LIMITS: KeyLimits = {
   max_lifetime_days: 365,
   remove_after_days: 30,
   rotation_overlaps: [0, 1, 7, 14],
+  rotation_intervals: [30, 90, 180],
   budget_modes: ["hard", "soft"],
   default_throttle_requests_per_minute: 2,
   budget_warnings: [80, 100],
@@ -36,6 +38,7 @@ const FORM: KeyForm = {
   models: ["low", "medium"],
   rpm: "",
   tpm: "200000",
+  interval: "",
 };
 
 const KEY: Key = {
@@ -94,6 +97,15 @@ describe("validate", () => {
     expect(errors.expires).toBe("At most 11 Dec 2027.");
   });
 
+  it("leaves an unchanged expiry of an existing key alone", () => {
+    const kept = { ...FORM, expires: "2028-06-01" };
+    expect(validate(kept, NOW, LIMITS, false, "2028-06-01")).toEqual({});
+    expect(validate({ ...kept, expires: "2028-05-01" }, NOW, LIMITS, false, "2028-06-01")).toEqual({
+      expires: "At most 11 Dec 2027.",
+    });
+    expect(validate({ ...FORM, expires: "2026-12-01" }, NOW, LIMITS, false, "2026-12-01")).toEqual({});
+  });
+
   it("refuses a date in the past and does not check the name of an existing key", () => {
     expect(validate({ ...FORM, name: "", expires: "2026-12-11" }, NOW, LIMITS, false)).toEqual({
       expires: "The date must lie in the future.",
@@ -140,6 +152,25 @@ describe("requests", () => {
     expect(modeChoices(LIMITS, "soft")).toEqual(["hard", "soft"]);
     expect(validate({ ...FORM, mode: "throttle", throttle: "0" }, NOW, LIMITS, true)).toEqual({
       throttle: "A whole number above zero.",
+    });
+  });
+
+  it("offers the rotation intervals and sends one only when chosen or changed", () => {
+    expect(intervalChoices(LIMITS, "").map((c) => c.label)).toEqual(["None", "30 days", "90 days", "180 days"]);
+    expect(intervalChoices(LIMITS, "60").map((c) => c.value)).toEqual(["", "30", "90", "180", "60"]);
+    expect(emptyForm(NOW, LIMITS).interval).toBe("");
+    expect(toNewKey(FORM)).not.toHaveProperty("rotation_interval_days");
+    expect(toNewKey({ ...FORM, interval: "90" })).toMatchObject({ rotation_interval_days: 90 });
+    const scheduled: Key = { ...KEY, rotation_interval_days: 90 };
+    expect(formOf(scheduled).interval).toBe("90");
+    expect(toPatch(formOf(scheduled), scheduled, "r")).toBeNull();
+    expect(toPatch({ ...formOf(scheduled), interval: "30" }, scheduled, "r")).toEqual({
+      rotation_interval_days: 30,
+      reason: "r",
+    });
+    expect(toPatch({ ...formOf(scheduled), interval: "" }, scheduled, "r")).toEqual({
+      rotation_interval_days: 0,
+      reason: "r",
     });
   });
 
