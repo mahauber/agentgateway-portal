@@ -1,55 +1,55 @@
 <script lang="ts">
-import Activity from "@lucide/svelte/icons/activity";
-import BookOpen from "@lucide/svelte/icons/book-open";
-import Coins from "@lucide/svelte/icons/coins";
-import ExternalLink from "@lucide/svelte/icons/external-link";
-import KeyRound from "@lucide/svelte/icons/key-round";
-import Moon from "@lucide/svelte/icons/moon";
-import PanelLeftClose from "@lucide/svelte/icons/panel-left-close";
-import PanelLeftOpen from "@lucide/svelte/icons/panel-left-open";
-import ScrollText from "@lucide/svelte/icons/scroll-text";
-import Server from "@lucide/svelte/icons/server";
-import Sun from "@lucide/svelte/icons/sun";
-import { untrack } from "svelte";
-import { switchTarget } from "../lib/gateways";
-import { gateways } from "../lib/gateways.svelte";
-import { router } from "../lib/router.svelte";
-import type { Theme } from "../lib/theme";
+  import Activity from "@lucide/svelte/icons/activity";
+  import BookOpen from "@lucide/svelte/icons/book-open";
+  import Coins from "@lucide/svelte/icons/coins";
+  import ExternalLink from "@lucide/svelte/icons/external-link";
+  import KeyRound from "@lucide/svelte/icons/key-round";
+  import Moon from "@lucide/svelte/icons/moon";
+  import PanelLeftClose from "@lucide/svelte/icons/panel-left-close";
+  import PanelLeftOpen from "@lucide/svelte/icons/panel-left-open";
+  import ScrollText from "@lucide/svelte/icons/scroll-text";
+  import Server from "@lucide/svelte/icons/server";
+  import Sun from "@lucide/svelte/icons/sun";
+  import { untrack } from "svelte";
+  import { switchTarget } from "../lib/gateways";
+  import { gateways } from "../lib/gateways.svelte";
+  import { router } from "../lib/router.svelte";
+  import type { Theme } from "../lib/theme";
 
-let { section, page, theme }: { section: string; page: string; theme: Theme } = $props();
+  let { section, page, theme }: { section: string; page: string; theme: Theme } = $props();
 
-const DOCS_URL = "https://github.com/mahauber/agentgateway-portal#readme";
+  const DOCS_URL = "https://github.com/mahauber/agentgateway-portal#readme";
 
-const links = [
-  { key: "keys", label: "Keys", href: "/", icon: KeyRound },
-  { key: "calls", label: "Calls", href: "/calls", icon: Activity },
-  { key: "audit", label: "Audit log", href: "/audit", icon: ScrollText },
-  { key: "costs", label: "Cost data", href: "/costs", icon: Coins },
-];
+  const links = [
+    { key: "keys", label: "Keys", href: "/", icon: KeyRound },
+    { key: "calls", label: "Calls", href: "/calls", icon: Activity },
+    { key: "audit", label: "Audit log", href: "/audit", icon: ScrollText },
+    { key: "costs", label: "Cost data", href: "/costs", icon: Coins },
+  ];
 
-const narrow = matchMedia("(max-width: 991.98px)");
-let collapsed = $state(narrow.matches);
-let mode = $state(untrack(() => theme.mode()));
-const switchTo = $derived(mode === "dark" ? "light" : "dark");
+  const narrow = matchMedia("(max-width: 991.98px)");
+  let collapsed = $state(narrow.matches);
+  let mode = $state(untrack(() => theme.mode()));
+  const switchTo = $derived(mode === "dark" ? "light" : "dark");
 
-$effect(() => {
-  const follow = () => (collapsed = narrow.matches);
-  narrow.addEventListener("change", follow);
-  return () => narrow.removeEventListener("change", follow);
-});
+  $effect(() => {
+    const follow = () => (collapsed = narrow.matches);
+    narrow.addEventListener("change", follow);
+    return () => narrow.removeEventListener("change", follow);
+  });
 
-$effect(() => theme.subscribe((next) => (mode = next)));
+  $effect(() => theme.subscribe((next) => (mode = next)));
 
-const costs = $derived(section === "costs" || section === "calls");
-const defaultName = $derived(gateways.list.find((g) => g.default)?.name ?? "");
-const chosen = $derived(gateways.selected || (costs ? "" : defaultName));
-const gatewayTitle = $derived(costs && !gateways.selected ? "All gateways" : gateways.label);
+  const costs = $derived(section === "costs" || section === "calls");
+  const defaultName = $derived(gateways.list.find((g) => g.default)?.name ?? "");
+  const chosen = $derived(gateways.selected || (costs ? "" : defaultName));
+  const gatewayTitle = $derived(costs && !gateways.selected ? "All gateways" : gateways.label);
 
-function choose(event: Event) {
-  const next = (event.currentTarget as HTMLSelectElement).value;
-  if (costs) router.update({ gateway: next });
-  else router.go(switchTarget(page, router.path, gateways.list, next));
-}
+  function choose(event: Event) {
+    const next = (event.currentTarget as HTMLSelectElement).value;
+    if (costs) router.update({ gateway: next });
+    else router.go(switchTarget(page, router.path, gateways.list, next));
+  }
 </script>
 
 <aside class="sider" class:collapsed>

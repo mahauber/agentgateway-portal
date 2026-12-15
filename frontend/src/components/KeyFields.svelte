@@ -1,43 +1,43 @@
 <script lang="ts">
-import { untrack } from "svelte";
-import {
-  budgetHint,
-  expiryHint,
-  type KeyForm,
-  type KeyFormErrors,
-  maxExpiry,
-  minExpiry,
-  modeChoices,
-} from "../lib/keyform";
-import { modeLabel, modeText } from "../lib/keys";
-import { CONTACT_KINDS } from "../lib/metadata";
-import type { KeyLimits } from "../lib/types";
-import Segmented from "./Segmented.svelte";
+  import { untrack } from "svelte";
+  import {
+    budgetHint,
+    expiryHint,
+    type KeyForm,
+    type KeyFormErrors,
+    maxExpiry,
+    minExpiry,
+    modeChoices,
+  } from "../lib/keyform";
+  import { modeLabel, modeText } from "../lib/keys";
+  import { CONTACT_KINDS } from "../lib/metadata";
+  import type { KeyLimits } from "../lib/types";
+  import Segmented from "./Segmented.svelte";
 
-let {
-  form = $bindable(),
-  errors,
-  models,
-  costCenters,
-  limits,
-  listener,
-  now,
-  isNew,
-}: {
-  form: KeyForm;
-  errors: KeyFormErrors;
-  models: string[];
-  costCenters: string[];
-  limits: KeyLimits;
-  listener: string;
-  now: Date;
-  isNew: boolean;
-} = $props();
+  let {
+    form = $bindable(),
+    errors,
+    models,
+    costCenters,
+    limits,
+    listener,
+    now,
+    isNew,
+  }: {
+    form: KeyForm;
+    errors: KeyFormErrors;
+    models: string[];
+    costCenters: string[];
+    limits: KeyLimits;
+    listener: string;
+    now: Date;
+    isNew: boolean;
+  } = $props();
 
-const uid = Math.random().toString(36).slice(2);
-const id = (field: string) => `${field}-${uid}`;
-const choices = $derived([...new Set([...models, ...form.models])]);
-const modes = untrack(() => modeChoices(limits, form.mode)).map((m) => ({ value: m, label: modeLabel(m) }));
+  const uid = Math.random().toString(36).slice(2);
+  const id = (field: string) => `${field}-${uid}`;
+  const choices = $derived([...new Set([...models, ...form.models])]);
+  const modes = untrack(() => modeChoices(limits, form.mode)).map((m) => ({ value: m, label: modeLabel(m) }));
 </script>
 
 {#if isNew}

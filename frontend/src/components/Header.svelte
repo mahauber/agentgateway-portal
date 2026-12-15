@@ -1,11 +1,11 @@
 <script lang="ts">
-import LogOut from "@lucide/svelte/icons/log-out";
-import UserRound from "@lucide/svelte/icons/user-round";
-import { gateways } from "../lib/gateways.svelte";
-import { PRODUCT } from "../lib/routes";
-import type { Me } from "../lib/types";
+  import LogOut from "@lucide/svelte/icons/log-out";
+  import UserRound from "@lucide/svelte/icons/user-round";
+  import { gateways } from "../lib/gateways.svelte";
+  import { PRODUCT } from "../lib/routes";
+  import type { Me } from "../lib/types";
 
-let { me, title }: { me: Me | null; title: string } = $props();
+  let { me, title }: { me: Me | null; title: string } = $props();
 </script>
 
 <header>

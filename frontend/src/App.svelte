@@ -1,57 +1,55 @@
 <script lang="ts">
-import { untrack } from "svelte";
-import Header from "./components/Header.svelte";
-import Sidebar from "./components/Sidebar.svelte";
-import Status from "./components/Status.svelte";
-import { api } from "./lib/api";
-import { gateways } from "./lib/gateways.svelte";
-import { Resource } from "./lib/resource.svelte";
-import { interceptLinks, router } from "./lib/router.svelte";
-import { documentTitle, matchRoute, navSection, PRODUCT, TITLES } from "./lib/routes";
-import type { Theme } from "./lib/theme";
-import type { Me } from "./lib/types";
-import Audit from "./pages/Audit.svelte";
-import Calls from "./pages/Calls.svelte";
-import Costs from "./pages/Costs.svelte";
-import KeyDetail from "./pages/KeyDetail.svelte";
-import KeyList from "./pages/KeyList.svelte";
-import NotAllowed from "./pages/NotAllowed.svelte";
-import NotFound from "./pages/NotFound.svelte";
+  import { untrack } from "svelte";
+  import Header from "./components/Header.svelte";
+  import Sidebar from "./components/Sidebar.svelte";
+  import Status from "./components/Status.svelte";
+  import { api } from "./lib/api";
+  import { gateways } from "./lib/gateways.svelte";
+  import { Resource } from "./lib/resource.svelte";
+  import { interceptLinks, router } from "./lib/router.svelte";
+  import { documentTitle, matchRoute, navSection, PRODUCT, TITLES } from "./lib/routes";
+  import type { Theme } from "./lib/theme";
+  import type { Me } from "./lib/types";
+  import Audit from "./pages/Audit.svelte";
+  import Calls from "./pages/Calls.svelte";
+  import Costs from "./pages/Costs.svelte";
+  import KeyDetail from "./pages/KeyDetail.svelte";
+  import KeyList from "./pages/KeyList.svelte";
+  import NotAllowed from "./pages/NotAllowed.svelte";
+  import NotFound from "./pages/NotFound.svelte";
 
-let { theme }: { theme: Theme } = $props();
+  let { theme }: { theme: Theme } = $props();
 
-const me = new Resource<Me>();
-me.load(() => api.me());
+  const me = new Resource<Me>();
+  me.load(() => api.me());
 
-const route = $derived(matchRoute(router.path));
-const view = $derived(
-  route.page === "costs" || route.page === "calls" ? router.path : `${router.path}?${gateways.selected}`,
-);
-const section = $derived(navSection(route));
-const title = $derived(me.data && !me.data.admin ? "Admins only" : TITLES[route.page]);
-let main: HTMLElement | undefined = $state();
-let firstPath = true;
-let gatewaysLoaded = false;
+  const route = $derived(matchRoute(router.path));
+  const view = $derived(route.page === "costs" || route.page === "calls" ? router.path : `${router.path}?${gateways.selected}`);
+  const section = $derived(navSection(route));
+  const title = $derived(me.data && !me.data.admin ? "Admins only" : TITLES[route.page]);
+  let main: HTMLElement | undefined = $state();
+  let firstPath = true;
+  let gatewaysLoaded = false;
 
-$effect(() => {
-  document.title = documentTitle(route.page === "key" ? route.name : title);
-});
+  $effect(() => {
+    document.title = documentTitle(route.page === "key" ? route.name : title);
+  });
 
-$effect(() => {
-  if (me.data?.admin && !gatewaysLoaded) {
-    gatewaysLoaded = true;
-    untrack(() => gateways.load());
-  }
-});
+  $effect(() => {
+    if (me.data?.admin && !gatewaysLoaded) {
+      gatewaysLoaded = true;
+      untrack(() => gateways.load());
+    }
+  });
 
-$effect(() => {
-  view;
-  if (firstPath) {
-    firstPath = false;
-    return;
-  }
-  untrack(() => main?.focus());
-});
+  $effect(() => {
+    view;
+    if (firstPath) {
+      firstPath = false;
+      return;
+    }
+    untrack(() => main?.focus());
+  });
 </script>
 
 <svelte:document onclick={interceptLinks} />

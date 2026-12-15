@@ -1,20 +1,20 @@
 <script lang="ts">
-import ExternalLink from "@lucide/svelte/icons/external-link";
-import { callerKindName, formatCallTime, formatDuration, statusTone } from "../lib/calls";
-import { formatCount } from "../lib/format";
-import { gatewayLabel, keyHref } from "../lib/gateways";
-import { gateways } from "../lib/gateways.svelte";
-import { keyPath } from "../lib/links";
-import { metadataEntries } from "../lib/metadata";
-import { formatEuro } from "../lib/money";
-import type { Call } from "../lib/types";
-import Dialog from "./Dialog.svelte";
-import Tone from "./Tone.svelte";
+  import ExternalLink from "@lucide/svelte/icons/external-link";
+  import { callerKindName, formatCallTime, formatDuration, statusTone } from "../lib/calls";
+  import { formatCount } from "../lib/format";
+  import { gatewayLabel, keyHref } from "../lib/gateways";
+  import { gateways } from "../lib/gateways.svelte";
+  import { keyPath } from "../lib/links";
+  import { metadataEntries } from "../lib/metadata";
+  import { formatEuro } from "../lib/money";
+  import type { Call } from "../lib/types";
+  import Dialog from "./Dialog.svelte";
+  import Tone from "./Tone.svelte";
 
-let { call, now, onclose }: { call: Call; now: Date; onclose: () => void } = $props();
+  let { call, now, onclose }: { call: Call; now: Date; onclose: () => void } = $props();
 
-const split = $derived(call.cost_by_direction);
-const uncached = $derived(Math.max(call.tokens.input - call.tokens.cache_read - call.tokens.cache_write, 0));
+  const split = $derived(call.cost_by_direction);
+  const uncached = $derived(Math.max(call.tokens.input - call.tokens.cache_read - call.tokens.cache_write, 0));
 </script>
 
 <Dialog title="Call at {formatCallTime(call.time, now)}" drawer {onclose}>

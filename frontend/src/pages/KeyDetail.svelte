@@ -1,132 +1,130 @@
 <script lang="ts">
-import ArrowLeft from "@lucide/svelte/icons/arrow-left";
-import Ban from "@lucide/svelte/icons/ban";
-import Pencil from "@lucide/svelte/icons/pencil";
-import RotateCw from "@lucide/svelte/icons/rotate-cw";
-import TimerOff from "@lucide/svelte/icons/timer-off";
-import Bar from "../components/Bar.svelte";
-import CallDrawer from "../components/CallDrawer.svelte";
-import CallTable from "../components/CallTable.svelte";
-import EditDialog from "../components/EditDialog.svelte";
-import PriceLosses from "../components/PriceLosses.svelte";
-import RevokeDialog from "../components/RevokeDialog.svelte";
-import RevokePreviousDialog from "../components/RevokePreviousDialog.svelte";
-import RotateDialog from "../components/RotateDialog.svelte";
-import Segments from "../components/Segments.svelte";
-import SortHeader from "../components/SortHeader.svelte";
-import Status from "../components/Status.svelte";
-import Tone from "../components/Tone.svelte";
-import { api } from "../lib/api";
-import { rangeStart } from "../lib/calls";
-import {
-  formatCount,
-  formatDate,
-  formatDateTime,
-  formatDayTime,
-  formatRecent,
-  formatTime,
-  formatTokens,
-  monthName,
-  nextMonthStart,
-} from "../lib/format";
-import { DEFAULT_GATEWAY } from "../lib/gateways";
-import { gateways } from "../lib/gateways.svelte";
-import {
-  budgetNote,
-  createdBy,
-  currentGeneration,
-  describe,
-  distinct,
-  ended,
-  issuedAt,
-  modeText,
-  previousKey,
-  repeats,
-  resultLabel,
-  resultTone,
-  statusLabel,
-  statusTone,
-  tokenParts,
-  tokenTotal,
-} from "../lib/keys";
-import { withQuery } from "../lib/links";
-import { contactDetail, contactLabel, metadataEntries, metadataParams } from "../lib/metadata";
-import { amountOrder, formatEuro } from "../lib/money";
-import { Resource } from "../lib/resource.svelte";
-import { router } from "../lib/router.svelte";
-import { nextSort, parseSort, type SortKeys, sortParams, sortRows } from "../lib/sort";
-import type { Call, CallList, Gateway, KeyDetail, KeyList, ModelUsage } from "../lib/types";
+  import ArrowLeft from "@lucide/svelte/icons/arrow-left";
+  import Ban from "@lucide/svelte/icons/ban";
+  import Pencil from "@lucide/svelte/icons/pencil";
+  import RotateCw from "@lucide/svelte/icons/rotate-cw";
+  import TimerOff from "@lucide/svelte/icons/timer-off";
+  import Bar from "../components/Bar.svelte";
+  import CallDrawer from "../components/CallDrawer.svelte";
+  import CallTable from "../components/CallTable.svelte";
+  import EditDialog from "../components/EditDialog.svelte";
+  import PriceLosses from "../components/PriceLosses.svelte";
+  import RevokeDialog from "../components/RevokeDialog.svelte";
+  import RevokePreviousDialog from "../components/RevokePreviousDialog.svelte";
+  import RotateDialog from "../components/RotateDialog.svelte";
+  import Segments from "../components/Segments.svelte";
+  import SortHeader from "../components/SortHeader.svelte";
+  import Status from "../components/Status.svelte";
+  import Tone from "../components/Tone.svelte";
+  import { api } from "../lib/api";
+  import {
+    formatCount,
+    formatDate,
+    formatDateTime,
+    formatDayTime,
+    formatRecent,
+    formatTime,
+    formatTokens,
+    monthName,
+    nextMonthStart,
+  } from "../lib/format";
+  import {
+    budgetNote,
+    createdBy,
+    currentGeneration,
+    describe,
+    distinct,
+    ended,
+    issuedAt,
+    modeText,
+    previousKey,
+    repeats,
+    resultLabel,
+    resultTone,
+    statusLabel,
+    statusTone,
+    tokenParts,
+    tokenTotal,
+  } from "../lib/keys";
+  import { DEFAULT_GATEWAY } from "../lib/gateways";
+  import { gateways } from "../lib/gateways.svelte";
+  import { rangeStart } from "../lib/calls";
+  import { withQuery } from "../lib/links";
+  import { contactDetail, contactLabel, metadataEntries, metadataParams } from "../lib/metadata";
+  import { amountOrder, formatEuro } from "../lib/money";
+  import { Resource } from "../lib/resource.svelte";
+  import { router } from "../lib/router.svelte";
+  import { nextSort, parseSort, type SortKeys, sortParams, sortRows } from "../lib/sort";
+  import type { Call, CallList, Gateway, KeyDetail, KeyList, ModelUsage } from "../lib/types";
 
-let { name }: { name: string } = $props();
+  let { name }: { name: string } = $props();
 
-const RECENT_CALLS = 10;
-const now = new Date();
-const month = monthName(now);
-const detail = new Resource<{ detail: KeyDetail; etag: string }>();
-const list = new Resource<KeyList>();
-const gateway = new Resource<Gateway>();
-const gw = gateways.selected;
-const recentGateway = gateways.several ? gw || DEFAULT_GATEWAY : "";
-const allCalls = $derived(
-  withQuery("/calls", { caller_kind: "virtual_key", caller: name, range: "all", gateway: recentGateway }),
-);
-const recent = new Resource<CallList>();
-detail.load(() => api.key(name, gw));
-list.load(() => api.keys(gw));
-gateway.load(() => api.gateway(gw));
-recent.load(() =>
-  api.calls({
-    from: rangeStart("all", now),
-    to: now.toISOString(),
-    caller_kind: "virtual_key",
-    caller: name,
-    gateway: recentGateway,
-    limit: RECENT_CALLS,
-  }),
-);
-
-let openCall: Call | null = $state(null);
-
-let dialog: "edit" | "rotate" | "revoke-previous" | "revoke" | null = $state(null);
-let conflict = $state(false);
-
-const data = $derived(detail.data?.detail ?? null);
-const key = $derived(data?.key ?? null);
-const gone = $derived(key !== null && ended(key));
-const usage = $derived(data?.usage ?? null);
-const revisions = $derived([...(data?.revisions ?? [])].sort((a, b) => b.revision - a.revision));
-const created = $derived(createdBy(revisions));
-const issued = $derived(issuedAt(revisions));
-const current = $derived(key ? currentGeneration(key) : undefined);
-const previous = $derived(key ? previousKey(key, new Date()) : undefined);
-const namespace = $derived(list.data?.namespace ?? "");
-const baseUrl = $derived(gateway.data?.base_url || "https://<your gateway>/v1");
-const costCenters = $derived(distinct((list.data?.keys ?? []).map((k) => k.cost_center)));
-const note = $derived(key && !gone ? budgetNote(key, now) : null);
-const tokens = $derived(usage ? tokenTotal(usage) : 0);
-const parts = $derived(usage ? tokenParts(usage) : "");
-const sortKeys: SortKeys<ModelUsage> = {
-  model: (m) => m.model,
-  real_model: (m) => m.real_model,
-  calls: (m) => m.calls,
-  tokens: (m) => m.tokens,
-  cost: (m) => amountOrder(m.cost),
-};
-const sort = $derived(parseSort(router.param("sort"), router.param("dir"), Object.keys(sortKeys)));
-const byModel = $derived(sortRows(usage?.by_model ?? [], sort, sortKeys));
-
-function sortBy(column: string) {
-  router.update(sortParams(nextSort(sort, column)));
-}
-
-function reload() {
+  const RECENT_CALLS = 10;
+  const now = new Date();
+  const month = monthName(now);
+  const detail = new Resource<{ detail: KeyDetail; etag: string }>();
+  const list = new Resource<KeyList>();
+  const gateway = new Resource<Gateway>();
+  const gw = gateways.selected;
+  const recentGateway = gateways.several ? gw || DEFAULT_GATEWAY : "";
+  const allCalls = $derived(withQuery("/calls", { caller_kind: "virtual_key", caller: name, range: "all", gateway: recentGateway }));
+  const recent = new Resource<CallList>();
   detail.load(() => api.key(name, gw));
-}
+  list.load(() => api.keys(gw));
+  gateway.load(() => api.gateway(gw));
+  recent.load(() =>
+    api.calls({
+      from: rangeStart("all", now),
+      to: now.toISOString(),
+      caller_kind: "virtual_key",
+      caller: name,
+      gateway: recentGateway,
+      limit: RECENT_CALLS,
+    }),
+  );
 
-function reloadAfterConflict() {
-  conflict = false;
-  reload();
-}
+  let openCall: Call | null = $state(null);
+
+  let dialog: "edit" | "rotate" | "revoke-previous" | "revoke" | null = $state(null);
+  let conflict = $state(false);
+
+  const data = $derived(detail.data?.detail ?? null);
+  const key = $derived(data?.key ?? null);
+  const gone = $derived(key !== null && ended(key));
+  const usage = $derived(data?.usage ?? null);
+  const revisions = $derived([...(data?.revisions ?? [])].sort((a, b) => b.revision - a.revision));
+  const created = $derived(createdBy(revisions));
+  const issued = $derived(issuedAt(revisions));
+  const current = $derived(key ? currentGeneration(key) : undefined);
+  const previous = $derived(key ? previousKey(key, new Date()) : undefined);
+  const namespace = $derived(list.data?.namespace ?? "");
+  const baseUrl = $derived(gateway.data?.base_url || "https://<your gateway>/v1");
+  const costCenters = $derived(distinct((list.data?.keys ?? []).map((k) => k.cost_center)));
+  const note = $derived(key && !gone ? budgetNote(key, now) : null);
+  const tokens = $derived(usage ? tokenTotal(usage) : 0);
+  const parts = $derived(usage ? tokenParts(usage) : "");
+  const sortKeys: SortKeys<ModelUsage> = {
+    model: (m) => m.model,
+    real_model: (m) => m.real_model,
+    calls: (m) => m.calls,
+    tokens: (m) => m.tokens,
+    cost: (m) => amountOrder(m.cost),
+  };
+  const sort = $derived(parseSort(router.param("sort"), router.param("dir"), Object.keys(sortKeys)));
+  const byModel = $derived(sortRows(usage?.by_model ?? [], sort, sortKeys));
+
+  function sortBy(column: string) {
+    router.update(sortParams(nextSort(sort, column)));
+  }
+
+  function reload() {
+    detail.load(() => api.key(name, gw));
+  }
+
+  function reloadAfterConflict() {
+    conflict = false;
+    reload();
+  }
 </script>
 
 <div class="titlerow">

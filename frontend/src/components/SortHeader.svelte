@@ -1,18 +1,18 @@
 <script lang="ts">
-import ArrowDown from "@lucide/svelte/icons/arrow-down";
-import ArrowUp from "@lucide/svelte/icons/arrow-up";
-import ChevronsUpDown from "@lucide/svelte/icons/chevrons-up-down";
-import { ariaSort, type Sort } from "../lib/sort";
+  import ArrowDown from "@lucide/svelte/icons/arrow-down";
+  import ArrowUp from "@lucide/svelte/icons/arrow-up";
+  import ChevronsUpDown from "@lucide/svelte/icons/chevrons-up-down";
+  import { ariaSort, type Sort } from "../lib/sort";
 
-let {
-  label,
-  column,
-  sort,
-  onsort,
-  num = false,
-}: { label: string; column: string; sort: Sort | null; onsort: (column: string) => void; num?: boolean } = $props();
+  let {
+    label,
+    column,
+    sort,
+    onsort,
+    num = false,
+  }: { label: string; column: string; sort: Sort | null; onsort: (column: string) => void; num?: boolean } = $props();
 
-const state = $derived(ariaSort(sort, column));
+  const state = $derived(ariaSort(sort, column));
 </script>
 
 <th class:num aria-sort={state}>

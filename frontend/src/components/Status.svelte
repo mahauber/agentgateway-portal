@@ -1,10 +1,10 @@
 <script lang="ts">
-let {
-  loading,
-  error,
-  hasData,
-  what = "The data",
-}: { loading: boolean; error: string; hasData: boolean; what?: string } = $props();
+  let {
+    loading,
+    error,
+    hasData,
+    what = "The data",
+  }: { loading: boolean; error: string; hasData: boolean; what?: string } = $props();
 </script>
 
 {#if error}

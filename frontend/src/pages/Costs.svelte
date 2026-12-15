@@ -1,105 +1,97 @@
 <script lang="ts">
-import Download from "@lucide/svelte/icons/download";
-import PriceLosses from "../components/PriceLosses.svelte";
-import Segmented from "../components/Segmented.svelte";
-import Status from "../components/Status.svelte";
-import { api } from "../lib/api";
-import { distinctSorted } from "../lib/calls";
-import {
-  CALLER_KINDS,
-  callerKindLabel,
-  type FocusFormat,
-  type FocusQuery,
-  focusFileName,
-  focusPath,
-  type PreviewRow,
-  previewRows,
-} from "../lib/focus";
-import { formatCount, formatDate, formatTokens, previousMonthRange, wholeMonth } from "../lib/format";
-import { gatewayLabel } from "../lib/gateways";
-import { gateways } from "../lib/gateways.svelte";
-import { distinct } from "../lib/keys";
-import { formatEuro } from "../lib/money";
-import { Resource } from "../lib/resource.svelte";
-import { router } from "../lib/router.svelte";
-import type { CallerKind, CostSummary, KeyList } from "../lib/types";
+  import Download from "@lucide/svelte/icons/download";
+  import PriceLosses from "../components/PriceLosses.svelte";
+  import Segmented from "../components/Segmented.svelte";
+  import Status from "../components/Status.svelte";
+  import { api } from "../lib/api";
+  import {
+    CALLER_KINDS,
+    callerKindLabel,
+    type FocusFormat,
+    type FocusQuery,
+    focusFileName,
+    focusPath,
+    type PreviewRow,
+    previewRows,
+  } from "../lib/focus";
+  import { formatCount, formatDate, formatTokens, previousMonthRange, wholeMonth } from "../lib/format";
+  import { gatewayLabel } from "../lib/gateways";
+  import { gateways } from "../lib/gateways.svelte";
+  import { distinct } from "../lib/keys";
+  import { distinctSorted } from "../lib/calls";
+  import { formatEuro } from "../lib/money";
+  import { Resource } from "../lib/resource.svelte";
+  import { router } from "../lib/router.svelte";
+  import type { CallerKind, CostSummary, KeyList } from "../lib/types";
 
-const PREVIEW_ROWS = 4;
-const range = previousMonthRange(new Date());
+  const PREVIEW_ROWS = 4;
+  const range = previousMonthRange(new Date());
 
-let from = $state(range.from);
-let to = $state(range.to);
-let callerKind: CallerKind | "" = $state("");
-let costCenter = $state("");
-let metadataInput: Record<string, string> = $state({});
-let format: FocusFormat = $state("csv");
+  let from = $state(range.from);
+  let to = $state(range.to);
+  let callerKind: CallerKind | "" = $state("");
+  let costCenter = $state("");
+  let metadataInput: Record<string, string> = $state({});
+  let format: FocusFormat = $state("csv");
 
-const summary = new Resource<CostSummary>();
-const preview = new Resource<PreviewRow[]>();
-const keys = new Resource<KeyList[]>();
+  const summary = new Resource<CostSummary>();
+  const preview = new Resource<PreviewRow[]>();
+  const keys = new Resource<KeyList[]>();
 
-const gateway = $derived(gateways.selected);
-const several = $derived(gateways.several);
+  const gateway = $derived(gateways.selected);
+  const several = $derived(gateways.several);
 
-$effect(() => {
-  const names = gateway ? [gateway] : several ? gateways.list.map((g) => g.name) : [""];
-  keys.load(() => Promise.all(names.map((name) => api.keys(name))));
-});
+  $effect(() => {
+    const names = gateway ? [gateway] : several ? gateways.list.map((g) => g.name) : [""];
+    keys.load(() => Promise.all(names.map((name) => api.keys(name))));
+  });
 
-const metadataNames = $derived([...new Set((keys.data ?? []).flatMap((list) => list.limits.metadata_names ?? []))]);
-const metadata = $derived(
-  Object.fromEntries(
-    Object.entries(metadataInput)
-      .map(([name, value]) => [name, value.trim()])
-      .filter(([name, value]) => value && metadataNames.includes(name)),
-  ),
-);
-const metadataValues = (name: string) =>
-  distinctSorted((keys.data ?? []).flatMap((list) => list.keys.map((k) => k.metadata?.[name] ?? "")));
-const valid = $derived(/^\d{4}-\d{2}-\d{2}$/.test(from) && /^\d{4}-\d{2}-\d{2}$/.test(to) && from <= to);
-const query: FocusQuery = $derived({
-  from,
-  to,
-  format,
-  caller_kind: callerKind,
-  cost_center: costCenter,
-  gateway,
-  metadata,
-});
-const href = $derived(focusPath(query));
-const costCenters = $derived(distinct((keys.data ?? []).flatMap((list) => list.keys.map((k) => k.cost_center))));
-const monthTitle = $derived(wholeMonth(from, to));
-const curl = $derived(
-  `curl -H "Authorization: Bearer $TOKEN" \\\n  "${location.origin}${focusPath({ ...query, format: "parquet" })}" -o ${focusFileName({ ...query, format: "parquet" })}`,
-);
-
-function quantity(text: string): string {
-  return /^\d+$/.test(text) ? formatCount(Number(text)) : text;
-}
-
-$effect(() => {
-  if (!valid) return;
-  const f = from;
-  const t = to;
-  const g = gateway;
-  const m = metadata;
-  summary.load(() => api.costSummary(f, t, g, m));
-});
-
-$effect(() => {
-  if (!valid) return;
-  const q: FocusQuery = {
+  const metadataNames = $derived([...new Set((keys.data ?? []).flatMap((list) => list.limits.metadata_names ?? []))]);
+  const metadata = $derived(
+    Object.fromEntries(
+      Object.entries(metadataInput)
+        .map(([name, value]) => [name, value.trim()])
+        .filter(([name, value]) => value && metadataNames.includes(name)),
+    ),
+  );
+  const metadataValues = (name: string) =>
+    distinctSorted((keys.data ?? []).flatMap((list) => list.keys.map((k) => k.metadata?.[name] ?? "")));
+  const valid = $derived(/^\d{4}-\d{2}-\d{2}$/.test(from) && /^\d{4}-\d{2}-\d{2}$/.test(to) && from <= to);
+  const query: FocusQuery = $derived({
     from,
     to,
-    format: "csv",
+    format,
     caller_kind: callerKind,
     cost_center: costCenter,
     gateway,
     metadata,
-  };
-  const tagged = several;
-  preview.load(async () => previewRows((await api.focusPreview(q, PREVIEW_ROWS)).rows, tagged));
-});
+  });
+  const href = $derived(focusPath(query));
+  const costCenters = $derived(distinct((keys.data ?? []).flatMap((list) => list.keys.map((k) => k.cost_center))));
+  const monthTitle = $derived(wholeMonth(from, to));
+  const curl = $derived(
+    `curl -H "Authorization: Bearer $TOKEN" \\\n  "${location.origin}${focusPath({ ...query, format: "parquet" })}" -o ${focusFileName({ ...query, format: "parquet" })}`,
+  );
+
+  function quantity(text: string): string {
+    return /^\d+$/.test(text) ? formatCount(Number(text)) : text;
+  }
+
+  $effect(() => {
+    if (!valid) return;
+    const f = from;
+    const t = to;
+    const g = gateway;
+    const m = metadata;
+    summary.load(() => api.costSummary(f, t, g, m));
+  });
+
+  $effect(() => {
+    if (!valid) return;
+    const q: FocusQuery = { from, to, format: "csv", caller_kind: callerKind, cost_center: costCenter, gateway, metadata };
+    const tagged = several;
+    preview.load(async () => previewRows((await api.focusPreview(q, PREVIEW_ROWS)).rows, tagged));
+  });
 </script>
 
 <div class="titlerow">
