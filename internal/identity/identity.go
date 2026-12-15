@@ -42,13 +42,16 @@ func (c Contact) IsZero() bool {
 }
 
 // Contact returns how the actor is reached: by the e-mail address of the sign-in, else by subject
-// and issuer.
+// and issuer, and nobody for an actor with neither.
 func (a Actor) Contact() Contact {
-	if a.Email != "" {
+	switch {
+	case a.Email != "":
 		return Contact{Kind: ContactPerson, Email: a.Email, Name: a.Name}
+	case a.Subject != "":
+		return Contact{Kind: ContactSubject, Subject: a.Subject, Issuer: a.Issuer, Name: a.Name}
+	default:
+		return Contact{}
 	}
-
-	return Contact{Kind: ContactSubject, Subject: a.Subject, Issuer: a.Issuer, Name: a.Name}
 }
 
 type actorKey struct{}

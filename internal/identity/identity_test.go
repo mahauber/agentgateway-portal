@@ -33,7 +33,7 @@ func TestActor_Contact(t *testing.T) {
 		t.Errorf("Contact() = %+v, want %+v", got, want)
 	}
 
-	if !(Contact{}).IsZero() || withoutEmail.Contact().IsZero() {
+	if !(Actor{Name: "system"}).Contact().IsZero() || withoutEmail.Contact().IsZero() {
 		t.Error("IsZero is wrong")
 	}
 }
