@@ -153,6 +153,10 @@ func scale(ctx context.Context, log *slog.Logger, c config) (*report, error) {
 		return nil, err
 	}
 
+	if err := tagKeys(ctx, log, pool, c.today); err != nil {
+		return nil, err
+	}
+
 	capped, err := journal.Open(ctx, url+"&statement_timeout="+strconv.FormatInt(c.timeout.Milliseconds(), 10))
 	if err != nil {
 		return nil, err
@@ -402,6 +406,9 @@ func callLogQueries(ctx context.Context, pool *pgxpool.Pool, store *journal.Stor
 		list("no match, cost centre", "A cost centre without calls, any time", with(anyTime, func(q *journal.CallQuery) { q.CostCenter = "cc-none" })),
 		list("no match, model", "A model without calls, any time", with(anyTime, func(q *journal.CallQuery) { q.Model = "none" })),
 		list("no match, client", "A client without calls, any time", with(anyTime, func(q *journal.CallQuery) { q.Client = "none" })),
+		list("metadata, a day", "One project of keys' metadata, last 24 hours", with(day, func(q *journal.CallQuery) { q.Tags = map[string]string{"project": "p-3"} })),
+		list("metadata, any time", "One project of keys' metadata, any time", with(anyTime, func(q *journal.CallQuery) { q.Tags = map[string]string{"project": "p-3"} })),
+		list("no match, metadata", "A project without calls, any time", with(anyTime, func(q *journal.CallQuery) { q.Tags = map[string]string{"project": "none"} })),
 	}, nil
 }
 
