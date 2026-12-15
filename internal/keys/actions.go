@@ -17,7 +17,8 @@ import (
 	"github.com/mahauber/agentgateway-portal/internal/money"
 )
 
-// CreateInput is a new key.
+// CreateInput is a new key. A zero Owner makes the actor the owner; an owner of the kind subject
+// without an issuer gets the actor's.
 type CreateInput struct {
 	Settings
 
@@ -36,9 +37,7 @@ func (s *Service) Create(ctx context.Context, actor identity.Actor, in CreateInp
 	in.Metadata = maps.Clone(in.Metadata)
 	in.Settings = in.normalized()
 
-	if in.Owner.IsZero() {
-		in.Owner = actor.Contact()
-	}
+	in.Owner = ownerWithIssuer(in.Owner, actor)
 
 	rev := s.newRevision(actor, in.Name, ActionCreated, "")
 	rev.Change.After = stateOf(in.Settings)
@@ -111,6 +110,17 @@ func (s *Service) Create(ctx context.Context, actor identity.Actor, in CreateInp
 	}
 
 	return s.managedKey([]generation{{obj: obj, number: 1, meta: meta, hash: hash}}), value, nil
+}
+
+func ownerWithIssuer(o identity.Contact, actor identity.Actor) identity.Contact {
+	switch {
+	case o.IsZero():
+		return actor.Contact()
+	case o.Kind == identity.ContactSubject && o.Issuer == "":
+		o.Issuer = actor.Issuer
+	}
+
+	return o
 }
 
 // Limits are the optional request and token limits of a key; 0 is unset.
@@ -202,12 +212,10 @@ func (s *Service) Edit(ctx context.Context, actor identity.Actor, name, resource
 	}
 
 	cur := s.managedKey(gens)
-	next := in.apply(cur.Settings)
 
-	if next.Owner.IsZero() {
-		if next.Owner, err = s.creatorOf(ctx, name); err != nil {
-			return Key{}, err
-		}
+	next, err := s.owned(ctx, actor, name, in, in.apply(cur.Settings))
+	if err != nil {
+		return Key{}, err
 	}
 
 	rev := s.newRevision(actor, name, ActionUpdated, in.Reason)
@@ -257,6 +265,23 @@ func (s *Service) Edit(ctx context.Context, actor identity.Actor, name, resource
 	}
 
 	return s.reload(ctx, name)
+}
+
+func (s *Service) owned(ctx context.Context, actor identity.Actor, name string, in EditInput, next Settings) (Settings, error) {
+	if in.Owner != nil && !in.Owner.IsZero() {
+		next.Owner = ownerWithIssuer(next.Owner, actor)
+	}
+
+	if next.Owner.IsZero() {
+		creator, err := s.creatorOf(ctx, name)
+		if err != nil {
+			return Settings{}, err
+		}
+
+		next.Owner = creator
+	}
+
+	return next, nil
 }
 
 func (s *Service) checkEdit(in EditInput, cur, next Settings) []string {

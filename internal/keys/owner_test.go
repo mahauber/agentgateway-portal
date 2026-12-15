@@ -85,6 +85,15 @@ func TestService_Create_ownerAndMetadata(t *testing.T) {
 
 	expect(t, "group owner", []any{k.Owner, ownerOf(t, secretsOf(t, s, "for-a-group")[0])}, []any{group, group})
 
+	in = CreateInput{Name: "for-a-subject", Settings: validSettings()}
+	in.Owner = identity.Contact{Kind: identity.ContactSubject, Subject: "sub-jane"}
+
+	if k, _, err = s.Create(ctx, admin1, in); err != nil {
+		t.Fatal(err)
+	}
+
+	expect(t, "subject owner with the creator's issuer", k.Owner, identity.Contact{Kind: identity.ContactSubject, Subject: "sub-jane", Issuer: testIssuer})
+
 	for _, tt := range []struct {
 		name   string
 		change func(*CreateInput)
