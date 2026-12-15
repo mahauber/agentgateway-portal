@@ -197,7 +197,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		Gateways: gateways, Usage: store, Log: log, DefaultMonthlyBudget: cfg.DefaultMonthlyBudget,
 		DefaultThrottleRequestsPerMinute: cfg.DefaultThrottleRequestsPerMinute, BudgetWarnings: cfg.BudgetWarnings,
 	}
-	metrics.MustRegister(keysapi.NewWarningCollector(keyDeps))
+	metrics.MustRegister(keysapi.NewWarningCollector(keyDeps), keysapi.NewRotationCollector(keyDeps))
 
 	register := func(mux *http.ServeMux) {
 		keysapi.Register(mux, keyDeps)

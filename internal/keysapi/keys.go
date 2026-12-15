@@ -20,6 +20,7 @@ const (
 	dateLayout         = "2006-01-02"
 	defaultOverlapDays = 7
 	maxOverlapDays     = 3650
+	maxIntervalDays    = 3650
 	day                = 24 * time.Hour
 )
 
@@ -44,6 +45,10 @@ type keyJSON struct {
 	TokensPerMinute   *int64           `json:"tokens_per_minute,omitempty"`
 	Issued            time.Time        `json:"issued,omitzero"`
 	Expires           *time.Time       `json:"expires"`
+	BeyondMaxLifetime bool             `json:"beyond_max_lifetime"`
+	RotationInterval  *int             `json:"rotation_interval_days,omitempty"`
+	RotationDueAt     *time.Time       `json:"rotation_due_at,omitempty"`
+	RotationDue       bool             `json:"rotation_due"`
 	CreatedBy         string           `json:"created_by,omitempty"`
 	Generations       []generationJSON `json:"generations"`
 	SpendMonth        *money.Units     `json:"spend_month"`
@@ -74,6 +79,7 @@ type limitsJSON struct {
 	MaxLifetimeDays      int           `json:"max_lifetime_days"`
 	RemoveAfterDays      int           `json:"remove_after_days"`
 	RotationOverlaps     []int         `json:"rotation_overlaps"`
+	RotationIntervals    []int         `json:"rotation_intervals"`
 	BudgetModes          []budget.Mode `json:"budget_modes"`
 	DefaultThrottleRPM   int64         `json:"default_throttle_requests_per_minute"`
 	BudgetWarnings       []int         `json:"budget_warnings"`
@@ -124,9 +130,10 @@ func (h *handler) month() time.Time {
 }
 
 func (h *handler) keyJSON(k keys.Key, total usage.Total, known bool) keyJSON {
+	now := h.Now()
 	out := keyJSON{
 		Name:              k.Name,
-		Status:            keys.StatusOf(k, total.Spend, known, h.Now()),
+		Status:            keys.StatusOf(k, total.Spend, known, now),
 		Managed:           k.Managed,
 		Purpose:           k.Purpose,
 		CostCenter:        k.CostCenter,
@@ -139,6 +146,18 @@ func (h *handler) keyJSON(k keys.Key, total usage.Total, known bool) keyJSON {
 		CreatedBy:         k.CreatedBy,
 		Generations:       []generationJSON{},
 		ResourceVersion:   k.ResourceVersion,
+		BeyondMaxLifetime: h.gw.Keys.BeyondMaxLifetime(k, now),
+		RotationDue:       k.RotationDueAt(now),
+	}
+
+	if k.RotationInterval > 0 {
+		days := int(k.RotationInterval / day)
+		out.RotationInterval = &days
+	}
+
+	if due := k.RotationDue(); !due.IsZero() {
+		due = due.UTC()
+		out.RotationDueAt = &due
 	}
 
 	if k.MonthlyBudget > 0 {
@@ -273,6 +292,7 @@ func (h *handler) limits() limitsJSON {
 		MaxLifetimeDays:      int(b.MaxLifetime / day),
 		RemoveAfterDays:      int(b.RemoveAfter / day),
 		RotationOverlaps:     []int{},
+		RotationIntervals:    []int{},
 		BudgetModes:          b.BudgetModes,
 		DefaultThrottleRPM:   h.DefaultThrottleRequestsPerMinute,
 		BudgetWarnings:       append([]int{}, h.BudgetWarnings...),
@@ -284,6 +304,10 @@ func (h *handler) limits() limitsJSON {
 
 	for _, o := range b.RotationOverlaps {
 		limits.RotationOverlaps = append(limits.RotationOverlaps, int(o/day))
+	}
+
+	for _, i := range b.RotationIntervals {
+		limits.RotationIntervals = append(limits.RotationIntervals, int(i/day))
 	}
 
 	return limits
@@ -385,6 +409,19 @@ type createRequest struct {
 	TokensPerMinute   *int64   `json:"tokens_per_minute"`
 	BudgetMode        string   `json:"budget_mode"`
 	ThrottleRPM       *int64   `json:"throttle_requests_per_minute"`
+	RotationInterval  *int     `json:"rotation_interval_days"`
+}
+
+func parseInterval(days *int) (time.Duration, error) {
+	if days == nil {
+		return 0, nil
+	}
+
+	if *days < 0 || *days > maxIntervalDays {
+		return 0, &requestError{msg: "rotation_interval_days must be one of the offered intervals, or 0 for none"}
+	}
+
+	return time.Duration(*days) * day, nil
 }
 
 func parseBudget(s string) (money.Units, error) {
@@ -427,6 +464,13 @@ func (h *handler) createKey(w http.ResponseWriter, r *http.Request, a identity.A
 		return
 	}
 
+	interval, err := parseInterval(req.RotationInterval)
+	if err != nil {
+		h.fail(w, r, err)
+
+		return
+	}
+
 	k, value, err := h.gw.Keys.Create(r.Context(), a, keys.CreateInput{
 		Name:                      req.Name,
 		Purpose:                   req.Purpose,
@@ -438,6 +482,7 @@ func (h *handler) createKey(w http.ResponseWriter, r *http.Request, a identity.A
 		TokensPerMinute:           deref(req.TokensPerMinute),
 		BudgetMode:                budget.Mode(req.BudgetMode),
 		ThrottleRequestsPerMinute: deref(req.ThrottleRPM),
+		RotationInterval:          interval,
 	})
 	if err != nil {
 		h.fail(w, r, err)
@@ -470,6 +515,7 @@ type editRequest struct {
 	Limits        *limitsRequest `json:"limits"`
 	BudgetMode    *string        `json:"budget_mode"`
 	ThrottleRPM   *int64         `json:"throttle_requests_per_minute"`
+	Interval      *int           `json:"rotation_interval_days"`
 	Reason        string         `json:"reason"`
 }
 
@@ -499,6 +545,15 @@ func (req editRequest) input() (keys.EditInput, error) {
 		}
 
 		in.Expires = &t
+	}
+
+	if req.Interval != nil {
+		d, err := parseInterval(req.Interval)
+		if err != nil {
+			return keys.EditInput{}, err
+		}
+
+		in.RotationInterval = &d
 	}
 
 	if req.Limits != nil {

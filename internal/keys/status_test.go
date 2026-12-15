@@ -60,3 +60,73 @@ func TestStatusOf(t *testing.T) {
 		})
 	}
 }
+
+func TestKey_RotationDue(t *testing.T) {
+	t.Parallel()
+
+	issued := testNow.Add(-30 * day)
+	key := func(interval time.Duration, change func(*Key)) Key {
+		k := Key{Managed: true, Issued: issued, Expires: testNow.Add(60 * day), RotationInterval: interval}
+		if change != nil {
+			change(&k)
+		}
+
+		return k
+	}
+
+	tests := []struct {
+		name string
+		key  Key
+		due  time.Time
+		now  bool
+	}{
+		{name: "due now", key: key(30*day, nil), due: testNow, now: true},
+		{name: "due tomorrow", key: key(31*day, nil), due: testNow.Add(day), now: false},
+		{name: "overdue", key: key(7*day, nil), due: issued.Add(7 * day), now: true},
+		{name: "no interval", key: key(0, nil), now: false},
+		{name: "foreign", key: key(7*day, func(k *Key) { k.Managed = false }), now: false},
+		{name: "revoked", key: key(7*day, func(k *Key) { k.Ended = ActionRevoked }), now: false},
+		{name: "expired", key: key(7*day, func(k *Key) { k.Expires = testNow }), due: issued.Add(7 * day), now: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := tt.key.RotationDue(); !got.Equal(tt.due) {
+				t.Errorf("RotationDue() = %s, want %s", got, tt.due)
+			}
+
+			if got := tt.key.RotationDueAt(testNow); got != tt.now {
+				t.Errorf("RotationDueAt() = %v, want %v", got, tt.now)
+			}
+		})
+	}
+}
+
+func TestService_BeyondMaxLifetime(t *testing.T) {
+	t.Parallel()
+
+	s := unitService(t, Options{MaxLifetime: 90 * day})
+
+	tests := []struct {
+		name     string
+		key      Key
+		expected bool
+	}{
+		{name: "within", key: Key{Managed: true, Settings: Settings{Expires: testNow.Add(90 * day)}}, expected: false},
+		{name: "beyond", key: Key{Managed: true, Settings: Settings{Expires: testNow.Add(90*day + time.Second)}}, expected: true},
+		{name: "foreign", key: Key{Settings: Settings{Expires: testNow.AddDate(5, 0, 0)}}, expected: false},
+		{name: "revoked", key: Key{Managed: true, Ended: ActionRevoked, Settings: Settings{Expires: testNow.AddDate(5, 0, 0)}}, expected: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := s.BeyondMaxLifetime(tt.key, testNow); got != tt.expected {
+				t.Errorf("BeyondMaxLifetime() = %v, want %v", got, tt.expected)
+			}
+		})
+	}
+}

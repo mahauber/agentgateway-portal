@@ -85,7 +85,7 @@ func (s *Service) endedKey(name string, revs []Revision) Key {
 	decided, settled := false, false
 
 	for _, r := range slices.Backward(revs) {
-		if r.Result != ResultDone {
+		if r.Result != ResultDone || r.Action == ActionRotationDue {
 			continue
 		}
 
@@ -124,6 +124,10 @@ func settingsOf(st State) Settings {
 
 	if st.MonthlyBudget != nil {
 		v.MonthlyBudget = *st.MonthlyBudget
+	}
+
+	if st.RotationIntervalDays != nil {
+		v.RotationInterval = time.Duration(*st.RotationIntervalDays) * day
 	}
 
 	return v.normalized()
