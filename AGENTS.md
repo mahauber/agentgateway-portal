@@ -454,6 +454,9 @@ package cannot be made private again.
 - The key list reads every revision once when a managed key has no owner (`WithOwners`), to show
   the creator; it stops once every key has been edited or rotated. Keys whose created revision is
   gone or names no subject keep causing that read.
+- `biome check --write` on a folder formats the `.svelte` files in it too and moves their script
+  blocks to the left margin; the hook passes only `.ts`, `.js` and `.json` files. Give biome those
+  files, not `frontend/src`.
 - Playwright's `getByLabel` matches part of a label, case-insensitively: a field whose label holds
   "Name" breaks every test that fills `getByLabel("Name")` of the key form. The owner's name field
   is labelled "Owner shown as" for that reason.
