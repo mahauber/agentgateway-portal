@@ -198,9 +198,9 @@ or meaning is a major change.
 Every key of the chart's `values.yaml` keeps its meaning within a major version. A key to be
 removed or renamed is first deprecated: the release that deprecates it still honours it and says so
 in `CHANGELOG.md` under `Deprecated`, and the key is removed no earlier than the next major
-release. A new key has a default that keeps the previous
-behaviour: `keys.rotationIntervalDays` (0.3.0) only offers intervals, and no key has one until an
-admin chooses it.
+release. A new key has a default that keeps the previous behaviour: `keys.rotationIntervalDays`
+(0.3.0) only offers intervals, by default those of 30, 90 and 180 days within `keys.maxLifetime`,
+and no key has one until an admin chooses it.
 
 ### Configuration
 

@@ -502,7 +502,14 @@ package cannot be made private again.
   land after a revocation when the loop read the Secrets just before it.
 - The maximum lifetime is checked only for a new key and an edit that sends `expires`, in the API
   and in the edit form (`keptExpires` of `validate` in `src/lib/keyform.ts`). A key beyond it stays
-  as it is until an edit shortens it; `beyond_max_lifetime` lists it.
+  as it is until an edit shortens it; `beyond_max_lifetime` lists it, keys not from the portal
+  too, which the portal never changes.
+- A rotation interval may not exceed `keys.maxLifetime`. The chart's helper `agp.durationSeconds`
+  parses the Go duration of `keys.maxLifetime` in the template (Sprig has no duration parser) and
+  `agp.rotationIntervalDays` fails the render on a longer interval; the binary checks the same at
+  start. An empty `keys.rotationIntervalDays` sets no `KEYS_ROTATION_INTERVAL_DAYS`, and the binary
+  then offers 30, 90 and 180 days, those within the lifetime (`keys.DefaultRotationIntervals`), so
+  lowering `keys.maxLifetime` alone never breaks a render.
 - The service writes `expires` as given and the gateway compares `request.startTime <
   timestamp(apiKey.expires)`: a key whose expiry date is `2027-03-01` stops working at
   `2027-03-01T00:00:00Z`, not at the end of that day.
