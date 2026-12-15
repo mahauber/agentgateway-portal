@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -43,6 +44,7 @@ func (s *Service) Create(ctx context.Context, actor identity.Actor, in CreateInp
 	rev.Change.After = stateOf(in.Settings)
 
 	problems := append(s.checkSettings(in.Settings), s.checkOffered(in.BudgetMode)...)
+	problems = append(problems, s.checkInterval(in.RotationInterval)...)
 	problems = append(problems, s.checkMetadata(in.Metadata, nil)...)
 
 	if err := invalid(append(problems, s.checkExpires(in.Expires, now)...)); err != nil {
@@ -90,10 +92,11 @@ func (s *Service) Create(ctx context.Context, actor identity.Actor, in CreateInp
 	hash := Hash(value.Reveal())
 
 	obj, err := s.newSecret(in.Name, 1, hash, meta, map[string]string{
-		AnnotationPurpose:   in.Purpose,
-		AnnotationOwner:     encodeOwner(in.Owner),
-		AnnotationCreatedBy: actor.Name,
-		AnnotationCreatedAt: now.Format(time.RFC3339),
+		AnnotationPurpose:          in.Purpose,
+		AnnotationOwner:            encodeOwner(in.Owner),
+		AnnotationCreatedBy:        actor.Name,
+		AnnotationCreatedAt:        now.Format(time.RFC3339),
+		AnnotationRotationInterval: intervalText(in.RotationInterval),
 	})
 	if err != nil {
 		return Key{}, Value{}, s.fail(ctx, rev, ResultFailed, err)
@@ -130,8 +133,8 @@ type Limits struct {
 }
 
 // EditInput changes a key. Nil fields stay as they are. A ThrottleRequestsPerMinute applies in
-// the budget mode budget.Throttle only. A Metadata that is not nil replaces every pair of the key;
-// an empty one removes them.
+// the budget mode budget.Throttle only; a RotationInterval of 0 ends scheduled rotation. A Metadata
+// that is not nil replaces every pair of the key; an empty one removes them.
 type EditInput struct {
 	Owner                     *identity.Contact
 	Metadata                  map[string]string
@@ -143,13 +146,14 @@ type EditInput struct {
 	ThrottleRequestsPerMinute *int64
 	Expires                   *time.Time
 	Limits                    *Limits
+	RotationInterval          *time.Duration
 	Reason                    string
 }
 
 func (in EditInput) isEmpty() bool {
 	return in.Purpose == nil && in.CostCenter == nil && in.Models == nil && in.MonthlyBudget == nil &&
 		in.BudgetMode == nil && in.ThrottleRequestsPerMinute == nil && in.Expires == nil && in.Limits == nil &&
-		in.Owner == nil && in.Metadata == nil
+		in.RotationInterval == nil && in.Owner == nil && in.Metadata == nil
 }
 
 func (in EditInput) apply(v Settings) Settings {
@@ -194,6 +198,10 @@ func (in EditInput) apply(v Settings) Settings {
 
 	if in.Limits != nil {
 		v.RequestsPerMinute, v.TokensPerMinute = in.Limits.RequestsPerMinute, in.Limits.TokensPerMinute
+	}
+
+	if in.RotationInterval != nil {
+		v.RotationInterval = *in.RotationInterval
 	}
 
 	return v.normalized()
@@ -243,8 +251,7 @@ func (s *Service) Edit(ctx context.Context, actor identity.Actor, name, resource
 	newest.obj.ResourceVersion = resourceVersion
 
 	if _, err := s.updateGeneration(ctx, newest, func(obj *corev1.Secret, m *Metadata) {
-		obj.Annotations = withAnnotation(obj.Annotations, AnnotationPurpose, next.Purpose)
-		obj.Annotations = withAnnotation(obj.Annotations, AnnotationOwner, encodeOwner(next.Owner))
+		obj.Annotations = withSettings(obj.Annotations, next)
 		*m = s.settingsOf(newest, next, next.Expires)
 	}); err != nil {
 		result, cause := writeError(err, true)
@@ -253,8 +260,7 @@ func (s *Service) Edit(ctx context.Context, actor identity.Actor, name, resource
 	}
 
 	if err := s.updateOlder(ctx, name, newest.number, func(obj *corev1.Secret, m *Metadata) {
-		obj.Annotations = withAnnotation(obj.Annotations, AnnotationPurpose, next.Purpose)
-		obj.Annotations = withAnnotation(obj.Annotations, AnnotationOwner, encodeOwner(next.Owner))
+		obj.Annotations = withSettings(obj.Annotations, next)
 		*m = s.settingsOf(generation{meta: *m}, next, earlier(m.Expires, next.Expires))
 	}); err != nil {
 		return Key{}, s.fail(ctx, rev, ResultFailed, err)
@@ -292,9 +298,7 @@ func (s *Service) checkEdit(in EditInput, cur, next Settings) []string {
 		problems = append(problems, "owner must name someone")
 	}
 
-	if next.BudgetMode != cur.BudgetMode {
-		problems = append(problems, s.checkOffered(next.BudgetMode)...)
-	}
+	problems = append(problems, s.checkChanged(cur, next)...)
 
 	if in.isEmpty() {
 		problems = append(problems, "nothing to change")
@@ -392,11 +396,12 @@ func (s *Service) rotate(ctx context.Context, actor identity.Actor, newest gener
 	}
 
 	obj, err := s.newSecret(name, newest.number+1, hash, meta, map[string]string{
-		AnnotationPurpose:   newest.obj.Annotations[AnnotationPurpose],
-		AnnotationOwner:     owner,
-		AnnotationCreatedBy: actor.Name,
-		AnnotationCreatedAt: now.Format(time.RFC3339),
-		AnnotationReason:    reason,
+		AnnotationPurpose:          newest.obj.Annotations[AnnotationPurpose],
+		AnnotationOwner:            owner,
+		AnnotationCreatedBy:        actor.Name,
+		AnnotationCreatedAt:        now.Format(time.RFC3339),
+		AnnotationReason:           reason,
+		AnnotationRotationInterval: newest.obj.Annotations[AnnotationRotationInterval],
 	})
 	if err != nil {
 		return err
@@ -674,6 +679,29 @@ func earlier(a, b time.Time) time.Time {
 	}
 
 	return a
+}
+
+func withSettings(ann map[string]string, v Settings) map[string]string {
+	ann = withAnnotation(withAnnotation(ann, AnnotationPurpose, v.Purpose), AnnotationRotationInterval, intervalText(v.RotationInterval))
+
+	return withAnnotation(ann, AnnotationOwner, encodeOwner(v.Owner))
+}
+
+func intervalText(d time.Duration) string {
+	if d <= 0 {
+		return ""
+	}
+
+	return strconv.Itoa(int(d / day))
+}
+
+func parseInterval(s string) time.Duration {
+	n, err := strconv.Atoi(s)
+	if err != nil || n < 1 || n > maxIntervalDays {
+		return 0
+	}
+
+	return time.Duration(n) * day
 }
 
 func withAnnotation(ann map[string]string, key, value string) map[string]string {

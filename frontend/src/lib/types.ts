@@ -50,6 +50,10 @@ export interface Key {
   requests_per_minute?: number | null;
   tokens_per_minute?: number | null;
   expires?: string | null;
+  beyond_max_lifetime?: boolean;
+  rotation_interval_days?: number | null;
+  rotation_due_at?: string | null;
+  rotation_due?: boolean;
   generations: Generation[];
   spend_month: string | null;
   used_percent: number | null;
@@ -68,6 +72,7 @@ export interface KeyLimits {
   max_lifetime_days: number;
   remove_after_days: number;
   rotation_overlaps: number[];
+  rotation_intervals: number[];
   budget_modes: BudgetMode[];
   default_throttle_requests_per_minute: number;
   budget_warnings: number[];
@@ -118,6 +123,7 @@ export type RevisionAction =
   | "updated"
   | "rotated"
   | "previous_revoked"
+  | "rotation_due"
   | "revoked"
   | "expired"
   | "removed"
@@ -139,6 +145,8 @@ export interface KeyFields {
   tokens_per_minute?: number | null;
   generation?: number | null;
   old_key_expires?: string | null;
+  rotation_interval_days?: number | null;
+  rotation_due?: string | null;
 }
 
 export interface Change {
@@ -181,6 +189,7 @@ export interface NewKey {
   tokens_per_minute?: number;
   budget_mode: BudgetMode;
   throttle_requests_per_minute?: number;
+  rotation_interval_days?: number;
 }
 
 export interface KeyPatch {
@@ -194,6 +203,7 @@ export interface KeyPatch {
   limits?: { requests_per_minute: number | null; tokens_per_minute: number | null };
   budget_mode?: BudgetMode;
   throttle_requests_per_minute?: number;
+  rotation_interval_days?: number;
   reason: string;
 }
 

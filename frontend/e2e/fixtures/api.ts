@@ -337,6 +337,7 @@ export class MockApi {
       requests_per_minute: input.requests_per_minute ?? null,
       tokens_per_minute: input.tokens_per_minute ?? null,
       expires: `${input.expires}T00:00:00Z`,
+      ...this.rotation(input.rotation_interval_days ?? 0, this.data.now),
       generations: [{ generation: 1, expires: `${input.expires}T00:00:00Z`, secret: `vk-${input.name}-1` }],
       spend_month: "0.00",
       used_percent: 0,
@@ -383,6 +384,9 @@ export class MockApi {
       key.requests_per_minute = patch.limits.requests_per_minute;
       key.tokens_per_minute = patch.limits.tokens_per_minute;
     }
+    if (patch.rotation_interval_days !== undefined) {
+      Object.assign(key, this.rotation(patch.rotation_interval_days, key.issued ?? this.data.now));
+    }
     this.bump(key.name);
     this.revise(key.name, {
       action: "updated",
@@ -402,6 +406,12 @@ export class MockApi {
     return route.fulfill({ json: updated, headers: { ETag: this.etag(key.name) } });
   }
 
+  private rotation(days: number, issued: string): Partial<Key> {
+    if (!days) return { rotation_interval_days: null, rotation_due_at: null, rotation_due: false };
+    const due = new Date(Date.parse(issued) + days * 86_400_000).toISOString();
+    return { rotation_interval_days: days, rotation_due_at: due, rotation_due: due <= this.data.now };
+  }
+
   private rotate(route: Route, key: Key, body: unknown) {
     const { overlap_days } = body as { overlap_days: number; reason: string };
     const current = Math.max(...key.generations.map((g) => g.generation));
@@ -411,6 +421,8 @@ export class MockApi {
       { generation: current + 1, expires: key.expires ?? oldExpires, secret: `vk-${key.name}-${current + 1}` },
     ];
     key.status = overlap_days ? "rotating" : key.status;
+    key.issued = this.data.now;
+    Object.assign(key, this.rotation(key.rotation_interval_days ?? 0, this.data.now));
     this.bump(key.name);
     this.revise(key.name, {
       action: "rotated",

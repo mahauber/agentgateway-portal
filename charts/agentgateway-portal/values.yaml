@@ -106,7 +106,9 @@ keys:
     key: agentgateway-portal.dev/key
     # -- Label value.
     value: "true"
-  # -- Latest expiry of a key from now, a duration of at least `24h` (`KEYS_MAX_LIFETIME`).
+  # -- Latest expiry of a key from now, a duration of at least `24h`, for new keys and edits of the
+  # expiry; keys that expire later, as after lowering it, are listed in the key list's attention
+  # box (`KEYS_MAX_LIFETIME`).
   maxLifetime: 8760h
   # -- Monthly budget in euro that the new-key dialog suggests, a decimal string; positive and
   # not above `maxMonthlyBudget` (`KEYS_DEFAULT_MONTHLY_BUDGET`).
@@ -118,6 +120,15 @@ keys:
   # -- Days the old key keeps working after a rotation, offered in the rotate dialog, which
   # preselects 7 when listed and the first entry otherwise (`KEYS_ROTATION_OVERLAP_DAYS`).
   rotationOverlapDays: [0, 1, 7, 14]
+  # -- Days after which a key's rotation falls due, offered in the key forms besides none. A key
+  # with an interval shows "rotation due" in the key list and on its page once its current
+  # generation is that old, the cleanup loop records an audit row `rotation_due` once per
+  # generation, and the gauge `keys_rotation_due` counts such keys; the portal does not rotate
+  # by itself. Each must be at most `maxLifetime`, or the chart refuses to render. Empty offers 30,
+  # 90 and 180 days, those of them within `maxLifetime` (`KEYS_ROTATION_INTERVAL_DAYS`).
+  # @default -- `[30, 90, 180]`, those within `maxLifetime`
+  rotationIntervalDays: []
+  # rotationIntervalDays: [30, 90]
   # -- Budget modes offered for a key: `hard` refuses calls once the monthly budget is used up,
   # `soft` never refuses calls for the budget and only warns, `throttle` lets calls go on at the
   # key's requests per minute once the budget is used up. Empty offers all three while

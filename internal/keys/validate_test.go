@@ -142,6 +142,8 @@ func TestService_checkSettings(t *testing.T) {
 		{name: "owner name with control characters", change: func(v *Settings) {
 			v.Owner = identity.Contact{Kind: identity.ContactGroup, Email: "a@example.org", Name: "a\nb"}
 		}, expected: "owner.name"},
+		{name: "rotation interval", change: func(v *Settings) { v.RotationInterval = 90 * day }},
+		{name: "negative rotation interval", change: func(v *Settings) { v.RotationInterval = -day }, expected: "rotation_interval_days"},
 	}
 
 	for _, tt := range tests {
@@ -290,6 +292,32 @@ func TestService_checkExpires(t *testing.T) {
 	}
 }
 
+func TestService_checkInterval(t *testing.T) {
+	t.Parallel()
+
+	s := unitService(t, Options{RotationIntervals: []time.Duration{30 * day, 90 * day}})
+
+	tests := []struct {
+		name     string
+		input    time.Duration
+		expected bool
+	}{
+		{name: "none", input: 0, expected: true},
+		{name: "offered", input: 90 * day, expected: true},
+		{name: "not offered", input: 60 * day, expected: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := len(s.checkInterval(tt.input)) == 0; got != tt.expected {
+				t.Errorf("checkInterval(%s) ok = %v, want %v", tt.input, got, tt.expected)
+			}
+		})
+	}
+}
+
 func TestService_budgetUnits(t *testing.T) {
 	t.Parallel()
 
@@ -353,6 +381,34 @@ func TestOptions_withDefaults(t *testing.T) {
 
 	if _, err := (Options{Namespace: "keys", MaxMonthlyBudget: 1, RotationOverlaps: []time.Duration{-day}}).withDefaults(); err == nil {
 		t.Error("a negative overlap was accepted")
+	}
+}
+
+func TestOptions_rotationIntervals(t *testing.T) {
+	t.Parallel()
+
+	o, err := Options{Namespace: "keys"}.withDefaults()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	expect(t, "default intervals", o.RotationIntervals, []time.Duration{30 * day, 90 * day, 180 * day})
+
+	o, err = Options{Namespace: "keys", MaxLifetime: 100 * day}.withDefaults()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	expect(t, "default intervals within 100 days", o.RotationIntervals, []time.Duration{30 * day, 90 * day})
+
+	if _, err := (Options{Namespace: "keys", MaxLifetime: 60 * day, RotationIntervals: []time.Duration{90 * day}}).withDefaults(); err == nil {
+		t.Error("an interval beyond the maximum lifetime was accepted")
+	}
+
+	for _, d := range []time.Duration{0, 36 * time.Hour} {
+		if _, err := (Options{Namespace: "keys", RotationIntervals: []time.Duration{d}}).withDefaults(); err == nil {
+			t.Errorf("a rotation interval of %s was accepted", d)
+		}
 	}
 }
 

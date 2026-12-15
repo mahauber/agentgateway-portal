@@ -32,6 +32,8 @@ const (
 	maxName    = 200
 	maxModels  = 64
 	maxLimit   = 1_000_000_000_000
+
+	maxIntervalDays = 3650
 	// MaxThrottleRequestsPerMinute is the highest rate of a throttled key.
 	MaxThrottleRequestsPerMinute = 1_000_000_000
 	// AllModels in a key's models admits every model.
@@ -40,9 +42,10 @@ const (
 
 // Settings are the parts of a key an admin chooses. A limit of 0 is unset. BudgetMode is what
 // happens once the monthly budget is used up; ThrottleRequestsPerMinute is the rate of a key in
-// the mode budget.Throttle and 0 in every other mode. Owner answers for the key and receives its
-// notices; it is zero only for a key from before owners whose creator is unknown. Metadata holds
-// the key's metadata pairs, nil when it has none.
+// the mode budget.Throttle and 0 in every other mode. RotationInterval is how long a generation
+// may be in use before its rotation is due, 0 for a key without scheduled rotation. Owner answers
+// for the key and receives its notices; it is zero only for a key from before owners whose creator
+// is unknown. Metadata holds the key's metadata pairs, nil when it has none.
 type Settings struct {
 	Owner                     identity.Contact
 	Metadata                  map[string]string
@@ -55,6 +58,7 @@ type Settings struct {
 	Expires                   time.Time
 	RequestsPerMinute         int64
 	TokensPerMinute           int64
+	RotationInterval          time.Duration
 }
 
 func (v Settings) normalized() Settings {
@@ -108,9 +112,7 @@ func (s *Service) checkSettings(v Settings) []string {
 
 	p = append(p, checkMode(v)...)
 
-	if !v.Owner.IsZero() {
-		p = append(p, checkOwner(v.Owner)...)
-	}
+	p = append(p, checkOwner(v.Owner)...)
 
 	if v.RequestsPerMinute < 0 || v.RequestsPerMinute > maxLimit {
 		p = append(p, "requests_per_minute must be positive")
@@ -120,6 +122,10 @@ func (s *Service) checkSettings(v Settings) []string {
 		p = append(p, "tokens_per_minute must be positive")
 	}
 
+	if v.RotationInterval < 0 {
+		p = append(p, "rotation_interval_days must not be negative")
+	}
+
 	return p
 }
 
@@ -127,34 +133,56 @@ func checkOwner(o identity.Contact) []string {
 	var p []string
 
 	switch o.Kind {
+	case "":
+		if o.IsZero() {
+			return nil
+		}
+
+		return []string{"owner.kind must be person, group or subject"}
 	case identity.ContactPerson, identity.ContactGroup:
-		if a, err := mail.ParseAddress(o.Email); err != nil || a.Address != o.Email || len(o.Email) > maxEmail {
-			p = append(p, fmt.Sprintf("owner.email must be an e-mail address of at most %d characters", maxEmail))
-		}
-
-		if o.Subject != "" || o.Issuer != "" {
-			p = append(p, fmt.Sprintf("owner of kind %s takes no subject or issuer", o.Kind))
-		}
+		p = checkEmailOwner(o)
 	case identity.ContactSubject:
-		if o.Subject == "" {
-			p = append(p, "owner.subject is required for the kind subject")
-		} else if msg := checkText(o.Subject, maxSubject); msg != "" {
-			p = append(p, "owner.subject "+msg)
-		}
-
-		if msg := checkText(o.Issuer, maxSubject); msg != "" {
-			p = append(p, "owner.issuer "+msg)
-		}
-
-		if o.Email != "" {
-			p = append(p, "owner of kind subject takes no email")
-		}
+		p = checkSubjectOwner(o)
 	default:
 		return []string{"owner.kind must be person, group or subject"}
 	}
 
 	if msg := checkText(o.Name, maxName); msg != "" {
 		p = append(p, "owner.name "+msg)
+	}
+
+	return p
+}
+
+func checkEmailOwner(o identity.Contact) []string {
+	var p []string
+
+	if a, err := mail.ParseAddress(o.Email); err != nil || a.Address != o.Email || len(o.Email) > maxEmail {
+		p = append(p, fmt.Sprintf("owner.email must be an e-mail address of at most %d characters", maxEmail))
+	}
+
+	if o.Subject != "" || o.Issuer != "" {
+		p = append(p, fmt.Sprintf("owner of kind %s takes no subject or issuer", o.Kind))
+	}
+
+	return p
+}
+
+func checkSubjectOwner(o identity.Contact) []string {
+	var p []string
+
+	if o.Subject == "" {
+		p = append(p, "owner.subject is required for the kind subject")
+	} else if msg := checkText(o.Subject, maxSubject); msg != "" {
+		p = append(p, "owner.subject "+msg)
+	}
+
+	if msg := checkText(o.Issuer, maxSubject); msg != "" {
+		p = append(p, "owner.issuer "+msg)
+	}
+
+	if o.Email != "" {
+		p = append(p, "owner of kind subject takes no email")
 	}
 
 	return p
@@ -201,6 +229,37 @@ func (s *Service) checkOffered(m budget.Mode) []string {
 	}
 
 	return nil
+}
+
+func (s *Service) checkChanged(cur, next Settings) []string {
+	var p []string
+
+	if next.BudgetMode != cur.BudgetMode {
+		p = append(p, s.checkOffered(next.BudgetMode)...)
+	}
+
+	if next.RotationInterval != cur.RotationInterval {
+		p = append(p, s.checkInterval(next.RotationInterval)...)
+	}
+
+	return p
+}
+
+func (s *Service) checkInterval(d time.Duration) []string {
+	if d > 0 && !slices.Contains(s.opts.RotationIntervals, d) {
+		return []string{fmt.Sprintf("rotation_interval_days must be one of %v or none", days(s.opts.RotationIntervals))}
+	}
+
+	return nil
+}
+
+func days(ds []time.Duration) []int {
+	out := make([]int, 0, len(ds))
+	for _, d := range ds {
+		out = append(out, int(d/day))
+	}
+
+	return out
 }
 
 func (s *Service) checkExpires(t, now time.Time) []string {

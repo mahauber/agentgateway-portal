@@ -36,11 +36,14 @@
     distinct,
     ended,
     issuedAt,
+    lifetimeNote,
     modeText,
     previousKey,
     repeats,
     resultLabel,
     resultTone,
+    rotationNote,
+    rotationText,
     statusLabel,
     statusTone,
     tokenParts,
@@ -101,6 +104,8 @@
   const baseUrl = $derived(gateway.data?.base_url || "https://<your gateway>/v1");
   const costCenters = $derived(distinct((list.data?.keys ?? []).map((k) => k.cost_center)));
   const note = $derived(key && !gone ? budgetNote(key, now) : null);
+  const rotation = $derived(key ? rotationNote(key) : null);
+  const lifetime = $derived(key && list.data ? lifetimeNote(key, list.data.limits.max_lifetime_days) : null);
   const tokens = $derived(usage ? tokenTotal(usage) : 0);
   const parts = $derived(usage ? tokenParts(usage) : "");
   const sortKeys: SortKeys<ModelUsage> = {
@@ -133,6 +138,7 @@
     {#if key}
       <div class="sub">
         <Tone tone={statusTone(key.status)} label={statusLabel(key.status)} />
+        {#if key.rotation_due}<Tone tone="warn" label="Rotation due" />{/if}
         · {key.cost_center || "no cost centre"}
         {#if created}· created by {created.actor} on {formatDate(created.time)}{/if}
         {#if !key.managed}· not from portal{/if}
@@ -193,6 +199,24 @@
   {#if note}
     <div class="card notice" role="status">
       <strong>{key.name} {note.text}</strong>
+    </div>
+  {/if}
+
+  {#if rotation}
+    <div class="card notice" role="status">
+      <strong>{key.name} {rotation.text}</strong>
+      <span>Rotate it with an overlap, give the new key to its users, then revoke the previous key.</span>
+    </div>
+  {/if}
+
+  {#if lifetime}
+    <div class="card notice" role="status">
+      <strong>{key.name} {lifetime.text}</strong>
+      <span>
+        {key.managed
+          ? "Edit the key and choose an expiry within the limit."
+          : "It was not created in the portal; change its expiry where it was written."}
+      </span>
     </div>
   {/if}
 
@@ -284,6 +308,10 @@
         {/if}
         <dt>Issued / expires</dt>
         <dd>{issued ? formatDate(issued) : "–"} / {key.expires ? formatDate(key.expires) : "–"}</dd>
+        {#if key.managed && !gone}
+          <dt>Rotation reminder</dt>
+          <dd>{rotationText(key)}</dd>
+        {/if}
         {#if current}
           <dt>Current key</dt>
           <dd>generation {current.generation}{#if issued}&nbsp;since {formatDate(issued)}{/if}</dd>

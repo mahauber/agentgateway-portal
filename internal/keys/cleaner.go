@@ -17,8 +17,8 @@ import (
 	"github.com/mahauber/agentgateway-portal/internal/identity"
 )
 
-// Cleaner is the background loop: it records the expiry of keys, removes generations long
-// expired and trims old revisions. It runs on the elected leader only.
+// Cleaner is the background loop: it records the expiry of keys and the rotations that fall due,
+// removes generations long expired and trims old revisions. It runs on the elected leader only.
 type Cleaner struct {
 	s   *Service
 	log *slog.Logger
@@ -92,6 +92,10 @@ func (c *Cleaner) RunOnce(ctx context.Context) error {
 			errs = append(errs, c.markExpired(ctx, newest))
 		}
 
+		if k := s.managedKey(gens); k.RotationDueAt(now) && !slices.ContainsFunc(revs, rotationDueMark(name, newest)) {
+			errs = append(errs, c.markRotationDue(ctx, newest, k))
+		}
+
 		for _, g := range gens {
 			if g.meta.Expires.Before(now.Add(-s.opts.RemoveAfter)) {
 				errs = append(errs, c.remove(ctx, g))
@@ -113,15 +117,39 @@ func expiredMark(name string, g generation) func(Revision) bool {
 	}
 }
 
+func rotationDueMark(name string, g generation) func(Revision) bool {
+	return func(r Revision) bool {
+		return r.Key == name && r.Action == ActionRotationDue &&
+			(r.Result == ResultDone || r.Result == ResultPending) &&
+			r.Change.After != nil && r.Change.After.Generation == g.number
+	}
+}
+
 func (c *Cleaner) markExpired(ctx context.Context, g generation) error {
-	s := c.s
-	name := g.meta.Name
-	rev := s.newRevision(systemActor, name, ActionExpired, "")
-	rev.Result = ResultDone
+	rev := c.s.newRevision(systemActor, g.meta.Name, ActionExpired, "")
 	rev.Change.After = &State{
 		Expires:    g.meta.Expires.UTC(),
 		Generation: g.number,
 	}
+
+	return c.mark(ctx, rev, expiredMark(g.meta.Name, g))
+}
+
+func (c *Cleaner) markRotationDue(ctx context.Context, g generation, k Key) error {
+	days := int(k.RotationInterval / day)
+	rev := c.s.newRevision(systemActor, g.meta.Name, ActionRotationDue, "")
+	rev.Change.After = &State{
+		Generation:           g.number,
+		RotationIntervalDays: &days,
+		RotationDue:          k.RotationDue().UTC(),
+	}
+
+	return c.mark(ctx, rev, rotationDueMark(g.meta.Name, g))
+}
+
+func (c *Cleaner) mark(ctx context.Context, rev *Revision, same func(Revision) bool) error {
+	s := c.s
+	rev.Result = ResultDone
 
 	ctx, cancel, err := s.detach(ctx)
 	if err != nil {
@@ -133,12 +161,12 @@ func (c *Cleaner) markExpired(ctx context.Context, g generation) error {
 		return err
 	}
 
-	revs, err := s.listRevisions(ctx, name)
+	revs, err := s.listRevisions(ctx, rev.Key)
 	if err != nil {
 		return err
 	}
 
-	if first := slices.IndexFunc(revs, expiredMark(name, g)); first >= 0 && revs[first].Number != rev.Number {
+	if first := slices.IndexFunc(revs, same); first >= 0 && revs[first].Number != rev.Number {
 		return c.drop(ctx, rev)
 	}
 

@@ -67,6 +67,9 @@ function keys(): Key[] {
       last_call: "2026-12-11T03:12:00Z",
       purpose: "Test summaries and changelog drafts in the nightly CI pipeline.",
       issued: "2026-07-01T08:30:00Z",
+      rotation_interval_days: 90,
+      rotation_due_at: "2026-09-29T08:30:00Z",
+      rotation_due: true,
       created_by: "admin1",
     },
     {
@@ -164,6 +167,9 @@ function keys(): Key[] {
       last_call: "2026-12-11T14:02:00Z",
       purpose: "opencode for the developers of the search team on the shared build machines.",
       issued: "2026-11-20T08:15:00Z",
+      rotation_interval_days: 90,
+      rotation_due_at: "2027-02-18T08:15:00Z",
+      rotation_due: false,
       created_by: "admin1",
     },
   ];
@@ -473,6 +479,7 @@ export const SHOWCASE: Fixtures = {
     max_lifetime_days: 365,
     remove_after_days: 30,
     rotation_overlaps: [0, 1, 7, 14],
+    rotation_intervals: [30, 90, 180],
     budget_modes: ["hard", "soft", "throttle"],
     default_throttle_requests_per_minute: 2,
     budget_warnings: [80, 100],

@@ -32,6 +32,7 @@ const (
 	ActionRemoved Action = "removed"
 
 	ActionPreviousRevoked Action = "previous_revoked"
+	ActionRotationDue     Action = "rotation_due"
 )
 
 // Result is the outcome of the action of a revision.
@@ -53,14 +54,17 @@ type State struct {
 	MonthlyBudget *money.Units `json:"monthly_budget,omitempty"`
 	BudgetMode    budget.Mode  `json:"budget_mode,omitempty"`
 	// ThrottleRequestsPerMinute is the rate of a key in the budget mode throttle.
-	ThrottleRequestsPerMinute int64             `json:"throttle_requests_per_minute,omitempty"`
-	Expires                   time.Time         `json:"expires,omitzero"`
-	RequestsPerMinute         int64             `json:"requests_per_minute,omitempty"`
-	TokensPerMinute           int64             `json:"tokens_per_minute,omitempty"`
-	Generation                int               `json:"generation,omitempty"`
-	OldKeyExpires             time.Time         `json:"old_key_expires,omitzero"`
-	Owner                     *identity.Contact `json:"owner,omitempty"`
-	Metadata                  map[string]string `json:"metadata,omitempty"`
+	ThrottleRequestsPerMinute int64     `json:"throttle_requests_per_minute,omitempty"`
+	Expires                   time.Time `json:"expires,omitzero"`
+	RequestsPerMinute         int64     `json:"requests_per_minute,omitempty"`
+	TokensPerMinute           int64     `json:"tokens_per_minute,omitempty"`
+	Generation                int       `json:"generation,omitempty"`
+	OldKeyExpires             time.Time `json:"old_key_expires,omitzero"`
+	// RotationIntervalDays is 0 for a key without scheduled rotation.
+	RotationIntervalDays *int              `json:"rotation_interval_days,omitempty"`
+	RotationDue          time.Time         `json:"rotation_due,omitzero"`
+	Owner                *identity.Contact `json:"owner,omitempty"`
+	Metadata             map[string]string `json:"metadata,omitempty"`
 }
 
 // Change is the state of a key before and after the action of a revision.
@@ -106,6 +110,7 @@ func revisionName(name string, n int) string {
 
 func stateOf(v Settings) *State {
 	monthly := v.MonthlyBudget
+	interval := int(v.RotationInterval / day)
 
 	var owner *identity.Contact
 
@@ -126,6 +131,7 @@ func stateOf(v Settings) *State {
 		Expires:                   v.Expires.UTC(),
 		RequestsPerMinute:         v.RequestsPerMinute,
 		TokensPerMinute:           v.TokensPerMinute,
+		RotationIntervalDays:      &interval,
 	}
 }
 

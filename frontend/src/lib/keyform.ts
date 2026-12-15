@@ -20,6 +20,7 @@ export interface KeyForm {
   models: string[];
   rpm: string;
   tpm: string;
+  interval: string;
 }
 
 export type KeyFormErrors = Partial<Record<Exclude<keyof KeyForm, "metadata">, string>> & {
@@ -59,6 +60,7 @@ export function emptyForm(now: Date, limits: KeyLimits, owner?: Contact): KeyFor
     models: [],
     rpm: "",
     tpm: "",
+    interval: "",
   };
 }
 
@@ -78,6 +80,7 @@ export function formOf(key: Key, limits?: KeyLimits): KeyForm {
     models: [...key.models],
     rpm: key.requests_per_minute ? String(key.requests_per_minute) : "",
     tpm: key.tokens_per_minute ? String(key.tokens_per_minute) : "",
+    interval: key.rotation_interval_days ? String(key.rotation_interval_days) : "",
   };
 }
 
@@ -105,6 +108,18 @@ export function expiryHint(now: Date, limits: KeyLimits): string {
   return `At most ${lifetimeText(limits.max_lifetime_days)}: ${formatDate(maxExpiry(now, limits))}`;
 }
 
+export function intervalChoices(limits: KeyLimits, current: string): { value: string; label: string }[] {
+  const days = limits.rotation_intervals.filter((d) => d <= limits.max_lifetime_days).map(String);
+  if (current && !days.includes(current)) days.push(current);
+  return [{ value: "", label: "None" }, ...days.map((d) => ({ value: d, label: `${d} days` }))];
+}
+
+export function intervalHint(interval: string): string {
+  return interval
+    ? `Marked "rotation due" ${interval} days after each rotation; the portal does not rotate it.`
+    : "No reminder; rotate when needed.";
+}
+
 export function modeChoices(limits: KeyLimits, current?: BudgetMode): BudgetMode[] {
   return current && !limits.budget_modes.includes(current) ? [...limits.budget_modes, current] : limits.budget_modes;
 }
@@ -118,7 +133,7 @@ function limitError(text: string): string {
   return /^[1-9]\d{0,8}$/.test(text.trim()) ? "" : "A whole number above zero, or empty.";
 }
 
-export function validate(form: KeyForm, now: Date, limits: KeyLimits, isNew: boolean): KeyFormErrors {
+export function validate(form: KeyForm, now: Date, limits: KeyLimits, isNew: boolean, keptExpires = ""): KeyFormErrors {
   const errors: KeyFormErrors = {};
   if (isNew) {
     const name = nameError(form.name);
@@ -130,8 +145,10 @@ export function validate(form: KeyForm, now: Date, limits: KeyLimits, isNew: boo
   else if (limits.max_monthly_budget && compareAmounts(budget, limits.max_monthly_budget) > 0)
     errors.budget = `At most ${formatEuro(limits.max_monthly_budget)}.`;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(form.expires)) errors.expires = "A date is required.";
-  else if (form.expires < minExpiry(now)) errors.expires = "The date must lie in the future.";
-  else if (form.expires > maxExpiry(now, limits)) errors.expires = `At most ${formatDate(maxExpiry(now, limits))}.`;
+  else if (form.expires !== keptExpires && form.expires < minExpiry(now))
+    errors.expires = "The date must lie in the future.";
+  else if (form.expires !== keptExpires && form.expires > maxExpiry(now, limits))
+    errors.expires = `At most ${formatDate(maxExpiry(now, limits))}.`;
   if (form.models.length === 0) errors.models = "Choose at least one model.";
   const rpm = limitError(form.rpm);
   if (rpm) errors.rpm = rpm;
@@ -193,6 +210,7 @@ export function toNewKey(form: KeyForm): NewKey {
     ...(form.mode === "throttle" ? { throttle_requests_per_minute: Number(form.throttle.trim()) } : {}),
     ...(rpm === null ? {} : { requests_per_minute: rpm }),
     ...(tpm === null ? {} : { tokens_per_minute: tpm }),
+    ...(form.interval ? { rotation_interval_days: Number(form.interval) } : {}),
   };
 }
 
@@ -215,6 +233,7 @@ export function toPatch(form: KeyForm, key: Key, reason: string): KeyPatch | nul
     patch.throttle_requests_per_minute = Number(form.throttle.trim());
   if (form.expires !== before.expires) patch.expires = form.expires;
   if (!sameSet(form.models, key.models)) patch.models = form.models;
+  if (form.interval !== before.interval) patch.rotation_interval_days = Number(form.interval || 0);
   const rpm = limitValue(form.rpm);
   const tpm = limitValue(form.tpm);
   if (rpm !== (key.requests_per_minute ?? null) || tpm !== (key.tokens_per_minute ?? null)) {

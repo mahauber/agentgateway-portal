@@ -80,3 +80,20 @@ func usedUp(m budget.Mode) Status {
 
 	return StatusBudgetUsed
 }
+
+// RotationDue returns when the newest generation of a managed key with a rotation interval falls
+// due for rotation: its issue time plus the interval. It is zero for any other key.
+func (k Key) RotationDue() time.Time {
+	if !k.Managed || k.Ended != "" || k.RotationInterval <= 0 || k.Issued.IsZero() {
+		return time.Time{}
+	}
+
+	return k.Issued.Add(k.RotationInterval)
+}
+
+// RotationDueAt reports whether the rotation of k is due at now; an expired key is never due.
+func (k Key) RotationDueAt(now time.Time) bool {
+	due := k.RotationDue()
+
+	return !due.IsZero() && !due.After(now) && k.Expires.After(now)
+}

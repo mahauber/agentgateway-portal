@@ -38,26 +38,36 @@ func New(c client.Client, r client.Reader, opts Options) (*Service, error) {
 // Bounds are the namespace and the limits within which an admin issues and rotates keys. A
 // MaxMonthlyBudget of zero is no limit.
 type Bounds struct {
-	Namespace        string
-	MaxMonthlyBudget money.Units
-	MaxLifetime      time.Duration
-	RemoveAfter      time.Duration
-	RotationOverlaps []time.Duration
-	BudgetModes      []budget.Mode
-	MetadataNames    []string
+	Namespace         string
+	MaxMonthlyBudget  money.Units
+	MaxLifetime       time.Duration
+	RemoveAfter       time.Duration
+	RotationOverlaps  []time.Duration
+	RotationIntervals []time.Duration
+	BudgetModes       []budget.Mode
+	MetadataNames     []string
 }
 
 // Bounds returns the namespace and limits of the service.
 func (s *Service) Bounds() Bounds {
 	return Bounds{
-		Namespace:        s.opts.Namespace,
-		MaxMonthlyBudget: s.opts.MaxMonthlyBudget,
-		MaxLifetime:      s.opts.MaxLifetime,
-		RemoveAfter:      s.opts.RemoveAfter,
-		RotationOverlaps: slices.Clone(s.opts.RotationOverlaps),
-		BudgetModes:      slices.Clone(s.opts.BudgetModes),
-		MetadataNames:    slices.Clone(s.opts.MetadataNames),
+		Namespace:         s.opts.Namespace,
+		MaxMonthlyBudget:  s.opts.MaxMonthlyBudget,
+		MaxLifetime:       s.opts.MaxLifetime,
+		RemoveAfter:       s.opts.RemoveAfter,
+		RotationOverlaps:  slices.Clone(s.opts.RotationOverlaps),
+		RotationIntervals: slices.Clone(s.opts.RotationIntervals),
+		BudgetModes:       slices.Clone(s.opts.BudgetModes),
+		MetadataNames:     slices.Clone(s.opts.MetadataNames),
 	}
+}
+
+// BeyondMaxLifetime reports whether a key that has a Secret expires later than the maximum
+// lifetime allows a new key or an edit at now, as a managed key does when the limit was lowered
+// after it was issued or extended, or a key not from the portal that was written with a later
+// expiry.
+func (s *Service) BeyondMaxLifetime(k Key, now time.Time) bool {
+	return k.Ended == "" && k.Expires.After(now.Add(s.opts.MaxLifetime))
 }
 
 func (s *Service) now() time.Time {

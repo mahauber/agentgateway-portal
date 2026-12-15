@@ -116,3 +116,18 @@ func TestService_GetEnded(t *testing.T) {
 		}
 	}
 }
+
+func TestService_endedKey_rotationDueAfterRevoke(t *testing.T) {
+	t.Parallel()
+
+	s := unitService(t, Options{})
+	days := 30
+	revs := []Revision{
+		{Number: 1, Action: ActionCreated, Result: ResultDone, Time: testNow, Change: Change{After: stateOf(withInterval(30 * day))}},
+		{Number: 2, Action: ActionRevoked, Result: ResultDone, Time: testNow.Add(time.Hour)},
+		{Number: 3, Action: ActionRotationDue, Result: ResultDone, Time: testNow.Add(2 * time.Hour), Change: Change{After: &State{Generation: 1, RotationIntervalDays: &days}}},
+	}
+
+	k := s.endedKey("team-a", revs)
+	expect(t, "ended key", []any{k.Ended, k.EndedAt.Equal(testNow.Add(time.Hour)), k.RotationInterval}, []any{ActionRevoked, true, 30 * day})
+}

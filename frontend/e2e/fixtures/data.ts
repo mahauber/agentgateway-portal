@@ -52,6 +52,7 @@ export const LIMITS: KeyLimits = {
   max_lifetime_days: 365,
   remove_after_days: 30,
   rotation_overlaps: [0, 1, 7, 14],
+  rotation_intervals: [30, 90, 180],
   budget_modes: ["hard", "soft", "throttle"],
   default_throttle_requests_per_minute: 2,
   budget_warnings: [80, 100],

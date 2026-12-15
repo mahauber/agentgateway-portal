@@ -228,6 +228,8 @@ func (r *reader) keys() (keys.Options, money.Units) {
 		r.fail("KEYS_MAX_LIFETIME", errors.New("must be at least 24h"))
 	}
 
+	o.RotationIntervals = r.intervals("KEYS_ROTATION_INTERVAL_DAYS", o.MaxLifetime)
+
 	if o.RemoveAfter < 0 {
 		r.fail("KEYS_REMOVE_AFTER", errors.New("must not be negative"))
 	}
@@ -523,6 +525,23 @@ func (r *reader) days(name, fallback string) []time.Duration {
 		if d := time.Duration(n) * day; !slices.Contains(out, d) {
 			out = append(out, d)
 		}
+	}
+
+	return out
+}
+
+func (r *reader) intervals(name string, maxLifetime time.Duration) []time.Duration {
+	if r.getenv(name) == "" {
+		return keys.DefaultRotationIntervals(maxLifetime)
+	}
+
+	out := r.days(name, "")
+
+	switch {
+	case slices.Contains(out, 0):
+		r.fail(name, errors.New("must list whole days from 1 to 3650"))
+	case slices.ContainsFunc(out, func(d time.Duration) bool { return d > maxLifetime }):
+		r.fail(name, errors.New("must not exceed KEYS_MAX_LIFETIME: a key would expire before its rotation falls due"))
 	}
 
 	return out

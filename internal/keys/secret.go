@@ -208,6 +208,7 @@ func (s *Service) keyFromMeta(m Metadata, obj *corev1.Secret) Key {
 		Metadata:                  maps.Clone(m.Tags),
 		Owner:                     decodeOwner(obj.Annotations[AnnotationOwner]),
 		CreatedBy:                 obj.Annotations[AnnotationCreatedBy],
+		RotationInterval:          parseInterval(obj.Annotations[AnnotationRotationInterval]),
 	}
 
 	if k.BudgetMode == "" {

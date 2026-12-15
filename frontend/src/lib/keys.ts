@@ -175,9 +175,36 @@ export function budgetNote(key: Key, now: Date): { text: string; short: string }
   };
 }
 
-export function attention(keys: Key[], now: Date): Attention[] {
+export function rotationNote(key: Key): { text: string; short: string } | null {
+  if (!key.rotation_due || !key.rotation_due_at) return null;
+  return {
+    text: `is due for rotation since ${formatDate(key.rotation_due_at)} (every ${key.rotation_interval_days} days).`,
+    short: "rotation due",
+  };
+}
+
+export function lifetimeNote(key: Key, maxLifetimeDays: number): { text: string; short: string } | null {
+  if (!key.beyond_max_lifetime || !key.expires) return null;
+  return {
+    text: `expires on ${formatDate(key.expires)}, later than the maximum lifetime of ${maxLifetimeDays} days allows.`,
+    short: "beyond max lifetime",
+  };
+}
+
+export function rotationText(key: Key): string {
+  if (!key.rotation_interval_days) return "no reminder";
+  const every = `every ${key.rotation_interval_days} days`;
+  if (!key.rotation_due_at) return every;
+  return `${every} · ${key.rotation_due ? "due since" : "next due"} ${formatDate(key.rotation_due_at)}`;
+}
+
+export function attention(keys: Key[], now: Date, maxLifetimeDays = 0): Attention[] {
   const items: Attention[] = [];
   for (const key of keys) {
+    const rotation = rotationNote(key);
+    if (rotation) items.push({ name: key.name, ...rotation });
+    const lifetime = lifetimeNote(key, maxLifetimeDays);
+    if (lifetime) items.push({ name: key.name, ...lifetime });
     const note =
       key.status === "budget_used" || key.status === "throttled" || key.status === "over_budget"
         ? budgetNote(key, now)
@@ -273,6 +300,7 @@ function summary(fields: KeyFields): Segment[] {
   if (fields.budget_mode && fields.budget_mode !== "hard")
     parts.push([modeText(fields.budget_mode, fields.throttle_requests_per_minute)]);
   if (fields.expires) parts.push([`until ${formatDate(fields.expires)}`]);
+  if (fields.rotation_interval_days) parts.push([`rotation every ${fields.rotation_interval_days} days`]);
   return joinSegments(parts, " · ");
 }
 
@@ -291,6 +319,7 @@ function changedFields(before: KeyFields, after: KeyFields): Field[] {
     "purpose",
     "requests_per_minute",
     "tokens_per_minute",
+    "rotation_interval_days",
     "owner",
     "metadata",
   ];
@@ -353,6 +382,11 @@ function fieldChange(field: Field, before: KeyFields, after: KeyFields): Describ
       return { title: "Cost centre changed", detail: [`${before.cost_center ?? "–"} → ${after.cost_center ?? "–"}`] };
     case "purpose":
       return { title: "Purpose changed", detail: [] };
+    case "rotation_interval_days":
+      return {
+        title: "Rotation reminder changed",
+        detail: [`${intervalText(before.rotation_interval_days)} → ${intervalText(after.rotation_interval_days)}`],
+      };
     case "owner":
       return { title: "Owner changed", detail: [`${contactLabel(before.owner)} → ${contactLabel(after.owner)}`] };
     case "metadata":
@@ -375,11 +409,16 @@ function fieldChange(field: Field, before: KeyFields, after: KeyFields): Describ
   }
 }
 
+function intervalText(days: number | null | undefined): string {
+  return days ? `every ${days} days` : "none";
+}
+
 const ACTIONS: Record<string, string> = {
   created: "Created",
   updated: "Updated",
   rotated: "Rotated",
   previous_revoked: "Previous key revoked",
+  rotation_due: "Rotation due",
   revoked: "Revoked",
   expired: "Expired",
   removed: "Removed",
@@ -426,6 +465,18 @@ export function describe(rev: Revision): Described {
         detail: [until ? `old key off, was valid until ${formatDate(until)}` : "old key off"],
       };
     }
+    case "rotation_due":
+      return {
+        title: "Rotation due",
+        detail: [
+          [
+            after.generation ? `generation ${after.generation}` : "",
+            after.rotation_interval_days ? `every ${after.rotation_interval_days} days` : "",
+          ]
+            .filter(Boolean)
+            .join(", "),
+        ].filter(Boolean),
+      };
     case "removed":
       return {
         title: before.generation ? "Old key removed" : "Removed",

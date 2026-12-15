@@ -12,6 +12,7 @@ import {
   oldGeneration,
   previousKey,
   repeats,
+  rotationText,
   spendKnown,
   spendSummary,
   statusLabel,
@@ -123,6 +124,37 @@ describe("attention", () => {
       "manual-test was not created in the portal. It works at the gateway, but has no revisions.",
     ]);
     expect(notes.map((n) => n.short)).toEqual(["over budget", "rotating", "expiring", "not from portal"]);
+  });
+
+  it("lists keys due for rotation and keys beyond the maximum lifetime besides other notes", () => {
+    const keys = [
+      key({
+        name: "due",
+        status: "budget_used",
+        rotation_interval_days: 90,
+        rotation_due_at: "2026-11-30T11:20:00Z",
+        rotation_due: true,
+      }),
+      key({
+        name: "scheduled",
+        rotation_interval_days: 90,
+        rotation_due_at: "2027-02-28T11:20:00Z",
+        rotation_due: false,
+      }),
+      key({ name: "long", expires: "2028-06-01T00:00:00Z", beyond_max_lifetime: true }),
+    ];
+    const notes = attention(keys, NOW, 365);
+    expect(notes.map((n) => `${n.name} ${n.text}`)).toEqual([
+      "due is due for rotation since 30 Nov 2026 (every 90 days).",
+      "due has used its budget for December; calls get 429 until 1 Jan or until the budget is raised.",
+      "long expires on 1 Jun 2028, later than the maximum lifetime of 365 days allows.",
+    ]);
+    expect(notes.map((n) => n.short)).toEqual(["rotation due", "over budget", "beyond max lifetime"]);
+    expect(keys.map(rotationText)).toEqual([
+      "every 90 days · due since 30 Nov 2026",
+      "every 90 days · next due 28 Feb 2027",
+      "no reminder",
+    ]);
   });
 
   it("names soft budgets, throttled keys and keys past a warning threshold", () => {
@@ -261,6 +293,7 @@ describe("spendSummary", () => {
       max_lifetime_days: 365,
       remove_after_days: 30,
       rotation_overlaps: [],
+      rotation_intervals: [30],
       budget_modes: ["hard"],
       default_throttle_requests_per_minute: 2,
       budget_warnings: [80, 100],
@@ -389,6 +422,21 @@ describe("revision descriptions", () => {
       rev({ action: "removed", actor: "system", change: { before: { generation: 2 } } }),
     );
     expect(removed.title).toBe("Old key removed");
+    const due = describeRevision(
+      rev({
+        action: "rotation_due",
+        actor: "system",
+        change: { after: { generation: 2, rotation_interval_days: 90, rotation_due: "2026-11-30T11:20:00Z" } },
+      }),
+    );
+    expect([due.title, text(due.detail)]).toEqual(["Rotation due", "generation 2, every 90 days"]);
+    const interval = describeRevision(
+      rev({
+        action: "updated",
+        change: { before: { rotation_interval_days: 0 }, after: { rotation_interval_days: 30 } },
+      }),
+    );
+    expect([interval.title, text(interval.detail)]).toEqual(["Rotation reminder changed", "none → every 30 days"]);
     expect(describeRevision(rev({ action: "revoked" })).title).toBe("Revoked");
     const previous = describeRevision(
       rev({

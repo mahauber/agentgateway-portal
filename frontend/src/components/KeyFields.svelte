@@ -3,6 +3,8 @@
   import {
     budgetHint,
     expiryHint,
+    intervalChoices,
+    intervalHint,
     type KeyForm,
     type KeyFormErrors,
     maxExpiry,
@@ -23,6 +25,7 @@
     listener,
     now,
     isNew,
+    beyond = false,
   }: {
     form: KeyForm;
     errors: KeyFormErrors;
@@ -32,12 +35,14 @@
     listener: string;
     now: Date;
     isNew: boolean;
+    beyond?: boolean;
   } = $props();
 
   const uid = Math.random().toString(36).slice(2);
   const id = (field: string) => `${field}-${uid}`;
   const choices = $derived([...new Set([...models, ...form.models])]);
   const modes = untrack(() => modeChoices(limits, form.mode)).map((m) => ({ value: m, label: modeLabel(m) }));
+  const intervals = untrack(() => intervalChoices(limits, form.interval));
 </script>
 
 {#if isNew}
@@ -138,7 +143,9 @@
       aria-describedby={id("expires-hint")}
     />
     <span id={id("expires-hint")} class="hint">
-      {#if errors.expires}<span class="error-text">{errors.expires}</span>{:else}{expiryHint(now, limits)}{/if}
+      {#if errors.expires}<span class="error-text">{errors.expires}</span>{:else if beyond}<span class="warn-text"
+          >Later than the maximum lifetime allows. {expiryHint(now, limits)}</span
+        >{:else}{expiryHint(now, limits)}{/if}
     </span>
   </div>
 </div>
@@ -191,6 +198,13 @@
         </span>
       </div>
     {/if}
+  </div>
+{/if}
+{#if intervals.length > 1}
+  <div class="field">
+    <span class="label strong">Rotation reminder</span>
+    <Segmented label="Rotation reminder" options={intervals} bind:value={form.interval} />
+    <span class="hint">{intervalHint(form.interval)}</span>
   </div>
 {/if}
 <fieldset class="field" aria-describedby={id("models-hint")}>

@@ -40,6 +40,7 @@ async function newKey(page: Page) {
   await dialog.getByRole("checkbox", { name: "low" }).check();
   await dialog.getByRole("checkbox", { name: "medium" }).check();
   await dialog.getByLabel("Requests per minute").fill("120");
+  await dialog.getByRole("group", { name: "Rotation reminder" }).getByRole("button", { name: "90 days" }).click();
 }
 
 const SHOTS: Shot[] = [

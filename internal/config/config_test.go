@@ -103,6 +103,7 @@ func TestLoad_defaults(t *testing.T) {
 		{"default budget", cfg.DefaultMonthlyBudget, 500 * money.PerEuro},
 		{"lifetime", cfg.Keys.MaxLifetime, 8760 * time.Hour},
 		{"overlaps", cfg.Keys.RotationOverlaps, []time.Duration{0, day, 7 * day, 14 * day}},
+		{"intervals", cfg.Keys.RotationIntervals, []time.Duration{30 * day, 90 * day, 180 * day}},
 		{"remove after", cfg.Keys.RemoveAfter, 720 * time.Hour},
 		{"audit retention", cfg.Keys.AuditRetentionMonths, 13},
 		{"units", cfg.Keys.UnitsPerEuro, int64(100_000)},
@@ -158,6 +159,24 @@ func equal(a, b any) bool {
 	}
 }
 
+func TestLoad_defaultIntervalsWithinLifetime(t *testing.T) {
+	t.Parallel()
+
+	for lifetime, expected := range map[string][]time.Duration{
+		"2160h": {30 * day, 90 * day},
+		"240h":  {},
+	} {
+		cfg, err := load(t, with(map[string]string{"KEYS_MAX_LIFETIME": lifetime}))
+		if err != nil {
+			t.Fatalf("Load with %s: %v", lifetime, err)
+		}
+
+		if !equal(cfg.Keys.RotationIntervals, expected) {
+			t.Errorf("intervals with %s = %v, want %v", lifetime, cfg.Keys.RotationIntervals, expected)
+		}
+	}
+}
+
 func TestLoad_values(t *testing.T) {
 	t.Parallel()
 
@@ -172,6 +191,7 @@ func TestLoad_values(t *testing.T) {
 		"KEYS_MAX_MONTHLY_BUDGET":                   "1000",
 		"KEYS_DEFAULT_MONTHLY_BUDGET":               "12.50",
 		"KEYS_ROTATION_OVERLAP_DAYS":                "0, 3, 3",
+		"KEYS_ROTATION_INTERVAL_DAYS":               "90, 365",
 		"KEYS_BUDGET_MODES":                         "soft, throttle",
 		"KEYS_METADATA_NAMES":                       "project, environment",
 		"KEYS_BUDGET_WARNINGS":                      "50,90,100",
@@ -204,6 +224,7 @@ func TestLoad_values(t *testing.T) {
 		{"max budget", cfg.Keys.MaxMonthlyBudget, 1000 * money.PerEuro},
 		{"default budget", cfg.DefaultMonthlyBudget, money.Units(1_250_000)},
 		{"overlaps", cfg.Keys.RotationOverlaps, []time.Duration{0, 3 * day}},
+		{"intervals", cfg.Keys.RotationIntervals, []time.Duration{90 * day, 365 * day}},
 		{"budget modes", cfg.Keys.BudgetModes, []budget.Mode{budget.Soft, budget.Throttle}},
 		{"throttle rate", cfg.DefaultThrottleRequestsPerMinute, int64(6)},
 		{"warnings", cfg.BudgetWarnings, budget.Thresholds{50, 90, 100}},
@@ -378,6 +399,9 @@ func TestLoad_rejects(t *testing.T) {
 		{"default budget zero", map[string]string{"KEYS_DEFAULT_MONTHLY_BUDGET": "0"}, "KEYS_DEFAULT_MONTHLY_BUDGET: must be positive"},
 		{"default over max", map[string]string{"KEYS_MAX_MONTHLY_BUDGET": "100"}, "must not exceed KEYS_MAX_MONTHLY_BUDGET"},
 		{"overlaps", map[string]string{"KEYS_ROTATION_OVERLAP_DAYS": "1,x"}, "KEYS_ROTATION_OVERLAP_DAYS"},
+		{"interval zero", map[string]string{"KEYS_ROTATION_INTERVAL_DAYS": "0,30"}, "KEYS_ROTATION_INTERVAL_DAYS: must list whole days from 1 to 3650"},
+		{"interval text", map[string]string{"KEYS_ROTATION_INTERVAL_DAYS": "monthly"}, "KEYS_ROTATION_INTERVAL_DAYS"},
+		{"interval beyond lifetime", map[string]string{"KEYS_MAX_LIFETIME": "720h", "KEYS_ROTATION_INTERVAL_DAYS": "30,90"}, "KEYS_ROTATION_INTERVAL_DAYS: must not exceed KEYS_MAX_LIFETIME"},
 		{"budget mode", map[string]string{"KEYS_BUDGET_MODES": "hard,loose"}, "KEYS_BUDGET_MODES: unknown budget mode"},
 		{"metadata name", map[string]string{"KEYS_METADATA_NAMES": "project,Team"}, `KEYS_METADATA_NAMES: metadata name "Team" must be`},
 		{"metadata name reserved", map[string]string{"KEYS_METADATA_NAMES": "cost_center"}, `KEYS_METADATA_NAMES: metadata name "cost_center" must be`},

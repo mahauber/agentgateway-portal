@@ -83,3 +83,23 @@ hard,soft,throttle
 hard
 {{- end -}}
 {{- end }}
+
+{{- define "agp.durationSeconds" -}}
+{{- $units := dict "ns" 0.000000001 "us" 0.000001 "µs" 0.000001 "ms" 0.001 "s" 1.0 "m" 60.0 "h" 3600.0 -}}
+{{- $total := 0.0 -}}
+{{- range regexFindAll "[0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h)" . -1 -}}
+{{- $n := regexFind "^[0-9]+(\\.[0-9]+)?" . -}}
+{{- $total = addf $total (mulf (float64 $n) (get $units (trimPrefix $n .))) -}}
+{{- end -}}
+{{- $total -}}
+{{- end }}
+
+{{- define "agp.rotationIntervalDays" -}}
+{{- $lifetime := float64 (include "agp.durationSeconds" .Values.keys.maxLifetime) -}}
+{{- range .Values.keys.rotationIntervalDays -}}
+{{- if gt (mulf (float64 .) 86400.0) $lifetime -}}
+{{- fail (printf "keys.rotationIntervalDays: %v days exceed keys.maxLifetime %s; a key cannot live long enough to fall due" . $.Values.keys.maxLifetime) -}}
+{{- end -}}
+{{- end -}}
+{{- join "," .Values.keys.rotationIntervalDays -}}
+{{- end }}
