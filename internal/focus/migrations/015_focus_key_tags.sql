@@ -25,20 +25,22 @@ SELECT
     t.quantity,
     t.cost,
     format(CASE WHEN u.unsplit > 0 THEN t.unsplit_description ELSE t.description END, d.model, d.real_model) AS description,
-    coalesce(
-        (SELECT jsonb_object_agg('agentgateway/' || m.key, m.value) FROM jsonb_each(d.tags) AS m),
-        '{}'::jsonb
-    ) || jsonb_strip_nulls(jsonb_build_object(
+    CASE WHEN d.tags IS NULL THEN b.tags ELSE (
+        SELECT coalesce(jsonb_object_agg('agentgateway/' || m.key, m.value), '{}'::jsonb) FROM jsonb_each(d.tags) AS m
+    ) || b.tags END AS tags,
+    d.gateway
+FROM journal_daily d
+CROSS JOIN settings s
+CROSS JOIN LATERAL (
+    SELECT jsonb_strip_nulls(jsonb_build_object(
         'agentgateway/caller', d.caller_id,
         'agentgateway/caller_kind', d.caller_kind,
         'agentgateway/client', d.client,
         'agentgateway/cost_center', nullif(d.cost_center, ''),
         'agentgateway/unpriced', CASE WHEN d.unpriced_requests > 0 THEN true END,
         'agentgateway/gateway', d.gateway
-    )) AS tags,
-    d.gateway
-FROM journal_daily d
-CROSS JOIN settings s
+    )) AS tags
+) AS b
 CROSS JOIN LATERAL (
     SELECT d.cost_eur - d.cost_input_eur - d.cost_output_eur - d.cost_cache_read_eur - d.cost_cache_write_eur AS unsplit
 ) AS u
