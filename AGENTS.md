@@ -448,6 +448,10 @@ package cannot be made private again.
   newest call (`tags_at`), so the day a key's metadata changes is tagged with the new values as a
   whole, in FOCUS and in the cost summary's filter. Putting `tags` into the key would change the
   primary key as migration 012 did and break the rolling upgrade.
+- `focus_token_charge` merges a daily sum's key metadata through the function `focus_key_tags`
+  (migration 015), declared `PARALLEL SAFE`. A correlated subquery in the view's select list instead
+  kept Postgres from planning the FOCUS export in parallel and made it about twice as slow
+  (`docs/scale.md`, "Key metadata").
 - A portal from before 0.3.0 rebuilds a key's metadata from its own fields on every edit and so
   drops `tags` from the Secret; the owner annotation stays. After a downgrade, an edit removes the
   key's metadata from the access log and the journal until it is set again.

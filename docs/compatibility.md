@@ -196,8 +196,8 @@ or meaning is a major change.
   `gateway` in `journal_event` (with an index for the call log), `journal_daily`, `journal_monthly`
   (in the keys of the last two) and `usage_monthly`, 013 `focus_token_charge` again with the tag
   `agentgateway/gateway`, 014 the columns `journal_event.tags` (with a GIN index for the call log)
-  and `journal_daily.tags` and `tags_at`, outside the keys, 015 `focus_token_charge` again with the
-  tags `agentgateway/<name>` of key metadata.
+  and `journal_daily.tags` and `tags_at`, outside the keys, 015 the function `focus_key_tags` and
+  `focus_token_charge` again with the tags `agentgateway/<name>` of key metadata.
 - A binary refuses to start on a database whose schema is newer than its own migrations
   ("schema is at version N, newer than the M migrations of this binary"). A downgrade across a
   release that added a migration therefore needs the database restored from before the upgrade.
