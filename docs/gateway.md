@@ -95,6 +95,46 @@ own with the Gateway's `<namespace>/<name>`; the journal does not read it, since
 have Gateways of the same name. A name that is not configured is recorded as it is: its costs
 appear in the cost data and FOCUS, but no key page shows them.
 
+## Key metadata attributes
+
+A key's metadata (`keys.metadataNames` in the chart's values, `KEYS_METADATA_NAMES`) lives in its
+Secret under `metadata.tags`, so the gateway's CEL sees it as `apiKey.tags`. For each name of the
+allow list the access log carries one attribute:
+
+| Attribute | CEL expression | Journal use |
+|---|---|---|
+| `portal.tags.<name>` | `apiKey.tags["<name>"]` | the value of that pair, recorded with the call (`journal_event.tags`), in the daily sums and in the FOCUS tag `agentgateway/<name>` |
+
+The chart's access log policy renders one such attribute per name. A policy of your own adds them
+beside the others, for example with `keys.metadataNames: [project, environment]`:
+
+```yaml
+spec:
+  frontend:
+    accessLog:
+      attributes:
+        add:
+          - name: portal.tags.project
+            expression: 'apiKey.tags["project"]'
+          - name: portal.tags.environment
+            expression: 'apiKey.tags["environment"]'
+```
+
+- A key without metadata, or without that name, has no such field; the expression fails, and
+  agentgateway leaves the attribute out. Calls of people, machines and agents have no `apiKey` and
+  carry none.
+- The journal reads only the names of its allow list and only values the portal itself would
+  write (1 to 128 characters, no control characters, no space at either end); any other attribute
+  under `portal.tags.` is ignored, and the call is recorded without it, never refused.
+- Every gateway of the portal shares the allow list; the access log policy of a gateway in another
+  cluster ([remote-gateways.md](remote-gateways.md)) needs the same attributes.
+- A daily sum carries the metadata of its newest call. On the day a key's metadata changes, the
+  whole day's sum of that key, model, client and cost centre, and so its FOCUS rows, carry the new
+  values; the single calls in the call log keep their own.
+
+Tried on kind with agentgateway 1.8.1 (`mise run test:kind`): a key with two pairs made the journal
+record both on every call and the FOCUS export tag its rows with them.
+
 ## Cost per direction
 
 agentgateway 1.8.0 logs only the total cost; the cost of each direction reaches the access log only

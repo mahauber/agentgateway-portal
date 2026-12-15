@@ -175,6 +175,10 @@ name besides the others of [docs/gateway.md](gateway.md):
             expression: '"staging"'
 ```
 
+With `keys.metadataNames` set, add the [key metadata attributes](gateway.md#key-metadata-attributes)
+`portal.tags.<name>` there as well; without them the calls of that gateway reach the journal and
+FOCUS without the keys' metadata.
+
 The access log goes to the portal's OTLP port, which has no authentication. From another
 cluster, send it over a private network, or through an OpenTelemetry collector in that cluster
 that forwards over mutual TLS to one in front of the portal, and admit only those senders in
