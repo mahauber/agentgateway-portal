@@ -191,6 +191,8 @@ export class Portal {
     days: number;
     budget_mode?: "hard" | "soft" | "throttle";
     throttle_requests_per_minute?: number;
+    owner?: { kind: "person" | "group" | "subject"; email?: string; subject?: string; name?: string };
+    metadata?: Record<string, string>;
   }): Promise<string> {
     const { days, ...body } = key;
     const expires = new Date(Date.now() + days * 86400_000).toISOString().slice(0, 10);
