@@ -124,8 +124,11 @@ keys:
   # with an interval shows "rotation due" in the key list and on its page once its current
   # generation is that old, the cleanup loop records an audit row `rotation_due` once per
   # generation, and the gauge `keys_rotation_due` counts such keys; the portal does not rotate
-  # by itself (`KEYS_ROTATION_INTERVAL_DAYS`).
-  rotationIntervalDays: [30, 90, 180]
+  # by itself. Each must be at most `maxLifetime`, or the chart refuses to render. Empty offers 30,
+  # 90 and 180 days, those of them within `maxLifetime` (`KEYS_ROTATION_INTERVAL_DAYS`).
+  # @default -- `[30, 90, 180]`, those within `maxLifetime`
+  rotationIntervalDays: []
+  # rotationIntervalDays: [30, 90]
   # -- Budget modes offered for a key: `hard` refuses calls once the monthly budget is used up,
   # `soft` never refuses calls for the budget and only warns, `throttle` lets calls go on at the
   # key's requests per minute once the budget is used up. Empty offers all three while

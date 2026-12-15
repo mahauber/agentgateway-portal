@@ -145,11 +145,13 @@
     {/if}
   </div>
 {/if}
-<div class="field">
-  <span class="label strong">Rotation reminder</span>
-  <Segmented label="Rotation reminder" options={intervals} bind:value={form.interval} />
-  <span class="hint">{intervalHint(form.interval)}</span>
-</div>
+{#if intervals.length > 1}
+  <div class="field">
+    <span class="label strong">Rotation reminder</span>
+    <Segmented label="Rotation reminder" options={intervals} bind:value={form.interval} />
+    <span class="hint">{intervalHint(form.interval)}</span>
+  </div>
+{/if}
 <fieldset class="field" aria-describedby={id("models-hint")}>
   <legend class="label strong">Models</legend>
   <div class="checks">

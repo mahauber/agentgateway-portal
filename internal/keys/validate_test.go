@@ -293,6 +293,17 @@ func TestOptions_rotationIntervals(t *testing.T) {
 
 	expect(t, "default intervals", o.RotationIntervals, []time.Duration{30 * day, 90 * day, 180 * day})
 
+	o, err = Options{Namespace: "keys", MaxLifetime: 100 * day}.withDefaults()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	expect(t, "default intervals within 100 days", o.RotationIntervals, []time.Duration{30 * day, 90 * day})
+
+	if _, err := (Options{Namespace: "keys", MaxLifetime: 60 * day, RotationIntervals: []time.Duration{90 * day}}).withDefaults(); err == nil {
+		t.Error("an interval beyond the maximum lifetime was accepted")
+	}
+
 	for _, d := range []time.Duration{0, 36 * time.Hour} {
 		if _, err := (Options{Namespace: "keys", RotationIntervals: []time.Duration{d}}).withDefaults(); err == nil {
 			t.Errorf("a rotation interval of %s was accepted", d)

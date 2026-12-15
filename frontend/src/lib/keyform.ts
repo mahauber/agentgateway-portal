@@ -78,7 +78,7 @@ export function expiryHint(now: Date, limits: KeyLimits): string {
 }
 
 export function intervalChoices(limits: KeyLimits, current: string): { value: string; label: string }[] {
-  const days = limits.rotation_intervals.map(String);
+  const days = limits.rotation_intervals.filter((d) => d <= limits.max_lifetime_days).map(String);
   if (current && !days.includes(current)) days.push(current);
   return [{ value: "", label: "None" }, ...days.map((d) => ({ value: d, label: `${d} days` }))];
 }

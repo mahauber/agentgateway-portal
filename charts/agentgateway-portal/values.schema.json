@@ -155,9 +155,8 @@
         "rotationIntervalDays": {
           "type": "array",
           "items": { "type": "integer", "minimum": 1, "maximum": 3650 },
-          "minItems": 1,
           "uniqueItems": true,
-          "description": "Days after which a key's rotation falls due, offered in the key forms besides none. A key with an interval shows rotation due in the key list and on its page once its current generation is that old, the cleanup loop records an audit row rotation_due once per generation, and the gauge keys_rotation_due counts such keys; the portal does not rotate by itself (KEYS_ROTATION_INTERVAL_DAYS)."
+          "description": "Days after which a key's rotation falls due, offered in the key forms besides none. A key with an interval shows rotation due in the key list and on its page once its current generation is that old, the cleanup loop records an audit row rotation_due once per generation, and the gauge keys_rotation_due counts such keys; the portal does not rotate by itself. Each must be at most maxLifetime, or the chart refuses to render. Empty offers 30, 90 and 180 days, those of them within maxLifetime (KEYS_ROTATION_INTERVAL_DAYS)."
         },
         "budgetModes": {
           "type": "array",
