@@ -128,9 +128,9 @@ spec:
   under `portal.tags.` is ignored, and the call is recorded without it, never refused.
 - Every gateway of the portal shares the allow list; the access log policy of a gateway in another
   cluster ([remote-gateways.md](remote-gateways.md)) needs the same attributes.
-- A daily sum carries the metadata of its newest call. On the day a key's metadata changes, the
-  whole day's sum of that key, model, client and cost centre, and so its FOCUS rows, carry the new
-  values; the single calls in the call log keep their own.
+- The daily sums are kept per set of metadata. On the day a key's metadata changes, the calls
+  before and after the change sum into separate daily sums and FOCUS rows, each with its own
+  values and exact cost, as the single calls in the call log do.
 
 Tried on kind with agentgateway 1.8.1 (`mise run test:kind`): a key with two pairs made the journal
 record both on every call and the FOCUS export tag its rows with them.

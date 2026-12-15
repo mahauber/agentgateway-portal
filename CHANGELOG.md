@@ -46,13 +46,25 @@ without it.
   calls answer with it, `limits` lists `metadata_names`, and `GET /api/v1/calls`,
   `/costs/summary`, `/focus` and `/focus/preview` filter by `metadata.<name>=<value>`. The key
   forms, the key list and page, the call log and the cost data page show and filter them.
+- The daily and monthly sums are kept per set of key metadata (#132): when a key's metadata changes
+  during a day, the calls before and after the change get daily sums, FOCUS rows and rows of
+  `usage_monthly` of their own, so a chargeback by metadata is exact. `usage_monthly` gains the
+  column `tags` (`{}` without metadata).
 - Migration 014 adds `journal_event.tags` with a GIN index for the call log's filter and
-  `journal_daily.tags` and `tags_at`; migration 015 adds the metadata to the FOCUS `Tags`. A
-  downgrade needs the database from before the upgrade. Migration 002 of the sessions adds
-  `auth_session.email`.
+  `journal_daily.tags`; migration 015 adds the metadata to the FOCUS `Tags`; migration 016 puts
+  `tags` into the primary keys of `journal_daily` and `journal_monthly` and the FOCUS views on that
+  column. A downgrade needs the database from before the upgrade. Migration 002 of
+  the sessions adds `auth_session.email`.
 
 ### Changed
 
+- **Breaking**: during the rolling upgrade, pods of 0.2.0 cannot write the journal once migration
+  016 has run, as with migration 012 in 0.2.0: they answer the OTLP intake with 503, which the
+  gateway retries, until they are replaced. Migration 016 rebuilds the primary keys of
+  `journal_daily` and `journal_monthly`; the journal's writes wait while it runs
+  ([docs/scale.md](docs/scale.md#daily-sums-by-key-metadata-issue-132)).
+  `usage_monthly` has one row per month, caller, cost centre, model, upstream model, client,
+  gateway and set of key metadata; a report that expects one row per gateway must sum over `tags`.
 - The edit form checks the expiry against `keys.maxLifetime` only when it changes, as the API
   always did: a key beyond the limit, or an expired key, can be edited without moving its expiry.
 

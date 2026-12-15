@@ -281,7 +281,7 @@ events AS (
     UPDATE journal_event e SET tags = t.tags FROM tagged t
     WHERE e.caller_kind = 'virtual_key' AND e.caller_id = t.id AND e.occurred_at >= $1
 )
-UPDATE journal_daily d SET tags = t.tags, tags_at = d.day + interval '1 day' FROM tagged t
+UPDATE journal_daily d SET tags = t.tags FROM tagged t
 WHERE d.caller_kind = 'virtual_key' AND d.caller_id = t.id AND d.day >= $1`
 
 // tagKeys gives every fifth key metadata in the current month's calls and daily sums, as the gateway

@@ -165,7 +165,7 @@ var selectSQL = func() map[Version]string {
 		out[v] = `SELECT ` + strings.Join(list, ", ") + ` FROM ` + view + whereSQL + `
 ORDER BY "ChargePeriodStart", "Tags"->>'agentgateway/caller_kind', "Tags"->>'agentgateway/caller',
     "Tags"->>'agentgateway/cost_center', "ResourceId", "Tags"->>'agentgateway/client', "Tags"->>'agentgateway/gateway',
-    "SkuPriceId"`
+    "SkuPriceId", "Tags"`
 	}
 
 	return out

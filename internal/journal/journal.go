@@ -1,6 +1,6 @@
 // Package journal records every model call of agentgateway in Postgres, priced or marked unpriced:
 // one row per request in a table partitioned by month, plus exact daily sums per caller, cost
-// centre, model, client and gateway. It takes the gateway's access log over OTLP/HTTP.
+// centre, model, client, gateway and key metadata. It takes the gateway's access log over OTLP/HTTP.
 package journal
 
 import (
@@ -43,21 +43,21 @@ inserted AS (
     ON CONFLICT DO NOTHING
     RETURNING occurred_at, request_id, caller_kind, caller_id, cost_center, model, real_model, client, gateway,
         input_tokens, output_tokens, cost_eur, cache_read_tokens, cache_write_tokens,
-        cost_input_eur, cost_output_eur, cost_cache_read_eur, cost_cache_write_eur, unpriced, tags
+        cost_input_eur, cost_output_eur, cost_cache_read_eur, cost_cache_write_eur, unpriced,
+        coalesce(tags, '{}') AS tags
 ),
 summed AS (
     INSERT INTO journal_daily AS d (caller_kind, caller_id, day, cost_center, model, real_model,
-        client, gateway, requests, input_tokens, output_tokens, cost_eur, cache_read_tokens, cache_write_tokens,
-        cost_input_eur, cost_output_eur, cost_cache_read_eur, cost_cache_write_eur, unpriced_requests, tags, tags_at)
+        client, gateway, tags, requests, input_tokens, output_tokens, cost_eur, cache_read_tokens, cache_write_tokens,
+        cost_input_eur, cost_output_eur, cost_cache_read_eur, cost_cache_write_eur, unpriced_requests)
     SELECT caller_kind, caller_id, (occurred_at AT TIME ZONE 'UTC')::date, cost_center, model,
-        real_model, client, gateway, count(*), sum(input_tokens), sum(output_tokens), sum(cost_eur),
+        real_model, client, gateway, tags, count(*), sum(input_tokens), sum(output_tokens), sum(cost_eur),
         sum(cache_read_tokens), sum(cache_write_tokens), sum(cost_input_eur), sum(cost_output_eur),
-        sum(cost_cache_read_eur), sum(cost_cache_write_eur), count(*) FILTER (WHERE unpriced),
-        (array_agg(tags ORDER BY occurred_at DESC, request_id DESC))[1], max(occurred_at)
+        sum(cost_cache_read_eur), sum(cost_cache_write_eur), count(*) FILTER (WHERE unpriced)
     FROM inserted
-    GROUP BY 1, 2, 3, 4, 5, 6, 7, 8
-    ORDER BY 1, 2, 3, 4, 5, 6, 7, 8
-    ON CONFLICT (caller_kind, caller_id, day, cost_center, model, real_model, client, gateway) DO UPDATE SET
+    GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9
+    ORDER BY 1, 2, 3, 4, 5, 6, 7, 8, 9
+    ON CONFLICT (caller_kind, caller_id, day, cost_center, model, real_model, client, gateway, tags) DO UPDATE SET
         requests = d.requests + excluded.requests,
         input_tokens = d.input_tokens + excluded.input_tokens,
         output_tokens = d.output_tokens + excluded.output_tokens,
@@ -68,9 +68,7 @@ summed AS (
         cost_output_eur = d.cost_output_eur + excluded.cost_output_eur,
         cost_cache_read_eur = d.cost_cache_read_eur + excluded.cost_cache_read_eur,
         cost_cache_write_eur = d.cost_cache_write_eur + excluded.cost_cache_write_eur,
-        unpriced_requests = d.unpriced_requests + excluded.unpriced_requests,
-        tags = CASE WHEN d.tags_at IS NULL OR excluded.tags_at >= d.tags_at THEN excluded.tags ELSE d.tags END,
-        tags_at = greatest(d.tags_at, excluded.tags_at)
+        unpriced_requests = d.unpriced_requests + excluded.unpriced_requests
 )
 SELECT count(*) FROM inserted`
 
@@ -126,8 +124,8 @@ func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
 // time and request identity, and the daily sums grown by exactly the events that were new. An entry
 // with an empty Split is recorded with a cost of zero in every direction, and an unpriced entry
 // counts in the daily sum's unpriced_requests. An entry without HasDuration is recorded without a
-// duration. A daily sum carries the Tags of its newest call. It returns how many entries were new;
-// the rest were already recorded.
+// duration. Entries with different Tags go into different daily sums. It returns how many entries
+// were new; the rest were already recorded.
 func (s *Store) Write(ctx context.Context, entries []Entry) (int, error) {
 	n := len(entries)
 	at := make([]time.Time, n)
