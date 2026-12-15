@@ -41,7 +41,8 @@ AgentgatewayPolicy; operators write those expressions against the names below (A
 - the selector label (configurable, default `agentgateway-portal.dev/key: "true"`) and the labels
   `agentgateway-portal.dev/name`, `agentgateway-portal.dev/generation` and
   `app.kubernetes.io/managed-by: agentgateway-portal`;
-- the annotations `agentgateway-portal.dev/purpose`, `/created-by`, `/created-at` and `/reason`;
+- the annotations `agentgateway-portal.dev/purpose`, `/created-by`, `/created-at`, `/reason` and
+  `/rotation-interval-days` (since 0.3.0, the key's rotation interval in whole days);
 - one data entry, key `<name>`, whose value is the JSON
   `{"keyHash":"sha256:<hex>","metadata":{…}}`, with the metadata keys `name`, `models`, `issued`,
   `expires`, `cost_center`, `monthly_budget_units`, `requests_per_minute`, `tokens_per_minute`,
@@ -52,7 +53,9 @@ A new metadata key or annotation is a minor change. Renaming or removing one, or
 or meaning, is a major change: a policy that reads it stops working without notice. A release
 reads every key Secret that an earlier release of the same major version wrote. After a downgrade
 the keys a newer release wrote keep working at the gateway, which reads only the hash and the
-metadata; the older portal must read them too, so it may not refuse unknown metadata keys.
+metadata; the older portal must read them too, so it may not refuse unknown metadata keys. A
+release before 0.3.0 ignores the annotation `rotation-interval-days` and drops it from the new
+generation of a rotation; its edits keep it.
 
 ### Revision ConfigMaps
 
@@ -66,7 +69,8 @@ revision an earlier release wrote. New fields and new values of `action` or `res
 changes; a release must show a revision with an unknown value as it is, not fail on it, so that a
 downgrade keeps the audit log readable. The action `previous_revoked`, written by
 `POST /api/v1/keys/{name}/revoke-previous` since 0.2.0, is such a value: 0.1.0
-shows it as it is. A release before `count` shows a refused revision that
+shows it as it is. So is `rotation_due`, which the background loop writes since 0.3.0, with the
+state fields `rotation_interval_days` and `rotation_due`. A release before `count` shows a refused revision that
 stands for several refusals as one.
 
 ### HTTP API
@@ -91,8 +95,14 @@ code needs `/api/v2`; `/api/v1` then stays for at least one minor release beside
 deprecated in `CHANGELOG.md`. Error bodies keep the shape `{"error":{"code","message"}}`; the
 `message` text may change in any release, the `code` may not.
 
+The key fields `beyond_max_lifetime`, `rotation_interval_days`, `rotation_due_at` and
+`rotation_due`, the limit `rotation_intervals` and the optional request field
+`rotation_interval_days` of create and edit were added in 0.3.0; a key's `status` keeps its
+values, and a due rotation does not change it.
+
 The OTLP intake `/v1/logs` follows the OTLP/HTTP specification. The health endpoints and the names
-and labels of the metrics are stable within a major version; new metrics are minor changes.
+and labels of the metrics are stable within a major version; new metrics are minor changes, such as
+the gauge `keys_rotation_due` (label `gateway`) of 0.3.0.
 
 ### FOCUS export
 
@@ -189,7 +199,8 @@ Every key of the chart's `values.yaml` keeps its meaning within a major version.
 removed or renamed is first deprecated: the release that deprecates it still honours it and says so
 in `CHANGELOG.md` under `Deprecated`, and the key is removed no earlier than the next major
 release. A new key has a default that keeps the previous
-behaviour.
+behaviour: `keys.rotationIntervalDays` (0.3.0) only offers intervals, and no key has one until an
+admin chooses it.
 
 ### Configuration
 

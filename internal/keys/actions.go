@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -37,6 +38,8 @@ func (s *Service) Create(ctx context.Context, actor identity.Actor, in CreateInp
 	rev.Change.After = stateOf(in.Settings)
 
 	problems := append(s.checkSettings(in.Settings), s.checkOffered(in.BudgetMode)...)
+	problems = append(problems, s.checkInterval(in.RotationInterval)...)
+
 	if err := invalid(append(problems, s.checkExpires(in.Expires, now)...)); err != nil {
 		return Key{}, Value{}, s.refuse(ctx, rev, err)
 	}
@@ -81,9 +84,10 @@ func (s *Service) Create(ctx context.Context, actor identity.Actor, in CreateInp
 	hash := Hash(value.Reveal())
 
 	obj, err := s.newSecret(in.Name, 1, hash, meta, map[string]string{
-		AnnotationPurpose:   in.Purpose,
-		AnnotationCreatedBy: actor.Name,
-		AnnotationCreatedAt: now.Format(time.RFC3339),
+		AnnotationPurpose:          in.Purpose,
+		AnnotationCreatedBy:        actor.Name,
+		AnnotationCreatedAt:        now.Format(time.RFC3339),
+		AnnotationRotationInterval: intervalText(in.RotationInterval),
 	})
 	if err != nil {
 		return Key{}, Value{}, s.fail(ctx, rev, ResultFailed, err)
@@ -109,7 +113,7 @@ type Limits struct {
 }
 
 // EditInput changes a key. Nil fields stay as they are. A ThrottleRequestsPerMinute applies in
-// the budget mode budget.Throttle only.
+// the budget mode budget.Throttle only; a RotationInterval of 0 ends scheduled rotation.
 type EditInput struct {
 	Purpose                   *string
 	CostCenter                *string
@@ -119,12 +123,14 @@ type EditInput struct {
 	ThrottleRequestsPerMinute *int64
 	Expires                   *time.Time
 	Limits                    *Limits
+	RotationInterval          *time.Duration
 	Reason                    string
 }
 
 func (in EditInput) isEmpty() bool {
 	return in.Purpose == nil && in.CostCenter == nil && in.Models == nil && in.MonthlyBudget == nil &&
-		in.BudgetMode == nil && in.ThrottleRequestsPerMinute == nil && in.Expires == nil && in.Limits == nil
+		in.BudgetMode == nil && in.ThrottleRequestsPerMinute == nil && in.Expires == nil && in.Limits == nil &&
+		in.RotationInterval == nil
 }
 
 func (in EditInput) apply(v Settings) Settings {
@@ -162,6 +168,10 @@ func (in EditInput) apply(v Settings) Settings {
 		v.RequestsPerMinute, v.TokensPerMinute = in.Limits.RequestsPerMinute, in.Limits.TokensPerMinute
 	}
 
+	if in.RotationInterval != nil {
+		v.RotationInterval = *in.RotationInterval
+	}
+
 	return v.normalized()
 }
 
@@ -183,9 +193,7 @@ func (s *Service) Edit(ctx context.Context, actor identity.Actor, name, resource
 	rev.Change.Before, rev.Change.After = stateOf(cur.Settings), stateOf(next)
 
 	problems := append(checkReason(in.Reason), s.checkSettings(next)...)
-	if next.BudgetMode != cur.BudgetMode {
-		problems = append(problems, s.checkOffered(next.BudgetMode)...)
-	}
+	problems = append(problems, s.checkChanged(cur.Settings, next)...)
 
 	if in.isEmpty() {
 		problems = append(problems, "nothing to change")
@@ -217,7 +225,7 @@ func (s *Service) Edit(ctx context.Context, actor identity.Actor, name, resource
 	newest.obj.ResourceVersion = resourceVersion
 
 	if _, err := s.updateGeneration(ctx, newest, func(obj *corev1.Secret, m *Metadata) {
-		obj.Annotations = withAnnotation(obj.Annotations, AnnotationPurpose, next.Purpose)
+		obj.Annotations = withSettings(obj.Annotations, next)
 		*m = s.settingsOf(newest, next, next.Expires)
 	}); err != nil {
 		result, cause := writeError(err, true)
@@ -226,7 +234,7 @@ func (s *Service) Edit(ctx context.Context, actor identity.Actor, name, resource
 	}
 
 	if err := s.updateOlder(ctx, name, newest.number, func(obj *corev1.Secret, m *Metadata) {
-		obj.Annotations = withAnnotation(obj.Annotations, AnnotationPurpose, next.Purpose)
+		obj.Annotations = withSettings(obj.Annotations, next)
 		*m = s.settingsOf(generation{meta: *m}, next, earlier(m.Expires, next.Expires))
 	}); err != nil {
 		return Key{}, s.fail(ctx, rev, ResultFailed, err)
@@ -314,10 +322,11 @@ func (s *Service) rotate(ctx context.Context, actor identity.Actor, newest gener
 	hash := Hash(value.Reveal())
 
 	obj, err := s.newSecret(name, newest.number+1, hash, meta, map[string]string{
-		AnnotationPurpose:   newest.obj.Annotations[AnnotationPurpose],
-		AnnotationCreatedBy: actor.Name,
-		AnnotationCreatedAt: now.Format(time.RFC3339),
-		AnnotationReason:    reason,
+		AnnotationPurpose:          newest.obj.Annotations[AnnotationPurpose],
+		AnnotationCreatedBy:        actor.Name,
+		AnnotationCreatedAt:        now.Format(time.RFC3339),
+		AnnotationReason:           reason,
+		AnnotationRotationInterval: newest.obj.Annotations[AnnotationRotationInterval],
 	})
 	if err != nil {
 		return err
@@ -595,6 +604,27 @@ func earlier(a, b time.Time) time.Time {
 	}
 
 	return a
+}
+
+func withSettings(ann map[string]string, v Settings) map[string]string {
+	return withAnnotation(withAnnotation(ann, AnnotationPurpose, v.Purpose), AnnotationRotationInterval, intervalText(v.RotationInterval))
+}
+
+func intervalText(d time.Duration) string {
+	if d <= 0 {
+		return ""
+	}
+
+	return strconv.Itoa(int(d / day))
+}
+
+func parseInterval(s string) time.Duration {
+	n, err := strconv.Atoi(s)
+	if err != nil || n < 1 || n > maxIntervalDays {
+		return 0
+	}
+
+	return time.Duration(n) * day
 }
 
 func withAnnotation(ann map[string]string, key, value string) map[string]string {

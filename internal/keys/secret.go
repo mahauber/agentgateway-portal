@@ -201,6 +201,7 @@ func (s *Service) keyFromMeta(m Metadata, obj *corev1.Secret) Key {
 		BudgetMode:                budget.Mode(m.BudgetMode),
 		ThrottleRequestsPerMinute: m.ThrottleRequestsPerMinute,
 		CreatedBy:                 obj.Annotations[AnnotationCreatedBy],
+		RotationInterval:          parseInterval(obj.Annotations[AnnotationRotationInterval]),
 	}
 
 	if k.BudgetMode == "" {

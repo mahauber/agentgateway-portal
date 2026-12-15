@@ -37,24 +37,33 @@ func New(c client.Client, r client.Reader, opts Options) (*Service, error) {
 // Bounds are the namespace and the limits within which an admin issues and rotates keys. A
 // MaxMonthlyBudget of zero is no limit.
 type Bounds struct {
-	Namespace        string
-	MaxMonthlyBudget money.Units
-	MaxLifetime      time.Duration
-	RemoveAfter      time.Duration
-	RotationOverlaps []time.Duration
-	BudgetModes      []budget.Mode
+	Namespace         string
+	MaxMonthlyBudget  money.Units
+	MaxLifetime       time.Duration
+	RemoveAfter       time.Duration
+	RotationOverlaps  []time.Duration
+	RotationIntervals []time.Duration
+	BudgetModes       []budget.Mode
 }
 
 // Bounds returns the namespace and limits of the service.
 func (s *Service) Bounds() Bounds {
 	return Bounds{
-		Namespace:        s.opts.Namespace,
-		MaxMonthlyBudget: s.opts.MaxMonthlyBudget,
-		MaxLifetime:      s.opts.MaxLifetime,
-		RemoveAfter:      s.opts.RemoveAfter,
-		RotationOverlaps: slices.Clone(s.opts.RotationOverlaps),
-		BudgetModes:      slices.Clone(s.opts.BudgetModes),
+		Namespace:         s.opts.Namespace,
+		MaxMonthlyBudget:  s.opts.MaxMonthlyBudget,
+		MaxLifetime:       s.opts.MaxLifetime,
+		RemoveAfter:       s.opts.RemoveAfter,
+		RotationOverlaps:  slices.Clone(s.opts.RotationOverlaps),
+		RotationIntervals: slices.Clone(s.opts.RotationIntervals),
+		BudgetModes:       slices.Clone(s.opts.BudgetModes),
 	}
+}
+
+// BeyondMaxLifetime reports whether a managed key that has a Secret expires later than the
+// maximum lifetime allows a new key or an edit at now, as it does when the limit was lowered after
+// the key was issued or extended.
+func (s *Service) BeyondMaxLifetime(k Key, now time.Time) bool {
+	return k.Managed && k.Ended == "" && k.Expires.After(now.Add(s.opts.MaxLifetime))
 }
 
 func (s *Service) now() time.Time {

@@ -25,6 +25,8 @@ const (
 	AnnotationCreatedAt = "agentgateway-portal.dev/created-at"
 	AnnotationReason    = "agentgateway-portal.dev/reason"
 
+	AnnotationRotationInterval = "agentgateway-portal.dev/rotation-interval-days"
+
 	DefaultSelectorKey   = "agentgateway-portal.dev/key"
 	DefaultSelectorValue = "true"
 
@@ -72,7 +74,9 @@ func (e *ValidationError) Error() string {
 // Options configures the service. Zero fields take their defaults, except Namespace, which must
 // be set. A MaxMonthlyBudget of zero sets no upper limit on a key's monthly budget. BudgetModes are
 // the modes a new key or an edit may choose; a key keeps a mode that is no longer offered until an
-// edit changes it. WriteTimeout
+// edit changes it. RotationIntervals are the intervals, in whole days, a new key or an edit may
+// choose for scheduled rotation; a key keeps one that is no longer offered until an edit changes
+// it. WriteTimeout
 // bounds a write action from its first write on; the action no longer follows the caller's
 // cancellation from there.
 type Options struct {
@@ -82,6 +86,7 @@ type Options struct {
 	MaxLifetime          time.Duration
 	MaxMonthlyBudget     money.Units
 	RotationOverlaps     []time.Duration
+	RotationIntervals    []time.Duration
 	BudgetModes          []budget.Mode
 	RemoveAfter          time.Duration
 	AuditRetentionMonths int
@@ -109,6 +114,10 @@ func (o Options) withDefaults() (Options, error) {
 		o.RotationOverlaps = []time.Duration{0, day, 7 * day, 14 * day}
 	}
 
+	if o.RotationIntervals == nil {
+		o.RotationIntervals = []time.Duration{30 * day, 90 * day, 180 * day}
+	}
+
 	if o.BudgetModes == nil {
 		o.BudgetModes = []budget.Mode{budget.Hard}
 	}
@@ -127,6 +136,20 @@ func (o Options) withDefaults() (Options, error) {
 	return o, o.validate()
 }
 
+func (o Options) validateRotation() []error {
+	var errs []error
+
+	if slices.ContainsFunc(o.RotationOverlaps, func(d time.Duration) bool { return d < 0 }) {
+		errs = append(errs, errors.New("rotation overlaps must not be negative"))
+	}
+
+	if slices.ContainsFunc(o.RotationIntervals, func(d time.Duration) bool { return d < day || d%day != 0 }) {
+		errs = append(errs, errors.New("rotation intervals must be whole days"))
+	}
+
+	return errs
+}
+
 func (o Options) validate() error {
 	var errs []error
 
@@ -142,9 +165,7 @@ func (o Options) validate() error {
 		errs = append(errs, errors.New("limits must not be negative"))
 	}
 
-	if slices.ContainsFunc(o.RotationOverlaps, func(d time.Duration) bool { return d < 0 }) {
-		errs = append(errs, errors.New("rotation overlaps must not be negative"))
-	}
+	errs = append(errs, o.validateRotation()...)
 
 	if err := errors.Join(errs...); err != nil {
 		return fmt.Errorf("keys: options: %w", err)

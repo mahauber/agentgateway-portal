@@ -337,3 +337,168 @@ func TestCleaner_Start_interrupted(t *testing.T) {
 		t.Errorf("outcomes = %v; want runs that removed the key and runs that left it", outcomes)
 	}
 }
+
+func withInterval(d time.Duration) Settings {
+	v := validSettings()
+	v.RotationInterval = d
+
+	return v
+}
+
+func rotationDues(t *testing.T, s *Service, name string) []State {
+	t.Helper()
+
+	var out []State
+
+	for _, r := range revisionsOf(t, s, name) {
+		if r.Action != ActionRotationDue {
+			continue
+		}
+
+		if r.Actor != SystemActor || r.Result != ResultDone || r.Change.After == nil {
+			t.Errorf("%s: rotation due revision %+v", name, r)
+
+			continue
+		}
+
+		out = append(out, *r.Change.After)
+	}
+
+	return out
+}
+
+func dueText(states []State) []string {
+	out := []string{}
+	for _, st := range states {
+		out = append(out, fmt.Sprintf("%d %dd %s", st.Generation, *st.RotationIntervalDays, st.RotationDue.Format(time.DateOnly)))
+	}
+
+	return out
+}
+
+func TestCleaner_RunOnce_rotationDue(t *testing.T) {
+	t.Parallel()
+
+	for _, concurrently := range []bool{false, true} {
+		name := "one after another"
+		if concurrently {
+			name = "at once"
+		}
+
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			s, _, clk := envService(t)
+			c := NewCleaner(s, slog.New(slog.DiscardHandler))
+			ctx := t.Context()
+
+			for _, k := range []string{"due-a", "due-b"} {
+				if _, _, err := s.Create(ctx, admin1, CreateInput{Name: k, Settings: withInterval(30 * day)}); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			createKey(t, s, "plain")
+
+			clk.Add(30*day - time.Second)
+			runTwice(t, c, concurrently)
+			expect(t, "reminders a second before the due time", dueText(rotationDues(t, s, "due-a")), []string{})
+
+			clk.Add(time.Second)
+			runTwice(t, c, concurrently)
+			expect(t, "reminders of due-a", dueText(rotationDues(t, s, "due-a")), []string{"1 30d 2027-01-10"})
+			expect(t, "reminders of due-b", len(rotationDues(t, s, "due-b")), 1)
+			expect(t, "reminders of a key without interval", len(rotationDues(t, s, "plain")), 0)
+
+			clk.Add(5 * day)
+			runTwice(t, c, concurrently)
+			expect(t, "reminders five days later", len(rotationDues(t, s, "due-a")), 1)
+
+			if _, _, err := s.Rotate(ctx, admin1, "due-a", RotateInput{Overlap: day, Reason: "routine"}); err != nil {
+				t.Fatal(err)
+			}
+
+			runTwice(t, c, concurrently)
+			expect(t, "reminders right after the rotation", len(rotationDues(t, s, "due-a")), 1)
+
+			clk.Add(30 * day)
+			runTwice(t, c, concurrently)
+			expect(t, "reminders of the second generation", dueText(rotationDues(t, s, "due-a")), []string{"1 30d 2027-01-10", "2 30d 2027-02-14"})
+		})
+	}
+}
+
+func TestCleaner_RunOnce_rotationDueExpired(t *testing.T) {
+	t.Parallel()
+
+	s, _, clk := envService(t)
+	c := NewCleaner(s, slog.New(slog.DiscardHandler))
+	v := withInterval(30 * day)
+	v.Expires = testNow.Add(20 * day)
+
+	if _, _, err := s.Create(t.Context(), admin1, CreateInput{Name: "short", Settings: v}); err != nil {
+		t.Fatal(err)
+	}
+
+	clk.Add(31 * day)
+	runTwice(t, c, false)
+
+	revs := revisionsOf(t, s, "short")
+	expect(t, "expired and rotation due revisions", []int{countRevisions(revs, ActionExpired), countRevisions(revs, ActionRotationDue)}, []int{1, 0})
+}
+
+func TestCleaner_Start_interruptedRotationDue(t *testing.T) {
+	t.Parallel()
+
+	s, st, clk := stepService(t)
+	c := NewCleaner(s, slog.New(slog.DiscardHandler))
+
+	due := func(name string) {
+		clk.Set(testNow)
+
+		if _, _, err := s.Create(t.Context(), admin1, CreateInput{Name: name, Settings: withInterval(30 * day)}); err != nil {
+			t.Fatal(err)
+		}
+
+		clk.Set(testNow.Add(31 * day))
+	}
+
+	due("base")
+	st.arm(-1, nil)
+
+	if err := c.RunOnce(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	calls := st.calls
+	st.disarm()
+
+	for at := 0; at <= calls; at++ {
+		name := fmt.Sprintf("run-%d", at)
+		due(name)
+
+		ctx, cancel := context.WithCancel(t.Context())
+		st.arm(at, cancel)
+
+		err := c.Start(ctx)
+
+		st.disarm()
+		cancel()
+
+		if err != nil {
+			t.Errorf("%s: Start = %v", name, err)
+		}
+
+		for _, r := range revisionsOf(t, s, name) {
+			if r.Result == ResultPending {
+				t.Errorf("%s: revision %d stayed pending", name, r.Number)
+			}
+		}
+
+		if err := c.RunOnce(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+
+		expect(t, name+": rotation due revisions after the next run", len(rotationDues(t, s, name)), 1)
+	}
+}

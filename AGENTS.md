@@ -33,9 +33,9 @@ FOCUS 1.5 or 1.4. One Go binary with an embedded Svelte 5 frontend.
 | `superset/` | `focus-reader.sql`, the read-only role `focus_reader` (psql variables `password`, `schema`, `connection_limit` and `statement_timeout`), and `assets/`, the Superset dashboard as code in the format of Superset's asset import: the connection without a password, the datasets on `usage_monthly` (read by the charts) and `focus_v1_5` (for charts of one's own), five charts with their saved queries and the dashboard `focus-costs` ([docs/superset.md](docs/superset.md), ADR-002) |
 | `charts/agentgateway-portal/` | the Helm chart; `ci/*-values.yaml` are the values the chart check renders; `README.md` describes the optional AgentgatewayPolicies and what they own; helm-docs generates it from `README.md.gotmpl`, so edit the template, and its values table from the `# --` comment that every key of `values.yaml` needs, kept in step with the `description` in `values.schema.json` |
 | `internal/` | the packages of the binary, one per component of the design; `identity` (the signed-in actor), `money` (euro as units of €0.00001), `usage` (what the journal reports per caller) and `budget` (the budget modes `hard`, `soft` and `throttle`, and the warning thresholds) are shared by the others |
-| `internal/keys/` | virtual keys as labelled Secrets `vk-<name>-<generation>` and their revision ConfigMaps `vk-<name>.v<N>` (ADR-001): validation, create, edit, rotate, revoke of the previous generations (`RevokePrevious`), revoke, status, the keys that have no Secret any more (`Ended`, `GetEnded`), and the leader-elected `Cleaner` that marks expiry, removes long-expired generations and trims revisions |
+| `internal/keys/` | virtual keys as labelled Secrets `vk-<name>-<generation>` and their revision ConfigMaps `vk-<name>.v<N>` (ADR-001): validation, create, edit, rotate, revoke of the previous generations (`RevokePrevious`), revoke, status, the rotation interval and when a rotation falls due (`Key.RotationDue`), keys beyond the maximum lifetime (`BeyondMaxLifetime`), the keys that have no Secret any more (`Ended`, `GetEnded`), and the leader-elected `Cleaner` that marks expiry and due rotations, removes long-expired generations and trims revisions |
 | `internal/gateway/` | reads the AgentgatewayPolicy status, the AgentgatewayModels on the configured listener and the AgentgatewayPolicies on the listener's HTTPRoutes that override the key policy (unstructured, no generated types); `testdata/crds/` holds the agentgateway 1.8.0 CRDs and the Gateway API v1.7.0 `HTTPRoute` CRD for envtest |
-| `internal/keysapi/` | `net/http` handlers of `/api/v1/gateways`, `/keys…`, `/audit`, `/audit.csv`, `/models` and `/gateway`, each but the first on the gateway of the query parameter `gateway` (`Deps.Gateways`, the default first); `Register(mux, Deps)`; `WarningCollector`, the gauge `keys_budget_warning` per gateway |
+| `internal/keysapi/` | `net/http` handlers of `/api/v1/gateways`, `/keys…`, `/audit`, `/audit.csv`, `/models` and `/gateway`, each but the first on the gateway of the query parameter `gateway` (`Deps.Gateways`, the default first); `Register(mux, Deps)`; `WarningCollector`, the gauge `keys_budget_warning` per gateway; `RotationCollector`, the gauge `keys_rotation_due` per gateway |
 | `internal/kubetest/` | starts envtest for the tests of the packages above; `ClientAs` impersonates a ServiceAccount, so RBAC and admission policies apply |
 | `internal/journal/` | the journal, ported from the platform this portal was extracted from: OTLP/HTTP intake `Ingest` for `/v1/logs` with its `Limits`, the mapping of access log attributes (`DefaultMapping`), `Store` with the write statement, partitions, retention, migrations in `migrations/` (010: the monthly sums `journal_monthly`, kept by triggers on `journal_daily`, and the view `usage_monthly`; 011: `journal_event.duration_ms` and the call log's indexes), `usage.Source` (`Totals`, `Detail`, `PriceLosses`), the single calls of the call log (`Calls`), and the counters `Metrics` |
 | `internal/focus/` | FOCUS 1.4 and 1.5: the views `focus_v1_4` and `focus_v1_5` on `focus_token_charge` over `journal_daily` (migrations 004, 006 and 007 in `migrations/`), and the `Exporter` that streams a range of either as CSV or Parquet, `Options.MaxConcurrent` exports at once, and returns its first rows for the preview (`Preview`, `Record`); `testdata/` holds the golden view rows and CSV of each version |
@@ -487,6 +487,22 @@ package cannot be made private again.
   generation it shortened, but only of those whose expiry is still the one it wrote; a generation
   another write changed in between keeps that change. When the restore itself fails, the revision
   ends `failed` with both reasons and the shortened expiries stay.
+- The portal never rotates a key by itself. A rotation makes a value that is shown once and stored
+  nowhere, so an automatic rotation would leave the key's users without the new value; a due
+  rotation is a reminder only (the key's `rotation_due`, the revision `rotation_due`, the gauge
+  `keys_rotation_due`). Automatic rotation needs a way to deliver the value first (issue #95).
+- A key's rotation interval lives in the annotation `agentgateway-portal.dev/rotation-interval-days`,
+  not in the metadata the gateway reads. Create and edit write it on every generation, a rotation
+  copies it from the newest generation; a release before 0.3.0 drops it on rotation. The rotation
+  falls due at the newest generation's `metadata.issued` plus the interval, so an edit that
+  shortens the interval can make a key due at once.
+- The cleanup loop writes `rotation_due` once per generation, found by the generation in
+  `change.after`; a changed interval does not write a second one for the same generation. The
+  revoked or removed state of a key without a Secret ignores `rotation_due` revisions, which can
+  land after a revocation when the loop read the Secrets just before it.
+- The maximum lifetime is checked only for a new key and an edit that sends `expires`, in the API
+  and in the edit form (`keptExpires` of `validate` in `src/lib/keyform.ts`). A key beyond it stays
+  as it is until an edit shortens it; `beyond_max_lifetime` lists it.
 - The service writes `expires` as given and the gateway compares `request.startTime <
   timestamp(apiKey.expires)`: a key whose expiry date is `2027-03-01` stops working at
   `2027-03-01T00:00:00Z`, not at the end of that day.

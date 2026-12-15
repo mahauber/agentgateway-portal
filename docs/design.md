@@ -87,7 +87,8 @@ Name `vk-<name>-<generation>`, generation starting at 1.
   `app.kubernetes.io/managed-by: agentgateway-portal`
 - annotations: `agentgateway-portal.dev/purpose`, `agentgateway-portal.dev/created-by`,
   `agentgateway-portal.dev/created-at`, `agentgateway-portal.dev/reason` (the reason of the
-  rotation that created the generation)
+  rotation that created the generation), `agentgateway-portal.dev/rotation-interval-days` (the
+  key's rotation interval in whole days, absent without one; the gateway does not read it)
 - exactly one data entry, key `<name>`, value:
 
   ```json
@@ -116,6 +117,19 @@ Life cycle:
   Secrets as for any ended overlap, after `keys.removeAfter`. A failure leaves the generations it
   already ended ended.
 - **Revoke**: delete the Secret of every generation.
+- **Rotation interval**: optional, one of `keys.rotationIntervalDays` (default 30, 90 and 180 days),
+  chosen at create or edit and kept by a rotation; a key keeps an interval that is no longer
+  offered until an edit changes it. The rotation of the newest generation falls due at its
+  `metadata.issued` plus the interval, for a managed key that has not expired. The portal does not
+  rotate on its own: a rotation makes a value that must reach the key's users, and the value is
+  shown once and stored nowhere. It reminds instead: the key list, the key page and the attention
+  box mark the key, the background loop records it once per generation, and the gauge
+  `keys_rotation_due` counts such keys per gateway. Sending the reminder to the key's owner is
+  left to the alerts (issue #91).
+- **Lifetime**: a new key and an edit of the expiry must expire within `keys.maxLifetime` from
+  now; an edit that leaves the expiry alone is not checked. A managed key that expires later, as
+  after the limit was lowered, is marked `beyond_max_lifetime` and listed in the attention box
+  until an edit shortens its expiry.
 - **Names**: `^[a-z0-9]([a-z0-9-]{0,40}[a-z0-9])?$`, never reused: a name is taken while a key
   Secret of it exists or a revision of it with result `done` exists. Only a successful create
   reserves a name; a refused or failed create does not.
@@ -132,7 +146,7 @@ Name `vk-<name>.v<N>`; no selector label, no hash.
 - data `revision.json`:
 
   ```json
-  {"revision":N,"time":"…","actor":"admin1","actor_subject":"…","actor_issuer":"https://…","action":"created|updated|rotated|previous_revoked|revoked|expired|removed","result":"pending|done|refused|failed","change":{"before":{…},"after":{…}},"reason":"…","message":"…","count":N,"last_time":"…"}
+  {"revision":N,"time":"…","actor":"admin1","actor_subject":"…","actor_issuer":"https://…","action":"created|updated|rotated|previous_revoked|revoked|expired|removed|rotation_due","result":"pending|done|refused|failed","change":{"before":{…},"after":{…}},"reason":"…","message":"…","count":N,"last_time":"…"}
   ```
 
   `message` says why an action was refused or failed. `actor` is the name shown for the person
@@ -143,7 +157,10 @@ Name `vk-<name>.v<N>`; no selector label, no hash.
   set on refused revisions only, see below.
   `previous_revoked` records a revoke of the previous key: `change.before` and `change.after` hold
   the newest `generation` and `old_key_expires`, the latest expiry of the older generations before
-  and now after.
+  and now after. `rotation_due` (actor `system`, result `done`) records that the rotation of a
+  generation fell due: `change.after` holds that `generation`, `rotation_interval_days` and
+  `rotation_due`, the time it fell due. The state of `created` and `updated` revisions carries
+  `rotation_interval_days`, 0 for none.
 - Order of writes: the revision first (result `pending`), then the Secret, then the revision
   updated to `done` or `failed`. The key value is returned only when all of them succeeded.
   From the first write on, the sequence no longer follows the request: a client that goes away
@@ -164,6 +181,7 @@ Runs on the leader only:
 - delete key Secrets whose `expires` lies more than `keys.removeAfter` (default 30 days) in the
   past (revision `removed`, actor `system`);
 - write an `expired` revision once when a key passes its expiry;
+- write a `rotation_due` revision once per generation when its rotation falls due;
 - trim revisions older than `keys.auditRetentionMonths` (default 13 months), but keep the newest
   revision and the newest `done` revision of each name, so that a revoked name stays taken.
 
@@ -173,7 +191,8 @@ also when the leader shuts down or loses its lease in between.
 Limits configured in the values: `keys.maxLifetime` (default 8760h), `keys.maxMonthlyBudget`
 (euro; empty, the default, sets no upper limit), `keys.defaultMonthlyBudget` (euro, default 500,
 the budget the new-key dialog suggests; at most `keys.maxMonthlyBudget` when that is set),
-`keys.rotationOverlapDays`, `keys.budgetModes` (the modes a new key or an edit may choose, the
+`keys.rotationOverlapDays`, `keys.rotationIntervalDays` (the rotation intervals a key may choose,
+default 30, 90 and 180 days), `keys.budgetModes` (the modes a new key or an edit may choose, the
 first preselected; by default all three while the chart renders the key policy and `hard` alone
 otherwise; `throttle` works only where the rate limit service has quota mode, see Gateway side;
 a key keeps a mode that is no longer offered until an edit changes it), `keys.defaultThrottleRequestsPerMinute` (default 2) and `keys.budgetWarnings` (shares of the
@@ -338,10 +357,10 @@ name of a gateway; without it the default gateway answers, and an unknown name a
 |---|---|---|
 | `GET /me` | | `{name, admin}` |
 | `GET /gateways` | | `{gateways: [{name, display_name, default}]}`, the default gateway first |
-| `GET /keys?revoked=` | `revoked` (`true` or `false`, default `false`) | `{gateway, namespace, limits, keys, spend_month, revoked_spend_month}`; `limits`: `max_monthly_budget` (null without a limit), `default_monthly_budget`, `max_lifetime_days`, `remove_after_days`, `rotation_overlaps`, `budget_modes`, `default_throttle_requests_per_minute`, `budget_warnings`; each key: `name`, `status` (`active`, `budget_used`, `over_budget` (a soft budget used up), `throttled` (a throttled key's budget used up), `rotating`, `expiring`, `expired`, `foreign`, and with `revoked=true` `revoked` or `removed`), `managed` (bool), `purpose`, `cost_center`, `models`, `monthly_budget`, `budget_mode` (`hard`, `soft` or `throttle`), `throttle_requests_per_minute` (with `throttle` only), `budget_warning` (the highest threshold of `keys.budgetWarnings` the month's spend reached, null when none or unknown), `requests_per_minute`, `tokens_per_minute`, `issued`, `expires`, `created_by`, `generations` `[{generation, expires, secret}]`, `spend_month`, `used_percent`, `last_call` (the last three null when the journal cannot be read), `resource_version`, `revoked_at`; `spend_month` at the top is the journal's spend of every virtual key in the month and `revoked_spend_month` the part of names without a key Secret, both null when the journal cannot be read. See "Revoked keys" below |
-| `POST /keys` | `{name, purpose, cost_center, models, monthly_budget (decimal string), expires (date), requests_per_minute?, tokens_per_minute?, budget_mode? (default hard), throttle_requests_per_minute? (required with throttle)}`; a mode not in `budget_modes` answers 400 | 201 `{key, secret: "vk-…"}`; 409 `name_taken` |
+| `GET /keys?revoked=` | `revoked` (`true` or `false`, default `false`) | `{gateway, namespace, limits, keys, spend_month, revoked_spend_month}`; `limits`: `max_monthly_budget` (null without a limit), `default_monthly_budget`, `max_lifetime_days`, `remove_after_days`, `rotation_overlaps`, `rotation_intervals`, `budget_modes`, `default_throttle_requests_per_minute`, `budget_warnings`; each key: `name`, `status` (`active`, `budget_used`, `over_budget` (a soft budget used up), `throttled` (a throttled key's budget used up), `rotating`, `expiring`, `expired`, `foreign`, and with `revoked=true` `revoked` or `removed`), `managed` (bool), `purpose`, `cost_center`, `models`, `monthly_budget`, `budget_mode` (`hard`, `soft` or `throttle`), `throttle_requests_per_minute` (with `throttle` only), `budget_warning` (the highest threshold of `keys.budgetWarnings` the month's spend reached, null when none or unknown), `requests_per_minute`, `tokens_per_minute`, `issued`, `expires`, `beyond_max_lifetime` (bool: a managed key with a Secret that expires later than `keys.maxLifetime` from now), `rotation_interval_days` (absent without an interval), `rotation_due_at` (when the newest generation's rotation falls due, absent without an interval), `rotation_due` (bool: due now and not expired), `created_by`, `generations` `[{generation, expires, secret}]`, `spend_month`, `used_percent`, `last_call` (the last three null when the journal cannot be read), `resource_version`, `revoked_at`; `spend_month` at the top is the journal's spend of every virtual key in the month and `revoked_spend_month` the part of names without a key Secret, both null when the journal cannot be read. See "Revoked keys" below |
+| `POST /keys` | `{name, purpose, cost_center, models, monthly_budget (decimal string), expires (date), requests_per_minute?, tokens_per_minute?, budget_mode? (default hard), throttle_requests_per_minute? (required with throttle), rotation_interval_days? (one of rotation_intervals, 0 or absent for none)}`; a mode not in `budget_modes` answers 400 | 201 `{key, secret: "vk-…"}`; 409 `name_taken` |
 | `GET /keys/{name}?revoked=` | `revoked` as for `GET /keys` | `{key, usage, revisions[]}` with `ETag` = `resource_version` for managed keys that have a Secret; with `revoked=true` a name without a key Secret that has a revision with result `done` or calls in the month answers as a revoked key instead of 404; `usage` is the month `{spend, calls, tokens_in, tokens_out, cache_read, cache_write, by_model[{model, real_model, calls, tokens, cost, unpriced_calls}], last_client, last_call}`, null when the journal cannot be read; `by_model[].unpriced_calls` counts the calls of that model without a price, recorded at 0 and included in `calls`; `usage.price_losses` lists the price losses (see "Price losses" below) whose calls without a price include calls of this key, with `unpriced_calls` counting only those |
-| `PATCH /keys/{name}` | `{purpose?, models?, monthly_budget?, budget_mode?, throttle_requests_per_minute?, expires?, cost_center?, limits?: {requests_per_minute, tokens_per_minute}, reason}` with `If-Match` = `resource_version`; a change of the mode writes an `updated` revision with `budget_mode` before and after | 200 `{key}` with the new `ETag`; 428 without `If-Match`; 409 when changed meanwhile or not from the portal |
+| `PATCH /keys/{name}` | `{purpose?, models?, monthly_budget?, budget_mode?, throttle_requests_per_minute?, expires?, cost_center?, limits?: {requests_per_minute, tokens_per_minute}, rotation_interval_days? (0 ends it), reason}` with `If-Match` = `resource_version`; a change of the mode writes an `updated` revision with `budget_mode` before and after | 200 `{key}` with the new `ETag`; 428 without `If-Match`; 409 when changed meanwhile or not from the portal |
 | `POST /keys/{name}/rotate` | `{overlap_days?, reason}` | `{key, secret}` |
 | `POST /keys/{name}/revoke-previous` | `{reason}` with `If-Match` = `resource_version` | 200 `{key}` with the `ETag`; 428 without `If-Match`; 409 when changed meanwhile, not from the portal, or without an older generation that still works |
 | `POST /keys/{name}/revoke` | `{reason, confirm_name}` | `{name, revoked: true}` |
@@ -436,7 +455,10 @@ data page and the key detail warn about price losses above their stat tiles, the
 those of its own calls: which model had a price until when, how many calls since have none, and
 to check the gateway's price catalog. The key list's attention box and the key detail warn about
 a key whose month's spend reached a threshold of `keys.budgetWarnings`, and say what its mode does
-at 100 %; the key list shows a soft or throttled key's mode below its budget.
+at 100 %; the key list shows a soft or throttled key's mode below its budget. The key forms offer
+the rotation reminder (none or one of `rotation_intervals`); the key list marks a key whose
+rotation is due beside its status and one beyond the maximum lifetime below its expiry, the key
+page shows both as notices and the reminder in its details, and the attention box lists both.
 
 The UI carries the display name "Portal for agentgateway" and its own logo, and a footer line that
 it is not affiliated with or endorsed by the agentgateway or kagent projects. Look and layout follow

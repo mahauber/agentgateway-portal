@@ -11,6 +11,27 @@ without it.
 
 ## [Unreleased]
 
+### Added
+
+- Rotation reminders (#95): a key may carry a rotation interval, one of the new chart value
+  `keys.rotationIntervalDays` (`KEYS_ROTATION_INTERVAL_DAYS`, default 30, 90 and 180 days), chosen
+  in the key forms or with `rotation_interval_days` on `POST /api/v1/keys` and
+  `PATCH /api/v1/keys/{name}` (0 ends it), and stored in the annotation
+  `agentgateway-portal.dev/rotation-interval-days` of the key Secret. Once the current generation
+  is that old, the key list, the key page and the attention box mark the key, the key gains
+  `rotation_due` and `rotation_due_at`, the leader's cleanup loop writes one revision
+  `rotation_due` (actor `system`) per generation, and the gauge `keys_rotation_due` counts such
+  keys per gateway. The portal does not rotate on its own: a new key value is shown once and stored
+  nowhere, so it cannot be handed to the key's users later. Existing keys have no interval.
+- Keys whose expiry lies further ahead than `keys.maxLifetime` allows, for example after the limit
+  was lowered, are marked `beyond_max_lifetime` and listed in the attention box; the key list and
+  page say so.
+
+### Changed
+
+- The edit form checks the expiry against `keys.maxLifetime` only when it changes, as the API
+  always did: a key beyond the limit, or an expired key, can be edited without moving its expiry.
+
 ## [0.2.0] - 2026-12-14
 
 Several gateways in one portal, a call log, soft and throttled budgets, revoking the previous key

@@ -19,7 +19,10 @@ and chart are named `agentgateway-portal`.
   through its `secretSelector`: the gateway's own API key check reads them, and the portal adds
   no CRD ([ADR-001](docs/decisions/ADR-001-keys-as-labelled-secrets-without-a-crd.md)). Only the SHA-256
   hash of a key is stored; the value is shown once. A rotation can keep the old key working for a
-  few days, and both count on one budget; "Revoke previous key" ends that overlap early.
+  few days, and both count on one budget; "Revoke previous key" ends that overlap early. A key can
+  carry a rotation interval: once it is due, the key list and the key page say so, the audit log
+  records it and the gauge `keys_rotation_due` counts it. Keys whose expiry lies beyond the
+  maximum lifetime, for example after it was lowered, are listed for attention.
 - **Budgets and limits per key.** A key names its models, expiry and cost centre, a monthly budget
   in euro and optional requests and tokens per minute. The gateway enforces them with its rate
   limit service; the portal shows each key's spend against its budget.
@@ -362,10 +365,11 @@ exits. The chart sets every variable from its values, each described in
 | `HSTS_MAX_AGE` | `hstsMaxAge` | `8760h` when `PORTAL_URL` is https, else none | `Strict-Transport-Security` max-age as a duration, without `includeSubDomains` or `preload`; `0s` sends none |
 | `KEYS_NAMESPACE` | `keys.namespace` | required (chart: release namespace) | namespace of the key Secrets, revisions and the leader Lease |
 | `KEYS_SELECTOR` | `keys.selector` | `agentgateway-portal.dev/key=true` | label the policy's `secretSelector` matches |
-| `KEYS_MAX_LIFETIME` | `keys.maxLifetime` | `8760h` | latest expiry of a key from now, at least `24h` |
+| `KEYS_MAX_LIFETIME` | `keys.maxLifetime` | `8760h` | latest expiry of a key from now for new keys and edits of the expiry, at least `24h`; keys that expire later are listed in the key list's attention box |
 | `KEYS_DEFAULT_MONTHLY_BUDGET` | `keys.defaultMonthlyBudget` | `500` | monthly budget in euro that the new-key dialog suggests |
 | `KEYS_MAX_MONTHLY_BUDGET` | `keys.maxMonthlyBudget` | none, no upper limit | highest monthly budget of a key in euro |
 | `KEYS_ROTATION_OVERLAP_DAYS` | `keys.rotationOverlapDays` | `0,1,7,14` | days the old key keeps working after a rotation |
+| `KEYS_ROTATION_INTERVAL_DAYS` | `keys.rotationIntervalDays` | `30,90,180` | rotation intervals in days a key may choose; once its current generation is that old, the key is marked "rotation due" |
 | `KEYS_REMOVE_AFTER` | `keys.removeAfter` | `720h` | how long after its expiry a key generation is deleted |
 | `AUDIT_RETENTION_MONTHS` | `keys.auditRetentionMonths` | `13` | months revisions are kept; the newest of each name stays |
 | `BUDGET_UNITS_PER_EURO` | `keys.unitsPerEuro` | `100000` | budget units per euro in the key metadata and the rate limit cost |

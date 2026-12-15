@@ -44,7 +44,7 @@
 
   async function submit(event: SubmitEvent, close: () => void) {
     event.preventDefault();
-    errors = validate(form, now, limits, false);
+    errors = validate(form, now, limits, false, formOf(keyData).expires);
     reasonError = reason.trim() ? "" : "A reason is required.";
     failure = "";
     if (Object.keys(errors).length || reasonError) return;
@@ -74,7 +74,17 @@
 <Dialog title={`Edit ${keyData.name}`} drawer {onclose}>
   {#snippet children(close)}
     <form class="stack" novalidate onsubmit={(e) => submit(e, close)}>
-      <KeyFields bind:form {errors} {models} {costCenters} {limits} {listener} {now} isNew={false} />
+      <KeyFields
+        bind:form
+        {errors}
+        {models}
+        {costCenters}
+        {limits}
+        {listener}
+        {now}
+        isNew={false}
+        beyond={keyData.beyond_max_lifetime && form.expires === formOf(keyData).expires}
+      />
       <div class="field">
         <label class="label strong" for="reason-{uid}">Reason</label>
         <input

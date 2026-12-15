@@ -217,6 +217,7 @@ func (r *reader) keys() (keys.Options, money.Units) {
 		MaxLifetime:          r.duration("KEYS_MAX_LIFETIME", 8760*time.Hour),
 		MaxMonthlyBudget:     r.euro("KEYS_MAX_MONTHLY_BUDGET", ""),
 		RotationOverlaps:     r.days("KEYS_ROTATION_OVERLAP_DAYS", "0,1,7,14"),
+		RotationIntervals:    r.days("KEYS_ROTATION_INTERVAL_DAYS", "30,90,180"),
 		RemoveAfter:          r.duration("KEYS_REMOVE_AFTER", 720*time.Hour),
 		AuditRetentionMonths: r.integer("AUDIT_RETENTION_MONTHS", 13, 1, 1200),
 		UnitsPerEuro:         int64(r.integer("BUDGET_UNITS_PER_EURO", int(money.PerEuro), 1, 1_000_000_000)),
@@ -225,6 +226,10 @@ func (r *reader) keys() (keys.Options, money.Units) {
 
 	if o.MaxLifetime < day {
 		r.fail("KEYS_MAX_LIFETIME", errors.New("must be at least 24h"))
+	}
+
+	if slices.Contains(o.RotationIntervals, 0) {
+		r.fail("KEYS_ROTATION_INTERVAL_DAYS", errors.New("must list whole days from 1 to 3650"))
 	}
 
 	if o.RemoveAfter < 0 {

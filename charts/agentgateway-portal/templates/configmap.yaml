@@ -37,6 +37,7 @@ data:
   KEYS_MAX_MONTHLY_BUDGET: {{ . | quote }}
   {{- end }}
   KEYS_ROTATION_OVERLAP_DAYS: {{ join "," .Values.keys.rotationOverlapDays | quote }}
+  KEYS_ROTATION_INTERVAL_DAYS: {{ join "," .Values.keys.rotationIntervalDays | quote }}
   KEYS_BUDGET_MODES: {{ include "agp.budgetModes" . | quote }}
   KEYS_DEFAULT_THROTTLE_REQUESTS_PER_MINUTE: {{ int64 .Values.keys.defaultThrottleRequestsPerMinute | quote }}
   KEYS_BUDGET_WARNINGS: {{ join "," .Values.keys.budgetWarnings | quote }}

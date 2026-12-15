@@ -100,3 +100,61 @@ func (c *WarningCollector) collect(ctx context.Context, g Gateway, ch chan<- pro
 		}
 	}
 }
+
+// RotationCollector reports on every scrape how many keys of each gateway are due for rotation:
+// managed keys with a rotation interval whose newest generation is older than that interval and
+// that have not expired. It reports nothing for a gateway whose keys cannot be read.
+type RotationCollector struct {
+	gateways []Gateway
+	log      *slog.Logger
+	now      func() time.Time
+	desc     *prometheus.Desc
+}
+
+// NewRotationCollector returns the collector of the gauge keys_rotation_due.
+func NewRotationCollector(d Deps) *RotationCollector {
+	if d.Now == nil {
+		d.Now = time.Now
+	}
+
+	return &RotationCollector{
+		gateways: d.Gateways,
+		log:      d.Log,
+		now:      d.Now,
+		desc: prometheus.NewDesc("keys_rotation_due",
+			"Keys whose scheduled rotation is due, by gateway.",
+			[]string{"gateway"}, nil),
+	}
+}
+
+// Describe sends the description of the gauge.
+func (c *RotationCollector) Describe(ch chan<- *prometheus.Desc) {
+	ch <- c.desc
+}
+
+// Collect reads the keys of every gateway and sends one sample per gateway.
+func (c *RotationCollector) Collect(ch chan<- prometheus.Metric) {
+	ctx, cancel := context.WithTimeout(context.Background(), warningTimeout)
+	defer cancel()
+
+	now := c.now()
+
+	for _, g := range c.gateways {
+		list, err := g.Keys.List(ctx)
+		if err != nil {
+			c.log.WarnContext(ctx, "rotation due unavailable", "gateway", g.Name, "error", err)
+
+			continue
+		}
+
+		due := 0
+
+		for _, k := range list {
+			if k.RotationDueAt(now) {
+				due++
+			}
+		}
+
+		ch <- prometheus.MustNewConstMetric(c.desc, prometheus.GaugeValue, float64(due), g.Name)
+	}
+}
