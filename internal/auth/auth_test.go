@@ -259,8 +259,9 @@ func TestAuth_signIn(t *testing.T) {
 		user     string
 		expected identity.Actor
 	}{
-		{user: "admin1", expected: identity.Actor{Name: "admin1", Subject: "0b6f3c1e-admin1", Admin: true}},
-		{user: "employee1", expected: identity.Actor{Name: "employee1", Subject: "9c4e1f20-employee1", Admin: false}},
+		{user: "admin1", expected: identity.Actor{Name: "admin1", Subject: "0b6f3c1e-admin1", Email: "admin1@example.org", Admin: true}},
+		{user: "admin2", expected: identity.Actor{Name: "admin2", Subject: "5d2a9e47-admin2", Admin: true}},
+		{user: "employee1", expected: identity.Actor{Name: "employee1", Subject: "9c4e1f20-employee1", Email: "employee1@example.org", Admin: false}},
 	}
 
 	for _, tt := range tests {
@@ -587,8 +588,8 @@ func TestAuth_Middleware_bearer(t *testing.T) {
 		expectedStatus int
 		expected       identity.Actor
 	}{
-		{name: "admin", token: iss.AccessToken("admin1", audience, time.Minute), expectedStatus: http.StatusOK, expected: identity.Actor{Name: "admin1", Subject: "0b6f3c1e-admin1", Issuer: iss.URL(), Admin: true}},
-		{name: "not an admin", token: iss.AccessToken("employee1", audience, time.Minute), expectedStatus: http.StatusOK, expected: identity.Actor{Name: "employee1", Subject: "9c4e1f20-employee1", Issuer: iss.URL()}},
+		{name: "admin", token: iss.AccessToken("admin1", audience, time.Minute), expectedStatus: http.StatusOK, expected: identity.Actor{Name: "admin1", Subject: "0b6f3c1e-admin1", Issuer: iss.URL(), Email: "admin1@example.org", Admin: true}},
+		{name: "not an admin", token: iss.AccessToken("employee1", audience, time.Minute), expectedStatus: http.StatusOK, expected: identity.Actor{Name: "employee1", Subject: "9c4e1f20-employee1", Issuer: iss.URL(), Email: "employee1@example.org"}},
 		{name: "other audience", token: iss.AccessToken("admin1", "account", time.Minute), expectedStatus: http.StatusUnauthorized},
 		{name: "the portal's client in the audience", token: alsoPortal, expectedStatus: http.StatusUnauthorized},
 		{name: "expired", token: expired, expectedStatus: http.StatusUnauthorized},
@@ -729,6 +730,34 @@ func TestHolds(t *testing.T) {
 
 			if got := holds(claims, tt.path, tt.value); got != tt.expected {
 				t.Errorf("holds(%q, %q) = %v, want %v", tt.path, tt.value, got, tt.expected)
+			}
+		})
+	}
+}
+
+func TestEmail(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		claims   map[string]any
+		expected string
+	}{
+		{name: "verified", claims: map[string]any{"email": "jane@example.org", "email_verified": true}, expected: "jane@example.org"},
+		{name: "without verified", claims: map[string]any{"email": "jane@example.org"}, expected: "jane@example.org"},
+		{name: "not verified", claims: map[string]any{"email": "jane@example.org", "email_verified": false}},
+		{name: "missing", claims: map[string]any{}},
+		{name: "with a display name", claims: map[string]any{"email": "Jane <jane@example.org>"}},
+		{name: "not an address", claims: map[string]any{"email": "jane"}},
+		{name: "not a string", claims: map[string]any{"email": 7}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := email(tt.claims); got != tt.expected {
+				t.Errorf("email(%v) = %q, want %q", tt.claims, got, tt.expected)
 			}
 		})
 	}

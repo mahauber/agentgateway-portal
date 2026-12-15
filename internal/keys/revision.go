@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -52,12 +53,14 @@ type State struct {
 	MonthlyBudget *money.Units `json:"monthly_budget,omitempty"`
 	BudgetMode    budget.Mode  `json:"budget_mode,omitempty"`
 	// ThrottleRequestsPerMinute is the rate of a key in the budget mode throttle.
-	ThrottleRequestsPerMinute int64     `json:"throttle_requests_per_minute,omitempty"`
-	Expires                   time.Time `json:"expires,omitzero"`
-	RequestsPerMinute         int64     `json:"requests_per_minute,omitempty"`
-	TokensPerMinute           int64     `json:"tokens_per_minute,omitempty"`
-	Generation                int       `json:"generation,omitempty"`
-	OldKeyExpires             time.Time `json:"old_key_expires,omitzero"`
+	ThrottleRequestsPerMinute int64             `json:"throttle_requests_per_minute,omitempty"`
+	Expires                   time.Time         `json:"expires,omitzero"`
+	RequestsPerMinute         int64             `json:"requests_per_minute,omitempty"`
+	TokensPerMinute           int64             `json:"tokens_per_minute,omitempty"`
+	Generation                int               `json:"generation,omitempty"`
+	OldKeyExpires             time.Time         `json:"old_key_expires,omitzero"`
+	Owner                     *identity.Contact `json:"owner,omitempty"`
+	Metadata                  map[string]string `json:"metadata,omitempty"`
 }
 
 // Change is the state of a key before and after the action of a revision.
@@ -104,7 +107,16 @@ func revisionName(name string, n int) string {
 func stateOf(v Settings) *State {
 	monthly := v.MonthlyBudget
 
+	var owner *identity.Contact
+
+	if !v.Owner.IsZero() {
+		o := v.Owner
+		owner = &o
+	}
+
 	return &State{
+		Owner:                     owner,
+		Metadata:                  maps.Clone(v.Metadata),
 		Purpose:                   v.Purpose,
 		CostCenter:                v.CostCenter,
 		Models:                    slices.Clone(v.Models),

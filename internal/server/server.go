@@ -77,9 +77,10 @@ func me(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, struct {
-		Name  string `json:"name"`
-		Admin bool   `json:"admin"`
-	}{a.Name, a.Admin})
+		Name    string           `json:"name"`
+		Admin   bool             `json:"admin"`
+		Contact identity.Contact `json:"contact"`
+	}{a.Name, a.Admin, a.Contact()})
 }
 
 func securityHeaders(o Options, next http.Handler) http.Handler {

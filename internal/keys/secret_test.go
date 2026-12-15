@@ -33,6 +33,19 @@ func TestEncodeEntry(t *testing.T) {
 			},
 		},
 		{
+			name:   "with tags",
+			golden: "entry-tags.json",
+			meta: Metadata{
+				Name:               "team-search",
+				Models:             []string{"low"},
+				Issued:             time.Date(2026, 12, 11, 10, 0, 0, 0, time.UTC),
+				Expires:            time.Date(2027, 3, 1, 0, 0, 0, 0, time.UTC),
+				CostCenter:         "CC-1001",
+				MonthlyBudgetUnits: 1_500_000,
+				Tags:               map[string]string{"project": "search", "environment": "prod"},
+			},
+		},
+		{
 			name:   "limits unset",
 			golden: "entry-minimal.json",
 			meta: Metadata{

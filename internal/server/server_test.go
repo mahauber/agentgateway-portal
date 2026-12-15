@@ -30,7 +30,12 @@ func (fakeAuth) Logout(w http.ResponseWriter, _ *http.Request)   { w.WriteHeader
 func (fakeAuth) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if name := r.Header.Get("X-Test-Actor"); name != "" {
-			r = r.WithContext(identity.WithActor(r.Context(), identity.Actor{Name: name, Admin: name == "admin1"}))
+			a := identity.Actor{Name: name, Subject: "sub-" + name, Issuer: "https://id.example", Admin: name == "admin1"}
+			if a.Admin {
+				a.Email = name + "@example.org"
+			}
+
+			r = r.WithContext(identity.WithActor(r.Context(), a))
 		}
 
 		next.ServeHTTP(w, r)
@@ -187,8 +192,8 @@ func TestHandler_me(t *testing.T) {
 	}
 
 	for _, tt := range []struct{ actor, expected string }{
-		{"admin1", `{"name":"admin1","admin":true}`},
-		{"employee1", `{"name":"employee1","admin":false}`},
+		{"admin1", `{"name":"admin1","admin":true,"contact":{"kind":"person","email":"admin1@example.org","name":"admin1"}}`},
+		{"employee1", `{"name":"employee1","admin":false,"contact":{"kind":"subject","subject":"sub-employee1","issuer":"https://id.example","name":"employee1"}}`},
 	} {
 		w := f.do(t, http.MethodGet, "/api/v1/me", nil, map[string]string{"X-Test-Actor": tt.actor})
 		if w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != tt.expected || w.Header().Get("Cache-Control") != "no-store" {

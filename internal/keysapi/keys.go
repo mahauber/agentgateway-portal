@@ -3,6 +3,7 @@ package keysapi
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -30,27 +31,29 @@ type generationJSON struct {
 }
 
 type keyJSON struct {
-	Name              string           `json:"name"`
-	Status            keys.Status      `json:"status"`
-	Managed           bool             `json:"managed"`
-	Purpose           string           `json:"purpose"`
-	CostCenter        string           `json:"cost_center"`
-	Models            []string         `json:"models"`
-	MonthlyBudget     *money.Units     `json:"monthly_budget"`
-	BudgetMode        budget.Mode      `json:"budget_mode"`
-	ThrottleRPM       *int64           `json:"throttle_requests_per_minute,omitempty"`
-	BudgetWarning     *int             `json:"budget_warning"`
-	RequestsPerMinute *int64           `json:"requests_per_minute,omitempty"`
-	TokensPerMinute   *int64           `json:"tokens_per_minute,omitempty"`
-	Issued            time.Time        `json:"issued,omitzero"`
-	Expires           *time.Time       `json:"expires"`
-	CreatedBy         string           `json:"created_by,omitempty"`
-	Generations       []generationJSON `json:"generations"`
-	SpendMonth        *money.Units     `json:"spend_month"`
-	UsedPercent       *int             `json:"used_percent"`
-	LastCall          *time.Time       `json:"last_call"`
-	ResourceVersion   string           `json:"resource_version"`
-	RevokedAt         *time.Time       `json:"revoked_at,omitempty"`
+	Name              string            `json:"name"`
+	Status            keys.Status       `json:"status"`
+	Managed           bool              `json:"managed"`
+	Owner             *identity.Contact `json:"owner"`
+	Metadata          map[string]string `json:"metadata"`
+	Purpose           string            `json:"purpose"`
+	CostCenter        string            `json:"cost_center"`
+	Models            []string          `json:"models"`
+	MonthlyBudget     *money.Units      `json:"monthly_budget"`
+	BudgetMode        budget.Mode       `json:"budget_mode"`
+	ThrottleRPM       *int64            `json:"throttle_requests_per_minute,omitempty"`
+	BudgetWarning     *int              `json:"budget_warning"`
+	RequestsPerMinute *int64            `json:"requests_per_minute,omitempty"`
+	TokensPerMinute   *int64            `json:"tokens_per_minute,omitempty"`
+	Issued            time.Time         `json:"issued,omitzero"`
+	Expires           *time.Time        `json:"expires"`
+	CreatedBy         string            `json:"created_by,omitempty"`
+	Generations       []generationJSON  `json:"generations"`
+	SpendMonth        *money.Units      `json:"spend_month"`
+	UsedPercent       *int              `json:"used_percent"`
+	LastCall          *time.Time        `json:"last_call"`
+	ResourceVersion   string            `json:"resource_version"`
+	RevokedAt         *time.Time        `json:"revoked_at,omitempty"`
 }
 
 type keyEnvelope struct {
@@ -77,6 +80,7 @@ type limitsJSON struct {
 	BudgetModes          []budget.Mode `json:"budget_modes"`
 	DefaultThrottleRPM   int64         `json:"default_throttle_requests_per_minute"`
 	BudgetWarnings       []int         `json:"budget_warnings"`
+	MetadataNames        []string      `json:"metadata_names"`
 }
 
 type modelSpendJSON struct {
@@ -128,6 +132,7 @@ func (h *handler) keyJSON(k keys.Key, total usage.Total, known bool) keyJSON {
 		Name:              k.Name,
 		Status:            keys.StatusOf(k, total.Spend, known, h.Now()),
 		Managed:           k.Managed,
+		Metadata:          map[string]string{},
 		Purpose:           k.Purpose,
 		CostCenter:        k.CostCenter,
 		Models:            append([]string{}, k.Models...),
@@ -145,6 +150,13 @@ func (h *handler) keyJSON(k keys.Key, total usage.Total, known bool) keyJSON {
 		budget := k.MonthlyBudget
 		out.MonthlyBudget = &budget
 	}
+
+	if !k.Owner.IsZero() {
+		owner := k.Owner
+		out.Owner = &owner
+	}
+
+	maps.Copy(out.Metadata, k.Metadata)
 
 	if !k.Expires.IsZero() {
 		expires := k.Expires.UTC()
@@ -219,6 +231,10 @@ func (h *handler) listKeys(w http.ResponseWriter, r *http.Request, _ identity.Ac
 	}
 
 	list, err := h.gw.Keys.List(r.Context())
+	if err == nil {
+		err = h.gw.Keys.WithOwners(r.Context(), list)
+	}
+
 	if err != nil {
 		h.fail(w, r, err)
 
@@ -276,6 +292,7 @@ func (h *handler) limits() limitsJSON {
 		BudgetModes:          b.BudgetModes,
 		DefaultThrottleRPM:   h.DefaultThrottleRequestsPerMinute,
 		BudgetWarnings:       append([]int{}, h.BudgetWarnings...),
+		MetadataNames:        append([]string{}, b.MetadataNames...),
 	}
 
 	if b.MaxMonthlyBudget > 0 {
@@ -375,16 +392,18 @@ func detailJSON(d usage.Detail, losses []usage.PriceLoss) *usageJSON {
 }
 
 type createRequest struct {
-	Name              string   `json:"name"`
-	Purpose           string   `json:"purpose"`
-	CostCenter        string   `json:"cost_center"`
-	Models            []string `json:"models"`
-	MonthlyBudget     string   `json:"monthly_budget"`
-	Expires           string   `json:"expires"`
-	RequestsPerMinute *int64   `json:"requests_per_minute"`
-	TokensPerMinute   *int64   `json:"tokens_per_minute"`
-	BudgetMode        string   `json:"budget_mode"`
-	ThrottleRPM       *int64   `json:"throttle_requests_per_minute"`
+	Owner             *identity.Contact `json:"owner"`
+	Metadata          map[string]string `json:"metadata"`
+	Name              string            `json:"name"`
+	Purpose           string            `json:"purpose"`
+	CostCenter        string            `json:"cost_center"`
+	Models            []string          `json:"models"`
+	MonthlyBudget     string            `json:"monthly_budget"`
+	Expires           string            `json:"expires"`
+	RequestsPerMinute *int64            `json:"requests_per_minute"`
+	TokensPerMinute   *int64            `json:"tokens_per_minute"`
+	BudgetMode        string            `json:"budget_mode"`
+	ThrottleRPM       *int64            `json:"throttle_requests_per_minute"`
 }
 
 func parseBudget(s string) (money.Units, error) {
@@ -427,8 +446,20 @@ func (h *handler) createKey(w http.ResponseWriter, r *http.Request, a identity.A
 		return
 	}
 
+	var owner identity.Contact
+	if req.Owner != nil {
+		owner = *req.Owner
+		if owner.IsZero() {
+			h.fail(w, r, &requestError{msg: "owner must name someone; leave it out to make the creator the owner"})
+
+			return
+		}
+	}
+
 	k, value, err := h.gw.Keys.Create(r.Context(), a, keys.CreateInput{
 		Name:                      req.Name,
+		Owner:                     owner,
+		Metadata:                  req.Metadata,
 		Purpose:                   req.Purpose,
 		CostCenter:                req.CostCenter,
 		Models:                    req.Models,
@@ -462,19 +493,22 @@ type limitsRequest struct {
 }
 
 type editRequest struct {
-	Purpose       *string        `json:"purpose"`
-	CostCenter    *string        `json:"cost_center"`
-	Models        []string       `json:"models"`
-	MonthlyBudget *string        `json:"monthly_budget"`
-	Expires       *string        `json:"expires"`
-	Limits        *limitsRequest `json:"limits"`
-	BudgetMode    *string        `json:"budget_mode"`
-	ThrottleRPM   *int64         `json:"throttle_requests_per_minute"`
-	Reason        string         `json:"reason"`
+	Owner         *identity.Contact `json:"owner"`
+	Metadata      map[string]string `json:"metadata"`
+	Purpose       *string           `json:"purpose"`
+	CostCenter    *string           `json:"cost_center"`
+	Models        []string          `json:"models"`
+	MonthlyBudget *string           `json:"monthly_budget"`
+	Expires       *string           `json:"expires"`
+	Limits        *limitsRequest    `json:"limits"`
+	BudgetMode    *string           `json:"budget_mode"`
+	ThrottleRPM   *int64            `json:"throttle_requests_per_minute"`
+	Reason        string            `json:"reason"`
 }
 
 func (req editRequest) input() (keys.EditInput, error) {
 	in := keys.EditInput{
+		Owner: req.Owner, Metadata: req.Metadata,
 		Purpose: req.Purpose, CostCenter: req.CostCenter, Models: req.Models, ThrottleRequestsPerMinute: req.ThrottleRPM, Reason: req.Reason,
 	}
 

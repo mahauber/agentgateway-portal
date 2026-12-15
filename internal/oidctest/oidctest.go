@@ -39,16 +39,18 @@ type Client struct {
 type User struct {
 	Subject  string
 	Username string
+	Email    string
 	Roles    []string
 }
 
 // Users returns the people of the tests: admin1 and admin2 hold AdminRole, employee1 does not. Their
-// tokens carry the roles twice, in realm_access.roles and in groups.
+// tokens carry the roles twice, in realm_access.roles and in groups; admin1's and employee1's carry
+// an e-mail address, admin2's none.
 func Users() []User {
 	return []User{
-		{Subject: "0b6f3c1e-admin1", Username: "admin1", Roles: []string{AdminRole}},
+		{Subject: "0b6f3c1e-admin1", Username: "admin1", Email: "admin1@example.org", Roles: []string{AdminRole}},
 		{Subject: "5d2a9e47-admin2", Username: "admin2", Roles: []string{AdminRole, "employee"}},
-		{Subject: "9c4e1f20-employee1", Username: "employee1", Roles: []string{"employee"}},
+		{Subject: "9c4e1f20-employee1", Username: "employee1", Email: "employee1@example.org", Roles: []string{"employee"}},
 	}
 }
 
@@ -274,10 +276,16 @@ func (i *Issuer) token(w http.ResponseWriter, r *http.Request) {
 func (i *Issuer) claims(u User, audience string, lifetime time.Duration) map[string]any {
 	now := time.Now()
 
-	return map[string]any{
+	claims := map[string]any{
 		"iss": i.url, "aud": audience, "sub": u.Subject, "iat": now.Unix(), "exp": now.Add(lifetime).Unix(),
 		"preferred_username": u.Username, "realm_access": map[string]any{"roles": u.Roles}, "groups": u.Roles,
 	}
+
+	if u.Email != "" {
+		claims["email"], claims["email_verified"] = u.Email, true
+	}
+
+	return claims
 }
 
 // AccessToken returns a signed token of the user for audience, as a tool would send it.

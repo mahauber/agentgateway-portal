@@ -147,7 +147,8 @@ func newServerWithLimit(t *testing.T, maxBudget money.Units) *server {
 
 	for _, g := range []struct{ name, display, ns string }{{"default", "Production", ns}, {"staging", "Staging", staging}} {
 		svc, err := keys.New(c, c, keys.Options{
-			Namespace: g.ns, MaxMonthlyBudget: maxBudget, BudgetModes: []budget.Mode{budget.Hard, budget.Soft}, Now: now,
+			Namespace: g.ns, MaxMonthlyBudget: maxBudget, BudgetModes: []budget.Mode{budget.Hard, budget.Soft},
+			MetadataNames: []string{"project", "environment"}, Now: now,
 		})
 		if err != nil {
 			t.Fatal(err)

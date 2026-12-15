@@ -10,6 +10,7 @@ import (
 
 	"github.com/mahauber/agentgateway-portal/internal/budget"
 	"github.com/mahauber/agentgateway-portal/internal/money"
+	"github.com/mahauber/agentgateway-portal/internal/usage"
 )
 
 // Labels and annotations of key Secrets and revision ConfigMaps.
@@ -24,6 +25,7 @@ const (
 	AnnotationCreatedBy = "agentgateway-portal.dev/created-by"
 	AnnotationCreatedAt = "agentgateway-portal.dev/created-at"
 	AnnotationReason    = "agentgateway-portal.dev/reason"
+	AnnotationOwner     = "agentgateway-portal.dev/owner"
 
 	DefaultSelectorKey   = "agentgateway-portal.dev/key"
 	DefaultSelectorValue = "true"
@@ -72,9 +74,10 @@ func (e *ValidationError) Error() string {
 // Options configures the service. Zero fields take their defaults, except Namespace, which must
 // be set. A MaxMonthlyBudget of zero sets no upper limit on a key's monthly budget. BudgetModes are
 // the modes a new key or an edit may choose; a key keeps a mode that is no longer offered until an
-// edit changes it. WriteTimeout
-// bounds a write action from its first write on; the action no longer follows the caller's
-// cancellation from there.
+// edit changes it. MetadataNames are the names a key's metadata may use, an allow list of
+// usage.ValidMetadataName; a key keeps a pair whose name is no longer listed until an edit changes
+// it. WriteTimeout bounds a write action from its first write on; the action no longer follows the
+// caller's cancellation from there.
 type Options struct {
 	Namespace            string
 	SelectorKey          string
@@ -83,6 +86,7 @@ type Options struct {
 	MaxMonthlyBudget     money.Units
 	RotationOverlaps     []time.Duration
 	BudgetModes          []budget.Mode
+	MetadataNames        []string
 	RemoveAfter          time.Duration
 	AuditRetentionMonths int
 	UnitsPerEuro         int64
@@ -146,9 +150,35 @@ func (o Options) validate() error {
 		errs = append(errs, errors.New("rotation overlaps must not be negative"))
 	}
 
+	if err := CheckMetadataNames(o.MetadataNames); err != nil {
+		errs = append(errs, err)
+	}
+
 	if err := errors.Join(errs...); err != nil {
 		return fmt.Errorf("keys: options: %w", err)
 	}
 
 	return nil
+}
+
+// CheckMetadataNames reports what is wrong with an allow list of metadata names: each must pass
+// usage.ValidMetadataName, appear once, and the list must hold at most usage.MaxMetadataNames.
+func CheckMetadataNames(names []string) error {
+	var errs []error
+
+	if len(names) > usage.MaxMetadataNames {
+		errs = append(errs, fmt.Errorf("at most %d metadata names are allowed", usage.MaxMetadataNames))
+	}
+
+	for i, n := range names {
+		if !usage.ValidMetadataName(n) {
+			errs = append(errs, fmt.Errorf("metadata name %q must be 1 to 32 characters of a-z, 0-9 and _, start with a letter, and not be caller, caller_kind, client, cost_center, gateway or unpriced", n))
+		}
+
+		if slices.Contains(names[:i], n) {
+			errs = append(errs, fmt.Errorf("metadata name %q is listed twice", n))
+		}
+	}
+
+	return errors.Join(errs...)
 }

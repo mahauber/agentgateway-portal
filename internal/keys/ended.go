@@ -2,9 +2,12 @@ package keys
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/mahauber/agentgateway-portal/internal/identity"
 )
 
 // Ended returns the keys that have no Secret any more and either appear in spent, the callers
@@ -107,7 +110,63 @@ func (s *Service) endedKey(name string, revs []Revision) Key {
 		}
 	}
 
+	if k.Owner.IsZero() {
+		k.Owner = creator(revs)
+	}
+
 	return k
+}
+
+func creator(revs []Revision) identity.Contact {
+	for _, r := range slices.Backward(revs) {
+		if r.Action != ActionCreated || r.Result != ResultDone {
+			continue
+		}
+
+		if r.ActorSubject == "" {
+			return identity.Contact{}
+		}
+
+		return identity.Contact{Kind: identity.ContactSubject, Subject: r.ActorSubject, Issuer: r.ActorIssuer, Name: r.Actor}
+	}
+
+	return identity.Contact{}
+}
+
+func (s *Service) creatorOf(ctx context.Context, name string) (identity.Contact, error) {
+	revs, err := s.listRevisions(ctx, name)
+	if err != nil {
+		return identity.Contact{}, err
+	}
+
+	return creator(revs), nil
+}
+
+// WithOwners gives each managed key in list that has no owner its creator, from the newest done
+// created revision of its name, as Edit and Rotate store it at the key's next write. It reads the
+// revisions only when a key lacks an owner.
+func (s *Service) WithOwners(ctx context.Context, list []Key) error {
+	if !slices.ContainsFunc(list, func(k Key) bool { return k.Managed && k.Owner.IsZero() }) {
+		return nil
+	}
+
+	revs, err := s.listRevisions(ctx, "")
+	if err != nil {
+		return err
+	}
+
+	byName := map[string][]Revision{}
+	for _, r := range revs {
+		byName[r.Key] = append(byName[r.Key], r)
+	}
+
+	for i := range list {
+		if list[i].Managed && list[i].Owner.IsZero() {
+			list[i].Owner = creator(byName[list[i].Name])
+		}
+	}
+
+	return nil
 }
 
 func settingsOf(st State) Settings {
@@ -120,6 +179,11 @@ func settingsOf(st State) Settings {
 		TokensPerMinute:           st.TokensPerMinute,
 		BudgetMode:                st.BudgetMode,
 		ThrottleRequestsPerMinute: st.ThrottleRequestsPerMinute,
+		Metadata:                  maps.Clone(st.Metadata),
+	}
+
+	if st.Owner != nil {
+		v.Owner = *st.Owner
 	}
 
 	if st.MonthlyBudget != nil {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 
@@ -32,11 +33,19 @@ func (s *Service) Create(ctx context.Context, actor identity.Actor, in CreateInp
 	now := s.now()
 	in.Expires = in.Expires.UTC()
 	in.Models = slices.Clone(in.Models)
+	in.Metadata = maps.Clone(in.Metadata)
 	in.Settings = in.normalized()
+
+	if in.Owner.IsZero() {
+		in.Owner = actor.Contact()
+	}
+
 	rev := s.newRevision(actor, in.Name, ActionCreated, "")
 	rev.Change.After = stateOf(in.Settings)
 
 	problems := append(s.checkSettings(in.Settings), s.checkOffered(in.BudgetMode)...)
+	problems = append(problems, s.checkMetadata(in.Metadata, nil)...)
+
 	if err := invalid(append(problems, s.checkExpires(in.Expires, now)...)); err != nil {
 		return Key{}, Value{}, s.refuse(ctx, rev, err)
 	}
@@ -77,11 +86,13 @@ func (s *Service) Create(ctx context.Context, actor identity.Actor, in CreateInp
 		TokensPerMinute:           in.TokensPerMinute,
 		BudgetMode:                metadataMode(in.BudgetMode),
 		ThrottleRequestsPerMinute: in.ThrottleRequestsPerMinute,
+		Tags:                      in.Metadata,
 	}
 	hash := Hash(value.Reveal())
 
 	obj, err := s.newSecret(in.Name, 1, hash, meta, map[string]string{
 		AnnotationPurpose:   in.Purpose,
+		AnnotationOwner:     encodeOwner(in.Owner),
 		AnnotationCreatedBy: actor.Name,
 		AnnotationCreatedAt: now.Format(time.RFC3339),
 	})
@@ -109,8 +120,11 @@ type Limits struct {
 }
 
 // EditInput changes a key. Nil fields stay as they are. A ThrottleRequestsPerMinute applies in
-// the budget mode budget.Throttle only.
+// the budget mode budget.Throttle only. A Metadata that is not nil replaces every pair of the key;
+// an empty one removes them.
 type EditInput struct {
+	Owner                     *identity.Contact
+	Metadata                  map[string]string
 	Purpose                   *string
 	CostCenter                *string
 	Models                    []string
@@ -124,11 +138,21 @@ type EditInput struct {
 
 func (in EditInput) isEmpty() bool {
 	return in.Purpose == nil && in.CostCenter == nil && in.Models == nil && in.MonthlyBudget == nil &&
-		in.BudgetMode == nil && in.ThrottleRequestsPerMinute == nil && in.Expires == nil && in.Limits == nil
+		in.BudgetMode == nil && in.ThrottleRequestsPerMinute == nil && in.Expires == nil && in.Limits == nil &&
+		in.Owner == nil && in.Metadata == nil
 }
 
 func (in EditInput) apply(v Settings) Settings {
 	v.Models = slices.Clone(v.Models)
+	v.Metadata = maps.Clone(v.Metadata)
+
+	if in.Owner != nil {
+		v.Owner = *in.Owner
+	}
+
+	if in.Metadata != nil {
+		v.Metadata = maps.Clone(in.Metadata)
+	}
 
 	if in.Purpose != nil {
 		v.Purpose = *in.Purpose
@@ -179,23 +203,17 @@ func (s *Service) Edit(ctx context.Context, actor identity.Actor, name, resource
 
 	cur := s.managedKey(gens)
 	next := in.apply(cur.Settings)
+
+	if next.Owner.IsZero() {
+		if next.Owner, err = s.creatorOf(ctx, name); err != nil {
+			return Key{}, err
+		}
+	}
+
 	rev := s.newRevision(actor, name, ActionUpdated, in.Reason)
 	rev.Change.Before, rev.Change.After = stateOf(cur.Settings), stateOf(next)
 
-	problems := append(checkReason(in.Reason), s.checkSettings(next)...)
-	if next.BudgetMode != cur.BudgetMode {
-		problems = append(problems, s.checkOffered(next.BudgetMode)...)
-	}
-
-	if in.isEmpty() {
-		problems = append(problems, "nothing to change")
-	}
-
-	if in.Expires != nil {
-		problems = append(problems, s.checkExpires(next.Expires, s.now())...)
-	}
-
-	if err := invalid(problems); err != nil {
+	if err := invalid(s.checkEdit(in, cur.Settings, next)); err != nil {
 		return Key{}, s.refuse(ctx, rev, err)
 	}
 
@@ -218,6 +236,7 @@ func (s *Service) Edit(ctx context.Context, actor identity.Actor, name, resource
 
 	if _, err := s.updateGeneration(ctx, newest, func(obj *corev1.Secret, m *Metadata) {
 		obj.Annotations = withAnnotation(obj.Annotations, AnnotationPurpose, next.Purpose)
+		obj.Annotations = withAnnotation(obj.Annotations, AnnotationOwner, encodeOwner(next.Owner))
 		*m = s.settingsOf(newest, next, next.Expires)
 	}); err != nil {
 		result, cause := writeError(err, true)
@@ -227,6 +246,7 @@ func (s *Service) Edit(ctx context.Context, actor identity.Actor, name, resource
 
 	if err := s.updateOlder(ctx, name, newest.number, func(obj *corev1.Secret, m *Metadata) {
 		obj.Annotations = withAnnotation(obj.Annotations, AnnotationPurpose, next.Purpose)
+		obj.Annotations = withAnnotation(obj.Annotations, AnnotationOwner, encodeOwner(next.Owner))
 		*m = s.settingsOf(generation{meta: *m}, next, earlier(m.Expires, next.Expires))
 	}); err != nil {
 		return Key{}, s.fail(ctx, rev, ResultFailed, err)
@@ -237,6 +257,29 @@ func (s *Service) Edit(ctx context.Context, actor identity.Actor, name, resource
 	}
 
 	return s.reload(ctx, name)
+}
+
+func (s *Service) checkEdit(in EditInput, cur, next Settings) []string {
+	problems := append(checkReason(in.Reason), s.checkSettings(next)...)
+	problems = append(problems, s.checkMetadata(next.Metadata, cur.Metadata)...)
+
+	if in.Owner != nil && in.Owner.IsZero() {
+		problems = append(problems, "owner must name someone")
+	}
+
+	if next.BudgetMode != cur.BudgetMode {
+		problems = append(problems, s.checkOffered(next.BudgetMode)...)
+	}
+
+	if in.isEmpty() {
+		problems = append(problems, "nothing to change")
+	}
+
+	if in.Expires != nil {
+		problems = append(problems, s.checkExpires(next.Expires, s.now())...)
+	}
+
+	return problems
 }
 
 // RotateInput rotates a key: the old generations stay valid for Overlap.
@@ -313,8 +356,19 @@ func (s *Service) rotate(ctx context.Context, actor identity.Actor, newest gener
 	meta.Issued = now
 	hash := Hash(value.Reveal())
 
+	owner := newest.obj.Annotations[AnnotationOwner]
+	if decodeOwner(owner).IsZero() {
+		creator, err := s.creatorOf(ctx, name)
+		if err != nil {
+			return err
+		}
+
+		owner = encodeOwner(creator)
+	}
+
 	obj, err := s.newSecret(name, newest.number+1, hash, meta, map[string]string{
 		AnnotationPurpose:   newest.obj.Annotations[AnnotationPurpose],
+		AnnotationOwner:     owner,
 		AnnotationCreatedBy: actor.Name,
 		AnnotationCreatedAt: now.Format(time.RFC3339),
 		AnnotationReason:    reason,
