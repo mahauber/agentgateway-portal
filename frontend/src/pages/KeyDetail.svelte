@@ -211,7 +211,11 @@
   {#if lifetime}
     <div class="card notice" role="status">
       <strong>{key.name} {lifetime.text}</strong>
-      <span>Edit the key and choose an expiry within the limit.</span>
+      <span>
+        {key.managed
+          ? "Edit the key and choose an expiry within the limit."
+          : "It was not created in the portal; change its expiry where it was written."}
+      </span>
     </div>
   {/if}
 

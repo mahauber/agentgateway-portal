@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
+	corev1 "k8s.io/api/core/v1"
 
 	"github.com/mahauber/agentgateway-portal/internal/identity"
 	"github.com/mahauber/agentgateway-portal/internal/keys"
@@ -87,6 +88,14 @@ func TestKeys_rotationAndLifetime(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	foreign := &corev1.Secret{
+		Name: "hand-made", Namespace: s.ns, Labels: map[string]string{keys.DefaultSelectorKey: keys.DefaultSelectorValue},
+		Data: map[string][]byte{"x": []byte(`{"key":"vk-raw","metadata":{"name":"legacy","models":["low"],"expires":"2029-01-01T00:00:00Z"}}`)},
+	}
+	if err := s.c.Create(t.Context(), foreign); err != nil {
+		t.Fatal(err)
+	}
+
 	type list struct {
 		Limits struct {
 			RotationIntervals []int `json:"rotation_intervals"`
@@ -103,6 +112,7 @@ func TestKeys_rotationAndLifetime(t *testing.T) {
 
 	expect(t, "intervals offered", l.Limits.RotationIntervals, []int{30, 90, 180})
 	expect(t, "keys", got, map[string]string{
+		"legacy":   "foreign interval=none due_at=none due=false beyond=true",
 		"team-a":   "active interval=none due_at=none due=false beyond=false",
 		"team-old": "active interval=90 due_at=2026-12-01T10:00:00Z due=true beyond=true",
 	})
