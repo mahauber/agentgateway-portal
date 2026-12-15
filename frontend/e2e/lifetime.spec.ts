@@ -118,3 +118,22 @@ test("the audit log filters by the reminder", async ({ page }) => {
   await page.goto("/audit");
   await expect(page.getByLabel("Action").getByRole("option", { name: "Rotation due" })).toBeAttached();
 });
+
+test("a key not from the portal beyond the maximum lifetime is listed and read-only", async ({ page, api }) => {
+  const manual = api.keys.find((k) => k.name === "manual-test");
+  if (!manual) throw new Error("fixture key manual-test is missing");
+  Object.assign(manual, { expires: "2029-01-01T00:00:00Z", beyond_max_lifetime: true });
+  await openKeys(page);
+
+  const attention = page.getByRole("region", { name: "Needs attention · 5" });
+  await expect(attention).toContainText("manual-test was not created in the portal.");
+  await expect(attention).toContainText(
+    "manual-test expires on 1 Jan 2029, later than the maximum lifetime of 365 days allows.",
+  );
+
+  await page.goto("/keys/manual-test");
+  await expect(page.getByRole("status").filter({ hasText: "maximum lifetime" })).toContainText(
+    "It was not created in the portal; change its expiry where it was written.",
+  );
+  await expect(page.getByRole("button", { name: "Edit" })).toHaveCount(0);
+});

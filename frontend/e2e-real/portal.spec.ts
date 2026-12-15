@@ -78,14 +78,14 @@ test("an admin issues, rotates and revokes a key and finds it in the audit log",
   await expect(edit).toHaveCount(0);
   await expect(page.getByRole("region", { name: "Details" })).toContainText("€25.00");
 
-  await page.getByRole("button", { name: "Revoke" }).click();
+  await page.getByRole("button", { name: "Revoke", exact: true }).click();
   const revoke = page.getByRole("dialog", { name: "Revoke e2e-alpha?" });
   await revoke.getByLabel("Reason").fill("End of the test");
   await revoke.getByLabel("Type the name to confirm").fill("e2e-alpha");
   await revoke.getByRole("button", { name: "Revoke key" }).click();
   await expect(page).toHaveURL("/");
   await expect(page.getByRole("heading", { name: "Issue the first key" })).toBeVisible();
-  await expect(page.getByText(/^No keys in .+ · spend €0\.40, of it €0\.40 by revoked keys$/)).toBeVisible();
+  await expect(page.getByText(/^\s*No keys in .+ · spend €0\.40, of it €0\.40 by revoked keys$/)).toBeVisible();
   const listed = await page.request.get("/api/v1/keys?revoked=true");
   expect(await listed.json()).toMatchObject({
     spend_month: "0.40",

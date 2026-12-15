@@ -14,7 +14,8 @@ without it.
 ### Added
 
 - Rotation reminders (#95): a key may carry a rotation interval, one of the new chart value
-  `keys.rotationIntervalDays` (`KEYS_ROTATION_INTERVAL_DAYS`, default 30, 90 and 180 days), chosen
+  `keys.rotationIntervalDays` (`KEYS_ROTATION_INTERVAL_DAYS`, default 30, 90 and 180 days, those within
+  `keys.maxLifetime`; a longer interval is refused by the chart and at start, #129), chosen
   in the key forms or with `rotation_interval_days` on `POST /api/v1/keys` and
   `PATCH /api/v1/keys/{name}` (0 ends it), and stored in the annotation
   `agentgateway-portal.dev/rotation-interval-days` of the key Secret. Once the current generation
@@ -25,7 +26,7 @@ without it.
   nowhere, so it cannot be handed to the key's users later. Existing keys have no interval.
 - Keys whose expiry lies further ahead than `keys.maxLifetime` allows, for example after the limit
   was lowered, are marked `beyond_max_lifetime` and listed in the attention box; the key list and
-  page say so.
+  page say so. Keys not created in the portal are listed too and stay read-only (#129).
 
 ### Changed
 

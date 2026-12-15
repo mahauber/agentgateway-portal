@@ -158,6 +158,8 @@ describe("requests", () => {
   it("offers the rotation intervals and sends one only when chosen or changed", () => {
     expect(intervalChoices(LIMITS, "").map((c) => c.label)).toEqual(["None", "30 days", "90 days", "180 days"]);
     expect(intervalChoices(LIMITS, "60").map((c) => c.value)).toEqual(["", "30", "90", "180", "60"]);
+    expect(intervalChoices({ ...LIMITS, max_lifetime_days: 90 }, "").map((c) => c.value)).toEqual(["", "30", "90"]);
+    expect(intervalChoices({ ...LIMITS, rotation_intervals: [] }, "")).toHaveLength(1);
     expect(emptyForm(NOW, LIMITS).interval).toBe("");
     expect(toNewKey(FORM)).not.toHaveProperty("rotation_interval_days");
     expect(toNewKey({ ...FORM, interval: "90" })).toMatchObject({ rotation_interval_days: 90 });

@@ -117,8 +117,9 @@ Life cycle:
   Secrets as for any ended overlap, after `keys.removeAfter`. A failure leaves the generations it
   already ended ended.
 - **Revoke**: delete the Secret of every generation.
-- **Rotation interval**: optional, one of `keys.rotationIntervalDays` (default 30, 90 and 180 days),
-  chosen at create or edit and kept by a rotation; a key keeps an interval that is no longer
+- **Rotation interval**: optional, one of `keys.rotationIntervalDays` (default 30, 90 and 180 days,
+  those within `keys.maxLifetime`; a configured interval longer than `keys.maxLifetime` is refused
+  by the chart and at start, since a key could not live long enough to fall due), chosen at create or edit and kept by a rotation; a key keeps an interval that is no longer
   offered until an edit changes it. The rotation of the newest generation falls due at its
   `metadata.issued` plus the interval, for a managed key that has not expired. The portal does not
   rotate on its own: a rotation makes a value that must reach the key's users, and the value is
@@ -127,9 +128,10 @@ Life cycle:
   `keys_rotation_due` counts such keys per gateway. Sending the reminder to the key's owner is
   left to the alerts (issue #91).
 - **Lifetime**: a new key and an edit of the expiry must expire within `keys.maxLifetime` from
-  now; an edit that leaves the expiry alone is not checked. A managed key that expires later, as
-  after the limit was lowered, is marked `beyond_max_lifetime` and listed in the attention box
-  until an edit shortens its expiry.
+  now; an edit that leaves the expiry alone is not checked. A key that expires later, as a managed
+  key after the limit was lowered or a key not from the portal written with a later expiry, is
+  marked `beyond_max_lifetime` and listed in the attention box until its expiry is shortened, by
+  an edit or, for a key not from the portal, where it was written; the portal does not change it.
 - **Names**: `^[a-z0-9]([a-z0-9-]{0,40}[a-z0-9])?$`, never reused: a name is taken while a key
   Secret of it exists or a revision of it with result `done` exists. Only a successful create
   reserves a name; a refused or failed create does not.
@@ -192,7 +194,7 @@ Limits configured in the values: `keys.maxLifetime` (default 8760h), `keys.maxMo
 (euro; empty, the default, sets no upper limit), `keys.defaultMonthlyBudget` (euro, default 500,
 the budget the new-key dialog suggests; at most `keys.maxMonthlyBudget` when that is set),
 `keys.rotationOverlapDays`, `keys.rotationIntervalDays` (the rotation intervals a key may choose,
-default 30, 90 and 180 days), `keys.budgetModes` (the modes a new key or an edit may choose, the
+default 30, 90 and 180 days within `keys.maxLifetime`), `keys.budgetModes` (the modes a new key or an edit may choose, the
 first preselected; by default all three while the chart renders the key policy and `hard` alone
 otherwise; `throttle` works only where the rate limit service has quota mode, see Gateway side;
 a key keeps a mode that is no longer offered until an edit changes it), `keys.defaultThrottleRequestsPerMinute` (default 2) and `keys.budgetWarnings` (shares of the
@@ -357,7 +359,7 @@ name of a gateway; without it the default gateway answers, and an unknown name a
 |---|---|---|
 | `GET /me` | | `{name, admin}` |
 | `GET /gateways` | | `{gateways: [{name, display_name, default}]}`, the default gateway first |
-| `GET /keys?revoked=` | `revoked` (`true` or `false`, default `false`) | `{gateway, namespace, limits, keys, spend_month, revoked_spend_month}`; `limits`: `max_monthly_budget` (null without a limit), `default_monthly_budget`, `max_lifetime_days`, `remove_after_days`, `rotation_overlaps`, `rotation_intervals`, `budget_modes`, `default_throttle_requests_per_minute`, `budget_warnings`; each key: `name`, `status` (`active`, `budget_used`, `over_budget` (a soft budget used up), `throttled` (a throttled key's budget used up), `rotating`, `expiring`, `expired`, `foreign`, and with `revoked=true` `revoked` or `removed`), `managed` (bool), `purpose`, `cost_center`, `models`, `monthly_budget`, `budget_mode` (`hard`, `soft` or `throttle`), `throttle_requests_per_minute` (with `throttle` only), `budget_warning` (the highest threshold of `keys.budgetWarnings` the month's spend reached, null when none or unknown), `requests_per_minute`, `tokens_per_minute`, `issued`, `expires`, `beyond_max_lifetime` (bool: a managed key with a Secret that expires later than `keys.maxLifetime` from now), `rotation_interval_days` (absent without an interval), `rotation_due_at` (when the newest generation's rotation falls due, absent without an interval), `rotation_due` (bool: due now and not expired), `created_by`, `generations` `[{generation, expires, secret}]`, `spend_month`, `used_percent`, `last_call` (the last three null when the journal cannot be read), `resource_version`, `revoked_at`; `spend_month` at the top is the journal's spend of every virtual key in the month and `revoked_spend_month` the part of names without a key Secret, both null when the journal cannot be read. See "Revoked keys" below |
+| `GET /keys?revoked=` | `revoked` (`true` or `false`, default `false`) | `{gateway, namespace, limits, keys, spend_month, revoked_spend_month}`; `limits`: `max_monthly_budget` (null without a limit), `default_monthly_budget`, `max_lifetime_days`, `remove_after_days`, `rotation_overlaps`, `rotation_intervals`, `budget_modes`, `default_throttle_requests_per_minute`, `budget_warnings`; each key: `name`, `status` (`active`, `budget_used`, `over_budget` (a soft budget used up), `throttled` (a throttled key's budget used up), `rotating`, `expiring`, `expired`, `foreign`, and with `revoked=true` `revoked` or `removed`), `managed` (bool), `purpose`, `cost_center`, `models`, `monthly_budget`, `budget_mode` (`hard`, `soft` or `throttle`), `throttle_requests_per_minute` (with `throttle` only), `budget_warning` (the highest threshold of `keys.budgetWarnings` the month's spend reached, null when none or unknown), `requests_per_minute`, `tokens_per_minute`, `issued`, `expires`, `beyond_max_lifetime` (bool: a key with a Secret, from the portal or not, that expires later than `keys.maxLifetime` from now), `rotation_interval_days` (absent without an interval), `rotation_due_at` (when the newest generation's rotation falls due, absent without an interval), `rotation_due` (bool: due now and not expired), `created_by`, `generations` `[{generation, expires, secret}]`, `spend_month`, `used_percent`, `last_call` (the last three null when the journal cannot be read), `resource_version`, `revoked_at`; `spend_month` at the top is the journal's spend of every virtual key in the month and `revoked_spend_month` the part of names without a key Secret, both null when the journal cannot be read. See "Revoked keys" below |
 | `POST /keys` | `{name, purpose, cost_center, models, monthly_budget (decimal string), expires (date), requests_per_minute?, tokens_per_minute?, budget_mode? (default hard), throttle_requests_per_minute? (required with throttle), rotation_interval_days? (one of rotation_intervals, 0 or absent for none)}`; a mode not in `budget_modes` answers 400 | 201 `{key, secret: "vk-…"}`; 409 `name_taken` |
 | `GET /keys/{name}?revoked=` | `revoked` as for `GET /keys` | `{key, usage, revisions[]}` with `ETag` = `resource_version` for managed keys that have a Secret; with `revoked=true` a name without a key Secret that has a revision with result `done` or calls in the month answers as a revoked key instead of 404; `usage` is the month `{spend, calls, tokens_in, tokens_out, cache_read, cache_write, by_model[{model, real_model, calls, tokens, cost, unpriced_calls}], last_client, last_call}`, null when the journal cannot be read; `by_model[].unpriced_calls` counts the calls of that model without a price, recorded at 0 and included in `calls`; `usage.price_losses` lists the price losses (see "Price losses" below) whose calls without a price include calls of this key, with `unpriced_calls` counting only those |
 | `PATCH /keys/{name}` | `{purpose?, models?, monthly_budget?, budget_mode?, throttle_requests_per_minute?, expires?, cost_center?, limits?: {requests_per_minute, tokens_per_minute}, rotation_interval_days? (0 ends it), reason}` with `If-Match` = `resource_version`; a change of the mode writes an `updated` revision with `budget_mode` before and after | 200 `{key}` with the new `ETag`; 428 without `If-Match`; 409 when changed meanwhile or not from the portal |

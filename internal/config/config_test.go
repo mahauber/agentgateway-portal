@@ -158,6 +158,24 @@ func equal(a, b any) bool {
 	}
 }
 
+func TestLoad_defaultIntervalsWithinLifetime(t *testing.T) {
+	t.Parallel()
+
+	for lifetime, expected := range map[string][]time.Duration{
+		"2160h": {30 * day, 90 * day},
+		"240h":  {},
+	} {
+		cfg, err := load(t, with(map[string]string{"KEYS_MAX_LIFETIME": lifetime}))
+		if err != nil {
+			t.Fatalf("Load with %s: %v", lifetime, err)
+		}
+
+		if !equal(cfg.Keys.RotationIntervals, expected) {
+			t.Errorf("intervals with %s = %v, want %v", lifetime, cfg.Keys.RotationIntervals, expected)
+		}
+	}
+}
+
 func TestLoad_values(t *testing.T) {
 	t.Parallel()
 
@@ -380,6 +398,7 @@ func TestLoad_rejects(t *testing.T) {
 		{"overlaps", map[string]string{"KEYS_ROTATION_OVERLAP_DAYS": "1,x"}, "KEYS_ROTATION_OVERLAP_DAYS"},
 		{"interval zero", map[string]string{"KEYS_ROTATION_INTERVAL_DAYS": "0,30"}, "KEYS_ROTATION_INTERVAL_DAYS: must list whole days from 1 to 3650"},
 		{"interval text", map[string]string{"KEYS_ROTATION_INTERVAL_DAYS": "monthly"}, "KEYS_ROTATION_INTERVAL_DAYS"},
+		{"interval beyond lifetime", map[string]string{"KEYS_MAX_LIFETIME": "720h", "KEYS_ROTATION_INTERVAL_DAYS": "30,90"}, "KEYS_ROTATION_INTERVAL_DAYS: must not exceed KEYS_MAX_LIFETIME"},
 		{"budget mode", map[string]string{"KEYS_BUDGET_MODES": "hard,loose"}, "KEYS_BUDGET_MODES: unknown budget mode"},
 		{"warnings order", map[string]string{"KEYS_BUDGET_WARNINGS": "100,80"}, "KEYS_BUDGET_WARNINGS: thresholds must ascend"},
 		{"warnings text", map[string]string{"KEYS_BUDGET_WARNINGS": "80,x"}, "KEYS_BUDGET_WARNINGS: must list whole percentages"},

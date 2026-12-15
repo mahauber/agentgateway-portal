@@ -369,7 +369,7 @@ exits. The chart sets every variable from its values, each described in
 | `KEYS_DEFAULT_MONTHLY_BUDGET` | `keys.defaultMonthlyBudget` | `500` | monthly budget in euro that the new-key dialog suggests |
 | `KEYS_MAX_MONTHLY_BUDGET` | `keys.maxMonthlyBudget` | none, no upper limit | highest monthly budget of a key in euro |
 | `KEYS_ROTATION_OVERLAP_DAYS` | `keys.rotationOverlapDays` | `0,1,7,14` | days the old key keeps working after a rotation |
-| `KEYS_ROTATION_INTERVAL_DAYS` | `keys.rotationIntervalDays` | `30,90,180` | rotation intervals in days a key may choose; once its current generation is that old, the key is marked "rotation due" |
+| `KEYS_ROTATION_INTERVAL_DAYS` | `keys.rotationIntervalDays` | `30,90,180`, those within `KEYS_MAX_LIFETIME` | rotation intervals in days a key may choose, each at most `KEYS_MAX_LIFETIME`; once its current generation is that old, the key is marked "rotation due" |
 | `KEYS_REMOVE_AFTER` | `keys.removeAfter` | `720h` | how long after its expiry a key generation is deleted |
 | `AUDIT_RETENTION_MONTHS` | `keys.auditRetentionMonths` | `13` | months revisions are kept; the newest of each name stays |
 | `BUDGET_UNITS_PER_EURO` | `keys.unitsPerEuro` | `100000` | budget units per euro in the key metadata and the rate limit cost |

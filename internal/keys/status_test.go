@@ -116,7 +116,8 @@ func TestService_BeyondMaxLifetime(t *testing.T) {
 	}{
 		{name: "within", key: Key{Managed: true, Settings: Settings{Expires: testNow.Add(90 * day)}}, expected: false},
 		{name: "beyond", key: Key{Managed: true, Settings: Settings{Expires: testNow.Add(90*day + time.Second)}}, expected: true},
-		{name: "foreign", key: Key{Settings: Settings{Expires: testNow.AddDate(5, 0, 0)}}, expected: false},
+		{name: "foreign", key: Key{Settings: Settings{Expires: testNow.AddDate(5, 0, 0)}}, expected: true},
+		{name: "foreign without expiry", key: Key{}, expected: false},
 		{name: "revoked", key: Key{Managed: true, Ended: ActionRevoked, Settings: Settings{Expires: testNow.AddDate(5, 0, 0)}}, expected: false},
 	}
 

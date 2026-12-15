@@ -59,11 +59,12 @@ func (s *Service) Bounds() Bounds {
 	}
 }
 
-// BeyondMaxLifetime reports whether a managed key that has a Secret expires later than the
-// maximum lifetime allows a new key or an edit at now, as it does when the limit was lowered after
-// the key was issued or extended.
+// BeyondMaxLifetime reports whether a key that has a Secret expires later than the maximum
+// lifetime allows a new key or an edit at now, as a managed key does when the limit was lowered
+// after it was issued or extended, or a key not from the portal that was written with a later
+// expiry.
 func (s *Service) BeyondMaxLifetime(k Key, now time.Time) bool {
-	return k.Managed && k.Ended == "" && k.Expires.After(now.Add(s.opts.MaxLifetime))
+	return k.Ended == "" && k.Expires.After(now.Add(s.opts.MaxLifetime))
 }
 
 func (s *Service) now() time.Time {
