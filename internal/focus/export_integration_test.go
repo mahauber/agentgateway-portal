@@ -13,9 +13,11 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/parquet-go/parquet-go"
 
+	"github.com/mahauber/agentgateway-portal/internal/journal"
 	"github.com/mahauber/agentgateway-portal/internal/usage"
 )
 
@@ -226,6 +228,63 @@ func TestExport_filters(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestExport_metadata(t *testing.T) {
+	t.Parallel()
+
+	pool := openFocus(t)
+	tagged := journal.Entry{
+		OccurredAt: time.Date(2026, time.November, 5, 9, 0, 0, 0, time.UTC), RequestID: "t1", CallerKind: usage.VirtualKey,
+		CallerID: "team-search", CostCenter: "CC-1001", Model: "low", RealModel: "spark-base", InputTokens: 100, OutputTokens: 10,
+		CostEUR: "0.01", HTTPStatus: 200, Client: "openai", Tags: map[string]string{"project": "search", "environment": "prod"},
+		Split: journal.Split{Input: "0.006", Output: "0.004", CacheRead: "0", CacheWrite: "0"},
+	}
+
+	if _, err := journal.New(pool, journal.Retention{EventMonths: 13, DailyMonths: 13}).Write(t.Context(), []journal.Entry{tagged}); err != nil {
+		t.Fatal(err)
+	}
+
+	e, err := New(pool, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tt := range []struct {
+		metadata map[string]string
+		expected int64
+	}{
+		{nil, 15},
+		{map[string]string{"project": "search"}, 2},
+		{map[string]string{"project": "search", "environment": "prod"}, 2},
+		{map[string]string{"project": "other"}, 0},
+	} {
+		f := november()
+		f.Metadata = tt.metadata
+
+		if n, err := e.Count(t.Context(), f); err != nil || n != tt.expected {
+			t.Errorf("Count(%v) = %d, %v; want %d", tt.metadata, n, err, tt.expected)
+		}
+	}
+
+	f := november()
+	f.Metadata = map[string]string{"project": "search"}
+
+	rows, err := e.Preview(t.Context(), f, Version15, 10)
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("Preview() = %d rows, %v; want 2", len(rows), err)
+	}
+
+	for _, r := range rows {
+		if !strings.Contains(r.Tags, `"agentgateway/project": "search"`) || !strings.Contains(r.Tags, `"agentgateway/environment": "prod"`) {
+			t.Errorf("Tags = %s, want the key's metadata", r.Tags)
+		}
+	}
+
+	f.Metadata = map[string]string{"cost_center": "CC-1001"}
+	if err := e.Check(f); !errors.Is(err, ErrMetadata) {
+		t.Errorf("Check() of a reserved name = %v, want ErrMetadata", err)
 	}
 }
 

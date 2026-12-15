@@ -3,6 +3,7 @@ package journal
 import (
 	"math/big"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -60,6 +61,7 @@ func FuzzMappingDecide(f *testing.F) {
 
 	f.Add([]byte{}, "caller_kind", "virtual_key", int64(-1))
 	f.Add([]byte{}, "agw.ai.usage.cost.total", "1e-3", int64(1))
+	f.Add([]byte{}, "portal.tags.project", " search\x00", int64(1))
 
 	f.Fuzz(func(t *testing.T, raw []byte, key, value string, number int64) {
 		rec := &logspb.LogRecord{}
@@ -73,9 +75,12 @@ func FuzzMappingDecide(f *testing.F) {
 			&commonpb.KeyValue{Key: value, Value: &commonpb.AnyValue{Value: &commonpb.AnyValue_IntValue{IntValue: number}}},
 		)
 
-		d := DefaultMapping().Decide(rec, &resourcepb.Resource{}, testWindow)
+		m := DefaultMapping()
+		m.MetadataNames = []string{"project"}
+
+		d := m.Decide(rec, &resourcepb.Resource{}, testWindow)
 		if d.Reason != "" {
-			if !slices.Contains(Reasons(), d.Reason) || d.Entry != (Entry{}) {
+			if !slices.Contains(Reasons(), d.Reason) || !reflect.DeepEqual(d.Entry, Entry{}) {
 				t.Fatalf("decision %+v carries an entry or an unknown reason", d)
 			}
 
@@ -103,7 +108,7 @@ func FuzzMappingSplit(f *testing.F) {
 
 		d := DefaultMapping().Decide(rec, &resourcepb.Resource{}, testWindow)
 		if d.Reason != "" {
-			if d.Reason != ReasonInvalid || d.Unsplit || d.Entry != (Entry{}) {
+			if d.Reason != ReasonInvalid || d.Unsplit || !reflect.DeepEqual(d.Entry, Entry{}) {
 				t.Fatalf("decision %+v", d)
 			}
 
@@ -157,6 +162,12 @@ func checkEntry(t *testing.T, e Entry) {
 	for _, s := range []string{e.CallerID, e.CostCenter, e.Model, e.RealModel, e.Client, e.RequestID} {
 		if len(s) > maxText || strings.ContainsRune(s, 0) || !utf8.ValidString(s) {
 			t.Errorf("text %q is too long, holds a nul byte or is not UTF-8", s)
+		}
+	}
+
+	for name, value := range e.Tags {
+		if name != "project" || !usage.ValidMetadataValue(value) {
+			t.Errorf("tag %q=%q is not allowed", name, value)
 		}
 	}
 

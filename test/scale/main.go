@@ -287,7 +287,7 @@ func measurePortal(ctx context.Context, pool *pgxpool.Pool, store *journal.Store
 
 	queries := []portalQuery{
 		{"cost summary: sums", "Summary of the previous month", func(ctx context.Context) (int64, error) {
-			s, err := store.Summary(ctx, lastMonth.From, lastMonth.To, "")
+			s, err := store.Summary(ctx, lastMonth.From, lastMonth.To, "", nil)
 
 			return int64(len(s.ByCallerKind)), err
 		}},

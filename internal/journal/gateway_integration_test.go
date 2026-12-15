@@ -73,7 +73,7 @@ func TestStore_gateways(t *testing.T) {
 
 	day := time.Date(2026, time.November, 9, 0, 0, 0, 0, time.UTC)
 
-	all, err := j.Summary(t.Context(), day, day, "")
+	all, err := j.Summary(t.Context(), day, day, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func TestStore_gateways(t *testing.T) {
 		t.Errorf("Summary() = %d by %+v, want 125000 by %+v", all.Cost, all.ByGateway, expected)
 	}
 
-	staging, err := j.Summary(t.Context(), day, day, "staging")
+	staging, err := j.Summary(t.Context(), day, day, "staging", nil)
 	if err != nil || staging.Cost != 25_000 || staging.Calls != 3 || staging.Unpriced != 2 || len(staging.ByGateway) != 1 {
 		t.Errorf("Summary(staging) = %+v, %v; want 25000 over 3 calls, 2 unpriced", staging, err)
 	}

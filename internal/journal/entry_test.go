@@ -2,6 +2,7 @@ package journal
 
 import (
 	"math"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -234,10 +235,55 @@ func TestMappingDecide(t *testing.T) {
 			t.Parallel()
 
 			got := m.Decide(tt.rec, &resourcepb.Resource{}, testWindow)
-			if got != tt.expected {
+			if !reflect.DeepEqual(got, tt.expected) {
 				t.Errorf("Decide() = %+v, want %+v", got, tt.expected)
 			}
 		})
+	}
+}
+
+func TestMappingDecide_tags(t *testing.T) {
+	t.Parallel()
+
+	m := DefaultMapping()
+	m.MetadataNames = []string{"project", "environment", "team"}
+
+	tests := []struct {
+		name     string
+		rec      *logspb.LogRecord
+		expected map[string]string
+	}{
+		{name: "none", rec: keyCall()},
+		{
+			name:     "allowed names",
+			rec:      keyCall(str("portal.tags.project", "Search relaunch"), str("portal.tags.environment", "prod")),
+			expected: map[string]string{"project": "Search relaunch", "environment": "prod"},
+		},
+		{
+			name:     "names outside the allow list are left out",
+			rec:      keyCall(str("portal.tags.project", "search"), str("portal.tags.secret", "x"), str("tags.team", "a")),
+			expected: map[string]string{"project": "search"},
+		},
+		{
+			name: "invalid values are left out",
+			rec: keyCall(str("portal.tags.project", " search"), str("portal.tags.environment", strings.Repeat("a", 129)),
+				num("portal.tags.team", 7), str("portal.tags.team", "")),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := m.Decide(tt.rec, &resourcepb.Resource{}, testWindow)
+			if got.Reason != "" || !reflect.DeepEqual(got.Entry.Tags, tt.expected) {
+				t.Errorf("Decide() = %q with tags %v, want tags %v", got.Reason, got.Entry.Tags, tt.expected)
+			}
+		})
+	}
+
+	if got := DefaultMapping().Decide(keyCall(str("portal.tags.project", "search")), &resourcepb.Resource{}, testWindow); got.Entry.Tags != nil {
+		t.Errorf("Decide() without metadata names = %v, want no tags", got.Entry.Tags)
 	}
 }
 
@@ -273,7 +319,7 @@ func TestMappingDecide_unpriced(t *testing.T) {
 			t.Parallel()
 
 			got := m.Decide(tt.rec, &resourcepb.Resource{}, testWindow)
-			if got != tt.expected {
+			if !reflect.DeepEqual(got, tt.expected) {
 				t.Errorf("Decide() = %+v, want %+v", got, tt.expected)
 			}
 		})

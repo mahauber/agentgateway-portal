@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -48,6 +49,7 @@ func priced() journal.Call {
 		Client: "openai-python", Gateway: "staging", Tokens: usage.Tokens{Input: 1200, Output: 80, CacheRead: 1000, CacheWrite: 0},
 		Cost: "0.000412", Split: journal.Split{Input: "0.0002", Output: "0.0002", CacheRead: "0.000012", CacheWrite: "0"},
 		HTTPStatus: 200, Duration: 1234 * time.Millisecond, HasDuration: true,
+		Tags: map[string]string{"project": "search", "environment": "prod"},
 	}
 }
 
@@ -151,11 +153,12 @@ func TestCalls_rows(t *testing.T) {
 		`"trace_id":"` + traceID + `","trace_url":"https://grafana.example.org/explore?trace=` + traceID + `&again=` + traceID + `",` +
 		`"caller_kind":"virtual_key","caller":"team-search","cost_center":"CC-1001","client":"openai-python","gateway":"staging","status":200,` +
 		`"duration_ms":1234,"model":"fast","real_model":"mini-2026","tokens":{"input":1200,"output":80,"cache_read":1000,"cache_write":0},` +
-		`"cost":"0.000412","cost_by_direction":{"input":"0.0002","output":"0.0002","cache_read":"0.000012","cache_write":"0"},"unpriced":false},` +
+		`"cost":"0.000412","cost_by_direction":{"input":"0.0002","output":"0.0002","cache_read":"0.000012","cache_write":"0"},"unpriced":false,` +
+		`"metadata":{"environment":"prod","project":"search"}},` +
 		`{"type":"model","time":"2026-12-14T08:00:00Z","request_id":"sha256-0011","trace_id":null,"trace_url":null,` +
 		`"caller_kind":"person","caller":"f3a1","cost_center":"","client":"unknown","gateway":"default","status":null,"duration_ms":null,` +
 		`"model":"chat-preview","real_model":"chat-preview","tokens":{"input":0,"output":0,"cache_read":0,"cache_write":0},` +
-		`"cost":"0.5","cost_by_direction":null,"unpriced":false}],"next_cursor":null}`
+		`"cost":"0.5","cost_by_direction":null,"unpriced":false,"metadata":{}}],"next_cursor":null}`
 
 	if got := w.Body.String(); got != expected {
 		t.Errorf("body =\n%s\nwant\n%s", got, expected)
@@ -199,10 +202,11 @@ func TestCalls_query(t *testing.T) {
 		},
 		{
 			name:  "every filter",
-			query: "type=model&from=2026-11-01T00:00:00%2B01:00&to=2026-12-01T00:00:00Z&caller_kind=person&caller=f3a1&cost_center=CC-1&model=fast&client=curl&gateway=staging&unpriced=true&dir=asc&limit=10&cursor=" + cursor,
+			query: "type=model&from=2026-11-01T00:00:00%2B01:00&to=2026-12-01T00:00:00Z&caller_kind=person&caller=f3a1&cost_center=CC-1&model=fast&client=curl&gateway=staging&metadata.project=Search+relaunch&metadata.environment=prod&unpriced=true&dir=asc&limit=10&cursor=" + cursor,
 			expected: journal.CallQuery{
 				From: time.Date(2026, time.October, 31, 23, 0, 0, 0, time.UTC), To: at, CallerKind: usage.Person, Caller: "f3a1",
 				CostCenter: "CC-1", Model: "fast", Client: "curl", Gateway: "staging", Unpriced: true, Oldest: true, Limit: 11,
+				Tags:  map[string]string{"project": "Search relaunch", "environment": "prod"},
 				After: &journal.CallPosition{At: at.Add(time.Microsecond), RequestID: "r-1"},
 			},
 		},
@@ -233,7 +237,7 @@ func TestCalls_query(t *testing.T) {
 			}
 
 			got.After, want.After = nil, nil
-			if got != want {
+			if !reflect.DeepEqual(got, want) {
 				t.Errorf("query = %+v, want %+v", got, want)
 			}
 		})
@@ -256,6 +260,12 @@ func TestCalls_invalid(t *testing.T) {
 		"model=%ff",
 		"client=" + long,
 		"gateway=ai-gateway/agw",
+		"metadata.Project=a",
+		"metadata.cost_center=CC-1",
+		"metadata.project=",
+		"metadata.project=+a",
+		"metadata.project=a&metadata.project=b",
+		"metadata.project=" + strings.Repeat("a", 129),
 		"key=a&caller_kind=person",
 		"key=a&caller=b",
 		"unpriced=yes",

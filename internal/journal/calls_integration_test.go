@@ -3,6 +3,7 @@
 package journal
 
 import (
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -130,7 +131,7 @@ func TestStoreCalls_fields(t *testing.T) {
 		Split: Split{Input: "0.0006", Output: "0.0004", CacheRead: "0", CacheWrite: "0"}, HTTPStatus: 200,
 		Duration: 1234 * time.Millisecond, HasDuration: true,
 	}
-	if byID["b"] != expected {
+	if !reflect.DeepEqual(byID["b"], expected) {
 		t.Errorf("call b = %+v, want %+v", byID["b"], expected)
 	}
 
