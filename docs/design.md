@@ -283,12 +283,13 @@ JSON file `GATEWAYS_FILE`.
 - **Gateway**: each call is recorded under the gateway the access log attribute `portal.gateway`
   names, `default` without it (migration 012: `gateway` in `journal_event`, `journal_daily`,
   `journal_monthly` and `usage_monthly`). Price losses are found per gateway.
-- **Key metadata** (migration 014): the pairs of `portal.tags.<name>` attributes whose names are
-  in `keys.metadataNames` and whose values are valid, in `journal_event.tags` (a GIN index serves
-  the call log's filter) and, outside the keys of the daily sums, in `journal_daily.tags`, which
-  holds the metadata of the day's newest call (`tags_at`). An attribute that is missing or not
-  valid leaves the pair out, never the call. The monthly sums and `usage_monthly` do not carry
-  them.
+- **Key metadata** (migrations 014 and 016): the pairs of `portal.tags.<name>` attributes whose
+  names are in `keys.metadataNames` and whose values are valid, in `journal_event.tags` (a GIN index
+  serves the call log's filter) and, as the last column of their keys, in `journal_daily.tags` and
+  `journal_monthly.tags`, `{}` for calls without metadata. A change of a key's metadata during a
+  day gives a second daily sum, so the cost of each set of metadata is exact in FOCUS, the cost
+  summary and `usage_monthly` (column `tags`). An attribute that is missing or not valid leaves the
+  pair out, never the call.
 - **Calls without a price**: a successful call (HTTP 2xx) with a model but no cost, because its
   model has no entry in agentgateway's model catalog, is recorded at 0 in every direction with
   `journal_event.unpriced` set and counted in `journal_daily.unpriced_requests`. Metrics:
@@ -329,13 +330,13 @@ JSON file `GATEWAYS_FILE`.
   disk and index space ([scale.md](scale.md#sizing)). Lowering it drops the older partitions at the
   next maintenance; raising it brings nothing back.
 - Monthly sums (migration 010): `journal_monthly`, one row per month, caller, cost centre, model,
-  upstream model and client, kept equal to the daily sums of that month by triggers on
-  `journal_daily` and read through the view `usage_monthly` by the Superset dashboard; the key list
-  and key page read the month from it. Sized and measured at 100,000 people in
+  upstream model, client, gateway and key metadata, kept equal to the daily sums of that month by
+  triggers on `journal_daily` and read through the view `usage_monthly` by the Superset dashboard;
+  the key list and key page read the month from it. Sized and measured at 100,000 people in
   [scale.md](scale.md).
 - FOCUS views over `journal_daily` (through the shared view `focus_token_charge`): one row per
-  day, caller, model and token direction (uncached input, output, cache read, cache write); a row
-  is written when it has tokens or cost, the uncached input row always. Both versions return the
+  daily sum and token direction (uncached input, output, cache read, cache write); a row is written
+  when it has tokens or cost, the uncached input row always. Both versions return the
   same rows in the same order.
   - `focus_v1_4`, strict FOCUS 1.4. Columns: `BilledCost`, `EffectiveCost`, `ListCost`,
     `ContractedCost` (= cost), `BillingCurrency` (configured, default EUR), `BillingAccountId`

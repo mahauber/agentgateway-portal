@@ -37,8 +37,8 @@ FOCUS 1.5 or 1.4. One Go binary with an embedded Svelte 5 frontend.
 | `internal/gateway/` | reads the AgentgatewayPolicy status, the AgentgatewayModels on the configured listener and the AgentgatewayPolicies on the listener's HTTPRoutes that override the key policy (unstructured, no generated types); `testdata/crds/` holds the agentgateway 1.8.0 CRDs and the Gateway API v1.7.0 `HTTPRoute` CRD for envtest |
 | `internal/keysapi/` | `net/http` handlers of `/api/v1/gateways`, `/keys…`, `/audit`, `/audit.csv`, `/models` and `/gateway`, each but the first on the gateway of the query parameter `gateway` (`Deps.Gateways`, the default first); `Register(mux, Deps)`; `WarningCollector`, the gauge `keys_budget_warning` per gateway; `RotationCollector`, the gauge `keys_rotation_due` per gateway |
 | `internal/kubetest/` | starts envtest for the tests of the packages above; `ClientAs` impersonates a ServiceAccount, so RBAC and admission policies apply |
-| `internal/journal/` | the journal, ported from the platform this portal was extracted from: OTLP/HTTP intake `Ingest` for `/v1/logs` with its `Limits`, the mapping of access log attributes (`DefaultMapping`), `Store` with the write statement, partitions, retention, migrations in `migrations/` (010: the monthly sums `journal_monthly`, kept by triggers on `journal_daily`, and the view `usage_monthly`; 011: `journal_event.duration_ms` and the call log's indexes; 014: the key metadata in `journal_event.tags` and `journal_daily.tags`), `usage.Source` (`Totals`, `Detail`, `PriceLosses`), the single calls of the call log (`Calls`), and the counters `Metrics` |
-| `internal/focus/` | FOCUS 1.4 and 1.5: the views `focus_v1_4` and `focus_v1_5` on `focus_token_charge` over `journal_daily` (migrations 004, 006, 007, 009, 013 and 015 in `migrations/`), and the `Exporter` that streams a range of either as CSV or Parquet, `Options.MaxConcurrent` exports at once, and returns its first rows for the preview (`Preview`, `Record`); `testdata/` holds the golden view rows and CSV of each version |
+| `internal/journal/` | the journal, ported from the platform this portal was extracted from: OTLP/HTTP intake `Ingest` for `/v1/logs` with its `Limits`, the mapping of access log attributes (`DefaultMapping`), `Store` with the write statement, partitions, retention, migrations in `migrations/` (010: the monthly sums `journal_monthly`, kept by triggers on `journal_daily`, and the view `usage_monthly`; 011: `journal_event.duration_ms` and the call log's indexes; 014: the key metadata in `journal_event.tags` and `journal_daily.tags`; 016: the metadata in the keys of `journal_daily` and `journal_monthly` and in `usage_monthly`), `usage.Source` (`Totals`, `Detail`, `PriceLosses`), the single calls of the call log (`Calls`), and the counters `Metrics` |
+| `internal/focus/` | FOCUS 1.4 and 1.5: the views `focus_v1_4` and `focus_v1_5` on `focus_token_charge` over `journal_daily` (migrations 004, 006, 007, 009, 013 and 015 in `migrations/`, and 016 of the journal), and the `Exporter` that streams a range of either as CSV or Parquet, `Options.MaxConcurrent` exports at once, and returns its first rows for the preview (`Preview`, `Record`); `testdata/` holds the golden view rows and CSV of each version |
 | `internal/callsapi/` | the admin-only call log `GET /api/v1/calls` on `journal.Store.Calls` (filters, cursor paging, the trace link of `TRACE_URL_TEMPLATE`); `New(journal, options, log).Register(mux)` |
 | `internal/costsapi/` | the admin-only routes `GET /api/v1/focus` (`version` 1.4 or 1.5, default 1.5), `GET /api/v1/focus/preview` (the same filters, the first `limit` rows as JSON) and `GET /api/v1/costs/summary`; `New(journal, exporter, metrics, log).Register(mux)` |
 | `hack/` | scripts behind mise tasks, hooks and workflows: `test-db.sh` runs a command against a throwaway Postgres container (memory, CPUs and server settings as options), `test-scale.sh` runs `test/scale` against one with the resources of `docs/scale.md`, `test-focus.sh` writes sample FOCUS exports of both versions and `focus-validate.ts` validates them, `test-offline.sh` runs the Go tests in a container without network, `fuzz.sh` runs every fuzz target, `licenses.sh` holds the licence allowlist and its exceptions, `versions.sh` prints the images of `test/versions` and the envtest version derived from its kind node, `ci-changes.sh` tells CI which classes of files changed (Go, frontend, chart, Superset) and whether the hooks may run on the changed files alone, `security-diff.ts` compares the weekly scan with the previous one, `release-notes.sh` checks a version and prints its section of `CHANGELOG.md`, `test-e2e-real.sh` runs `test/e2e-real`, `test-kind.ts` runs the end-to-end test on kind and `demo.ts` the demo of `mise run demo`, both on `kind.ts` (the cluster, the stack with the images of `test/versions`, the portal from the working tree or a verified release, the API client), `superset-kind.ts` the Superset part of the kind test and the demo with its pins, `remote-gateway.sh` the ServiceAccount, RBAC and admission policy of a gateway in another cluster and the kubeconfig Secret beside the portal (docs/remote-gateways.md), `superset-pack.ts` packs `superset/assets` into a ZIP, `superset-import.ts` imports one through Superset's API, `validate-chart.sh` lints and validates the chart with the schemas `crd-schemas.ts` builds from `internal/gateway/testdata/crds` |
@@ -224,7 +224,9 @@ duration; the stack configures no tracing, so its log records carry no trace id 
 key's group owner and its two metadata pairs (`keys.metadataNames` of `test/kind/portal-values.yaml`)
 with admin1's e-mail address as the default owner of the run's other keys, those pairs in
 `journal_event` and `journal_daily`, the call log and the FOCUS export filtered by them with the tags
-`agentgateway/<name>`, and a revoked key (401 within 10 seconds). Without `--release` it then runs a second gateway `remote` from
+`agentgateway/<name>`, an edit of that key's metadata followed by calls, which split its daily sums
+into one per set of metadata whose calls and cost equal those of its single calls, as do the FOCUS
+rows filtered by either set, and a revoked key (401 within 10 seconds). Without `--release` it then runs a second gateway `remote` from
 `test/kind/remote.yaml` in the namespace `ai-gateway-2` with a stub upstream and key and access log
 policies of its own, runs `hack/remote-gateway.sh` against it with the server
 `https://kubernetes.default.svc`, installs the portal with it in `gateways` through that kubeconfig
@@ -444,14 +446,23 @@ package cannot be made private again.
   the journal reads only the attributes `portal.tags.<name>` of its own allow list
   (`journal.Mapping.MetadataNames`, set in `main.go` from `KEYS_METADATA_NAMES`). A name left out
   of the allow list stops being recorded at once, while keys keep the pair.
-- `journal_daily.tags` is not in the key of the daily sums: a daily sum carries the metadata of its
-  newest call (`tags_at`), so the day a key's metadata changes is tagged with the new values as a
-  whole, in FOCUS and in the cost summary's filter. Putting `tags` into the key would change the
-  primary key as migration 012 did and break the rolling upgrade.
+- `tags` is the last column of the keys of `journal_daily` and `journal_monthly` (migration 016), so
+  a change of a key's metadata during a day gives a second daily sum, and each set of metadata keeps
+  its exact calls and cost in FOCUS, the cost summary's filter and `usage_monthly`. Calls without
+  metadata sum under `{}`, never null; `journal_event.tags` stays null for them. Migration 016 changes
+  the primary keys as migration 012 did: a binary from before it fails every journal write.
+- Migration 016 adds `journal_daily.tags` as a new column with a default and drops the column of 014
+  instead of filling it with an `UPDATE`: the update rewrote every daily sum and, in the same
+  transaction, doubled the table and its rebuilt primary key (`docs/scale.md`, "Daily sums by key
+  metadata"). The view `focus_token_charge` read the old column, so 016, a journal migration,
+  replaces it in the same transaction before the drop.
 - `focus_token_charge` merges a daily sum's key metadata through the function `focus_key_tags`
-  (migration 015), declared `PARALLEL SAFE`. A correlated subquery in the view's select list instead
-  kept Postgres from planning the FOCUS export in parallel and made it about twice as slow
-  (`docs/scale.md`, "Key metadata").
+  (migration 015), declared `PARALLEL SAFE`, and calls it only for daily sums whose `tags` are not
+  `{}` (migration 016). A correlated subquery in the view's select list instead kept Postgres from
+  planning the FOCUS export in parallel and made it about twice as slow (`docs/scale.md`, "Key
+  metadata").
+- Two FOCUS rows can differ in their metadata tags alone. The export orders by `Tags` last, so such
+  rows keep one order in both views and in every run.
 - A portal from before 0.3.0 rebuilds a key's metadata from its own fields on every edit and so
   drops `tags` from the Secret; the owner annotation stays. After a downgrade, an edit removes the
   key's metadata from the access log and the journal until it is set again.
@@ -559,8 +570,8 @@ package cannot be made private again.
 - Migration 012 puts `gateway` into the primary keys of `journal_daily` and `journal_monthly`. A
   binary from before it fails every journal write (its `ON CONFLICT` names the old key), so a
   rolling upgrade across it answers the OTLP intake with 503 from the old pods until they are gone.
-  A writer of either table names `gateway` in its conflict target and keeps it last in the lock
-  order.
+  A writer of either table names `gateway` and, since migration 016, `tags` in its conflict target
+  and keeps them last in the lock order, `tags` after `gateway`.
 - A gateway in another cluster has a `cluster.Cluster` whose cache holds no informers, and its
   ServiceAccount has no `get` or `watch` (docs/remote-gateways.md). Read through its
   `GetAPIReader()` only; a read through `GetClient()` starts an informer that the remote RBAC
@@ -870,6 +881,9 @@ package cannot be made private again.
 - The triggers lock the monthly rows in key order after the daily rows, as the write statement locks
   the daily rows in key order; a new writer of `journal_daily` must keep that order or concurrent
   writes can deadlock.
+- An update of `journal_daily` that changes a key column, such as `tags`, moves the sums to the
+  monthly row of the new key; the trigger deletes the old monthly row once it holds no call
+  (migration 016). An update that keeps the keys, as every journal write does, deletes nothing.
 - `test/scale/charts` holds the SQL that Superset 6.1.0 sends for each chart, taken from
   `POST /api/v1/chart/data` with `"result_type": "query"` and each chart's `query_context` (for the
   `@month` and `@cost-centre` files with a `TEMPORAL_RANGE` of one month or an `IN` filter on

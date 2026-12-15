@@ -614,6 +614,58 @@ async function checks(portal: Portal, gateway: string): Promise<string> {
     ];
   });
 
+  await check("a metadata change during the day splits the daily sums and FOCUS rows exactly", async () => {
+    const changed = { ...METADATA, project: "e2e-changed" };
+    const own = await portal.call("GET", `/keys/${main}`);
+    if (own.status !== 200) return [false, `GET /keys/${main}: HTTP ${own.status}`];
+    const version = (JSON.parse(own.text) as { key: { resource_version: string } }).key.resource_version;
+    const edit = await portal.call(
+      "PATCH",
+      `/keys/${main}`,
+      { metadata: changed, reason: "e2e metadata change" },
+      { "if-match": `"${version}"` },
+    );
+    if (edit.status !== 200) return [false, `PATCH /keys/${main}: HTTP ${edit.status} ${edit.text.slice(0, 200)}`];
+    const byTags = async (sql: string) =>
+      new Map(
+        (await kind.psql(sql)).map(([tags, calls, cost]) => [canonical(JSON.parse(tags)), `${calls} ${units(cost)}`]),
+      );
+    const where = `caller_kind = 'virtual_key' AND caller_id = '${main}' AND model = 'stub-priced'`;
+    let events = new Map<string, string>();
+    for (let i = 0; i < 30 && events.size < 2; i++) {
+      if ((await chat(gateway, mainKey, "stub-priced")).status === 200) mainCalls++;
+      await waitJournal(main, "stub-priced", mainCalls);
+      events = await byTags(
+        `SELECT coalesce(tags, '{}')::text, count(*), sum(cost_eur) FROM journal_event WHERE ${where} GROUP BY 1`,
+      );
+      if (events.size < 2) await sleep(1000);
+    }
+    const daily = await byTags(`SELECT tags::text, requests, cost_eur FROM journal_daily WHERE ${where}`);
+    const day = (offset: number) => new Date(Date.now() + offset * 86400_000).toISOString().slice(0, 10);
+    const focus = async (metadata: Record<string, string>) => {
+      const filter = Object.entries(metadata)
+        .map(([k, v]) => `metadata.${k}=${encodeURIComponent(v)}`)
+        .join("&");
+      const res = await portal.call("GET", `/focus?from=${day(-1)}&to=${day(1)}&format=csv&version=1.5&${filter}`);
+      const rows = parseCSV(res.text).filter(
+        (r) => r.PrincipalId === `virtual_key:${main}` && r.SkuId.startsWith("stub-priced/"),
+      );
+      return `${res.status} ${rows.reduce((sum, r) => sum + units(r.BilledCost), 0n)}`;
+    };
+    const calls = (metadata: Record<string, string>) => Number(events.get(canonical(metadata))?.split(" ")[0] ?? 0);
+    const [before, after] = [calls(METADATA), calls(changed)];
+    const [oldFocus, newFocus] = [await focus(METADATA), await focus(changed)];
+    const same = daily.size === 2 && [...events].every(([tags, sums]) => daily.get(tags) === sums);
+    return [
+      same &&
+        before > 0 &&
+        after > 0 &&
+        oldFocus === `200 ${times(PRICED.total, before)}` &&
+        newFocus === `200 ${times(PRICED.total, after)}`,
+      `journal_event ${JSON.stringify([...events])}, journal_daily ${JSON.stringify([...daily])}; FOCUS ${oldFocus} for ${before} call(s) before, ${newFocus} for ${after} after`,
+    ];
+  });
+
   await check("revoked key gets 401 within seconds", async () => {
     const res = await portal.call("POST", `/keys/${main}/revoke`, { reason: "e2e revoke", confirm_name: main });
     if (res.status !== 200) return [false, `revoke: HTTP ${res.status} ${res.text}`];

@@ -119,8 +119,8 @@ with the same columns in the same order:
 
 | Version | View | Migrations | Golden files in `internal/focus/testdata/` |
 |---|---|---|---|
-| FOCUS 1.5 | `focus_v1_5` | 007, 009, 013, 015 | `focus_v1_5.golden`, `export_v1_5.csv.golden` |
-| FOCUS 1.4 | `focus_v1_4` | 004, 006, 009, 013, 015 | `focus_v1_4.golden`, `export_v1_4.csv.golden` |
+| FOCUS 1.5 | `focus_v1_5` | 007, 009, 013, 015, 016 | `focus_v1_5.golden`, `export_v1_5.csv.golden` |
+| FOCUS 1.4 | `focus_v1_4` | 004, 006, 009, 013, 015, 016 | `focus_v1_4.golden`, `export_v1_4.csv.golden` |
 
 The parameter `version` takes `1.5` or `1.4`; without it the export serves 1.5. Any other value
 answers 400 `invalid_request`.
@@ -147,7 +147,9 @@ Both views return the same rows in the same order. Stable within a view version:
   portal's own cluster, on every row; `agentgateway/unpriced` is `true` on every row of a daily
   sum with at least one call without a price, and absent otherwise; since 0.3.0 also
   `agentgateway/<name>` for each pair of the metadata of a key's daily sum (migration 015), absent
-  for calls without metadata. The names `caller`, `caller_kind`, `client`, `cost_center`,
+  for calls without metadata. Since 0.3.0 the daily sums are kept per set of metadata
+  (migration 016): calls of one day with different metadata give separate rows, which differ in
+  these tags only. The names `caller`, `caller_kind`, `client`, `cost_center`,
   `gateway` and `unpriced` are refused in `keys.metadataNames`, so a metadata tag never replaces
   one of the portal's own; a new tag of the portal's own in a later release is a breaking change
   for installations whose allow list holds that name and is named in `CHANGELOG.md`.
@@ -169,8 +171,10 @@ major version:
   (empty when the calls had none), `model`, `real_model`, `client` (`text`), `calls`,
   `unpriced_calls`, `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`
   (`bigint`), `cost`, `cost_input`, `cost_output`, `cost_cache_read`, `cost_cache_write`
-  (`numeric`, in the currency of the gateway's prices) and `gateway` (`text`, migration 012), one
-  row per distinct combination of the first seven and `gateway`;
+  (`numeric`, in the currency of the gateway's prices), `gateway` (`text`, migration 012) and
+  `tags` (`jsonb`, the key's metadata as an object of names to values, `{}` without any;
+  migration 016, since 0.3.0), one row per distinct combination of the first seven, `gateway` and
+  `tags`;
 - the meaning of each: the exact sums of the journal's daily sums of that month, so `cost` per
   month, caller and model equals the sum of `BilledCost` of the FOCUS views over the same rows,
   and `input_tokens + output_tokens` the sum of `ConsumedQuantity` wherever the input tokens include
@@ -197,16 +201,19 @@ or meaning is a major change.
   (in the keys of the last two) and `usage_monthly`, 013 `focus_token_charge` again with the tag
   `agentgateway/gateway`, 014 the columns `journal_event.tags` (with a GIN index for the call log)
   and `journal_daily.tags` and `tags_at`, outside the keys, 015 the function `focus_key_tags` and
-  `focus_token_charge` again with the tags `agentgateway/<name>` of key metadata.
+  `focus_token_charge` again with the tags `agentgateway/<name>` of key metadata, 016 a new column
+  `tags` (`{}` without metadata) in the keys of `journal_daily` and `journal_monthly` and as the last
+  column of `usage_monthly`, dropping `journal_daily.tags_at` and the column `tags` of 014, and
+  `focus_token_charge` again on the new column, in the same transaction.
 - A binary refuses to start on a database whose schema is newer than its own migrations
   ("schema is at version N, newer than the M migrations of this binary"). A downgrade across a
   release that added a migration therefore needs the database restored from before the upgrade.
   `CHANGELOG.md` names every release that adds a migration.
 - A migration must keep the previous release working while a rolling upgrade runs both: add
   columns and tables, do not drop or rename them in the same release that stops using them.
-  Migration 012 is an exception, named in `CHANGELOG.md`: it adds `gateway` to the primary keys of
-  `journal_daily` and `journal_monthly`, and the previous release's journal write names the old
-  key, so its pods answer the OTLP intake with 503 until they are replaced.
+  Migrations 012 and 016 are exceptions, named in `CHANGELOG.md`: they add `gateway` and `tags` to
+  the primary keys of `journal_daily` and `journal_monthly`, and the previous release's journal
+  write names the old key, so its pods answer the OTLP intake with 503 until they are replaced.
 
 ### Helm values
 

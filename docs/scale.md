@@ -190,6 +190,41 @@ metadata call `focus_key_tags` once each. A first version that merged the pairs 
 view made the preview 2.7 times and the export about twice as slow, because the correlated subquery
 kept Postgres from planning the view in parallel.
 
+## Daily sums by key metadata (issue #132)
+
+Migration 016 puts `tags` into the primary keys of `journal_daily` and `journal_monthly`, so a change
+of a key's metadata during a day gives a daily sum of its own; calls without metadata sum under `{}`.
+It adds `journal_daily.tags` as a new column with that default, copies the pairs of the daily sums
+that migration 014 tagged, drops the old column and `tags_at`, and rebuilds both primary keys;
+`focus_token_charge` moves to the new column in the same transaction and calls `focus_key_tags` only
+for daily sums whose `tags` are not `{}`. The FOCUS export orders by `Tags` last, so rows that differ
+in their metadata alone keep one order.
+
+Measured with `mise run test:scale -- --ci` on 2026-12-15 on an Apple M4 Max shared with other
+work, `origin/main` and this branch one after the other:
+
+| Query or phase | main p50 / p95 | by metadata p50 / p95 |
+|---|--:|--:|
+| Writes alone, one write of 512 | 75 / 187 ms (21,554 entries/s) | 64 / 141 ms (26,776 entries/s) |
+| Writes with two dashboard readers | 139 / 247 ms (13,310 entries/s) | 181 / 327 ms (10,751 entries/s) |
+| Cost summary of the previous month | 53 / 77 ms | 53 / 77 ms |
+| FOCUS row count, previous month | 399 / 466 ms | 280 / 486 ms |
+| FOCUS preview, previous month | 1.7 / 2.0 s | 1.7 / 2.5 s |
+| FOCUS 1.5 export, previous month, CSV / Parquet | 7.3 / 7.6 s | 6.7 / 7.2 s |
+| Key list, current month | 4.2 / 16 ms | 3.9 / 18 ms |
+| `journal_daily` / its primary key | 810 / 296 MiB | 825 / 311 MiB |
+| Migrations | 18 s for 010 to 015 | 21 s for 010 to 016 |
+
+The writes moved by about a fifth in either direction between the two phases, which is the noise of
+the shared host; the write statement and the triggers group by one more column and do no other
+work. The primary key grows by the empty object in every entry, about 5 %. Migration 016 alone took
+4.2 s on the same history after the load test of `origin/main` had written and tagged the current
+month at migration 015 (a second run, `-reuse`), and the monthly sums matched the daily sums
+afterwards. A first version that filled the column with an `UPDATE` of every daily sum doubled
+`journal_daily` (1.66 GiB) and its primary key (630 MiB), because the key, rebuilt in the same
+transaction, kept the old versions of the rows; with the view in a migration 017 of its own, 010
+to 017 took 50 s.
+
 ## Limits proposed
 
 For the owner to agree, at the size above on a database of 4 CPUs and 4 GiB:
