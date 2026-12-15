@@ -1,120 +1,122 @@
 <script lang="ts">
-  import CircleCheck from "@lucide/svelte/icons/circle-check";
-  import CircleX from "@lucide/svelte/icons/circle-x";
-  import KeyRound from "@lucide/svelte/icons/key-round";
-  import Plus from "@lucide/svelte/icons/plus";
-  import Search from "@lucide/svelte/icons/search";
-  import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
-  import Bar from "../components/Bar.svelte";
-  import GatewayLine from "../components/GatewayLine.svelte";
-  import NewKeyDialog from "../components/NewKeyDialog.svelte";
-  import SortHeader from "../components/SortHeader.svelte";
-  import Status from "../components/Status.svelte";
-  import Tone from "../components/Tone.svelte";
-  import { api } from "../lib/api";
-  import { formatDate, formatRecent, monthLabel, monthOf } from "../lib/format";
-  import {
-    attention,
-    distinct,
-    ended,
-    filterKeys,
-    modeShort,
-    oldGeneration,
-    removalDate,
-    STATUSES,
-    spendKnown,
-    spendSummary,
-    statusLabel,
-    statusTone,
-  } from "../lib/keys";
-  import { gateways } from "../lib/gateways.svelte";
-  import { keyPath } from "../lib/links";
-  import { amountOrder, compareAmounts, formatEuro } from "../lib/money";
-  import { Resource } from "../lib/resource.svelte";
-  import { router } from "../lib/router.svelte";
-  import { nextSort, parseSort, type SortKeys, sortParams, sortRows } from "../lib/sort";
-  import type { Gateway, Key, KeyList, Model } from "../lib/types";
+import CircleCheck from "@lucide/svelte/icons/circle-check";
+import CircleX from "@lucide/svelte/icons/circle-x";
+import KeyRound from "@lucide/svelte/icons/key-round";
+import Plus from "@lucide/svelte/icons/plus";
+import Search from "@lucide/svelte/icons/search";
+import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
+import Bar from "../components/Bar.svelte";
+import GatewayLine from "../components/GatewayLine.svelte";
+import NewKeyDialog from "../components/NewKeyDialog.svelte";
+import SortHeader from "../components/SortHeader.svelte";
+import Status from "../components/Status.svelte";
+import Tone from "../components/Tone.svelte";
+import { api } from "../lib/api";
+import { formatDate, formatRecent, monthLabel, monthOf } from "../lib/format";
+import { gateways } from "../lib/gateways.svelte";
+import {
+  attention,
+  distinct,
+  ended,
+  filterKeys,
+  modeShort,
+  oldGeneration,
+  removalDate,
+  STATUSES,
+  spendKnown,
+  spendSummary,
+  statusLabel,
+  statusTone,
+} from "../lib/keys";
+import { keyPath } from "../lib/links";
+import { contactDetail, contactLabel } from "../lib/metadata";
+import { amountOrder, compareAmounts, formatEuro } from "../lib/money";
+import { Resource } from "../lib/resource.svelte";
+import { router } from "../lib/router.svelte";
+import { nextSort, parseSort, type SortKeys, sortParams, sortRows } from "../lib/sort";
+import type { Gateway, Key, KeyList, Model } from "../lib/types";
 
-  const now = new Date();
-  const list = new Resource<KeyList>();
-  const gateway = new Resource<Gateway>();
-  const models = new Resource<Model[]>();
-  const gw = gateways.selected;
-  list.load(() => api.keys(gw));
-  gateway.load(() => api.gateway(gw));
+const now = new Date();
+const list = new Resource<KeyList>();
+const gateway = new Resource<Gateway>();
+const models = new Resource<Model[]>();
+const gw = gateways.selected;
+list.load(() => api.keys(gw));
+gateway.load(() => api.gateway(gw));
 
-  let creating = $state(false);
+let creating = $state(false);
 
-  const keys = $derived(list.data?.keys ?? []);
-  const live = $derived(keys.filter((k) => !ended(k)));
-  const empty = $derived(list.data !== null && live.length === 0);
-  const revokedSpend = $derived(compareAmounts(list.data?.revoked_spend_month ?? "0", "0") > 0);
-  const filter = $derived({
-    status: router.param("status"),
-    costCenter: router.param("cost_center"),
-    model: router.param("model"),
-    search: router.param("q"),
-    revoked: router.param("revoked") === "1",
-  });
-  const base = $derived(filter.revoked ? keys : live);
-  const statuses = $derived(filter.revoked ? STATUSES : STATUSES.filter((s) => s !== "revoked" && s !== "removed"));
-  const sortKeys: SortKeys<Key> = {
-    name: (k) => k.name,
-    status: (k) => statusLabel(k.status),
-    cost_center: (k) => k.cost_center,
-    models: (k) => k.models.join(", "),
-    used: (k) => (spendKnown(k) ? k.used_percent : null),
-    budget: (k) => (k.monthly_budget ? amountOrder(k.monthly_budget) : null),
-    expires: (k) => k.expires,
-    last_call: (k) => k.last_call,
-  };
-  const sort = $derived(parseSort(router.param("sort"), router.param("dir"), Object.keys(sortKeys)));
-  const shown = $derived(sortRows(filterKeys(keys, filter), sort, sortKeys));
-  const notes = $derived(attention(live, now));
-  const costCenters = $derived(distinct(base.map((k) => k.cost_center)));
-  const modelNames = $derived(distinct(base.flatMap((k) => k.models)));
-  const baseUrl = $derived(gateway.data?.base_url || "https://<your gateway>/v1");
+const keys = $derived(list.data?.keys ?? []);
+const live = $derived(keys.filter((k) => !ended(k)));
+const empty = $derived(list.data !== null && live.length === 0);
+const revokedSpend = $derived(compareAmounts(list.data?.revoked_spend_month ?? "0", "0") > 0);
+const filter = $derived({
+  status: router.param("status"),
+  costCenter: router.param("cost_center"),
+  model: router.param("model"),
+  search: router.param("q"),
+  revoked: router.param("revoked") === "1",
+});
+const base = $derived(filter.revoked ? keys : live);
+const statuses = $derived(filter.revoked ? STATUSES : STATUSES.filter((s) => s !== "revoked" && s !== "removed"));
+const sortKeys: SortKeys<Key> = {
+  name: (k) => k.name,
+  status: (k) => statusLabel(k.status),
+  cost_center: (k) => k.cost_center,
+  models: (k) => k.models.join(", "),
+  used: (k) => (spendKnown(k) ? k.used_percent : null),
+  budget: (k) => (k.monthly_budget ? amountOrder(k.monthly_budget) : null),
+  expires: (k) => k.expires,
+  last_call: (k) => k.last_call,
+};
+const sort = $derived(parseSort(router.param("sort"), router.param("dir"), Object.keys(sortKeys)));
+const shown = $derived(sortRows(filterKeys(keys, filter), sort, sortKeys));
+const notes = $derived(attention(live, now));
+const costCenters = $derived(distinct(base.map((k) => k.cost_center)));
+const modelNames = $derived(distinct(base.flatMap((k) => k.models)));
+const baseUrl = $derived(gateway.data?.base_url || "https://<your gateway>/v1");
 
-  $effect(() => {
-    if (empty && !models.data && !models.error) models.load(() => api.models(gw));
-  });
+$effect(() => {
+  if (empty && !models.data && !models.error) models.load(() => api.models(gw));
+});
 
-  function expiresText(key: Key): { main: string; extra: string } {
-    if (ended(key)) {
-      const label = statusLabel(key.status).toLowerCase();
-      return { main: key.revoked_at ? `${label} ${formatDate(key.revoked_at)}` : label, extra: "" };
-    }
-    const old = oldGeneration(key);
-    if (key.status === "rotating" && old) {
-      return { main: `old ${formatDate(old.expires)}`, extra: key.expires ? `new ${formatDate(key.expires)}` : "" };
-    }
-    const main = key.expires ? formatDate(key.expires) : "–";
-    if (key.status === "expired" && list.data) {
-      const removal = removalDate(key, list.data.limits.remove_after_days);
-      return { main, extra: removal ? `removed ${formatDate(removal).replace(/ \d{4}$/, "")}` : "" };
-    }
-    return { main, extra: "" };
+function expiresText(key: Key): { main: string; extra: string } {
+  if (ended(key)) {
+    const label = statusLabel(key.status).toLowerCase();
+    return { main: key.revoked_at ? `${label} ${formatDate(key.revoked_at)}` : label, extra: "" };
   }
-
-  function cardLine(key: Key): string {
-    if (ended(key)) return [key.cost_center || "–", expiresText(key).main].join(" · ");
-    const old = oldGeneration(key);
-    const until =
-      key.status === "rotating" && old
-        ? `old key until ${formatDate(old.expires).replace(/ \d{4}$/, "")}`
-        : key.expires
-          ? `until ${formatDate(key.expires)}`
-          : "";
-    return [key.cost_center || "–", formatEuro(key.monthly_budget), until].filter(Boolean).join(" · ");
+  const old = oldGeneration(key);
+  if (key.status === "rotating" && old) {
+    return { main: `old ${formatDate(old.expires)}`, extra: key.expires ? `new ${formatDate(key.expires)}` : "" };
   }
-
-  function set(name: string, value: string) {
-    router.update({ [name]: value });
+  const main = key.expires ? formatDate(key.expires) : "–";
+  if (key.status === "expired" && list.data) {
+    const removal = removalDate(key, list.data.limits.remove_after_days);
+    return { main, extra: removal ? `removed ${formatDate(removal).replace(/ \d{4}$/, "")}` : "" };
   }
+  return { main, extra: "" };
+}
 
-  function sortBy(column: string) {
-    router.update(sortParams(nextSort(sort, column)));
-  }
+function cardLine(key: Key): string {
+  if (ended(key)) return [key.cost_center || "–", expiresText(key).main].join(" · ");
+  const owner = key.owner ? contactLabel(key.owner) : "";
+  const old = oldGeneration(key);
+  const until =
+    key.status === "rotating" && old
+      ? `old key until ${formatDate(old.expires).replace(/ \d{4}$/, "")}`
+      : key.expires
+        ? `until ${formatDate(key.expires)}`
+        : "";
+  return [owner, key.cost_center || "–", formatEuro(key.monthly_budget), until].filter(Boolean).join(" · ");
+}
+
+function set(name: string, value: string) {
+  router.update({ [name]: value });
+}
+
+function sortBy(column: string) {
+  router.update(sortParams(nextSort(sort, column)));
+}
 </script>
 
 <div class="titlerow">
@@ -225,7 +227,7 @@
         class="input"
         type="search"
         aria-label="Search"
-        placeholder="Search names and purposes"
+        placeholder="Search keys and owners"
         value={filter.search}
         oninput={(e) => set("q", e.currentTarget.value)}
       />
@@ -290,6 +292,9 @@
               <td class="name">
                 <a href={gateways.href(keyPath(key.name))}>{key.name}</a>
                 {#if !key.managed && key.status !== "foreign"}<span class="chip">not from portal</span>{/if}
+                {#if key.owner}<br /><span class="small owner" title={contactDetail(key.owner)}
+                    >{contactLabel(key.owner)}</span
+                  >{/if}
               </td>
               <td><Tone tone={statusTone(key.status)} label={statusLabel(key.status)} /></td>
               <td>{key.cost_center || "–"}</td>
@@ -392,6 +397,15 @@
 
   .name .chip {
     margin-left: 4px;
+  }
+
+  .owner {
+    display: inline-block;
+    max-width: 220px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: bottom;
   }
 
   .legend {

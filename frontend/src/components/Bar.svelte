@@ -1,13 +1,13 @@
 <script lang="ts">
-  import { formatPercent } from "../lib/format";
-  import { barLevel, barWidth } from "../lib/keys";
+import { formatPercent } from "../lib/format";
+import { barLevel, barWidth } from "../lib/keys";
 
-  let { percent }: { percent: number | null | undefined } = $props();
+let { percent }: { percent: number | null | undefined } = $props();
 
-  const width = $derived(barWidth(percent));
-  const label = $derived(
-    percent === null || percent === undefined ? "no budget" : `${Math.floor(percent)} percent of the budget used`,
-  );
+const width = $derived(barWidth(percent));
+const label = $derived(
+  percent === null || percent === undefined ? "no budget" : `${Math.floor(percent)} percent of the budget used`,
+);
 </script>
 
 <span class="bar">

@@ -29,8 +29,13 @@ async function newKey(page: Page) {
   await dialog
     .getByLabel("Purpose")
     .fill("Classifies incoming tickets in the nightly data pipeline of the service desk.");
+  await dialog.getByLabel("Kind of owner").selectOption("group");
+  await dialog.getByLabel("E-mail address of the owner").fill("service-desk@example.org");
+  await dialog.getByLabel("Owner shown as").fill("Service desk");
   await dialog.getByLabel("Cost centre").fill("CC-4200");
   await dialog.getByLabel("Monthly budget (EUR)").fill("15.00");
+  await dialog.getByLabel("project").fill("ticket-routing");
+  await dialog.getByLabel("environment").fill("production");
   await dialog.getByLabel("Expires").fill("2027-06-30");
   await dialog.getByRole("checkbox", { name: "low" }).check();
   await dialog.getByRole("checkbox", { name: "medium" }).check();

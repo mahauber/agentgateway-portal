@@ -21,6 +21,7 @@ const NONE = {
   model: "",
   client: "",
   gateway: "",
+  metadata: {},
   unpriced: false,
   oldest: false,
 };
@@ -46,6 +47,10 @@ describe("query", () => {
     expect(filtered({ ...NONE, unpriced: true })).toBe(true);
     expect(filtered({ ...NONE, gateway: "staging" })).toBe(true);
     expect(callsQuery({ ...NONE, gateway: "staging" }, "a", "b", 50)).toMatchObject({ gateway: "staging" });
+    expect(filtered({ ...NONE, metadata: { project: "search" } })).toBe(true);
+    expect(callsQuery({ ...NONE, metadata: { project: "search" } }, "a", "b", 50)).toMatchObject({
+      "metadata.project": "search",
+    });
     expect(callsQuery(NONE, "a", "b", 50)).toEqual({
       from: "a",
       to: "b",

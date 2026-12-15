@@ -1,6 +1,7 @@
 import { formatDate, formatDayMonth } from "./format";
 import type { Params } from "./links";
-import type { Call, CallerKind } from "./types";
+import { metadataParams } from "./metadata";
+import type { Call, CallerKind, Metadata } from "./types";
 
 export const RANGES = [
   { value: "1h", label: "Last hour", hours: 1 },
@@ -42,12 +43,22 @@ export interface CallFilter {
   model: string;
   client: string;
   gateway: string;
+  metadata: Metadata;
   unpriced: boolean;
   oldest: boolean;
 }
 
 export function filtered(f: CallFilter): boolean {
-  return Boolean(f.caller_kind || f.caller || f.cost_center || f.model || f.client || f.gateway || f.unpriced);
+  return Boolean(
+    f.caller_kind ||
+      f.caller ||
+      f.cost_center ||
+      f.model ||
+      f.client ||
+      f.gateway ||
+      f.unpriced ||
+      Object.keys(f.metadata).length,
+  );
 }
 
 export function callsQuery(f: CallFilter, from: string, to: string, limit: number, cursor = ""): Params {
@@ -60,6 +71,7 @@ export function callsQuery(f: CallFilter, from: string, to: string, limit: numbe
     model: f.model,
     client: f.client,
     gateway: f.gateway,
+    ...metadataParams(f.metadata),
     unpriced: f.unpriced ? "true" : "",
     dir: f.oldest ? "asc" : "",
     limit,

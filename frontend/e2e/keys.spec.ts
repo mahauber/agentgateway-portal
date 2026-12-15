@@ -164,6 +164,9 @@ test("a new key is shown once and is gone after Done", async ({ page, api, conte
 
   await dialog.getByLabel("Name").fill("opencode-team-beta");
   await dialog.getByLabel("Monthly budget (EUR)").fill("15");
+  await expect(dialog.getByLabel("E-mail address of the owner")).toHaveValue("admin1@example.org");
+  await expect(dialog.getByLabel("Owner shown as")).toHaveValue("admin1");
+  await dialog.getByLabel("project").fill(" beta rollout ");
   await dialog.getByRole("button", { name: "Create key" }).click();
 
   const created = page.getByRole("dialog", { name: "Key created: opencode-team-beta" });
@@ -177,6 +180,8 @@ test("a new key is shown once and is gone after Done", async ({ page, api, conte
   expect(write.path).toBe("/keys");
   expect(write.headers["x-portal-request"]).toBe("1");
   expect(write.body).toEqual({
+    owner: { kind: "person", email: "admin1@example.org", name: "admin1" },
+    metadata: { project: "beta rollout" },
     name: "opencode-team-beta",
     purpose: "opencode for the five developers of team Beta.",
     cost_center: "CC-1002",
@@ -207,7 +212,7 @@ test("a new key is shown once and is gone after Done", async ({ page, api, conte
   expect(session).toEqual({});
   await expect(
     page.getByRole("region", { name: "Keys" }).getByRole("row", { name: /opencode-team-beta/ }),
-  ).toBeVisible();
+  ).toContainText("admin1");
 
   await opener.click();
   await expect(page.getByRole("dialog", { name: "New virtual key" }).getByLabel("Name")).toHaveValue("");
@@ -516,4 +521,35 @@ test("the sidebar links to the documentation in a new tab", async ({ page }) => 
     "title",
     "Switch to dark theme",
   );
+});
+
+test("a key's owner can be a group or a subject, and the address is checked", async ({ page, api }) => {
+  await openKeys(page);
+  const table = page.getByRole("region", { name: "Keys" }).getByRole("table");
+  await expect(table.getByRole("row", { name: /opencode-team-alpha/ })).toContainText("Team Alpha");
+  await expect(table.getByRole("row", { name: /jira-summaries/ })).toContainText("admin2");
+  await page.getByRole("searchbox", { name: "Search" }).fill("team-alpha@");
+  await expect(table.getByRole("row")).toHaveCount(2);
+  await page.getByRole("searchbox", { name: "Search" }).fill("");
+
+  await page.getByRole("button", { name: "New key" }).click();
+  const dialog = page.getByRole("dialog", { name: "New virtual key" });
+  await dialog.getByLabel("Name").fill("search-indexer");
+  await dialog.getByLabel("Cost centre").fill("CC-1002");
+  await dialog.getByRole("checkbox", { name: "low" }).check();
+  await dialog.getByLabel("Kind of owner").selectOption("group");
+  await dialog.getByLabel("E-mail address of the owner").fill("Search team <search@example.org>");
+  await dialog.getByRole("button", { name: "Create key" }).click();
+  await expect(dialog.getByText("An e-mail address such as team@example.org.")).toBeVisible();
+  expect(api.writes()).toEqual([]);
+
+  await dialog.getByLabel("E-mail address of the owner").fill("search@example.org");
+  await dialog.getByLabel("Owner shown as").fill("Search team");
+  await dialog.getByLabel("environment").fill("staging");
+  await dialog.getByRole("button", { name: "Create key" }).click();
+  await expect(page.getByRole("dialog", { name: "Key created: search-indexer" })).toBeVisible();
+  expect(api.writes()[0].body).toMatchObject({
+    owner: { kind: "group", email: "search@example.org", name: "Search team" },
+    metadata: { environment: "staging" },
+  });
 });

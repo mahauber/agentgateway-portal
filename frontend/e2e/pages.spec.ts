@@ -100,6 +100,24 @@ test("the cost data page exports FOCUS and previews the first rows", async ({ pa
   await expect(download).toHaveCount(0);
 });
 
+test("the cost data page filters the summary, the preview and the export by key metadata", async ({ page, api }) => {
+  await page.goto("/costs");
+  const preview = page.getByRole("region", { name: "Preview" }).getByRole("row");
+  await expect(preview).toHaveCount(5);
+  await expect(page.getByRole("region", { name: "Preview" })).toContainText("local-test");
+
+  await page.getByLabel("Metadata project").fill("checkout");
+  await page.getByLabel("Metadata project").press("Enter");
+  await expect(page.getByRole("link", { name: "Download" })).toHaveAttribute(
+    "href",
+    "/api/v1/focus?from=2026-11-01&to=2026-11-30&format=csv&metadata.project=checkout",
+  );
+  await expect(page.getByRole("region", { name: "Preview" })).not.toContainText("local-test");
+  for (const row of (await preview.all()).slice(1)) await expect(row).toContainText("opencode-team-alpha");
+  const asked = api.calls.filter((c) => c.path === "/costs/summary" || c.path === "/focus/preview").slice(-2);
+  expect(asked.map((c) => c.query.get("metadata.project"))).toEqual(["checkout", "checkout"]);
+});
+
 test("the cost data page has no price warning while every model keeps its price", async ({ page }) => {
   await page.goto("/costs");
   await expect(page.getByRole("region", { name: "Without a price" })).toBeVisible();

@@ -1,5 +1,6 @@
 import { withQuery } from "./links";
-import type { CallerKind, FocusRecord } from "./types";
+import { metadataParams } from "./metadata";
+import type { CallerKind, FocusRecord, Metadata } from "./types";
 
 export type FocusFormat = "csv" | "parquet";
 
@@ -10,6 +11,7 @@ export interface FocusQuery {
   caller_kind: CallerKind | "";
   cost_center: string;
   gateway?: string;
+  metadata?: Metadata;
 }
 
 export const CALLER_KINDS: { value: CallerKind; label: string }[] = [
@@ -31,6 +33,7 @@ export function focusPath(q: FocusQuery): string {
     caller_kind: q.caller_kind,
     cost_center: q.cost_center.trim(),
     gateway: q.gateway,
+    ...metadataParams(q.metadata ?? {}),
   });
 }
 
@@ -41,6 +44,7 @@ export function focusPreviewPath(q: FocusQuery, limit: number): string {
     caller_kind: q.caller_kind,
     cost_center: q.cost_center.trim(),
     gateway: q.gateway,
+    ...metadataParams(q.metadata ?? {}),
     limit,
   });
 }

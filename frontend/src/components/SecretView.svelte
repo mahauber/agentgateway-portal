@@ -1,31 +1,31 @@
 <script lang="ts">
-  import Copy from "@lucide/svelte/icons/copy";
-  import { onMount } from "svelte";
-  import { formatDate } from "../lib/format";
-  import { maskSecret } from "../lib/keys";
-  import { formatEuro } from "../lib/money";
-  import type { Issued } from "../lib/types";
+import Copy from "@lucide/svelte/icons/copy";
+import { onMount } from "svelte";
+import { formatDate } from "../lib/format";
+import { maskSecret } from "../lib/keys";
+import { formatEuro } from "../lib/money";
+import type { Issued } from "../lib/types";
 
-  let {
-    issued,
-    baseUrl,
-    stored = $bindable(),
-    done,
-  }: { issued: Issued; baseUrl: string; stored: boolean; done: () => void } = $props();
+let {
+  issued,
+  baseUrl,
+  stored = $bindable(),
+  done,
+}: { issued: Issued; baseUrl: string; stored: boolean; done: () => void } = $props();
 
-  let copied = $state("");
-  let copyButton: HTMLButtonElement;
+let copied = $state("");
+let copyButton: HTMLButtonElement;
 
-  onMount(() => copyButton.focus());
+onMount(() => copyButton.focus());
 
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(issued.secret);
-      copied = "Copied.";
-    } catch {
-      copied = "Copying failed; select the key and copy it by hand.";
-    }
+async function copy() {
+  try {
+    await navigator.clipboard.writeText(issued.secret);
+    copied = "Copied.";
+  } catch {
+    copied = "Copying failed; select the key and copy it by hand.";
   }
+}
 </script>
 
 <div class="card alert warning">

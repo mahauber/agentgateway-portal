@@ -25,6 +25,12 @@ test("a key's page shows its spend, details, models and revisions", async ({ pag
   await expect(details).toContainText("ai-gateway-keys/vk-opencode-team-alpha-2");
   await expect(details).toContainText("Loaded");
   await expect(details).not.toContainText("admits every model");
+  await expect(details).toHaveText(/Owner\s*Team Alpha\s·\sgroup\s·\steam-alpha@example.org/);
+  await expect(details.getByRole("link", { name: "project: checkout" })).toHaveAttribute(
+    "href",
+    "/calls?range=30d&metadata.project=checkout",
+  );
+  await expect(details.getByRole("link", { name: "environment: production" })).toBeVisible();
 
   const byModel = page.getByRole("region", { name: "Spend by model" });
   await expect(byModel.getByRole("row").nth(1)).toHaveText(/medium\s*spark-base\s*902\s*6.4 M\s*€11.90/);
@@ -213,6 +219,32 @@ test("an edit sends only the changes with If-Match", async ({ page, api }) => {
   });
   await expect(page.getByRole("region", { name: "Details" })).toContainText("€2.00");
   await expect(page.getByRole("region", { name: "Details" })).toContainText("30 requests per minute");
+});
+
+test("an edit hands a key to another owner and changes its metadata", async ({ page, api }) => {
+  await page.goto("/keys/opencode-team-alpha");
+  await page.getByRole("button", { name: "Edit" }).click();
+  const dialog = page.getByRole("dialog", { name: "Edit opencode-team-alpha" });
+  await expect(dialog.getByLabel("Kind of owner")).toHaveValue("group");
+  await expect(dialog.getByLabel("E-mail address of the owner")).toHaveValue("team-alpha@example.org");
+  await expect(dialog.getByLabel("project")).toHaveValue("checkout");
+  await dialog.getByLabel("Kind of owner").selectOption("person");
+  await dialog.getByLabel("E-mail address of the owner").fill("ada@example.org");
+  await dialog.getByLabel("Owner shown as").fill("Ada");
+  await dialog.getByLabel("environment").fill("");
+  await dialog.getByLabel("Reason").fill("Ada leads team Alpha now");
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  const [write] = api.writes();
+  expect(write.body).toEqual({
+    owner: { kind: "person", email: "ada@example.org", name: "Ada" },
+    metadata: { project: "checkout" },
+    reason: "Ada leads team Alpha now",
+  });
+  const details = page.getByRole("region", { name: "Details" });
+  await expect(details).toHaveText(/Owner\s*Ada\s·\sperson\s·\sada@example.org/);
+  await expect(details.getByRole("link", { name: "environment: production" })).toHaveCount(0);
 });
 
 test("an edit switches the budget mode and the revision says so", async ({ page, api }) => {

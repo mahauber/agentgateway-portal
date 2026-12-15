@@ -1,34 +1,34 @@
 <script lang="ts">
-  import { api, errorMessage } from "../lib/api";
-  import { gateways } from "../lib/gateways.svelte";
-  import Dialog from "./Dialog.svelte";
+import { api, errorMessage } from "../lib/api";
+import { gateways } from "../lib/gateways.svelte";
+import Dialog from "./Dialog.svelte";
 
-  let { name, onclose, onrevoked }: { name: string; onclose: () => void; onrevoked: () => void } = $props();
+let { name, onclose, onrevoked }: { name: string; onclose: () => void; onrevoked: () => void } = $props();
 
-  const uid = Math.random().toString(36).slice(2);
-  let reason = $state("");
-  let confirm = $state("");
-  let reasonError = $state("");
-  let failure = $state("");
-  let busy = $state(false);
-  const matches = $derived(confirm === name);
+const uid = Math.random().toString(36).slice(2);
+let reason = $state("");
+let confirm = $state("");
+let reasonError = $state("");
+let failure = $state("");
+let busy = $state(false);
+const matches = $derived(confirm === name);
 
-  async function submit(event: SubmitEvent, close: () => void) {
-    event.preventDefault();
-    reasonError = reason.trim() ? "" : "A reason is required.";
-    failure = "";
-    if (reasonError || !matches) return;
-    busy = true;
-    try {
-      await api.revokeKey(name, reason.trim(), confirm, gateways.selected);
-      close();
-      onrevoked();
-    } catch (error) {
-      failure = errorMessage(error);
-    } finally {
-      busy = false;
-    }
+async function submit(event: SubmitEvent, close: () => void) {
+  event.preventDefault();
+  reasonError = reason.trim() ? "" : "A reason is required.";
+  failure = "";
+  if (reasonError || !matches) return;
+  busy = true;
+  try {
+    await api.revokeKey(name, reason.trim(), confirm, gateways.selected);
+    close();
+    onrevoked();
+  } catch (error) {
+    failure = errorMessage(error);
+  } finally {
+    busy = false;
   }
+}
 </script>
 
 <Dialog title={`Revoke ${name}?`} narrow {onclose}>

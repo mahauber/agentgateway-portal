@@ -179,3 +179,27 @@ test.describe("with the journal down", () => {
     );
   });
 });
+
+test("the call log filters by key metadata and the drawer shows it", async ({ page, api }) => {
+  await page.goto("/calls");
+  const rows = page.getByRole("region", { name: "Calls" }).locator("tbody tr");
+  await expect(rows).toHaveCount(50);
+
+  await page.getByLabel("Metadata project").fill("checkout");
+  await page.getByLabel("Metadata project").press("Enter");
+  await expect(page).toHaveURL("/calls?metadata.project=checkout");
+  expect(callRequests(api).at(-1)?.query.get("metadata.project")).toBe("checkout");
+  const callers = await rows.locator("td:nth-child(2)").allTextContents();
+  expect(callers.length).toBeGreaterThan(0);
+  expect(callers.every((c) => c.includes("opencode-team-alpha"))).toBe(true);
+
+  await rows.nth(0).getByRole("button", { name: "11 Dec, 14:02:00" }).click();
+  const drawer = page.getByRole("dialog", { name: "Call at 11 Dec, 14:02:00" });
+  await expect(drawer).toContainText(/Metadata\s*environment: production\s*project: checkout/);
+  await drawer.getByRole("button", { name: "Close" }).click();
+
+  await page.goto("/calls?metadata.environment=staging");
+  await expect(page.getByLabel("Metadata environment")).toHaveValue("staging");
+  await expect(rows).toHaveCount(1);
+  await expect(rows.nth(0)).toContainText("No calls in the last 24 hours match the filters.");
+});

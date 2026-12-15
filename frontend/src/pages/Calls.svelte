@@ -1,107 +1,120 @@
 <script lang="ts">
-  import RefreshCw from "@lucide/svelte/icons/refresh-cw";
-  import Search from "@lucide/svelte/icons/search";
-  import CallDrawer from "../components/CallDrawer.svelte";
-  import CallTable from "../components/CallTable.svelte";
-  import Status from "../components/Status.svelte";
-  import { api, errorMessage } from "../lib/api";
-  import {
-    type CallFilter,
-    callsQuery,
-    DEFAULT_RANGE,
-    distinctSorted,
-    filtered,
-    parseRange,
-    RANGES,
-    rangeLabel,
-    rangeStart,
-    startsBeforeKept,
-  } from "../lib/calls";
-  import { CALLER_KINDS } from "../lib/focus";
-  import { formatCount, formatDate } from "../lib/format";
-  import { gateways } from "../lib/gateways.svelte";
-  import { distinct } from "../lib/keys";
-  import { Resource } from "../lib/resource.svelte";
-  import { router } from "../lib/router.svelte";
-  import type { Sort } from "../lib/sort";
-  import type { Call, CallerKind, CallList, KeyList, Model } from "../lib/types";
+import RefreshCw from "@lucide/svelte/icons/refresh-cw";
+import Search from "@lucide/svelte/icons/search";
+import CallDrawer from "../components/CallDrawer.svelte";
+import CallTable from "../components/CallTable.svelte";
+import Status from "../components/Status.svelte";
+import { api, errorMessage } from "../lib/api";
+import {
+  type CallFilter,
+  callsQuery,
+  DEFAULT_RANGE,
+  distinctSorted,
+  filtered,
+  parseRange,
+  RANGES,
+  rangeLabel,
+  rangeStart,
+  startsBeforeKept,
+} from "../lib/calls";
+import { CALLER_KINDS } from "../lib/focus";
+import { formatCount, formatDate } from "../lib/format";
+import { gateways } from "../lib/gateways.svelte";
+import { distinct } from "../lib/keys";
+import { METADATA_PARAM, metadataFromQuery } from "../lib/metadata";
+import { Resource } from "../lib/resource.svelte";
+import { router } from "../lib/router.svelte";
+import type { Sort } from "../lib/sort";
+import type { Call, CallerKind, CallList, KeyList, Model } from "../lib/types";
 
-  const PAGE = 50;
-  const NEWEST: Sort = { column: "time", direction: "desc" };
-  const OLDEST: Sort = { column: "time", direction: "asc" };
+const PAGE = 50;
+const NEWEST: Sort = { column: "time", direction: "desc" };
+const OLDEST: Sort = { column: "time", direction: "asc" };
 
-  const first = new Resource<CallList>();
-  const keys = new Resource<KeyList>();
-  const models = new Resource<Model[]>();
-  const gw = router.param("gateway");
-  keys.load(() => api.keys(gw));
-  models.load(() => api.models(gw));
+const first = new Resource<CallList>();
+const keys = new Resource<KeyList>();
+const models = new Resource<Model[]>();
+const gw = router.param("gateway");
+keys.load(() => api.keys(gw));
+models.load(() => api.models(gw));
 
-  let now = $state(new Date());
-  let more: Call[] = $state([]);
-  let next: string | null = $state(null);
-  let loadingMore = $state(false);
-  let moreError = $state("");
-  let open: Call | null = $state(null);
-  let seq = 0;
+let now = $state(new Date());
+let more: Call[] = $state([]);
+let next: string | null = $state(null);
+let loadingMore = $state(false);
+let moreError = $state("");
+let open: Call | null = $state(null);
+let seq = 0;
 
-  const filter: CallFilter = $derived({
-    range: parseRange(router.param("range")),
-    caller_kind: router.param("caller_kind") as CallerKind | "",
-    caller: router.param("caller"),
-    cost_center: router.param("cost_center"),
-    model: router.param("model"),
-    client: router.param("client"),
-    gateway: router.param("gateway"),
-    unpriced: router.param("unpriced") === "1",
-    oldest: router.param("sort") === "time" && router.param("dir") !== "desc",
+const metadataNames = $derived([
+  ...new Set([
+    ...(keys.data?.limits.metadata_names ?? []),
+    ...[...router.query.keys()].filter((k) => k.startsWith(METADATA_PARAM)).map((k) => k.slice(METADATA_PARAM.length)),
+  ]),
+]);
+const filter: CallFilter = $derived({
+  range: parseRange(router.param("range")),
+  caller_kind: router.param("caller_kind") as CallerKind | "",
+  caller: router.param("caller"),
+  cost_center: router.param("cost_center"),
+  model: router.param("model"),
+  client: router.param("client"),
+  gateway: router.param("gateway"),
+  metadata: metadataFromQuery(router.query, metadataNames),
+  unpriced: router.param("unpriced") === "1",
+  oldest: router.param("sort") === "time" && router.param("dir") !== "desc",
+});
+const rows = $derived([...(first.data?.calls ?? []), ...more]);
+const costCenters = $derived(distinct((keys.data?.keys ?? []).map((k) => k.cost_center)));
+const modelNames = $derived(distinctSorted([...(models.data ?? []).map((m) => m.name), ...rows.map((c) => c.model)]));
+const clients = $derived(distinctSorted(rows.map((c) => c.client)));
+const metadataValues = (name: string) =>
+  distinctSorted([
+    ...(keys.data?.keys ?? []).map((k) => k.metadata?.[name] ?? ""),
+    ...rows.map((c) => c.metadata?.[name] ?? ""),
+  ]);
+
+$effect(() => {
+  const f = { ...filter };
+  const at = now;
+  const from = rangeStart(f.range, at);
+  const to = at.toISOString();
+  const mine = ++seq;
+  more = [];
+  next = null;
+  moreError = "";
+  first.load(async () => {
+    const list = await api.calls(callsQuery(f, from, to, PAGE));
+    if (mine === seq) next = list.next_cursor;
+    return list;
   });
-  const rows = $derived([...(first.data?.calls ?? []), ...more]);
-  const costCenters = $derived(distinct((keys.data?.keys ?? []).map((k) => k.cost_center)));
-  const modelNames = $derived(distinctSorted([...(models.data ?? []).map((m) => m.name), ...rows.map((c) => c.model)]));
-  const clients = $derived(distinctSorted(rows.map((c) => c.client)));
+});
 
-  $effect(() => {
-    const f = { ...filter };
-    const at = now;
-    const from = rangeStart(f.range, at);
-    const to = at.toISOString();
-    const mine = ++seq;
-    more = [];
-    next = null;
-    moreError = "";
-    first.load(async () => {
-      const list = await api.calls(callsQuery(f, from, to, PAGE));
-      if (mine === seq) next = list.next_cursor;
-      return list;
-    });
-  });
-
-  async function loadMore() {
-    const data = first.data;
-    if (!data || !next) return;
-    const mine = seq;
-    loadingMore = true;
-    moreError = "";
-    try {
-      const list = await api.calls(callsQuery(filter, data.from, data.to, PAGE, next));
-      if (mine !== seq) return;
-      more = [...more, ...list.calls];
-      next = list.next_cursor;
-    } catch (error) {
-      if (mine === seq) moreError = errorMessage(error);
-    } finally {
-      if (mine === seq) loadingMore = false;
-    }
+async function loadMore() {
+  const data = first.data;
+  if (!data || !next) return;
+  const mine = seq;
+  loadingMore = true;
+  moreError = "";
+  try {
+    const list = await api.calls(callsQuery(filter, data.from, data.to, PAGE, next));
+    if (mine !== seq) return;
+    more = [...more, ...list.calls];
+    next = list.next_cursor;
+  } catch (error) {
+    if (mine === seq) moreError = errorMessage(error);
+  } finally {
+    if (mine === seq) loadingMore = false;
   }
+}
 
-  function set(name: string, value: string) {
-    router.update({ [name]: value });
-  }
+function set(name: string, value: string) {
+  router.update({ [name]: value });
+}
 
-  function sortBy() {
-    router.update(filter.oldest ? { sort: "", dir: "" } : { sort: "time", dir: "" });
-  }
+function sortBy() {
+  router.update(filter.oldest ? { sort: "", dir: "" } : { sort: "time", dir: "" });
+}
 </script>
 
 <div class="titlerow">
@@ -195,6 +208,21 @@
   <datalist id="l-client-list">
     {#each clients as c (c)}<option value={c}></option>{/each}
   </datalist>
+  {#each metadataNames as name (name)}
+    <input
+      id="l-metadata-{name}"
+      class="input w170"
+      aria-label="Metadata {name}"
+      list="l-metadata-{name}-list"
+      placeholder="Any {name}"
+      autocomplete="off"
+      value={filter.metadata[name] ?? ""}
+      onchange={(e) => set(METADATA_PARAM + name, e.currentTarget.value.trim())}
+    />
+    <datalist id="l-metadata-{name}-list">
+      {#each metadataValues(name) as v (v)}<option value={v}></option>{/each}
+    </datalist>
+  {/each}
   <label class="check">
     <input
       type="checkbox"

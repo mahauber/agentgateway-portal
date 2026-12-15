@@ -111,5 +111,11 @@ describe("focusPath", () => {
     expect(focusPreviewPath({ ...q, gateway: "staging" }, 4)).toBe(
       "/api/v1/focus/preview?from=2026-11-01&to=2026-11-30&gateway=staging&limit=4",
     );
+    expect(focusPath({ ...q, metadata: { project: "search relaunch" } })).toBe(
+      "/api/v1/focus?from=2026-11-01&to=2026-11-30&format=parquet&metadata.project=search+relaunch",
+    );
+    expect(focusPreviewPath({ ...q, metadata: { project: "search" } }, 4)).toBe(
+      "/api/v1/focus/preview?from=2026-11-01&to=2026-11-30&metadata.project=search&limit=4",
+    );
   });
 });

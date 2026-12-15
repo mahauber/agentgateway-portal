@@ -1,74 +1,74 @@
 <script lang="ts">
-  import { untrack } from "svelte";
-  import { ApiError, api, errorMessage } from "../lib/api";
-  import { gateways } from "../lib/gateways.svelte";
-  import { formOf, type KeyForm, type KeyFormErrors, toPatch, validate } from "../lib/keyform";
-  import type { Key, KeyLimits } from "../lib/types";
-  import Dialog from "./Dialog.svelte";
-  import KeyFields from "./KeyFields.svelte";
+import { untrack } from "svelte";
+import { ApiError, api, errorMessage } from "../lib/api";
+import { gateways } from "../lib/gateways.svelte";
+import { formOf, type KeyForm, type KeyFormErrors, toPatch, validate } from "../lib/keyform";
+import type { Key, KeyLimits } from "../lib/types";
+import Dialog from "./Dialog.svelte";
+import KeyFields from "./KeyFields.svelte";
 
-  let {
-    keyData,
-    etag,
-    limits,
-    listener,
-    costCenters,
-    onclose,
-    onsaved,
-    onconflict,
-  }: {
-    keyData: Key;
-    etag: string;
-    limits: KeyLimits;
-    listener: string;
-    costCenters: string[];
-    onclose: () => void;
-    onsaved: () => void;
-    onconflict: () => void;
-  } = $props();
+let {
+  keyData,
+  etag,
+  limits,
+  listener,
+  costCenters,
+  onclose,
+  onsaved,
+  onconflict,
+}: {
+  keyData: Key;
+  etag: string;
+  limits: KeyLimits;
+  listener: string;
+  costCenters: string[];
+  onclose: () => void;
+  onsaved: () => void;
+  onconflict: () => void;
+} = $props();
 
-  const now = new Date();
-  const uid = Math.random().toString(36).slice(2);
-  let form: KeyForm = $state(untrack(() => formOf(keyData, limits)));
-  let reason = $state("");
-  let errors: KeyFormErrors = $state({});
-  let reasonError = $state("");
-  let models: string[] = $state([]);
-  let failure = $state("");
-  let busy = $state(false);
+const now = new Date();
+const uid = Math.random().toString(36).slice(2);
+let form: KeyForm = $state(untrack(() => formOf(keyData, limits)));
+let reason = $state("");
+let errors: KeyFormErrors = $state({});
+let reasonError = $state("");
+let models: string[] = $state([]);
+let failure = $state("");
+let busy = $state(false);
 
-  api.models(gateways.selected).then(
-    (list) => (models = list.map((m) => m.name)),
-    () => (models = []),
-  );
+api.models(gateways.selected).then(
+  (list) => (models = list.map((m) => m.name)),
+  () => (models = []),
+);
 
-  async function submit(event: SubmitEvent, close: () => void) {
-    event.preventDefault();
-    errors = validate(form, now, limits, false);
-    reasonError = reason.trim() ? "" : "A reason is required.";
-    failure = "";
-    if (Object.keys(errors).length || reasonError) return;
-    const patch = toPatch(form, keyData, reason);
-    if (!patch) {
-      failure = "Nothing changed.";
-      return;
-    }
-    busy = true;
-    try {
-      await api.updateKey(keyData.name, etag, patch, gateways.selected);
-      onsaved();
-      close();
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 409) {
-        close();
-        onconflict();
-      } else {
-        failure = errorMessage(error);
-      }
-    } finally {
-      busy = false;
-    }
+async function submit(event: SubmitEvent, close: () => void) {
+  event.preventDefault();
+  errors = validate(form, now, limits, false);
+  reasonError = reason.trim() ? "" : "A reason is required.";
+  failure = "";
+  if (Object.keys(errors).length || reasonError) return;
+  const patch = toPatch(form, keyData, reason);
+  if (!patch) {
+    failure = "Nothing changed.";
+    return;
   }
+  busy = true;
+  try {
+    await api.updateKey(keyData.name, etag, patch, gateways.selected);
+    onsaved();
+    close();
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 409) {
+      close();
+      onconflict();
+    } else {
+      failure = errorMessage(error);
+    }
+  } finally {
+    busy = false;
+  }
+}
 </script>
 
 <Dialog title={`Edit ${keyData.name}`} drawer {onclose}>

@@ -1,12 +1,13 @@
 <script lang="ts">
-  import ExternalLink from "@lucide/svelte/icons/external-link";
-  import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
-  import { formatCount, formatDateTime } from "../lib/format";
-  import type { PriceLoss } from "../lib/types";
+import ExternalLink from "@lucide/svelte/icons/external-link";
+import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
+import { formatCount, formatDateTime } from "../lib/format";
+import type { PriceLoss } from "../lib/types";
 
-  const CATALOG_DOCS = "https://github.com/mahauber/agentgateway-portal/blob/main/docs/gateway.md#a-price-catalog-that-fails-to-parse";
+const CATALOG_DOCS =
+  "https://github.com/mahauber/agentgateway-portal/blob/main/docs/gateway.md#a-price-catalog-that-fails-to-parse";
 
-  let { losses, ofKey = false }: { losses: PriceLoss[]; ofKey?: boolean } = $props();
+let { losses, ofKey = false }: { losses: PriceLoss[]; ofKey?: boolean } = $props();
 </script>
 
 {#if losses.length}

@@ -1,9 +1,15 @@
 import { addDays, addMonths, formatDate, isoDay } from "./format";
 import { nameError } from "./keys";
+import { contactAddress, metadataValueError, sameContact, sameMetadata } from "./metadata";
 import { compareAmounts, formatEuro, parseBudget } from "./money";
-import type { BudgetMode, Key, KeyLimits, KeyPatch, NewKey } from "./types";
+import type { BudgetMode, Contact, ContactKind, Key, KeyLimits, KeyPatch, Metadata, NewKey } from "./types";
 
 export interface KeyForm {
+  ownerKind: ContactKind;
+  ownerAddress: string;
+  ownerName: string;
+  ownerIssuer: string;
+  metadata: Metadata;
   name: string;
   purpose: string;
   costCenter: string;
@@ -16,10 +22,33 @@ export interface KeyForm {
   tpm: string;
 }
 
-export type KeyFormErrors = Partial<Record<keyof KeyForm, string>>;
+export type KeyFormErrors = Partial<Record<Exclude<keyof KeyForm, "metadata">, string>> & {
+  metadata?: Record<string, string>;
+};
 
-export function emptyForm(now: Date, limits: KeyLimits): KeyForm {
+export function ownerForm(owner: Contact | null | undefined) {
   return {
+    ownerKind: owner?.kind ?? "person",
+    ownerAddress: contactAddress(owner),
+    ownerName: owner?.name ?? "",
+    ownerIssuer: owner?.kind === "subject" ? (owner.issuer ?? "") : "",
+  };
+}
+
+function metadataFields(limits: KeyLimits | undefined, metadata: Metadata | undefined): Metadata {
+  const out: Metadata = {};
+  for (const name of limits?.metadata_names ?? []) out[name] = "";
+  return { ...out, ...metadata };
+}
+
+export function metadataNames(form: KeyForm): string[] {
+  return Object.keys(form.metadata);
+}
+
+export function emptyForm(now: Date, limits: KeyLimits, owner?: Contact): KeyForm {
+  return {
+    ...ownerForm(owner),
+    metadata: metadataFields(limits, {}),
     name: "",
     purpose: "",
     costCenter: "",
@@ -35,6 +64,8 @@ export function emptyForm(now: Date, limits: KeyLimits): KeyForm {
 
 export function formOf(key: Key, limits?: KeyLimits): KeyForm {
   return {
+    ...ownerForm(key.owner),
+    metadata: metadataFields(limits, key.metadata),
     name: key.name,
     purpose: key.purpose ?? "",
     costCenter: key.cost_center ?? "",
@@ -108,7 +139,37 @@ export function validate(form: KeyForm, now: Date, limits: KeyLimits, isNew: boo
   if (tpm) errors.tpm = tpm;
   if (form.mode === "throttle" && !/^[1-9]\d{0,8}$/.test(form.throttle.trim()))
     errors.throttle = "A whole number above zero.";
+  const address = form.ownerAddress.trim();
+  if (!address)
+    errors.ownerAddress = form.ownerKind === "subject" ? "A subject is required." : "An e-mail address is required.";
+  else if (form.ownerKind !== "subject" && !/^[^\s@<>]+@[^\s@<>]+$/.test(address))
+    errors.ownerAddress = "An e-mail address such as team@example.org.";
+  const metadata: Record<string, string> = {};
+  for (const [name, value] of Object.entries(form.metadata)) {
+    const error = metadataValueError(value.trim());
+    if (error) metadata[name] = error;
+  }
+  if (Object.keys(metadata).length) errors.metadata = metadata;
   return errors;
+}
+
+export function contactOf(form: KeyForm): Contact {
+  const address = form.ownerAddress.trim();
+  const name = form.ownerName.trim();
+  return {
+    kind: form.ownerKind,
+    ...(form.ownerKind === "subject" ? { subject: address } : { email: address }),
+    ...(form.ownerKind === "subject" && form.ownerIssuer ? { issuer: form.ownerIssuer } : {}),
+    ...(name ? { name } : {}),
+  };
+}
+
+export function metadataOf(form: KeyForm): Metadata {
+  return Object.fromEntries(
+    Object.entries(form.metadata)
+      .map(([name, value]) => [name, value.trim()])
+      .filter(([, value]) => value !== ""),
+  );
 }
 
 function limitValue(text: string): number | null {
@@ -118,7 +179,10 @@ function limitValue(text: string): number | null {
 export function toNewKey(form: KeyForm): NewKey {
   const rpm = limitValue(form.rpm);
   const tpm = limitValue(form.tpm);
+  const metadata = metadataOf(form);
   return {
+    owner: contactOf(form),
+    ...(Object.keys(metadata).length ? { metadata } : {}),
     name: form.name,
     purpose: form.purpose.trim(),
     cost_center: form.costCenter.trim(),
@@ -137,6 +201,10 @@ const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((
 export function toPatch(form: KeyForm, key: Key, reason: string): KeyPatch | null {
   const patch: KeyPatch = { reason: reason.trim() };
   const before = formOf(key);
+  const owner = contactOf(form);
+  if (!sameContact(owner, key.owner)) patch.owner = owner;
+  const metadata = metadataOf(form);
+  if (!sameMetadata(metadata, key.metadata)) patch.metadata = metadata;
   if (form.purpose.trim() !== before.purpose) patch.purpose = form.purpose.trim();
   if (form.costCenter.trim() !== before.costCenter) patch.cost_center = form.costCenter.trim();
   const budget = parseBudget(form.budget);

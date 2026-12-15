@@ -1,4 +1,5 @@
 import { addDays, formatDate, formatDayMonth, formatTokens, monthName, nextMonthStart } from "./format";
+import { contactLabel, metadataText } from "./metadata";
 import { compareAmounts, formatEuro } from "./money";
 import type {
   BudgetMode,
@@ -225,7 +226,8 @@ export function filterKeys(keys: Key[], f: KeyFilter): Key[] {
       (!search ||
         k.name.includes(search) ||
         (k.purpose ?? "").toLowerCase().includes(search) ||
-        (k.created_by ?? "").toLowerCase().includes(search)),
+        (k.created_by ?? "").toLowerCase().includes(search) ||
+        [k.owner?.name, k.owner?.email, k.owner?.subject].some((v) => (v ?? "").toLowerCase().includes(search))),
   );
 }
 
@@ -289,6 +291,8 @@ function changedFields(before: KeyFields, after: KeyFields): Field[] {
     "purpose",
     "requests_per_minute",
     "tokens_per_minute",
+    "owner",
+    "metadata",
   ];
   return fields.filter((f) => f in after && !SAME(before[f], after[f]));
 }
@@ -349,6 +353,13 @@ function fieldChange(field: Field, before: KeyFields, after: KeyFields): Describ
       return { title: "Cost centre changed", detail: [`${before.cost_center ?? "–"} → ${after.cost_center ?? "–"}`] };
     case "purpose":
       return { title: "Purpose changed", detail: [] };
+    case "owner":
+      return { title: "Owner changed", detail: [`${contactLabel(before.owner)} → ${contactLabel(after.owner)}`] };
+    case "metadata":
+      return {
+        title: "Metadata changed",
+        detail: [`${metadataText(before.metadata) || "none"} → ${metadataText(after.metadata) || "none"}`],
+      };
     case "requests_per_minute":
       return {
         title: "Limits changed",

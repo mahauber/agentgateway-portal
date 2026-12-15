@@ -1,62 +1,62 @@
 <script lang="ts">
-  import Download from "@lucide/svelte/icons/download";
-  import Search from "@lucide/svelte/icons/search";
-  import { untrack } from "svelte";
-  import Segments from "../components/Segments.svelte";
-  import SortHeader from "../components/SortHeader.svelte";
-  import Status from "../components/Status.svelte";
-  import Tone from "../components/Tone.svelte";
-  import { api } from "../lib/api";
-  import { formatRecent, monthLabel, monthOf, recentMonths } from "../lib/format";
-  import { AUDIT_ACTIONS, actionLabel, describe, distinct, repeats, resultLabel, resultTone } from "../lib/keys";
-  import { gateways } from "../lib/gateways.svelte";
-  import { keyPath } from "../lib/links";
-  import { Resource } from "../lib/resource.svelte";
-  import { router } from "../lib/router.svelte";
-  import { nextSort, parseSort, type SortKeys, sortParams, sortRows } from "../lib/sort";
-  import type { Revision } from "../lib/types";
+import Download from "@lucide/svelte/icons/download";
+import Search from "@lucide/svelte/icons/search";
+import { untrack } from "svelte";
+import Segments from "../components/Segments.svelte";
+import SortHeader from "../components/SortHeader.svelte";
+import Status from "../components/Status.svelte";
+import Tone from "../components/Tone.svelte";
+import { api } from "../lib/api";
+import { formatRecent, monthLabel, monthOf, recentMonths } from "../lib/format";
+import { gateways } from "../lib/gateways.svelte";
+import { AUDIT_ACTIONS, actionLabel, describe, distinct, repeats, resultLabel, resultTone } from "../lib/keys";
+import { keyPath } from "../lib/links";
+import { Resource } from "../lib/resource.svelte";
+import { router } from "../lib/router.svelte";
+import { nextSort, parseSort, type SortKeys, sortParams, sortRows } from "../lib/sort";
+import type { Revision } from "../lib/types";
 
-  const now = new Date();
-  const months = recentMonths(now, 13);
-  const rows = new Resource<Revision[]>();
-  let actors: string[] = $state([]);
+const now = new Date();
+const months = recentMonths(now, 13);
+const rows = new Resource<Revision[]>();
+let actors: string[] = $state([]);
 
-  const month = $derived(router.param("month") || monthOf(now));
-  const action = $derived(router.param("action"));
-  const actor = $derived(router.param("actor"));
-  const key = $derived(router.param("key"));
-  const gateway = gateways.selected;
-  const filter = $derived({ month, action, actor, key, gateway });
+const month = $derived(router.param("month") || monthOf(now));
+const action = $derived(router.param("action"));
+const actor = $derived(router.param("actor"));
+const key = $derived(router.param("key"));
+const gateway = gateways.selected;
+const filter = $derived({ month, action, actor, key, gateway });
 
-  const sortKeys: SortKeys<Revision> = {
-    time: (r) => r.time,
-    key: (r) => r.name,
-    action: (r) => describe(r).title,
-    actor: (r) => r.actor,
-    result: (r) => resultLabel(r.result),
-  };
-  const sort = $derived(parseSort(router.param("sort"), router.param("dir"), Object.keys(sortKeys)));
-  const shown = $derived(sortRows(rows.data ?? [], sort, sortKeys));
+const sortKeys: SortKeys<Revision> = {
+  time: (r) => r.time,
+  key: (r) => r.name,
+  action: (r) => describe(r).title,
+  actor: (r) => r.actor,
+  result: (r) => resultLabel(r.result),
+};
+const sort = $derived(parseSort(router.param("sort"), router.param("dir"), Object.keys(sortKeys)));
+const shown = $derived(sortRows(rows.data ?? [], sort, sortKeys));
 
-  $effect(() => {
-    const f = { month, action, actor, key, gateway };
-    rows.load(() => api.audit(f));
-  });
+$effect(() => {
+  const f = { month, action, actor, key, gateway };
+  rows.load(() => api.audit(f));
+});
 
-  $effect(() => {
-    if (rows.data) {
-      const seen = rows.data.map((r) => r.actor);
-      actors = distinct([...untrack(() => actors), ...seen]);
-    }
-  });
-
-  function set(name: string, value: string) {
-    router.update({ [name]: value });
+$effect(() => {
+  if (rows.data) {
+    const seen = rows.data.map((r) => r.actor);
+    actors = distinct([...untrack(() => actors), ...seen]);
   }
+});
 
-  function sortBy(column: string) {
-    router.update(sortParams(nextSort(sort, column)));
-  }
+function set(name: string, value: string) {
+  router.update({ [name]: value });
+}
+
+function sortBy(column: string) {
+  router.update(sortParams(nextSort(sort, column)));
+}
 </script>
 
 <div class="titlerow">

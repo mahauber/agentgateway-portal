@@ -1,39 +1,39 @@
 <script lang="ts">
-  import ExternalLink from "@lucide/svelte/icons/external-link";
-  import type { Snippet } from "svelte";
-  import { callerKindName, callKey, formatCallTime, formatDuration, statusTone } from "../lib/calls";
-  import { formatTokens } from "../lib/format";
-  import { gatewayLabel, keyHref } from "../lib/gateways";
-  import { gateways } from "../lib/gateways.svelte";
-  import { keyPath } from "../lib/links";
-  import { formatEuro } from "../lib/money";
-  import type { Sort } from "../lib/sort";
-  import type { Call } from "../lib/types";
-  import SortHeader from "./SortHeader.svelte";
-  import Tone from "./Tone.svelte";
+import ExternalLink from "@lucide/svelte/icons/external-link";
+import type { Snippet } from "svelte";
+import { callerKindName, callKey, formatCallTime, formatDuration, statusTone } from "../lib/calls";
+import { formatTokens } from "../lib/format";
+import { gatewayLabel, keyHref } from "../lib/gateways";
+import { gateways } from "../lib/gateways.svelte";
+import { keyPath } from "../lib/links";
+import { formatEuro } from "../lib/money";
+import type { Sort } from "../lib/sort";
+import type { Call } from "../lib/types";
+import SortHeader from "./SortHeader.svelte";
+import Tone from "./Tone.svelte";
 
-  let {
-    calls,
-    now,
-    compact = false,
-    gatewayColumn = false,
-    sort = null,
-    onsort,
-    onopen,
-    empty,
-  }: {
-    calls: Call[];
-    now: Date;
-    compact?: boolean;
-    gatewayColumn?: boolean;
-    sort?: Sort | null;
-    onsort?: (column: string) => void;
-    onopen: (call: Call) => void;
-    empty: Snippet;
-  } = $props();
+let {
+  calls,
+  now,
+  compact = false,
+  gatewayColumn = false,
+  sort = null,
+  onsort,
+  onopen,
+  empty,
+}: {
+  calls: Call[];
+  now: Date;
+  compact?: boolean;
+  gatewayColumn?: boolean;
+  sort?: Sort | null;
+  onsort?: (column: string) => void;
+  onopen: (call: Call) => void;
+  empty: Snippet;
+} = $props();
 
-  const showGateway = $derived(gatewayColumn && gateways.several);
-  const columns = $derived((compact ? 8 : 9) + (showGateway ? 1 : 0));
+const showGateway = $derived(gatewayColumn && gateways.several);
+const columns = $derived((compact ? 8 : 9) + (showGateway ? 1 : 0));
 </script>
 
 <table class:small={compact} class:calls={!compact}>

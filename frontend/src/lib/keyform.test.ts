@@ -23,9 +23,15 @@ const LIMITS: KeyLimits = {
   budget_modes: ["hard", "soft"],
   default_throttle_requests_per_minute: 2,
   budget_warnings: [80, 100],
+  metadata_names: ["project", "environment"],
 };
 
 const FORM: KeyForm = {
+  ownerKind: "group",
+  ownerAddress: " beta-team@example.org ",
+  ownerName: "Team Beta",
+  ownerIssuer: "",
+  metadata: { project: " beta ", environment: "" },
   name: "opencode-team-beta",
   purpose: " opencode for team Beta ",
   costCenter: "CC-1002",
@@ -41,6 +47,8 @@ const FORM: KeyForm = {
 const KEY: Key = {
   name: "demo",
   status: "active",
+  owner: { kind: "subject", subject: "f3a1", issuer: "https://id.example.org", name: "Ada" },
+  metadata: { project: "demo" },
   cost_center: "CC-1001",
   models: ["low", "medium"],
   monthly_budget: "1.00",
@@ -104,6 +112,8 @@ describe("validate", () => {
 describe("requests", () => {
   it("builds the create request with optional limits only when set", () => {
     expect(toNewKey(FORM)).toEqual({
+      owner: { kind: "group", email: "beta-team@example.org", name: "Team Beta" },
+      metadata: { project: "beta" },
       name: "opencode-team-beta",
       purpose: "opencode for team Beta",
       cost_center: "CC-1002",
@@ -153,6 +163,49 @@ describe("requests", () => {
       limits: { requests_per_minute: null, tokens_per_minute: null },
       reason: "r",
     });
-    expect(toPatch(formOf(KEY), KEY, "r")).toBeNull();
+    expect(toPatch(formOf(KEY, LIMITS), KEY, "r")).toBeNull();
+  });
+});
+
+describe("owner and metadata", () => {
+  it("prefills the owner with the person who signs in and offers every metadata name", () => {
+    const form = emptyForm(NOW, LIMITS, { kind: "person", email: "admin1@example.org", name: "admin1" });
+    expect([form.ownerKind, form.ownerAddress, form.ownerName]).toEqual(["person", "admin1@example.org", "admin1"]);
+    expect(form.metadata).toEqual({ project: "", environment: "" });
+    expect(emptyForm(NOW, { ...LIMITS, metadata_names: undefined }).metadata).toEqual({});
+  });
+
+  it("keeps a pair whose name is no longer offered", () => {
+    const form = formOf({ ...KEY, metadata: { team: "a" } }, LIMITS);
+    expect(form.metadata).toEqual({ project: "", environment: "", team: "a" });
+  });
+
+  it("requires an owner and checks its address and the values", () => {
+    expect(validate({ ...FORM, ownerAddress: " " }, NOW, LIMITS, true)).toEqual({
+      ownerAddress: "An e-mail address is required.",
+    });
+    expect(validate({ ...FORM, ownerAddress: "Team <a@example.org>" }, NOW, LIMITS, true)).toEqual({
+      ownerAddress: "An e-mail address such as team@example.org.",
+    });
+    expect(validate({ ...FORM, ownerKind: "subject", ownerAddress: "" }, NOW, LIMITS, true)).toEqual({
+      ownerAddress: "A subject is required.",
+    });
+    expect(validate({ ...FORM, ownerKind: "subject", ownerAddress: "f3a1" }, NOW, LIMITS, true)).toEqual({});
+    expect(validate({ ...FORM, metadata: { project: "a".repeat(129) } }, NOW, LIMITS, true)).toEqual({
+      metadata: { project: "At most 128 characters." },
+    });
+  });
+
+  it("sends the owner and the whole metadata only when they change", () => {
+    const form = formOf(KEY, LIMITS);
+    expect(toPatch({ ...form, ownerName: "Ada L." }, KEY, "r")).toEqual({
+      owner: { kind: "subject", subject: "f3a1", issuer: "https://id.example.org", name: "Ada L." },
+      reason: "r",
+    });
+    expect(toPatch({ ...form, metadata: { ...form.metadata, environment: "prod" } }, KEY, "r")).toEqual({
+      metadata: { project: "demo", environment: "prod" },
+      reason: "r",
+    });
+    expect(toPatch({ ...form, metadata: { project: "" } }, KEY, "r")).toEqual({ metadata: {}, reason: "r" });
   });
 });

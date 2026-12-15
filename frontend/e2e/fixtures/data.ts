@@ -39,7 +39,11 @@ export const NAMESPACE = "ai-gateway-keys";
 export const NEW_KEY = ["vk-Qm9xR2tUeWhw", "M3ZOa0x1WjhjRjFh", "UzdtV2VYcUJ0YzQ"].join("");
 export const ROTATED_KEY = ["vk-TmV3S2V5QWZ0", "ZXJSb3RhdGlvbjFh", "UzdtV2VYcUJ0YzQ"].join("");
 
-export const ADMIN: Me = { name: "admin1", admin: true };
+export const ADMIN: Me = {
+  name: "admin1",
+  admin: true,
+  contact: { kind: "person", email: "admin1@example.org", name: "admin1" },
+};
 export const EMPLOYEE: Me = { name: "employee1", admin: false };
 
 export const LIMITS: KeyLimits = {
@@ -51,6 +55,7 @@ export const LIMITS: KeyLimits = {
   budget_modes: ["hard", "soft", "throttle"],
   default_throttle_requests_per_minute: 2,
   budget_warnings: [80, 100],
+  metadata_names: ["project", "environment"],
 };
 
 export const MODELS: Model[] = [
@@ -154,6 +159,8 @@ type KeyData = Omit<Key, "resource_version" | "issued" | "created_by" | "budget_
 
 function withMeta(key: KeyData, i: number): Key {
   return {
+    owner: key.managed ? { kind: "person", email: "admin1@example.org", name: "admin1" } : null,
+    metadata: {},
     budget_mode: "hard",
     budget_warning: null,
     issued: key.managed ? "2026-09-01T11:20:00Z" : null,
@@ -168,6 +175,8 @@ export function keys(): Key[] {
     {
       name: "opencode-team-alpha",
       status: "active",
+      owner: { kind: "group", email: "team-alpha@example.org", name: "Team Alpha" },
+      metadata: { project: "checkout", environment: "production" },
       cost_center: "CC-1001",
       models: ["low", "medium", "high"],
       monthly_budget: "20.00",
@@ -198,6 +207,7 @@ export function keys(): Key[] {
       managed: true,
       purpose: "Summaries of Jira tickets for the service desk.",
       created_by: "admin2",
+      owner: { kind: "subject", subject: "5d2a9e47-admin2", issuer: "https://id.example.org", name: "admin2" },
     },
     {
       name: "ci-report-generator",
@@ -284,6 +294,8 @@ export function revokedKeys(): Key[] {
     {
       name: "demo-old",
       status: "revoked",
+      owner: { kind: "person", email: "admin2@example.org", name: "admin2" },
+      metadata: {},
       cost_center: "CC-1001",
       models: ["low"],
       monthly_budget: "1.00",
@@ -556,6 +568,8 @@ const ALPHA_TAGS = {
   "agentgateway/caller": "opencode-team-alpha",
   "agentgateway/client": "opencode",
   "agentgateway/gateway": "default",
+  "agentgateway/project": "checkout",
+  "agentgateway/environment": "production",
 };
 
 export const FOCUS_ROWS: FocusRecord[] = [
@@ -637,6 +651,7 @@ export interface CallSeed {
   unpriced?: boolean;
   cacheRead?: number;
   noTrace?: boolean;
+  metadata?: Record<string, string>;
 }
 
 function hex(n: number, width: number): string {
@@ -674,6 +689,9 @@ export function callFrom(seed: CallSeed, i: number, now: string): Call {
       ? { input: "0", output: "0", cache_read: "0", cache_write: "0" }
       : { input: seed.cost, output: "0", cache_read: "0", cache_write: "0" },
     unpriced: seed.unpriced ?? false,
+    metadata:
+      seed.metadata ??
+      (seed.caller === "opencode-team-alpha" ? { project: "checkout", environment: "production" } : {}),
   };
 }
 

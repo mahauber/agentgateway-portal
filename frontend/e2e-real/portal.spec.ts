@@ -6,7 +6,11 @@ test("a person without the admin role is told the portal is for admins and can s
   await signIn(page, "employee1");
   await expect(page.getByRole("heading", { level: 1, name: "Admins only" })).toBeVisible();
   const me = await page.request.get("/api/v1/me");
-  expect(await me.json()).toEqual({ name: "employee1", admin: false });
+  expect(await me.json()).toEqual({
+    name: "employee1",
+    admin: false,
+    contact: { kind: "person", email: "employee1@example.org", name: "employee1" },
+  });
   expect((await page.request.get("/api/v1/keys")).status()).toBe(403);
   await signOut(page);
   expect((await page.request.get("/api/v1/me")).status()).toBe(401);

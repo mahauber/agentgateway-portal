@@ -1,58 +1,58 @@
 <script lang="ts">
-  import X from "@lucide/svelte/icons/x";
-  import { onMount, type Snippet } from "svelte";
-  import { focusable, wrapTarget } from "../lib/trap";
+import X from "@lucide/svelte/icons/x";
+import { onMount, type Snippet } from "svelte";
+import { focusable, wrapTarget } from "../lib/trap";
 
-  let {
-    title,
-    onclose,
-    drawer = false,
-    narrow = false,
-    canCancel = () => true,
-    children,
-  }: {
-    title: string;
-    onclose: () => void;
-    drawer?: boolean;
-    narrow?: boolean;
-    canCancel?: () => boolean;
-    children: Snippet<[() => void]>;
-  } = $props();
+let {
+  title,
+  onclose,
+  drawer = false,
+  narrow = false,
+  canCancel = () => true,
+  children,
+}: {
+  title: string;
+  onclose: () => void;
+  drawer?: boolean;
+  narrow?: boolean;
+  canCancel?: () => boolean;
+  children: Snippet<[() => void]>;
+} = $props();
 
-  const id = `dialog-${Math.random().toString(36).slice(2)}`;
-  let dialog: HTMLDialogElement;
-  let body: HTMLDivElement;
-  let opener: Element | null = null;
+const id = `dialog-${Math.random().toString(36).slice(2)}`;
+let dialog: HTMLDialogElement;
+let body: HTMLDivElement;
+let opener: Element | null = null;
 
-  onMount(() => {
-    opener = document.activeElement;
-    dialog.showModal();
-    focusable(body)[0]?.focus();
-    return () => {
-      if (dialog.open) dialog.close();
-    };
-  });
+onMount(() => {
+  opener = document.activeElement;
+  dialog.showModal();
+  focusable(body)[0]?.focus();
+  return () => {
+    if (dialog.open) dialog.close();
+  };
+});
 
-  function closed() {
-    if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
-    onclose();
-  }
+function closed() {
+  if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+  onclose();
+}
 
-  function close() {
-    dialog.close();
-  }
+function close() {
+  dialog.close();
+}
 
-  function cancel(event: Event) {
-    if (!canCancel()) event.preventDefault();
-  }
+function cancel(event: Event) {
+  if (!canCancel()) event.preventDefault();
+}
 
-  function keydown(event: KeyboardEvent) {
-    if (event.key !== "Tab") return;
-    const target = wrapTarget(focusable(dialog), document.activeElement, event.shiftKey);
-    if (!target) return;
-    event.preventDefault();
-    target.focus();
-  }
+function keydown(event: KeyboardEvent) {
+  if (event.key !== "Tab") return;
+  const target = wrapTarget(focusable(dialog), document.activeElement, event.shiftKey);
+  if (!target) return;
+  event.preventDefault();
+  target.focus();
+}
 </script>
 
 <dialog
