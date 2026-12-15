@@ -1,8 +1,28 @@
-import type { Call, FocusRecord, Key, Revision, Usage } from "../../src/lib/types.ts";
+import type { Call, Contact, FocusRecord, Key, Metadata, Revision, Usage } from "../../src/lib/types.ts";
 import { type CallSeed, callFrom, emptyUsage, type Fixtures, focusCsv, NOW } from "./data.ts";
 
 const NAMESPACE = "ai-gateway";
-const ADMIN = { name: "admin1", admin: true };
+const ADMIN = {
+  name: "admin1",
+  admin: true,
+  contact: { kind: "person" as const, email: "admin1@example.org", name: "admin1" },
+};
+
+const OWNERS: Record<string, Contact> = {
+  "ci-nightly": { kind: "group", email: "platform@example.org", name: "Platform team" },
+  "docs-assistant": { kind: "group", email: "docs@example.org", name: "Docs team" },
+  "release-notes-bot": { kind: "group", email: "platform@example.org", name: "Platform team" },
+  "support-triage": { kind: "group", email: "support-leads@example.org", name: "Support leads" },
+  "team-search": { kind: "group", email: "search@example.org", name: "Search team" },
+};
+
+const METADATA: Record<string, Metadata> = {
+  "ci-nightly": { project: "platform", environment: "ci" },
+  "docs-assistant": { project: "docs", environment: "production" },
+  "release-notes-bot": { project: "platform", environment: "ci" },
+  "support-triage": { project: "support", environment: "production" },
+  "team-search": { project: "search", environment: "production" },
+};
 
 type KeyData = Omit<Key, "resource_version" | "managed" | "generations" | "budget_mode" | "budget_warning"> &
   Partial<Pick<Key, "budget_mode" | "budget_warning">> & { generations: [number, string][] };
@@ -11,6 +31,12 @@ function key(k: KeyData, i: number): Key {
   return {
     budget_mode: "hard",
     budget_warning: null,
+    owner: OWNERS[k.name] ?? {
+      kind: "person",
+      email: `${k.created_by ?? "admin1"}@example.org`,
+      name: k.created_by ?? "admin1",
+    },
+    metadata: METADATA[k.name] ?? {},
     ...k,
     managed: true,
     resource_version: String(7300 + i),
@@ -434,6 +460,7 @@ function showcaseCalls(): Call[] {
       output,
       cost,
       cacheRead: i % 4 ? 0 : Math.floor(input * 0.6),
+      metadata: who.kind === "virtual_key" ? (METADATA[who.caller] ?? {}) : {},
     };
     if (i === 5)
       return callFrom({ ...seed, model: "chat-preview", realModel: "chat-preview", cost: "0", unpriced: true }, i, NOW);
@@ -456,6 +483,7 @@ export const SHOWCASE: Fixtures = {
     budget_modes: ["hard", "soft", "throttle"],
     default_throttle_requests_per_minute: 2,
     budget_warnings: [80, 100],
+    metadata_names: ["project", "environment"],
   },
   models: ["high", "low", "medium"].map((name) => ({
     name,

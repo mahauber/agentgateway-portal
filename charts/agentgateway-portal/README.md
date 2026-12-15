@@ -188,7 +188,10 @@ target `gateway.name`, listener `gateway.listener`, and a third while `throttle`
   `traffic.transformation` of the listener's `PreRouting` phase.
 - `<gateway.policyName>-access-log`: the access log of the listener as OTLP/HTTP to
   `<fullname>-otlp` on `/v1/logs`, with the attributes of `gatewayPolicy.accessLog.attributes`,
-  by default the caller attributes and the cost per direction of `docs/gateway.md`.
+  by default the caller attributes and the cost per direction of `docs/gateway.md`, and for each
+  name of `keys.metadataNames` the attribute `portal.tags.<name>` with the expression
+  `apiKey.tags["<name>"]`, the key's metadata, which the journal records and the FOCUS export
+  writes as the tag `agentgateway/<name>`.
 
 Rules that come with them:
 
@@ -345,6 +348,7 @@ and runs `promtool test rules` against series that rise, stay flat or belong to 
 | keys.budgetModes | list | `[hard, soft, throttle]` with `gatewayPolicy.enabled`, else `[hard]` | Budget modes offered for a key: `hard` refuses calls once the monthly budget is used up, `soft` never refuses calls for the budget and only warns, `throttle` lets calls go on at the key's requests per minute once the budget is used up. Empty offers all three while `gatewayPolicy.enabled` renders the key policy, and `hard` alone for an installation that keeps its own policies. `throttle` needs `quota_mode` on the budget and throttle descriptors in the rate limit service (chart README); while it is offered, the chart's key policy renders the throttle descriptors. The first entry is what the new-key form preselects (`KEYS_BUDGET_MODES`). |
 | keys.defaultThrottleRequestsPerMinute | int | `2` | Requests per minute the new-key form suggests for a key in the budget mode `throttle` (`KEYS_DEFAULT_THROTTLE_REQUESTS_PER_MINUTE`). |
 | keys.budgetWarnings | list | `[80,100]` | Shares of a key's monthly budget in percent, ascending, at which the portal warns: the key list and the key page mark the key, and the gauge `keys_budget_warning` counts the keys at each threshold (`KEYS_BUDGET_WARNINGS`). |
+| keys.metadataNames | list | `[]` | Names of the metadata a key may carry, each 1 to 32 characters of `a-z`, `0-9` and `_`, starting with a letter, at most 16; not `caller`, `caller_kind`, `client`, `cost_center`, `gateway` or `unpriced`. The key forms offer one field per name; a key's metadata goes into its Secret (`apiKey.tags`), the access log, the journal and the FOCUS tags `agentgateway/<name>`. Empty offers none (`KEYS_METADATA_NAMES`). |
 | keys.removeAfter | string | `"720h"` | How long after its expiry a key generation is deleted, a duration (`KEYS_REMOVE_AFTER`). |
 | keys.auditRetentionMonths | int | `13` | Months revisions are kept; the newest revision of each key name and its newest successful one stay (`AUDIT_RETENTION_MONTHS`). |
 | keys.unitsPerEuro | int | `100000` | Budget units per euro in the key metadata and the rate limit cost expression (`BUDGET_UNITS_PER_EURO`). A key stores its budget in units, so a change rescales the euro budgets of existing keys. |

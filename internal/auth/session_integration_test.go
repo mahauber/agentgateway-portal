@@ -91,8 +91,8 @@ func TestMigrate(t *testing.T) {
 	auth := count(t, pool, "SELECT count(*) FROM schema_migration WHERE app = 'auth'")
 	jrnl := count(t, pool, "SELECT count(*) FROM schema_migration WHERE app = 'journal'")
 
-	if auth != 1 || jrnl != before {
-		t.Errorf("schema_migration holds %d auth and %d journal rows, want 1 and %d", auth, jrnl, before)
+	if auth != 2 || jrnl != before {
+		t.Errorf("schema_migration holds %d auth and %d journal rows, want 2 and %d", auth, jrnl, before)
 	}
 
 	if err := journal.Migrate(t.Context(), pool, focus.Migrations()); err != nil {
@@ -145,7 +145,7 @@ func TestSessions(t *testing.T) {
 	clock := func() time.Time { return now }
 	s := NewSessions(pool, func() time.Time { return clock() })
 
-	want := Session{Subject: "sub-1", Name: "admin1", Admin: true, IDToken: "a.b.c"}
+	want := Session{Subject: "sub-1", Name: "admin1", Email: "admin1@example.org", Admin: true, IDToken: "a.b.c"}
 	token := mustCreate(t, s, want, now.Add(time.Hour))
 	short := mustCreate(t, s, Session{Subject: "sub-2", Name: "employee1"}, now.Add(time.Minute))
 

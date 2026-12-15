@@ -13,7 +13,8 @@ import (
 )
 
 // CallQuery selects single calls of the journal. From is inclusive and To exclusive; an empty
-// field of the others selects every value. After continues behind a call of an earlier page.
+// field of the others selects every value, and Tags selects the calls whose tags hold each of its
+// pairs. After continues behind a call of an earlier page.
 type CallQuery struct {
 	From       time.Time
 	To         time.Time
@@ -23,6 +24,7 @@ type CallQuery struct {
 	Model      string
 	Client     string
 	Gateway    string
+	Tags       map[string]string
 	Unpriced   bool
 	Oldest     bool
 	After      *CallPosition
@@ -57,6 +59,8 @@ type Call struct {
 	HTTPStatus  int
 	Duration    time.Duration
 	HasDuration bool
+	// Tags is the metadata of the call's key, nil when it carried none.
+	Tags map[string]string
 }
 
 const callsSQL = `
@@ -64,14 +68,17 @@ SELECT occurred_at, request_id, caller_kind, caller_id, cost_center, model, real
     input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_eur::text, cost_input_eur::text,
     cost_output_eur::text, cost_cache_read_eur::text, cost_cache_write_eur::text,
     cost_input_eur + cost_output_eur + cost_cache_read_eur + cost_cache_write_eur = cost_eur, unpriced,
-    coalesce(http_status, 0), duration_ms, gateway
+    coalesce(http_status, 0), duration_ms, gateway, tags
 FROM journal_event
 WHERE `
 
 // Calls returns at most q.Limit calls that match q, the newest first, or the oldest first with
 // q.Oldest; calls of the same time are ordered by request identity.
 func (s *Store) Calls(ctx context.Context, q CallQuery) ([]Call, error) {
-	query, args := callsQuery(q)
+	query, args, err := callsQuery(q)
+	if err != nil {
+		return nil, err
+	}
 
 	rows, err := s.pool.Query(ctx, query, args...)
 	if err != nil {
@@ -89,7 +96,7 @@ func (s *Store) Calls(ctx context.Context, q CallQuery) ([]Call, error) {
 
 		err := r.Scan(&c.At, &c.RequestID, &kind, &c.Caller, &c.CostCenter, &c.Model, &c.RealModel, &c.Client,
 			&c.Tokens.Input, &c.Tokens.Output, &c.Tokens.CacheRead, &c.Tokens.CacheWrite, &c.Cost, &c.Split.Input,
-			&c.Split.Output, &c.Split.CacheRead, &c.Split.CacheWrite, &split, &c.Unpriced, &status, &took, &c.Gateway)
+			&c.Split.Output, &c.Split.CacheRead, &c.Split.CacheWrite, &split, &c.Unpriced, &status, &took, &c.Gateway, &c.Tags)
 
 		c.At, c.CallerKind, c.HTTPStatus = c.At.UTC(), usage.CallerKind(kind), int(status)
 		if !split {
@@ -109,7 +116,7 @@ func (s *Store) Calls(ctx context.Context, q CallQuery) ([]Call, error) {
 	return calls, nil
 }
 
-func callsQuery(q CallQuery) (string, []any) {
+func callsQuery(q CallQuery) (string, []any, error) {
 	var (
 		where []string
 		args  []any
@@ -136,6 +143,15 @@ func callsQuery(q CallQuery) (string, []any) {
 		}
 	}
 
+	contains, err := tagFilter(q.Tags)
+	if err != nil {
+		return "", nil, err
+	}
+
+	if contains != nil {
+		where = append(where, "tags @> "+arg(*contains)+"::jsonb")
+	}
+
 	if q.Unpriced {
 		where = append(where, "unpriced")
 	}
@@ -151,5 +167,5 @@ func callsQuery(q CallQuery) (string, []any) {
 	}
 
 	return callsSQL + strings.Join(where, " AND ") +
-		"\nORDER BY occurred_at " + order + ", request_id " + order + "\nLIMIT " + arg(q.Limit), args
+		"\nORDER BY occurred_at " + order + ", request_id " + order + "\nLIMIT " + arg(q.Limit), args, nil
 }

@@ -5,6 +5,8 @@ package journal
 // CostCacheRead and CostCacheWrite are the exception: every attribute present in their lists is
 // added up. A record has a cost per direction only when each of the three finds at least one
 // attribute and their sum does not exceed the total cost; the input direction gets the rest.
+// MetadataNames are the names of key metadata the journal records, each read from the attribute
+// usage.MetadataAttributePrefix + name; the rest of a record's metadata is left out.
 type Mapping struct {
 	AgentNamespace []string
 	Subject        []string
@@ -25,12 +27,13 @@ type Mapping struct {
 	Duration       []string
 	UserAgent      []string
 	Gateway        []string
+	MetadataNames  []string
 }
 
 // DefaultMapping returns the attribute names that agentgateway 1.8 writes into its access log,
 // with the caller attributes, the cost per direction and the gateway's name that the gateway
-// policy adds (docs/gateway.md). In 1.8 the input tokens include the tokens read from and written
-// to the prompt cache, which are logged once more on their own.
+// policy adds (docs/gateway.md), and no metadata names. In 1.8 the input tokens include the tokens
+// read from and written to the prompt cache, which are logged once more on their own.
 func DefaultMapping() Mapping {
 	return Mapping{
 		AgentNamespace: []string{"agent_namespace"},

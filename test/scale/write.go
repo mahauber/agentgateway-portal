@@ -89,6 +89,10 @@ func entryFor(r *mrand.Rand, callers map[usage.CallerKind][]caller, day time.Tim
 		HTTPStatus: 200, Client: client, CostEUR: "0", Unpriced: mod.unpriced,
 	}
 
+	if kind == usage.VirtualKey {
+		e.Tags = map[string]string{"project": fmt.Sprintf("p-%d", c.n%7), "environment": "production"}
+	}
+
 	if !mod.unpriced {
 		ci, co := (in-cacheRead-cacheWrite)*mod.input, out*mod.output
 		cr, cw := cacheRead*mod.cacheRead, cacheWrite*mod.cacheW

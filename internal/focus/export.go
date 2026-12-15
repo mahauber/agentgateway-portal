@@ -2,6 +2,7 @@ package focus
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -57,12 +58,16 @@ var (
 	ErrInvalidKind  = errors.New("focus: caller kind must be person, machine, virtual_key or agent")
 	ErrInvalidText  = errors.New("focus: cost centre is not a short text")
 	ErrGateway      = errors.New("focus: gateway must be 1 to 32 characters of a-z, 0-9 and -")
+	ErrMetadata     = errors.New("focus: metadata must pair a metadata name with a value of 1 to 128 characters")
 	ErrFormat       = errors.New("focus: format must be csv or parquet")
 	ErrVersion      = errors.New("focus: version must be 1.4 or 1.5")
 )
 
 // ErrBusy is returned by Export while Options.MaxConcurrent other exports run.
 var ErrBusy = errors.New("focus: too many exports are running")
+
+// TagPrefix starts the keys of the tags the export writes into the column Tags.
+const TagPrefix = "agentgateway/"
 
 // MaxPreviewRows is the most rows one preview returns.
 const MaxPreviewRows = 100
@@ -156,13 +161,15 @@ func (o Options) check() error {
 }
 
 // Filter selects the rows of an export: the days from From to To, both included, as dates in UTC,
-// and optionally one caller kind, one cost centre and one gateway.
+// and optionally one caller kind, one cost centre, one gateway, and the rows whose tags hold each
+// pair of Metadata under agentgateway/<name>.
 type Filter struct {
 	From       time.Time
 	To         time.Time
 	CallerKind usage.CallerKind
 	CostCenter string
 	Gateway    string
+	Metadata   map[string]string
 }
 
 // Exporter streams the view focus_v1_4 or focus_v1_5 as CSV or Parquet.
@@ -187,8 +194,8 @@ func (e *Exporter) Currency() string {
 	return e.opts.Currency
 }
 
-// Check returns ErrInvalidRange, ErrRangeTooLong, ErrInvalidKind, ErrInvalidText or ErrGateway
-// when f cannot be exported.
+// Check returns ErrInvalidRange, ErrRangeTooLong, ErrInvalidKind, ErrInvalidText, ErrGateway or
+// ErrMetadata when f cannot be exported.
 func (e *Exporter) Check(f Filter) error {
 	return f.check(e.opts.MaxRangeDays)
 }
@@ -217,7 +224,34 @@ func (f Filter) check(maxDays int) error {
 		return ErrGateway
 	}
 
+	return checkMetadata(f.Metadata)
+}
+
+func checkMetadata(m map[string]string) error {
+	for name, value := range m {
+		if !usage.ValidMetadataName(name) || !usage.ValidMetadataValue(value) {
+			return ErrMetadata
+		}
+	}
+
 	return nil
+}
+
+func (f Filter) args() []any {
+	var tags *string
+
+	if len(f.Metadata) > 0 {
+		prefixed := make(map[string]string, len(f.Metadata))
+		for name, value := range f.Metadata {
+			prefixed[TagPrefix+name] = value
+		}
+
+		b, _ := json.Marshal(prefixed)
+		t := string(b)
+		tags = &t
+	}
+
+	return []any{day(f.From), day(f.To).AddDate(0, 0, 1), string(f.CallerKind), f.CostCenter, f.Gateway, tags}
 }
 
 // Export writes the rows of f as FOCUS version v in format to the writer that begin returns. It
@@ -284,7 +318,7 @@ func (e *Exporter) query(ctx context.Context, tx pgx.Tx, f Filter, v Version) (p
 		return nil, err
 	}
 
-	return tx.Query(ctx, selectSQL[v], day(f.From), day(f.To).AddDate(0, 0, 1), string(f.CallerKind), f.CostCenter, f.Gateway)
+	return tx.Query(ctx, selectSQL[v], f.args()...)
 }
 
 func stream(rows pgx.Rows, scan func(pgx.Rows) (Row, error), first Row, hasFirst bool) iter.Seq2[Row, error] {
@@ -340,7 +374,7 @@ func (e *Exporter) Count(ctx context.Context, f Filter) (int64, error) {
 	}
 
 	var n int64
-	if err := e.pool.QueryRow(ctx, countSQL, day(f.From), day(f.To).AddDate(0, 0, 1), string(f.CallerKind), f.CostCenter, f.Gateway).Scan(&n); err != nil {
+	if err := e.pool.QueryRow(ctx, countSQL, f.args()...).Scan(&n); err != nil {
 		return 0, fmt.Errorf("focus: count: %w", err)
 	}
 
@@ -376,7 +410,7 @@ func (e *Exporter) Preview(ctx context.Context, f Filter, v Version, limit int) 
 		return nil, fmt.Errorf("focus: preview: %w", err)
 	}
 
-	rows, err := tx.Query(ctx, previewSQL[v], day(f.From), day(f.To).AddDate(0, 0, 1), string(f.CallerKind), f.CostCenter, f.Gateway, limit)
+	rows, err := tx.Query(ctx, previewSQL[v], append(f.args(), limit)...)
 	if err != nil {
 		return nil, fmt.Errorf("focus: preview: %w", err)
 	}

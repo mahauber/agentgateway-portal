@@ -5,6 +5,7 @@
   import { gatewayLabel, keyHref } from "../lib/gateways";
   import { gateways } from "../lib/gateways.svelte";
   import { keyPath } from "../lib/links";
+  import { metadataEntries } from "../lib/metadata";
   import { formatEuro } from "../lib/money";
   import type { Call } from "../lib/types";
   import Dialog from "./Dialog.svelte";
@@ -36,6 +37,14 @@
       {/if}
       <dt>Cost centre</dt>
       <dd>{call.cost_center || "–"}</dd>
+      {#if metadataEntries(call.metadata).length}
+        <dt>Metadata</dt>
+        <dd>
+          <span class="chips">
+            {#each metadataEntries(call.metadata) as [name, value] (name)}<span class="chip">{name}: {value}</span>{/each}
+          </span>
+        </dd>
+      {/if}
       <dt>Client</dt>
       <dd>{call.client}</dd>
       <dt>Model</dt>

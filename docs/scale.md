@@ -159,6 +159,37 @@ What the indexes cost:
   indexes added about 3 s. Building them scales with the single calls kept: for 13 months of them
   at this rate expect ten minutes or more, over the 5 minutes proposed below.
 
+## Key metadata (issue #92)
+
+Migration 014 adds `journal_event.tags` (null for calls without key metadata) with a partial GIN
+index (`jsonb_path_ops`, `WHERE tags IS NOT NULL`) for the call log's filter, and
+`journal_daily.tags` and `tags_at` outside the key of the daily sums; migration 015 adds the pairs to
+the FOCUS `Tags` through the parallel-safe function `focus_key_tags`, called only for daily sums with
+metadata. The load test tags the current month's calls and daily sums of every fifth key after the
+migrations, and every key's writes carry two pairs (20 % of the written calls).
+
+Measured with `mise run test:scale -- --ci` on 2026-12-15 on an Apple M4 Max shared with other
+work, `origin/main` and this branch one after the other:
+
+| Query or phase | main p50 / p95 | with metadata p50 / p95 |
+|---|--:|--:|
+| Writes alone, one write of 512 | 68 / 174 ms (24,678 entries/s) | 72 / 188 ms (23,550 entries/s) |
+| Writes with two dashboard readers | 175 / 408 ms (10,235 entries/s) | 182 / 534 ms (9,676 entries/s) |
+| Cost summary of the previous month | 78 / 145 ms | 56 / 97 ms |
+| FOCUS preview, previous month | 1.7 / 1.8 s | 1.6 / 2.2 s |
+| FOCUS 1.5 export, previous month, CSV / Parquet | 8.5 / 7.7 s | 7.0 / 7.3 s |
+| Call log, one project, last 24 hours / any time | | 3.6 / 9.2 ms, 2.2 / 5.4 ms |
+| Call log, a project without calls, any time | | 290 / 765 ms |
+| Migrations 014 and 015 | | within the 18 s of migrations 010 to 015 |
+
+The writes lose about 5 % of their throughput. A project without calls is not answered from the
+GIN index alone: the planner reads the range by time and filters, which stays under a second at a
+tenth of the size but grows with the single calls kept. The history of the load test carries no
+metadata, so the FOCUS numbers show the cost of the view for daily sums without it; daily sums with
+metadata call `focus_key_tags` once each. A first version that merged the pairs in a subquery of the
+view made the preview 2.7 times and the export about twice as slow, because the correlated subquery
+kept Postgres from planning the view in parallel.
+
 ## Limits proposed
 
 For the owner to agree, at the size above on a database of 4 CPUs and 4 GiB:

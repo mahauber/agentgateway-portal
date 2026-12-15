@@ -2,6 +2,7 @@ package journal
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"time"
 
@@ -15,14 +16,14 @@ const summarySQL = `
 SELECT caller_kind, sum(cost_eur)::text, sum(requests)::bigint, sum(input_tokens + output_tokens)::bigint,
     sum(unpriced_requests)::bigint
 FROM journal_daily
-WHERE day >= $1::date AND day <= $2::date AND ($3 = '' OR gateway = $3)
+WHERE day >= $1::date AND day <= $2::date AND ($3 = '' OR gateway = $3) AND ($4::jsonb IS NULL OR tags @> $4::jsonb)
 GROUP BY caller_kind
 ORDER BY sum(cost_eur) DESC, caller_kind`
 
 const gatewaySummarySQL = `
 SELECT gateway, sum(cost_eur)::text, sum(requests)::bigint
 FROM journal_daily
-WHERE day >= $1::date AND day <= $2::date AND ($3 = '' OR gateway = $3)
+WHERE day >= $1::date AND day <= $2::date AND ($3 = '' OR gateway = $3) AND ($4::jsonb IS NULL OR tags @> $4::jsonb)
 GROUP BY gateway
 ORDER BY sum(cost_eur) DESC, gateway`
 
@@ -55,14 +56,20 @@ type Summary struct {
 }
 
 // Summary returns the sums of the days in the range, from and to included, as dates in UTC, of the
-// calls through gateway, or through every gateway when it is empty, with the most expensive caller
-// kind and gateway first. Each cost is the exact sum of the journal rounded to units.
-func (s *Store) Summary(ctx context.Context, from, to time.Time, gateway string) (Summary, error) {
+// calls through gateway, or through every gateway when it is empty, and of the daily sums whose
+// tags hold every pair of tags, with the most expensive caller kind and gateway first. Each cost is
+// the exact sum of the journal rounded to units.
+func (s *Store) Summary(ctx context.Context, from, to time.Time, gateway string, tags map[string]string) (Summary, error) {
 	var sum Summary
 
 	fromDay, toDay := from.UTC().Format(time.DateOnly), to.UTC().Format(time.DateOnly)
 
-	rows, err := s.pool.Query(ctx, summarySQL, fromDay, toDay, gateway)
+	contains, err := tagFilter(tags)
+	if err != nil {
+		return sum, err
+	}
+
+	rows, err := s.pool.Query(ctx, summarySQL, fromDay, toDay, gateway, contains)
 	if err != nil {
 		return sum, fmt.Errorf("journal: summary: %w", err)
 	}
@@ -98,7 +105,7 @@ func (s *Store) Summary(ctx context.Context, from, to time.Time, gateway string)
 		return Summary{}, fmt.Errorf("journal: summary: %w", err)
 	}
 
-	if sum.ByGateway, err = s.gatewaySummary(ctx, fromDay, toDay, gateway); err != nil {
+	if sum.ByGateway, err = s.gatewaySummary(ctx, fromDay, toDay, gateway, contains); err != nil {
 		return Summary{}, fmt.Errorf("journal: summary by gateway: %w", err)
 	}
 
@@ -115,8 +122,8 @@ func (s *Store) Summary(ctx context.Context, from, to time.Time, gateway string)
 	return sum, nil
 }
 
-func (s *Store) gatewaySummary(ctx context.Context, fromDay, toDay, gateway string) ([]GatewaySummary, error) {
-	rows, err := s.pool.Query(ctx, gatewaySummarySQL, fromDay, toDay, gateway)
+func (s *Store) gatewaySummary(ctx context.Context, fromDay, toDay, gateway string, contains *string) ([]GatewaySummary, error) {
+	rows, err := s.pool.Query(ctx, gatewaySummarySQL, fromDay, toDay, gateway, contains)
 	if err != nil {
 		return nil, err
 	}
@@ -135,4 +142,19 @@ func (s *Store) gatewaySummary(ctx context.Context, fromDay, toDay, gateway stri
 
 		return g, err
 	})
+}
+
+func tagFilter(tags map[string]string) (*string, error) {
+	if len(tags) == 0 {
+		return nil, nil
+	}
+
+	b, err := json.Marshal(tags)
+	if err != nil {
+		return nil, fmt.Errorf("journal: encode tags: %w", err)
+	}
+
+	f := string(b)
+
+	return &f, nil
 }

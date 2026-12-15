@@ -1,6 +1,19 @@
+export type ContactKind = "person" | "group" | "subject";
+
+export interface Contact {
+  kind: ContactKind;
+  email?: string;
+  subject?: string;
+  issuer?: string;
+  name?: string;
+}
+
+export type Metadata = Record<string, string>;
+
 export interface Me {
   name: string;
   admin: boolean;
+  contact?: Contact;
 }
 
 export type KeyStatus =
@@ -26,6 +39,8 @@ export interface Generation {
 export interface Key {
   name: string;
   status: KeyStatus;
+  owner?: Contact | null;
+  metadata?: Metadata;
   cost_center?: string | null;
   models: string[];
   monthly_budget?: string | null;
@@ -61,6 +76,7 @@ export interface KeyLimits {
   budget_modes: BudgetMode[];
   default_throttle_requests_per_minute: number;
   budget_warnings: number[];
+  metadata_names?: string[];
 }
 
 export interface KeyList {
@@ -116,6 +132,8 @@ export type RevisionAction =
 export type RevisionResult = "pending" | "done" | "refused" | "failed";
 
 export interface KeyFields {
+  owner?: Contact | null;
+  metadata?: Metadata | null;
   purpose?: string | null;
   models?: string[] | null;
   monthly_budget?: string | null;
@@ -159,6 +177,8 @@ export interface KeyDetail {
 }
 
 export interface NewKey {
+  owner?: Contact;
+  metadata?: Metadata;
   name: string;
   purpose: string;
   cost_center: string;
@@ -173,6 +193,8 @@ export interface NewKey {
 }
 
 export interface KeyPatch {
+  owner?: Contact;
+  metadata?: Metadata;
   purpose?: string;
   models?: string[];
   monthly_budget?: string;
@@ -322,6 +344,7 @@ export interface Call {
   cost: string;
   cost_by_direction: CallCosts | null;
   unpriced: boolean;
+  metadata?: Metadata;
 }
 
 export interface CallList {

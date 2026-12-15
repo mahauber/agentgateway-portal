@@ -21,6 +21,7 @@
   import { formatCount, formatDate } from "../lib/format";
   import { gateways } from "../lib/gateways.svelte";
   import { distinct } from "../lib/keys";
+  import { METADATA_PARAM, metadataFromQuery } from "../lib/metadata";
   import { Resource } from "../lib/resource.svelte";
   import { router } from "../lib/router.svelte";
   import type { Sort } from "../lib/sort";
@@ -45,6 +46,12 @@
   let open: Call | null = $state(null);
   let seq = 0;
 
+  const metadataNames = $derived([
+    ...new Set([
+      ...(keys.data?.limits.metadata_names ?? []),
+      ...[...router.query.keys()].filter((k) => k.startsWith(METADATA_PARAM)).map((k) => k.slice(METADATA_PARAM.length)),
+    ]),
+  ]);
   const filter: CallFilter = $derived({
     range: parseRange(router.param("range")),
     caller_kind: router.param("caller_kind") as CallerKind | "",
@@ -53,6 +60,7 @@
     model: router.param("model"),
     client: router.param("client"),
     gateway: router.param("gateway"),
+    metadata: metadataFromQuery(router.query, metadataNames),
     unpriced: router.param("unpriced") === "1",
     oldest: router.param("sort") === "time" && router.param("dir") !== "desc",
   });
@@ -60,6 +68,11 @@
   const costCenters = $derived(distinct((keys.data?.keys ?? []).map((k) => k.cost_center)));
   const modelNames = $derived(distinctSorted([...(models.data ?? []).map((m) => m.name), ...rows.map((c) => c.model)]));
   const clients = $derived(distinctSorted(rows.map((c) => c.client)));
+  const metadataValues = (name: string) =>
+    distinctSorted([
+      ...(keys.data?.keys ?? []).map((k) => k.metadata?.[name] ?? ""),
+      ...rows.map((c) => c.metadata?.[name] ?? ""),
+    ]);
 
   $effect(() => {
     const f = { ...filter };
@@ -195,6 +208,21 @@
   <datalist id="l-client-list">
     {#each clients as c (c)}<option value={c}></option>{/each}
   </datalist>
+  {#each metadataNames as name (name)}
+    <input
+      id="l-metadata-{name}"
+      class="input w170"
+      aria-label="Metadata {name}"
+      list="l-metadata-{name}-list"
+      placeholder="Any {name}"
+      autocomplete="off"
+      value={filter.metadata[name] ?? ""}
+      onchange={(e) => set(METADATA_PARAM + name, e.currentTarget.value.trim())}
+    />
+    <datalist id="l-metadata-{name}-list">
+      {#each metadataValues(name) as v (v)}<option value={v}></option>{/each}
+    </datalist>
+  {/each}
   <label class="check">
     <input
       type="checkbox"

@@ -28,6 +28,29 @@ without it.
   was lowered, are marked `beyond_max_lifetime` and listed in the attention box; the key list and
   page say so. Keys not created in the portal are listed too and stay read-only (#129).
 
+- Every key has an owner: a person's or a group's e-mail address, or a person's OIDC subject, kept
+  in the key Secret's annotation `agentgateway-portal.dev/owner` (issue #92). A new key's owner is
+  the person who creates it, by the e-mail address of the sign-in, else by subject; the forms
+  prefill it and change it. A key from before owners shows its creator from its newest `created`
+  revision and stores it at its next edit or rotation; a key whose creator is unknown shows no
+  owner until an edit names one. `POST` and `PATCH /api/v1/keys` take an optional `owner`, keys
+  answer with `owner`, `GET /api/v1/me` with `contact`, and revisions record `owner` before and
+  after.
+- Keys carry metadata, pairs whose names come from the new chart value `keys.metadataNames`
+  (`KEYS_METADATA_NAMES`, empty by default), such as `project` or `environment`. They live in the
+  key Secret under `metadata.tags`, so the gateway sees them as `apiKey.tags`; the chart's access
+  log policy adds an attribute `portal.tags.<name>` per name, and
+  [docs/gateway.md](docs/gateway.md#key-metadata-attributes) has the snippet for policies of your
+  own. The journal records them with each call and in the daily sums, and the FOCUS views add them
+  to `Tags` as `agentgateway/<name>`. `POST` and `PATCH /api/v1/keys` take `metadata`, keys and
+  calls answer with it, `limits` lists `metadata_names`, and `GET /api/v1/calls`,
+  `/costs/summary`, `/focus` and `/focus/preview` filter by `metadata.<name>=<value>`. The key
+  forms, the key list and page, the call log and the cost data page show and filter them.
+- Migration 014 adds `journal_event.tags` with a GIN index for the call log's filter and
+  `journal_daily.tags` and `tags_at`; migration 015 adds the metadata to the FOCUS `Tags`. A
+  downgrade needs the database from before the upgrade. Migration 002 of the sessions adds
+  `auth_session.email`.
+
 ### Changed
 
 - The edit form checks the expiry against `keys.maxLifetime` only when it changes, as the API

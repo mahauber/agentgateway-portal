@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"net/mail"
 	"slices"
 	"strings"
 )
@@ -43,4 +44,17 @@ func text(claims map[string]any, path string) string {
 	s, _ := v.(string)
 
 	return s
+}
+
+func email(claims map[string]any) string {
+	addr := text(claims, "email")
+	if verified, ok := claims["email_verified"].(bool); ok && !verified {
+		return ""
+	}
+
+	if a, err := mail.ParseAddress(addr); err != nil || a.Address != addr {
+		return ""
+	}
+
+	return addr
 }

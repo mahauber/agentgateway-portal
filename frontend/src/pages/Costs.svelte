@@ -18,6 +18,7 @@
   import { gatewayLabel } from "../lib/gateways";
   import { gateways } from "../lib/gateways.svelte";
   import { distinct } from "../lib/keys";
+  import { distinctSorted } from "../lib/calls";
   import { formatEuro } from "../lib/money";
   import { Resource } from "../lib/resource.svelte";
   import { router } from "../lib/router.svelte";
@@ -30,6 +31,7 @@
   let to = $state(range.to);
   let callerKind: CallerKind | "" = $state("");
   let costCenter = $state("");
+  let metadataInput: Record<string, string> = $state({});
   let format: FocusFormat = $state("csv");
 
   const summary = new Resource<CostSummary>();
@@ -44,6 +46,16 @@
     keys.load(() => Promise.all(names.map((name) => api.keys(name))));
   });
 
+  const metadataNames = $derived([...new Set((keys.data ?? []).flatMap((list) => list.limits.metadata_names ?? []))]);
+  const metadata = $derived(
+    Object.fromEntries(
+      Object.entries(metadataInput)
+        .map(([name, value]) => [name, value.trim()])
+        .filter(([name, value]) => value && metadataNames.includes(name)),
+    ),
+  );
+  const metadataValues = (name: string) =>
+    distinctSorted((keys.data ?? []).flatMap((list) => list.keys.map((k) => k.metadata?.[name] ?? "")));
   const valid = $derived(/^\d{4}-\d{2}-\d{2}$/.test(from) && /^\d{4}-\d{2}-\d{2}$/.test(to) && from <= to);
   const query: FocusQuery = $derived({
     from,
@@ -52,6 +64,7 @@
     caller_kind: callerKind,
     cost_center: costCenter,
     gateway,
+    metadata,
   });
   const href = $derived(focusPath(query));
   const costCenters = $derived(distinct((keys.data ?? []).flatMap((list) => list.keys.map((k) => k.cost_center))));
@@ -69,12 +82,13 @@
     const f = from;
     const t = to;
     const g = gateway;
-    summary.load(() => api.costSummary(f, t, g));
+    const m = metadata;
+    summary.load(() => api.costSummary(f, t, g, m));
   });
 
   $effect(() => {
     if (!valid) return;
-    const q: FocusQuery = { from, to, format: "csv", caller_kind: callerKind, cost_center: costCenter, gateway };
+    const q: FocusQuery = { from, to, format: "csv", caller_kind: callerKind, cost_center: costCenter, gateway, metadata };
     const tagged = several;
     preview.load(async () => previewRows((await api.focusPreview(q, PREVIEW_ROWS)).rows, tagged));
   });
@@ -125,6 +139,21 @@
   <datalist id="c-cc-list">
     {#each costCenters as cc (cc)}<option value={cc}></option>{/each}
   </datalist>
+  {#each metadataNames as name (name)}
+    <input
+      id="c-metadata-{name}"
+      class="input w190"
+      aria-label="Metadata {name}"
+      list="c-metadata-{name}-list"
+      placeholder="Any {name}"
+      autocomplete="off"
+      value={metadataInput[name] ?? ""}
+      onchange={(e) => (metadataInput = { ...metadataInput, [name]: e.currentTarget.value })}
+    />
+    <datalist id="c-metadata-{name}-list">
+      {#each metadataValues(name) as v (v)}<option value={v}></option>{/each}
+    </datalist>
+  {/each}
   <Segmented
     label="Format"
     options={[

@@ -75,6 +75,8 @@ type Entry struct {
 	// Unpriced marks a successful call that the gateway logged without a cost because the model
 	// has no price in its catalog; CostEUR and every part of Split are then 0.
 	Unpriced bool
+	// Tags is the metadata of the call's key, nil when the record carried none.
+	Tags map[string]string
 }
 
 // Split is the cost of one call per token direction, as decimal strings. Input holds what the
@@ -214,6 +216,7 @@ func (m Mapping) entry(rec *logspb.LogRecord, res *resourcepb.Resource, attrs ma
 	took, timed := duration(attrs, m.Duration)
 
 	return Entry{
+		Tags:         m.tags(attrs),
 		Duration:     took,
 		HasDuration:  timed,
 		OccurredAt:   at,
@@ -257,6 +260,25 @@ func (m Mapping) caller(attrs map[string]*commonpb.AnyValue) (usage.CallerKind, 
 	}
 
 	return "", "", fmt.Errorf("caller kind %q is not person, machine or virtual_key", kind)
+}
+
+func (m Mapping) tags(attrs map[string]*commonpb.AnyValue) map[string]string {
+	var out map[string]string
+
+	for _, name := range m.MetadataNames {
+		v := attrs[usage.MetadataAttributePrefix+name].GetStringValue()
+		if !usage.ValidMetadataValue(v) {
+			continue
+		}
+
+		if out == nil {
+			out = map[string]string{}
+		}
+
+		out[name] = v
+	}
+
+	return out
 }
 
 func occurredAt(rec *logspb.LogRecord) (time.Time, error) {

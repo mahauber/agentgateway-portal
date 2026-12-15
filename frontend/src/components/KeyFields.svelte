@@ -12,6 +12,7 @@
     modeChoices,
   } from "../lib/keyform";
   import { modeLabel, modeText } from "../lib/keys";
+  import { CONTACT_KINDS } from "../lib/metadata";
   import type { KeyLimits } from "../lib/types";
   import Segmented from "./Segmented.svelte";
 
@@ -67,6 +68,36 @@
   <label class="label strong" for={id("purpose")}>Purpose</label>
   <textarea id={id("purpose")} class="area" bind:value={form.purpose}></textarea>
 </div>
+<fieldset class="field" aria-describedby={id("owner-hint")}>
+  <legend class="label strong">Owner</legend>
+  <div class="owner">
+    <select id={id("owner-kind")} class="input" aria-label="Kind of owner" bind:value={form.ownerKind}>
+      {#each CONTACT_KINDS as k (k.value)}<option value={k.value}>{k.label}</option>{/each}
+    </select>
+    <input
+      id={id("owner")}
+      class="input"
+      aria-label={form.ownerKind === "subject" ? "Subject of the owner" : "E-mail address of the owner"}
+      placeholder={form.ownerKind === "subject" ? "Subject at the identity provider" : "name@example.org"}
+      autocomplete="off"
+      spellcheck="false"
+      bind:value={form.ownerAddress}
+      aria-invalid={errors.ownerAddress ? "true" : undefined}
+    />
+    <input
+      id={id("owner-name")}
+      class="input"
+      aria-label="Owner shown as"
+      placeholder="Shown as (optional)"
+      autocomplete="off"
+      bind:value={form.ownerName}
+    />
+  </div>
+  <span id={id("owner-hint")} class="hint">
+    {#if errors.ownerAddress}<span class="error-text">{errors.ownerAddress}</span>{/if}
+    Answers for the key: a person's or a group's e-mail address, or a person's subject at the identity provider
+  </span>
+</fieldset>
 <div class="three">
   <div class="field">
     <label class="label strong" for={id("cc")}>Cost centre</label>
@@ -118,6 +149,30 @@
     </span>
   </div>
 </div>
+{#if Object.keys(form.metadata).length}
+  <fieldset class="field" aria-describedby={id("metadata-hint")}>
+    <legend class="label strong">Metadata <span class="optional">optional</span></legend>
+    <div class="three">
+      {#each Object.keys(form.metadata) as name (name)}
+        <div class="field">
+          <label class="label" for={id(`metadata-${name}`)}>{name}</label>
+          <input
+            id={id(`metadata-${name}`)}
+            class="input"
+            autocomplete="off"
+            maxlength="128"
+            bind:value={form.metadata[name]}
+            aria-invalid={errors.metadata?.[name] ? "true" : undefined}
+          />
+          {#if errors.metadata?.[name]}<span class="error-text">{errors.metadata[name]}</span>{/if}
+        </div>
+      {/each}
+    </div>
+    <span id={id("metadata-hint")} class="hint">
+      In the gateway's access log, the journal and the FOCUS tags <code>agentgateway/&lt;name&gt;</code>
+    </span>
+  </fieldset>
+{/if}
 {#if modes.length > 1 || form.mode !== "hard"}
   <div class="two">
     <div class="field">
@@ -211,6 +266,12 @@
     align-items: start;
   }
 
+  .owner {
+    display: grid;
+    grid-template-columns: 150px 1fr 1fr;
+    gap: 8px;
+  }
+
   .two {
     display: grid;
     grid-template-columns: repeat(2, 1fr);
@@ -241,6 +302,7 @@
 
   @media (max-width: 560px) {
     .three,
+    .owner,
     .two {
       grid-template-columns: 1fr;
     }

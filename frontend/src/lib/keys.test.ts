@@ -335,6 +335,30 @@ describe("revision descriptions", () => {
     expect(text(d.detail)).toBe("low, medium · €15.00 · until 1 Mar 2027");
   });
 
+  it("names a new owner and changed metadata", () => {
+    const owner = describeRevision(
+      rev({
+        change: {
+          before: {},
+          after: { owner: { kind: "subject", subject: "0b6f3c1e-admin1", name: "admin1" } },
+        },
+      }),
+    );
+    expect([owner.title, text(owner.detail)]).toEqual(["Owner changed", "– → admin1"]);
+    const metadata = describeRevision(
+      rev({
+        change: {
+          before: { metadata: { project: "checkout", environment: "prod" } },
+          after: { metadata: { project: "checkout-v2" } },
+        },
+      }),
+    );
+    expect([metadata.title, text(metadata.detail)]).toEqual([
+      "Metadata changed",
+      "environment: prod · project: checkout → project: checkout-v2",
+    ]);
+  });
+
   it("names a raised and a lowered budget", () => {
     const raised = describeRevision(
       rev({ change: { before: { monthly_budget: "15.00" }, after: { monthly_budget: "20.00" } } }),

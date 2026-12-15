@@ -43,11 +43,14 @@ AgentgatewayPolicy; operators write those expressions against the names below (A
   `app.kubernetes.io/managed-by: agentgateway-portal`;
 - the annotations `agentgateway-portal.dev/purpose`, `/created-by`, `/created-at`, `/reason` and
   `/rotation-interval-days` (since 0.3.0, the key's rotation interval in whole days);
+  `/owner` (the key's owner as the JSON object `{"kind","email","subject","issuer","name"}` of
+  [design.md](design.md#key-secret), since 0.3.0);
 - one data entry, key `<name>`, whose value is the JSON
   `{"keyHash":"sha256:<hex>","metadata":{…}}`, with the metadata keys `name`, `models`, `issued`,
   `expires`, `cost_center`, `monthly_budget_units`, `requests_per_minute`, `tokens_per_minute`,
-  `budget_mode` and `throttle_requests_per_minute` in the meaning and the types of
-  [design.md](design.md#key-secret).
+  `budget_mode`, `throttle_requests_per_minute` and `tags` (an object of the key's metadata, names
+  of `keys.metadataNames` to strings, absent without metadata, since 0.3.0) in the meaning and the
+  types of [design.md](design.md#key-secret).
 
 A new metadata key or annotation is a minor change. Renaming or removing one, or changing its type
 or meaning, is a major change: a policy that reads it stops working without notice. A release
@@ -62,7 +65,8 @@ generation of a rotation; its edits keep it.
 The revisions `vk-<name>.v<N>`, labelled `agentgateway-portal.dev/revision: "true"` and
 `agentgateway-portal.dev/name`, with the data key `revision.json` holding `revision`, `time`,
 `actor`, `actor_subject`, `actor_issuer`, `action`, `result`, `change` (`before` and `after`),
-`reason`, `message`, `count` and `last_time`, are the audit trail. A revision without
+`reason`, `message`, `count` and `last_time`, are the audit trail; since 0.3.0 `change.before` and
+`change.after` also hold `owner` and `metadata`. A revision without
 `actor_subject`, `actor_issuer`, `count` or `last_time`, as releases before them wrote it, stays
 valid: it names its actor by `actor` alone and stands for one action. A release reads every
 revision an earlier release wrote. New fields and new values of `action` or `result` are minor
@@ -83,7 +87,11 @@ with `revoked=true`, and `GET /keys/{name}` answers such a name with 200 instead
 `GET /calls` returns rows of `type` `model` only, and rows of another type (such as tool calls)
 only when a request names that type. The `cursor` of `GET /calls` is opaque: a client passes back
 the `next_cursor` it got and never builds or reads one; its form may change in any release, and a
-cursor from an older release may answer 400.
+cursor from an older release may answer 400. Since 0.3.0 keys answer with `owner` and `metadata`,
+`POST` and `PATCH /keys` take both as optional fields (a new key without `owner` belongs to its
+creator), `GET /me` answers with `contact`, calls answer with `metadata`, and `GET /calls`,
+`/costs/summary`, `/focus` and `/focus/preview` take the query parameters `metadata.<name>`, each
+an exact value of a key's metadata.
 The query parameter `gateway` of the key, audit, model and gateway routes selects a
 gateway and defaults to the gateway `default`, so a client that does not send it keeps talking
 to the gateway it always did; the cost routes and `GET /calls` take it as a filter over all
@@ -111,8 +119,8 @@ with the same columns in the same order:
 
 | Version | View | Migrations | Golden files in `internal/focus/testdata/` |
 |---|---|---|---|
-| FOCUS 1.5 | `focus_v1_5` | 007, 009, 013 | `focus_v1_5.golden`, `export_v1_5.csv.golden` |
-| FOCUS 1.4 | `focus_v1_4` | 004, 006, 009, 013 | `focus_v1_4.golden`, `export_v1_4.csv.golden` |
+| FOCUS 1.5 | `focus_v1_5` | 007, 009, 013, 015 | `focus_v1_5.golden`, `export_v1_5.csv.golden` |
+| FOCUS 1.4 | `focus_v1_4` | 004, 006, 009, 013, 015 | `focus_v1_4.golden`, `export_v1_4.csv.golden` |
 
 The parameter `version` takes `1.5` or `1.4`; without it the export serves 1.5. Any other value
 answers 400 `invalid_request`.
@@ -137,7 +145,12 @@ Both views return the same rows in the same order. Stable within a view version:
   `agentgateway/client`, `agentgateway/cost_center`, `agentgateway/gateway` and
   `agentgateway/unpriced`; `agentgateway/gateway` is the gateway's name, `default` for the
   portal's own cluster, on every row; `agentgateway/unpriced` is `true` on every row of a daily
-  sum with at least one call without a price, and absent otherwise.
+  sum with at least one call without a price, and absent otherwise; since 0.3.0 also
+  `agentgateway/<name>` for each pair of the metadata of a key's daily sum (migration 015), absent
+  for calls without metadata. The names `caller`, `caller_kind`, `client`, `cost_center`,
+  `gateway` and `unpriced` are refused in `keys.metadataNames`, so a metadata tag never replaces
+  one of the portal's own; a new tag of the portal's own in a later release is a breaking change
+  for installations whose allow list holds that name and is named in `CHANGELOG.md`.
 
 Within a view version the column names, their order and types and the meaning of each value stay
 as fixed by its golden files; a fix that changes a value for a correct reading of that FOCUS
@@ -182,7 +195,9 @@ or meaning is a major change.
   `journal_event.duration_ms` and the indexes of the call log on `journal_event`, 012 the column
   `gateway` in `journal_event` (with an index for the call log), `journal_daily`, `journal_monthly`
   (in the keys of the last two) and `usage_monthly`, 013 `focus_token_charge` again with the tag
-  `agentgateway/gateway`.
+  `agentgateway/gateway`, 014 the columns `journal_event.tags` (with a GIN index for the call log)
+  and `journal_daily.tags` and `tags_at`, outside the keys, 015 the function `focus_key_tags` and
+  `focus_token_charge` again with the tags `agentgateway/<name>` of key metadata.
 - A binary refuses to start on a database whose schema is newer than its own migrations
   ("schema is at version N, newer than the M migrations of this binary"). A downgrade across a
   release that added a migration therefore needs the database restored from before the upgrade.

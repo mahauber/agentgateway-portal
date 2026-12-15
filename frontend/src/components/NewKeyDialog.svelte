@@ -2,7 +2,7 @@
   import { untrack } from "svelte";
   import { api, errorMessage } from "../lib/api";
   import { gateways } from "../lib/gateways.svelte";
-  import { emptyForm, type KeyForm, type KeyFormErrors, toNewKey, validate } from "../lib/keyform";
+  import { emptyForm, ownerForm, type KeyForm, type KeyFormErrors, toNewKey, validate } from "../lib/keyform";
   import type { Issued, KeyLimits } from "../lib/types";
   import Dialog from "./Dialog.svelte";
   import KeyFields from "./KeyFields.svelte";
@@ -37,6 +37,13 @@
   api.models(gateways.selected).then(
     (list) => (models = list.map((m) => m.name)),
     (error) => (modelsError = errorMessage(error)),
+  );
+
+  api.me().then(
+    (me) => {
+      if (me.contact && !form.ownerAddress) form = { ...form, ...ownerForm(me.contact) };
+    },
+    () => {},
   );
 
   async function submit(event: SubmitEvent) {

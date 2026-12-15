@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -25,6 +26,7 @@ type fakeJournal struct {
 	losses      []usage.PriceLoss
 	from, to    time.Time
 	gateway     string
+	tags        map[string]string
 	since       time.Time
 	lossGateway string
 	lossKind    usage.CallerKind
@@ -37,8 +39,8 @@ func (f *fakeJournal) PriceLosses(_ context.Context, since time.Time, gateway st
 	return f.losses, f.lossErr
 }
 
-func (f *fakeJournal) Summary(_ context.Context, from, to time.Time, gateway string) (journal.Summary, error) {
-	f.from, f.to, f.gateway = from, to, gateway
+func (f *fakeJournal) Summary(_ context.Context, from, to time.Time, gateway string, tags map[string]string) (journal.Summary, error) {
+	f.from, f.to, f.gateway, f.tags = from, to, gateway, tags
 	start := time.Date(2026, time.November, 11, 0, 0, 0, 0, time.UTC)
 
 	return journal.Summary{
@@ -74,7 +76,9 @@ func newFakeExporter() *fakeExporter {
 	return &fakeExporter{Exporter: *e}
 }
 
-func (f *fakeExporter) Count(context.Context, focus.Filter) (int64, error) {
+func (f *fakeExporter) Count(_ context.Context, filter focus.Filter) (int64, error) {
+	f.filter = filter
+
 	return 4812, nil
 }
 
@@ -218,6 +222,28 @@ func TestSummary(t *testing.T) {
 	}
 }
 
+func TestSummary_metadata(t *testing.T) {
+	t.Parallel()
+
+	j := &fakeJournal{}
+	e := newFakeExporter()
+
+	w := get(t, newMux(j, e), "/api/v1/costs/summary?from=2026-11-01&to=2026-11-30&metadata.project=search&metadata.environment=prod", admin)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", w.Code, w.Body)
+	}
+
+	expected := map[string]string{"project": "search", "environment": "prod"}
+	if !reflect.DeepEqual(j.tags, expected) || !reflect.DeepEqual(e.filter.Metadata, expected) {
+		t.Errorf("summary of tags %v, rows of %v; want %v", j.tags, e.filter.Metadata, expected)
+	}
+
+	w = get(t, newMux(&fakeJournal{}, newFakeExporter()), "/api/v1/costs/summary?from=2026-11-01&to=2026-11-30&metadata.gateway=staging", admin)
+	if w.Code != http.StatusBadRequest || errorCode(t, w) != "invalid_request" {
+		t.Errorf("reserved name: status = %d, body %s; want 400 invalid_request", w.Code, w.Body)
+	}
+}
+
 func TestSummary_gateway(t *testing.T) {
 	t.Parallel()
 
@@ -298,7 +324,7 @@ func TestFocus(t *testing.T) {
 	t.Parallel()
 
 	e := newFakeExporter()
-	w := get(t, newMux(&fakeJournal{}, e), "/api/v1/focus?from=2026-11-01&to=2026-11-30&caller_kind=virtual_key&cost_center=CC-1&gateway=staging", admin)
+	w := get(t, newMux(&fakeJournal{}, e), "/api/v1/focus?from=2026-11-01&to=2026-11-30&caller_kind=virtual_key&cost_center=CC-1&gateway=staging&metadata.project=search", admin)
 
 	if w.Code != http.StatusOK || w.Body.String() != "BilledCost,Tags\n0.5,{}\n" {
 		t.Fatalf("focus = %d %q", w.Code, w.Body.String())
@@ -315,7 +341,7 @@ func TestFocus(t *testing.T) {
 	}
 
 	if e.format != focus.CSV || e.version != focus.Version15 || e.filter.CallerKind != usage.VirtualKey || e.filter.CostCenter != "CC-1" ||
-		e.filter.Gateway != "staging" {
+		e.filter.Gateway != "staging" || e.filter.Metadata["project"] != "search" {
 		t.Errorf("export of %+v as %s %s", e.filter, e.version, e.format)
 	}
 }

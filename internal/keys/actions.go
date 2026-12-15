@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"time"
@@ -17,7 +18,8 @@ import (
 	"github.com/mahauber/agentgateway-portal/internal/money"
 )
 
-// CreateInput is a new key.
+// CreateInput is a new key. A zero Owner makes the actor the owner; an owner of the kind subject
+// without an issuer gets the actor's.
 type CreateInput struct {
 	Settings
 
@@ -33,12 +35,17 @@ func (s *Service) Create(ctx context.Context, actor identity.Actor, in CreateInp
 	now := s.now()
 	in.Expires = in.Expires.UTC()
 	in.Models = slices.Clone(in.Models)
+	in.Metadata = maps.Clone(in.Metadata)
 	in.Settings = in.normalized()
+
+	in.Owner = ownerWithIssuer(in.Owner, actor)
+
 	rev := s.newRevision(actor, in.Name, ActionCreated, "")
 	rev.Change.After = stateOf(in.Settings)
 
 	problems := append(s.checkSettings(in.Settings), s.checkOffered(in.BudgetMode)...)
 	problems = append(problems, s.checkInterval(in.RotationInterval)...)
+	problems = append(problems, s.checkMetadata(in.Metadata, nil)...)
 
 	if err := invalid(append(problems, s.checkExpires(in.Expires, now)...)); err != nil {
 		return Key{}, Value{}, s.refuse(ctx, rev, err)
@@ -80,11 +87,13 @@ func (s *Service) Create(ctx context.Context, actor identity.Actor, in CreateInp
 		TokensPerMinute:           in.TokensPerMinute,
 		BudgetMode:                metadataMode(in.BudgetMode),
 		ThrottleRequestsPerMinute: in.ThrottleRequestsPerMinute,
+		Tags:                      in.Metadata,
 	}
 	hash := Hash(value.Reveal())
 
 	obj, err := s.newSecret(in.Name, 1, hash, meta, map[string]string{
 		AnnotationPurpose:          in.Purpose,
+		AnnotationOwner:            encodeOwner(in.Owner),
 		AnnotationCreatedBy:        actor.Name,
 		AnnotationCreatedAt:        now.Format(time.RFC3339),
 		AnnotationRotationInterval: intervalText(in.RotationInterval),
@@ -106,6 +115,17 @@ func (s *Service) Create(ctx context.Context, actor identity.Actor, in CreateInp
 	return s.managedKey([]generation{{obj: obj, number: 1, meta: meta, hash: hash}}), value, nil
 }
 
+func ownerWithIssuer(o identity.Contact, actor identity.Actor) identity.Contact {
+	switch {
+	case o.IsZero():
+		return actor.Contact()
+	case o.Kind == identity.ContactSubject && o.Issuer == "":
+		o.Issuer = actor.Issuer
+	}
+
+	return o
+}
+
 // Limits are the optional request and token limits of a key; 0 is unset.
 type Limits struct {
 	RequestsPerMinute int64
@@ -113,8 +133,11 @@ type Limits struct {
 }
 
 // EditInput changes a key. Nil fields stay as they are. A ThrottleRequestsPerMinute applies in
-// the budget mode budget.Throttle only; a RotationInterval of 0 ends scheduled rotation.
+// the budget mode budget.Throttle only; a RotationInterval of 0 ends scheduled rotation. A Metadata
+// that is not nil replaces every pair of the key; an empty one removes them.
 type EditInput struct {
+	Owner                     *identity.Contact
+	Metadata                  map[string]string
 	Purpose                   *string
 	CostCenter                *string
 	Models                    []string
@@ -130,11 +153,20 @@ type EditInput struct {
 func (in EditInput) isEmpty() bool {
 	return in.Purpose == nil && in.CostCenter == nil && in.Models == nil && in.MonthlyBudget == nil &&
 		in.BudgetMode == nil && in.ThrottleRequestsPerMinute == nil && in.Expires == nil && in.Limits == nil &&
-		in.RotationInterval == nil
+		in.RotationInterval == nil && in.Owner == nil && in.Metadata == nil
 }
 
 func (in EditInput) apply(v Settings) Settings {
 	v.Models = slices.Clone(v.Models)
+	v.Metadata = maps.Clone(v.Metadata)
+
+	if in.Owner != nil {
+		v.Owner = *in.Owner
+	}
+
+	if in.Metadata != nil {
+		v.Metadata = maps.Clone(in.Metadata)
+	}
 
 	if in.Purpose != nil {
 		v.Purpose = *in.Purpose
@@ -188,22 +220,16 @@ func (s *Service) Edit(ctx context.Context, actor identity.Actor, name, resource
 	}
 
 	cur := s.managedKey(gens)
-	next := in.apply(cur.Settings)
+
+	next, err := s.owned(ctx, actor, name, in, in.apply(cur.Settings))
+	if err != nil {
+		return Key{}, err
+	}
+
 	rev := s.newRevision(actor, name, ActionUpdated, in.Reason)
 	rev.Change.Before, rev.Change.After = stateOf(cur.Settings), stateOf(next)
 
-	problems := append(checkReason(in.Reason), s.checkSettings(next)...)
-	problems = append(problems, s.checkChanged(cur.Settings, next)...)
-
-	if in.isEmpty() {
-		problems = append(problems, "nothing to change")
-	}
-
-	if in.Expires != nil {
-		problems = append(problems, s.checkExpires(next.Expires, s.now())...)
-	}
-
-	if err := invalid(problems); err != nil {
+	if err := invalid(s.checkEdit(in, cur.Settings, next)); err != nil {
 		return Key{}, s.refuse(ctx, rev, err)
 	}
 
@@ -245,6 +271,44 @@ func (s *Service) Edit(ctx context.Context, actor identity.Actor, name, resource
 	}
 
 	return s.reload(ctx, name)
+}
+
+func (s *Service) owned(ctx context.Context, actor identity.Actor, name string, in EditInput, next Settings) (Settings, error) {
+	if in.Owner != nil && !in.Owner.IsZero() {
+		next.Owner = ownerWithIssuer(next.Owner, actor)
+	}
+
+	if next.Owner.IsZero() {
+		creator, err := s.creatorOf(ctx, name)
+		if err != nil {
+			return Settings{}, err
+		}
+
+		next.Owner = creator
+	}
+
+	return next, nil
+}
+
+func (s *Service) checkEdit(in EditInput, cur, next Settings) []string {
+	problems := append(checkReason(in.Reason), s.checkSettings(next)...)
+	problems = append(problems, s.checkMetadata(next.Metadata, cur.Metadata)...)
+
+	if in.Owner != nil && in.Owner.IsZero() {
+		problems = append(problems, "owner must name someone")
+	}
+
+	problems = append(problems, s.checkChanged(cur, next)...)
+
+	if in.isEmpty() {
+		problems = append(problems, "nothing to change")
+	}
+
+	if in.Expires != nil {
+		problems = append(problems, s.checkExpires(next.Expires, s.now())...)
+	}
+
+	return problems
 }
 
 // RotateInput rotates a key: the old generations stay valid for Overlap.
@@ -321,8 +385,19 @@ func (s *Service) rotate(ctx context.Context, actor identity.Actor, newest gener
 	meta.Issued = now
 	hash := Hash(value.Reveal())
 
+	owner := newest.obj.Annotations[AnnotationOwner]
+	if decodeOwner(owner).IsZero() {
+		creator, err := s.creatorOf(ctx, name)
+		if err != nil {
+			return err
+		}
+
+		owner = encodeOwner(creator)
+	}
+
 	obj, err := s.newSecret(name, newest.number+1, hash, meta, map[string]string{
 		AnnotationPurpose:          newest.obj.Annotations[AnnotationPurpose],
+		AnnotationOwner:            owner,
 		AnnotationCreatedBy:        actor.Name,
 		AnnotationCreatedAt:        now.Format(time.RFC3339),
 		AnnotationReason:           reason,
@@ -607,7 +682,9 @@ func earlier(a, b time.Time) time.Time {
 }
 
 func withSettings(ann map[string]string, v Settings) map[string]string {
-	return withAnnotation(withAnnotation(ann, AnnotationPurpose, v.Purpose), AnnotationRotationInterval, intervalText(v.RotationInterval))
+	ann = withAnnotation(withAnnotation(ann, AnnotationPurpose, v.Purpose), AnnotationRotationInterval, intervalText(v.RotationInterval))
+
+	return withAnnotation(ann, AnnotationOwner, encodeOwner(v.Owner))
 }
 
 func intervalText(d time.Duration) string {

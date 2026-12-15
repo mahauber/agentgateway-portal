@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/mahauber/agentgateway-portal/internal/budget"
+	"github.com/mahauber/agentgateway-portal/internal/identity"
 	"github.com/mahauber/agentgateway-portal/internal/money"
 )
 
@@ -116,6 +117,31 @@ func TestService_checkSettings(t *testing.T) {
 		},
 		{name: "rate without throttle is dropped", change: func(v *Settings) { v.ThrottleRequestsPerMinute = -5 }},
 		{name: "unknown budget mode", change: func(v *Settings) { v.BudgetMode = "loose" }, expected: "budget_mode"},
+		{name: "no owner", change: func(v *Settings) { v.Owner = identity.Contact{} }},
+		{name: "person", change: func(v *Settings) {
+			v.Owner = identity.Contact{Kind: identity.ContactPerson, Email: "jane@example.org", Name: "Jane"}
+		}},
+		{name: "group", change: func(v *Settings) {
+			v.Owner = identity.Contact{Kind: identity.ContactGroup, Email: "search-team@example.org"}
+		}},
+		{name: "subject", change: func(v *Settings) {
+			v.Owner = identity.Contact{Kind: identity.ContactSubject, Subject: "f3a1", Issuer: testIssuer}
+		}},
+		{name: "unknown owner kind", change: func(v *Settings) { v.Owner = identity.Contact{Kind: "team", Email: "a@example.org"} }, expected: "owner.kind"},
+		{name: "owner without address", change: func(v *Settings) { v.Owner = identity.Contact{Kind: identity.ContactGroup} }, expected: "owner.email"},
+		{name: "owner address with a name", change: func(v *Settings) {
+			v.Owner = identity.Contact{Kind: identity.ContactPerson, Email: "Jane <jane@example.org>"}
+		}, expected: "owner.email"},
+		{name: "person with a subject", change: func(v *Settings) {
+			v.Owner = identity.Contact{Kind: identity.ContactPerson, Email: "jane@example.org", Subject: "f3a1"}
+		}, expected: "takes no subject"},
+		{name: "subject without subject", change: func(v *Settings) { v.Owner = identity.Contact{Kind: identity.ContactSubject, Issuer: testIssuer} }, expected: "owner.subject is required"},
+		{name: "subject with an address", change: func(v *Settings) {
+			v.Owner = identity.Contact{Kind: identity.ContactSubject, Subject: "f3a1", Email: "jane@example.org"}
+		}, expected: "takes no email"},
+		{name: "owner name with control characters", change: func(v *Settings) {
+			v.Owner = identity.Contact{Kind: identity.ContactGroup, Email: "a@example.org", Name: "a\nb"}
+		}, expected: "owner.name"},
 		{name: "rotation interval", change: func(v *Settings) { v.RotationInterval = 90 * day }},
 		{name: "negative rotation interval", change: func(v *Settings) { v.RotationInterval = -day }, expected: "rotation_interval_days"},
 	}
@@ -140,6 +166,81 @@ func TestService_checkSettings(t *testing.T) {
 				t.Fatalf("checkSettings() = %v, want a problem with %q", problems, tt.expected)
 			}
 		})
+	}
+}
+
+func TestService_checkMetadata(t *testing.T) {
+	t.Parallel()
+
+	s := unitService(t, Options{MetadataNames: []string{"project", "environment"}})
+
+	tests := []struct {
+		name     string
+		metadata map[string]string
+		kept     map[string]string
+		expected []string
+	}{
+		{name: "none"},
+		{name: "allowed", metadata: map[string]string{"project": "Search relaunch", "environment": "prod"}},
+		{name: "not allowed", metadata: map[string]string{"team": "a"}, expected: []string{`metadata "team" is not allowed`}},
+		{name: "kept although no longer allowed", metadata: map[string]string{"team": "a"}, kept: map[string]string{"team": "a"}},
+		{name: "changed and no longer allowed", metadata: map[string]string{"team": "b"}, kept: map[string]string{"team": "a"}, expected: []string{`metadata "team" is not allowed`}},
+		{name: "empty value", metadata: map[string]string{"project": ""}, expected: []string{"metadata project must be 1 to 128"}},
+		{name: "space at the end", metadata: map[string]string{"project": "a "}, expected: []string{"metadata project"}},
+		{name: "long value", metadata: map[string]string{"environment": strings.Repeat("ä", 129)}, expected: []string{"metadata environment"}},
+		{name: "control character", metadata: map[string]string{"environment": "a\tb"}, expected: []string{"metadata environment"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			problems := s.checkMetadata(tt.metadata, tt.kept)
+			if len(problems) != len(tt.expected) {
+				t.Fatalf("checkMetadata() = %v, want %d problems", problems, len(tt.expected))
+			}
+
+			for i, p := range problems {
+				if !strings.Contains(p, tt.expected[i]) {
+					t.Errorf("problem %q, want one with %q", p, tt.expected[i])
+				}
+			}
+		})
+	}
+}
+
+func TestCheckMetadataNames(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		names    []string
+		expected string
+	}{
+		{name: "none"},
+		{name: "valid", names: []string{"project", "application", "environment", "cost_owner_2"}},
+		{name: "upper case", names: []string{"Project"}, expected: `"Project" must be`},
+		{name: "starts with a digit", names: []string{"2fa"}, expected: `"2fa" must be`},
+		{name: "dash", names: []string{"cost-owner"}, expected: `"cost-owner" must be`},
+		{name: "33 characters", names: []string{strings.Repeat("a", 33)}, expected: "must be"},
+		{name: "a FOCUS tag of the journal", names: []string{"caller_kind"}, expected: `"caller_kind" must be`},
+		{name: "twice", names: []string{"project", "project"}, expected: "listed twice"},
+		{name: "too many", names: strings.Fields("a b c d e f g h i j k l m n o p q"), expected: "at most 16"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := CheckMetadataNames(tt.names)
+			if tt.expected == "" && err != nil || tt.expected != "" && (err == nil || !strings.Contains(err.Error(), tt.expected)) {
+				t.Errorf("CheckMetadataNames(%v) = %v, want %q", tt.names, err, tt.expected)
+			}
+		})
+	}
+
+	if _, err := (Options{Namespace: "keys", MetadataNames: []string{"gateway"}}).withDefaults(); err == nil {
+		t.Error("options with a reserved metadata name were accepted")
 	}
 }
 

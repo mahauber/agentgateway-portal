@@ -116,7 +116,7 @@ func TestStoreSummary_empty(t *testing.T) {
 
 	j, _ := openJournal(t, Retention{EventMonths: 13, DailyMonths: 13}, testNow)
 
-	empty, err := j.Summary(t.Context(), time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, time.November, 30, 0, 0, 0, 0, time.UTC), "")
+	empty, err := j.Summary(t.Context(), time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, time.November, 30, 0, 0, 0, 0, time.UTC), "", nil)
 	if err != nil || empty.Calls != 0 || empty.JournalStart != nil || len(empty.ByCallerKind) != 0 {
 		t.Fatalf("Summary() of an empty journal = %+v, %v", empty, err)
 	}
@@ -131,7 +131,7 @@ func TestStoreSummary(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	s, err := j.Summary(t.Context(), time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, time.November, 30, 0, 0, 0, 0, time.UTC), "")
+	s, err := j.Summary(t.Context(), time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, time.November, 30, 0, 0, 0, 0, time.UTC), "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

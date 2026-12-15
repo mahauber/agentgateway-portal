@@ -2,7 +2,9 @@ package keys
 
 import (
 	"fmt"
+	"maps"
 	"math/big"
+	"net/mail"
 	"regexp"
 	"slices"
 	"strings"
@@ -11,7 +13,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/mahauber/agentgateway-portal/internal/budget"
+	"github.com/mahauber/agentgateway-portal/internal/identity"
 	"github.com/mahauber/agentgateway-portal/internal/money"
+	"github.com/mahauber/agentgateway-portal/internal/usage"
 )
 
 var (
@@ -23,6 +27,9 @@ var (
 const (
 	maxPurpose = 200
 	maxReason  = 500
+	maxEmail   = 254
+	maxSubject = 255
+	maxName    = 200
 	maxModels  = 64
 	maxLimit   = 1_000_000_000_000
 
@@ -36,8 +43,12 @@ const (
 // Settings are the parts of a key an admin chooses. A limit of 0 is unset. BudgetMode is what
 // happens once the monthly budget is used up; ThrottleRequestsPerMinute is the rate of a key in
 // the mode budget.Throttle and 0 in every other mode. RotationInterval is how long a generation
-// may be in use before its rotation is due, 0 for a key without scheduled rotation.
+// may be in use before its rotation is due, 0 for a key without scheduled rotation. Owner answers
+// for the key and receives its notices; it is zero only for a key from before owners whose creator
+// is unknown. Metadata holds the key's metadata pairs, nil when it has none.
 type Settings struct {
+	Owner                     identity.Contact
+	Metadata                  map[string]string
 	Purpose                   string
 	CostCenter                string
 	Models                    []string
@@ -51,6 +62,10 @@ type Settings struct {
 }
 
 func (v Settings) normalized() Settings {
+	if len(v.Metadata) == 0 {
+		v.Metadata = nil
+	}
+
 	if v.BudgetMode == "" {
 		v.BudgetMode = budget.Hard
 	}
@@ -97,6 +112,8 @@ func (s *Service) checkSettings(v Settings) []string {
 
 	p = append(p, checkMode(v)...)
 
+	p = append(p, checkOwner(v.Owner)...)
+
 	if v.RequestsPerMinute < 0 || v.RequestsPerMinute > maxLimit {
 		p = append(p, "requests_per_minute must be positive")
 	}
@@ -107,6 +124,88 @@ func (s *Service) checkSettings(v Settings) []string {
 
 	if v.RotationInterval < 0 {
 		p = append(p, "rotation_interval_days must not be negative")
+	}
+
+	return p
+}
+
+func checkOwner(o identity.Contact) []string {
+	var p []string
+
+	switch o.Kind {
+	case "":
+		if o.IsZero() {
+			return nil
+		}
+
+		return []string{"owner.kind must be person, group or subject"}
+	case identity.ContactPerson, identity.ContactGroup:
+		p = checkEmailOwner(o)
+	case identity.ContactSubject:
+		p = checkSubjectOwner(o)
+	default:
+		return []string{"owner.kind must be person, group or subject"}
+	}
+
+	if msg := checkText(o.Name, maxName); msg != "" {
+		p = append(p, "owner.name "+msg)
+	}
+
+	return p
+}
+
+func checkEmailOwner(o identity.Contact) []string {
+	var p []string
+
+	if a, err := mail.ParseAddress(o.Email); err != nil || a.Address != o.Email || len(o.Email) > maxEmail {
+		p = append(p, fmt.Sprintf("owner.email must be an e-mail address of at most %d characters", maxEmail))
+	}
+
+	if o.Subject != "" || o.Issuer != "" {
+		p = append(p, fmt.Sprintf("owner of kind %s takes no subject or issuer", o.Kind))
+	}
+
+	return p
+}
+
+func checkSubjectOwner(o identity.Contact) []string {
+	var p []string
+
+	if o.Subject == "" {
+		p = append(p, "owner.subject is required for the kind subject")
+	} else if msg := checkText(o.Subject, maxSubject); msg != "" {
+		p = append(p, "owner.subject "+msg)
+	}
+
+	if msg := checkText(o.Issuer, maxSubject); msg != "" {
+		p = append(p, "owner.issuer "+msg)
+	}
+
+	if o.Email != "" {
+		p = append(p, "owner of kind subject takes no email")
+	}
+
+	return p
+}
+
+func (s *Service) checkMetadata(m, kept map[string]string) []string {
+	var p []string
+
+	for _, name := range slices.Sorted(maps.Keys(m)) {
+		value := m[name]
+		if old, ok := kept[name]; ok && old == value {
+			continue
+		}
+
+		if !slices.Contains(s.opts.MetadataNames, name) {
+			p = append(p, fmt.Sprintf("metadata %q is not allowed; allowed are %v", name, s.opts.MetadataNames))
+
+			continue
+		}
+
+		if !usage.ValidMetadataValue(value) {
+			p = append(p, fmt.Sprintf("metadata %s must be 1 to %d characters without control characters or space at either end", name, usage.MaxMetadataValue))
+		}
 	}
 
 	return p

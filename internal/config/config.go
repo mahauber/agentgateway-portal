@@ -221,6 +221,7 @@ func (r *reader) keys() (keys.Options, money.Units) {
 		AuditRetentionMonths: r.integer("AUDIT_RETENTION_MONTHS", 13, 1, 1200),
 		UnitsPerEuro:         int64(r.integer("BUDGET_UNITS_PER_EURO", int(money.PerEuro), 1, 1_000_000_000)),
 		BudgetModes:          r.modes("KEYS_BUDGET_MODES", "hard"),
+		MetadataNames:        r.metadataNames("KEYS_METADATA_NAMES"),
 	}
 
 	if o.MaxLifetime < day {
@@ -554,6 +555,19 @@ func (r *reader) list(name, fallback string) []string {
 	}
 
 	return out
+}
+
+func (r *reader) metadataNames(name string) []string {
+	if r.getenv(name) == "" {
+		return nil
+	}
+
+	names := r.list(name, "")
+	if err := keys.CheckMetadataNames(names); err != nil {
+		r.fail(name, err)
+	}
+
+	return names
 }
 
 func (r *reader) modes(name, fallback string) []budget.Mode {

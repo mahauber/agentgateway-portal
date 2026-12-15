@@ -88,7 +88,7 @@ Name `vk-<name>-<generation>`, generation starting at 1.
 - annotations: `agentgateway-portal.dev/purpose`, `agentgateway-portal.dev/created-by`,
   `agentgateway-portal.dev/created-at`, `agentgateway-portal.dev/reason` (the reason of the
   rotation that created the generation), `agentgateway-portal.dev/rotation-interval-days` (the
-  key's rotation interval in whole days, absent without one; the gateway does not read it)
+  key's rotation interval in whole days, absent without one; the gateway does not read it), `agentgateway-portal.dev/owner` (the owner, see below)
 - exactly one data entry, key `<name>`, value:
 
   ```json
@@ -100,7 +100,22 @@ Name `vk-<name>-<generation>`, generation starting at 1.
   ends), `soft` (calls go on, the portal only warns) or `throttle` (calls go on at
   `throttle_requests_per_minute` requests per minute, which is present in that mode only). Budget units = euro ×
   `keys.unitsPerEuro` (default 100000, matching a cost expression `math.round(cost * 100000)`);
-  a budget must come out as whole units.
+  a budget must come out as whole units. `tags` holds the key's metadata, absent without any:
+  pairs whose names come from the allow list `keys.metadataNames` (1 to 32 characters of `a-z`,
+  `0-9` and `_`, starting with a letter, at most 16 names, none of `caller`, `caller_kind`,
+  `client`, `cost_center`, `gateway` and `unpriced`) and whose values are 1 to 128 characters
+  without control characters or space at either end. A key keeps a pair whose name has left the
+  allow list until an edit changes that pair. The gateway sees them as `apiKey.tags`.
+- **Owner** (issue #92): who answers for the key and receives its notices, as the JSON object
+  `{"kind":"person"|"group"|"subject","email":"…","subject":"…","issuer":"…","name":"…"}`:
+  `email` for a person or a group, `subject` and `issuer` of the OIDC provider for a person known
+  only by subject, `name` the optional name shown. A new key's owner defaults to its creator: the
+  e-mail address of the sign-in (the ID token's `email`, unless `email_verified` is false), else
+  the subject and issuer; a subject owner without an issuer gets the editor's. Every generation
+  carries it; a rotation copies it. A key from before owners has none: the API shows the creator
+  of its newest `created` revision with result `done`, by subject and issuer, and an edit or a
+  rotation stores that; a key whose created revision is gone or names no subject shows none until
+  an edit names one.
 
 Life cycle:
 
@@ -227,8 +242,9 @@ AgentgatewayPolicies in the keys namespace on the configured Gateway listener, a
   the end of the month that agentgateway 1.8 takes from the budget check; every other answer keeps
   its header ([gateway.md](gateway.md#retry-after-of-a-throttled-refusal)).
 - `<gateway.policyName>-access-log`: the access log as OTLP/HTTP to the portal's OTLP Service,
-  with the attributes the journal reads: caller kind, `virtual_key`, cost centre, user agent and
-  the cost per direction from `llm.cost.*` ([gateway.md](gateway.md)).
+  with the attributes the journal reads: caller kind, `virtual_key`, cost centre, user agent, the
+  cost per direction from `llm.cost.*` and, per name of `keys.metadataNames`, `portal.tags.<name>`
+  from `apiKey.tags["<name>"]` ([gateway.md](gateway.md)).
 
 A policy targets a Gateway of its own namespace, so the template needs `gateway.namespace` equal
 to the keys namespace and refuses to render otherwise.
@@ -267,6 +283,12 @@ JSON file `GATEWAYS_FILE`.
 - **Gateway**: each call is recorded under the gateway the access log attribute `portal.gateway`
   names, `default` without it (migration 012: `gateway` in `journal_event`, `journal_daily`,
   `journal_monthly` and `usage_monthly`). Price losses are found per gateway.
+- **Key metadata** (migration 014): the pairs of `portal.tags.<name>` attributes whose names are
+  in `keys.metadataNames` and whose values are valid, in `journal_event.tags` (a GIN index serves
+  the call log's filter) and, outside the keys of the daily sums, in `journal_daily.tags`, which
+  holds the metadata of the day's newest call (`tags_at`). An attribute that is missing or not
+  valid leaves the pair out, never the call. The monthly sums and `usage_monthly` do not carry
+  them.
 - **Calls without a price**: a successful call (HTTP 2xx) with a model but no cost, because its
   model has no entry in agentgateway's model catalog, is recorded at 0 in every direction with
   `journal_event.unpriced` set and counted in `journal_daily.unpriced_requests`. Metrics:
@@ -327,7 +349,8 @@ JSON file `GATEWAYS_FILE`.
     carry the `x_` prefix), `Tags` JSON with `agentgateway/caller`, `agentgateway/caller_kind`,
     `agentgateway/client`, `agentgateway/cost_center`, `agentgateway/gateway` and
     `agentgateway/unpriced` (provider-defined tags carry a prefix; `agentgateway/unpriced` is `true`
-    on every row of a daily sum with at least one call without a price and absent otherwise).
+    on every row of a daily sum with at least one call without a price and absent otherwise), and
+    `agentgateway/<name>` for each pair of the daily sum's key metadata (migration 015).
     Every mandatory column of FOCUS 1.4 and of "FOCUS for AI"
     (<https://focus.finops.org/technology-categories/focus-for-ai/>) is filled.
   - `focus_v1_5`, FOCUS 1.5: the same columns, `SkuPriceDetails` with the keys `ModelId`,
@@ -335,7 +358,7 @@ JSON file `GATEWAYS_FILE`.
     them: `CredentialId` stays null (the journal records neither the key generation nor a
     session), `PrincipalId` is `<caller_kind>:<caller>`, `RequesterDetails` holds one `Principal`
     of type `User`, `Service Account`, `API Key` or `Agent`.
-- Export `GET /api/v1/focus?from=YYYY-MM-DD&to=YYYY-MM-DD[&version=1.5|1.4][&format=csv|parquet][&caller_kind=…][&cost_center=…][&gateway=…]`,
+- Export `GET /api/v1/focus?from=YYYY-MM-DD&to=YYYY-MM-DD[&version=1.5|1.4][&format=csv|parquet][&caller_kind=…][&cost_center=…][&gateway=…][&metadata.<name>=…]`,
   version 1.5 and format CSV by default, streamed, range limited (`focus.maxRangeDays`, default
   92 days), admin only (session, or a bearer JWT with the admin claim). Sums of `BilledCost`
   equal the journal's. The output is validated with the FinOps Foundation's `focus-validator`
@@ -357,12 +380,12 @@ name of a gateway; without it the default gateway answers, and an unknown name a
 
 | Method and path | Request | Response |
 |---|---|---|
-| `GET /me` | | `{name, admin}` |
+| `GET /me` | | `{name, admin, contact}`; `contact` is the owner a new key gets by default (see Key Secret) |
 | `GET /gateways` | | `{gateways: [{name, display_name, default}]}`, the default gateway first |
-| `GET /keys?revoked=` | `revoked` (`true` or `false`, default `false`) | `{gateway, namespace, limits, keys, spend_month, revoked_spend_month}`; `limits`: `max_monthly_budget` (null without a limit), `default_monthly_budget`, `max_lifetime_days`, `remove_after_days`, `rotation_overlaps`, `rotation_intervals`, `budget_modes`, `default_throttle_requests_per_minute`, `budget_warnings`; each key: `name`, `status` (`active`, `budget_used`, `over_budget` (a soft budget used up), `throttled` (a throttled key's budget used up), `rotating`, `expiring`, `expired`, `foreign`, and with `revoked=true` `revoked` or `removed`), `managed` (bool), `purpose`, `cost_center`, `models`, `monthly_budget`, `budget_mode` (`hard`, `soft` or `throttle`), `throttle_requests_per_minute` (with `throttle` only), `budget_warning` (the highest threshold of `keys.budgetWarnings` the month's spend reached, null when none or unknown), `requests_per_minute`, `tokens_per_minute`, `issued`, `expires`, `beyond_max_lifetime` (bool: a key with a Secret, from the portal or not, that expires later than `keys.maxLifetime` from now), `rotation_interval_days` (absent without an interval), `rotation_due_at` (when the newest generation's rotation falls due, absent without an interval), `rotation_due` (bool: due now and not expired), `created_by`, `generations` `[{generation, expires, secret}]`, `spend_month`, `used_percent`, `last_call` (the last three null when the journal cannot be read), `resource_version`, `revoked_at`; `spend_month` at the top is the journal's spend of every virtual key in the month and `revoked_spend_month` the part of names without a key Secret, both null when the journal cannot be read. See "Revoked keys" below |
-| `POST /keys` | `{name, purpose, cost_center, models, monthly_budget (decimal string), expires (date), requests_per_minute?, tokens_per_minute?, budget_mode? (default hard), throttle_requests_per_minute? (required with throttle), rotation_interval_days? (one of rotation_intervals, 0 or absent for none)}`; a mode not in `budget_modes` answers 400 | 201 `{key, secret: "vk-…"}`; 409 `name_taken` |
+| `GET /keys?revoked=` | `revoked` (`true` or `false`, default `false`) | `{gateway, namespace, limits, keys, spend_month, revoked_spend_month}`; `limits`: `max_monthly_budget` (null without a limit), `default_monthly_budget`, `max_lifetime_days`, `remove_after_days`, `rotation_overlaps`, `rotation_intervals`, `budget_modes`, `default_throttle_requests_per_minute`, `budget_warnings`, `metadata_names`; each key: `name`, `owner` (null without one), `metadata` (an object, empty without any), `status` (`active`, `budget_used`, `over_budget` (a soft budget used up), `throttled` (a throttled key's budget used up), `rotating`, `expiring`, `expired`, `foreign`, and with `revoked=true` `revoked` or `removed`), `managed` (bool), `purpose`, `cost_center`, `models`, `monthly_budget`, `budget_mode` (`hard`, `soft` or `throttle`), `throttle_requests_per_minute` (with `throttle` only), `budget_warning` (the highest threshold of `keys.budgetWarnings` the month's spend reached, null when none or unknown), `requests_per_minute`, `tokens_per_minute`, `issued`, `expires`, `beyond_max_lifetime` (bool: a key with a Secret, from the portal or not, that expires later than `keys.maxLifetime` from now), `rotation_interval_days` (absent without an interval), `rotation_due_at` (when the newest generation's rotation falls due, absent without an interval), `rotation_due` (bool: due now and not expired), `created_by`, `generations` `[{generation, expires, secret}]`, `spend_month`, `used_percent`, `last_call` (the last three null when the journal cannot be read), `resource_version`, `revoked_at`; `spend_month` at the top is the journal's spend of every virtual key in the month and `revoked_spend_month` the part of names without a key Secret, both null when the journal cannot be read. See "Revoked keys" below |
+| `POST /keys` | `{name, owner?, metadata?, purpose, cost_center, models, monthly_budget (decimal string), expires (date), requests_per_minute?, tokens_per_minute?, budget_mode? (default hard), throttle_requests_per_minute? (required with throttle), rotation_interval_days? (one of rotation_intervals, 0 or absent for none)}`; a mode not in `budget_modes` or a metadata name not in `metadata_names` answers 400; without `owner` the creator owns the key | 201 `{key, secret: "vk-…"}`; 409 `name_taken` |
 | `GET /keys/{name}?revoked=` | `revoked` as for `GET /keys` | `{key, usage, revisions[]}` with `ETag` = `resource_version` for managed keys that have a Secret; with `revoked=true` a name without a key Secret that has a revision with result `done` or calls in the month answers as a revoked key instead of 404; `usage` is the month `{spend, calls, tokens_in, tokens_out, cache_read, cache_write, by_model[{model, real_model, calls, tokens, cost, unpriced_calls}], last_client, last_call}`, null when the journal cannot be read; `by_model[].unpriced_calls` counts the calls of that model without a price, recorded at 0 and included in `calls`; `usage.price_losses` lists the price losses (see "Price losses" below) whose calls without a price include calls of this key, with `unpriced_calls` counting only those |
-| `PATCH /keys/{name}` | `{purpose?, models?, monthly_budget?, budget_mode?, throttle_requests_per_minute?, expires?, cost_center?, limits?: {requests_per_minute, tokens_per_minute}, rotation_interval_days? (0 ends it), reason}` with `If-Match` = `resource_version`; a change of the mode writes an `updated` revision with `budget_mode` before and after | 200 `{key}` with the new `ETag`; 428 without `If-Match`; 409 when changed meanwhile or not from the portal |
+| `PATCH /keys/{name}` | `{owner?, metadata? (replaces every pair; {} removes them), purpose?, models?, monthly_budget?, budget_mode?, throttle_requests_per_minute?, expires?, cost_center?, limits?: {requests_per_minute, tokens_per_minute}, rotation_interval_days? (0 ends it), reason}` with `If-Match` = `resource_version`; a change of the mode writes an `updated` revision with `budget_mode` before and after | 200 `{key}` with the new `ETag`; 428 without `If-Match`; 409 when changed meanwhile or not from the portal |
 | `POST /keys/{name}/rotate` | `{overlap_days?, reason}` | `{key, secret}` |
 | `POST /keys/{name}/revoke-previous` | `{reason}` with `If-Match` = `resource_version` | 200 `{key}` with the `ETag`; 428 without `If-Match`; 409 when changed meanwhile, not from the portal, or without an older generation that still works |
 | `POST /keys/{name}/revoke` | `{reason, confirm_name}` | `{name, revoked: true}` |
@@ -370,8 +393,8 @@ name of a gateway; without it the default gateway answers, and an unknown name a
 | `GET /audit.csv` | same filters | revisions as CSV with the columns `time`, `key`, `revision`, `actor`, `action`, `result`, `reason`, `change`, `actor_subject`, `actor_issuer`, `count` (1 for a single action) and `last_time` |
 | `GET /models` | | offered models `[{name, resource, virtual, accepted}]` (see Gateway side) |
 | `GET /gateway` | | policy status: `policy`, `found`, `accepted`, `attached`, `message`, `gateway`, `listener`, `selector`, `selector_matches`, `key_entries`, `budget_descriptor`, `budget_mode_warnings` (an offered mode that no descriptor of the policy reads: `apiKey.budget_mode` for soft and throttle, `apiKey.throttle_requests_per_minute` for throttle), `checked_at`, `base_url`, `ancestors[]` |
-| `GET /costs/summary?from=&to=&gateway=` | | `{from, to, currency, cost, calls, tokens, rows, by_caller_kind[], by_gateway[], unpriced, unpriced_calls, journal_start}`; `by_gateway` is `[{gateway, cost, calls}]`, the most expensive first; `unpriced_calls` is the stored number of calls without a price in the range, recorded at 0 and included in `calls`; `unpriced` counts the calls without a price this process received since it started (`journal_records_unpriced_total`); `price_losses` lists the price losses of every caller, independent of `from` and `to` (see "Price losses" below) |
-| `GET /calls` | `from`, `to` (RFC 3339; default the 24 hours before now), `caller_kind`, `caller`, `key` (shorthand for `caller_kind=virtual_key&caller=<key>`), `cost_center`, `model`, `client`, `gateway` (each an exact value), `unpriced` (`true` for the calls without a price only), `type` (`model`, the default and the only type yet), `dir` (`desc`, the default, newest first, or `asc`), `limit` (1 to 200, default 50), `cursor` | `{from, to, kept_from, calls[], next_cursor}`; see "Call log" below |
+| `GET /costs/summary?from=&to=&gateway=&metadata.<name>=` | | `{from, to, currency, cost, calls, tokens, rows, by_caller_kind[], by_gateway[], unpriced, unpriced_calls, journal_start}`; `by_gateway` is `[{gateway, cost, calls}]`, the most expensive first; `unpriced_calls` is the stored number of calls without a price in the range, recorded at 0 and included in `calls`; `unpriced` counts the calls without a price this process received since it started (`journal_records_unpriced_total`); `price_losses` lists the price losses of every caller, independent of `from` and `to` (see "Price losses" below) |
+| `GET /calls` | `from`, `to` (RFC 3339; default the 24 hours before now), `caller_kind`, `caller`, `key` (shorthand for `caller_kind=virtual_key&caller=<key>`), `cost_center`, `model`, `client`, `gateway`, `metadata.<name>` (each an exact value), `unpriced` (`true` for the calls without a price only), `type` (`model`, the default and the only type yet), `dir` (`desc`, the default, newest first, or `asc`), `limit` (1 to 200, default 50), `cursor` | `{from, to, kept_from, calls[], next_cursor}`; see "Call log" below |
 | `GET /focus` | see above | CSV or Parquet stream |
 | `GET /focus/preview` | the filters and `version` of `/focus`, `limit` (1 to 100, default 10) | `{version, rows[]}`, the first `limit` rows of that export in its order, each an object keyed by FOCUS column: decimals and text as strings, times in RFC 3339, `SkuPriceDetails`, `Tags` and `RequesterDetails` as JSON objects, empty columns null; not counted against the export limit |
 
@@ -405,7 +428,8 @@ namespace), `cost_center` (empty when the call had none), `client`, `gateway`, `
 (null when the record carried none), `model` (as the caller named it), `real_model`, `tokens`
 `{input, output, cache_read, cache_write}` (input includes the cache tokens, as agentgateway logs
 them), `cost` (the exact decimal), `cost_by_direction` `{input, output, cache_read, cache_write}`
-(null when the record carried no usable cost per direction) and `unpriced`. `next_cursor` is
+(null when the record carried no usable cost per direction), `unpriced` and `metadata` (the key's
+metadata the access log carried, empty without any). `next_cursor` is
 opaque and null on the last page; passed back as `cursor` with the same filters and the `from` and
 `to` of the answer, it continues after the last call of the page, so calls written meanwhile do not
 shift the pages. A row of another `type` (tool calls, issue #106) will come only behind a new
@@ -441,8 +465,10 @@ and none over http; `hstsMaxAge: 0s` turns it off.
 Screens, from the approved HTML mock: key list (attention box, filters, table with budget bars,
 gateway status line), empty state with gateway check, new key form (budget prefilled with the
 configured default, with optional requests per minute and tokens per minute fields, and the budget
-mode with the throttle rate when more than one mode is offered), one-time key
-display, key detail (spend, calls, tokens, details, spend by model, the newest 10 calls with a link
+mode with the throttle rate when more than one mode is offered; the owner, prefilled with the
+person who signs in, and a field per metadata name of `keys.metadataNames`), one-time key
+display, key detail (spend, calls, tokens, details with the owner and the metadata, each pair a
+link to the call log filtered by it, spend by model, the newest 10 calls with a link
 to the call log filtered to the key, revisions), edit form, rotate dialog, "Revoke previous key"
 dialog (shown while the key is rotating: "The previous key stops working now. The current key keeps
 working." and a reason), revoke dialog (type the name to confirm), call log, audit log, cost data
@@ -486,11 +512,12 @@ revoked keys"); the empty key list says so too when revoked keys spent in the mo
 (`EgressPolicyDetailsPage`, the stat tiles of `DashboardPage`): actions and a way back in the page
 header, then stat tiles, and titled cards for the details (a bordered description list), the spend
 by model and the revisions. The cost data page puts its filters in the toolbar, the download in the
-page header, then stat tiles and titled cards. The call log, between Keys and Audit log in the sidebar, follows the
+page header, then stat tiles and titled cards; a field per metadata name filters the summary, the
+preview and the export. The key list shows each key's owner below its name and searches it. The call log, between Keys and Audit log in the sidebar, follows the
 list pages: a toolbar with the caller (an exact ID or key name), the time range (last hour, 24
-hours, 7, 30 or 90 days, any time), the kind of caller, cost centre, model and client, and "Without
-a price", all kept in the address (`caller`, `range`, `caller_kind`, `cost_center`, `model`,
-`client`, `unpriced=1`); a table of 50 calls, newest first, whose time column turns to oldest first
+hours, 7, 30 or 90 days, any time), the kind of caller, cost centre, model and client, a field per
+metadata name, and "Without a price", all kept in the address (`caller`, `range`, `caller_kind`,
+`cost_center`, `model`, `client`, `metadata.<name>`, `unpriced=1`); a table of 50 calls, newest first, whose time column turns to oldest first
 on the server (`sort=time`); "Load more" for the next page; the empty text in the table. A call's
 time opens a drawer with all its fields and the note that prompts and answers are not recorded; the
 trace column links to the tracing UI when a template is configured. Tables have bold headers; the key list,

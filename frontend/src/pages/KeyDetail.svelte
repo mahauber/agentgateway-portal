@@ -53,6 +53,7 @@
   import { gateways } from "../lib/gateways.svelte";
   import { rangeStart } from "../lib/calls";
   import { withQuery } from "../lib/links";
+  import { contactDetail, contactLabel, metadataEntries, metadataParams } from "../lib/metadata";
   import { amountOrder, formatEuro } from "../lib/money";
   import { Resource } from "../lib/resource.svelte";
   import { router } from "../lib/router.svelte";
@@ -258,8 +259,28 @@
     <h2 id="details" class="card-head">Details</h2>
     <div class="card-body">
       <dl class="desc">
+        <dt>Owner</dt>
+        <dd>
+          {contactLabel(key.owner)}{#if key.owner && contactDetail(key.owner)}<span class="small"
+              >&nbsp;· {contactDetail(key.owner)}</span
+            >{/if}
+        </dd>
         <dt>Purpose</dt>
         <dd>{key.purpose || "–"}</dd>
+        {#if metadataEntries(key.metadata).length}
+          <dt>Metadata</dt>
+          <dd>
+            <span class="chips">
+              {#each metadataEntries(key.metadata) as [name, value] (name)}
+                <a
+                  class="chip"
+                  href={withQuery("/calls", { range: "30d", ...metadataParams({ [name]: value }) })}
+                  title="Calls with {name} {value}">{name}: {value}</a
+                >
+              {/each}
+            </span>
+          </dd>
+        {/if}
         <dt>Models</dt>
         <dd>
           <span class="chips">{#each key.models as m (m)}<span class="chip model">{m}</span>{/each}</span>

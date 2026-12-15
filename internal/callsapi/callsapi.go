@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -117,24 +118,25 @@ type directionsJSON struct {
 }
 
 type callJSON struct {
-	Type            string           `json:"type"`
-	Time            time.Time        `json:"time"`
-	RequestID       string           `json:"request_id"`
-	TraceID         *string          `json:"trace_id"`
-	TraceURL        *string          `json:"trace_url"`
-	CallerKind      usage.CallerKind `json:"caller_kind"`
-	Caller          string           `json:"caller"`
-	CostCenter      string           `json:"cost_center"`
-	Client          string           `json:"client"`
-	Gateway         string           `json:"gateway"`
-	Status          *int             `json:"status"`
-	DurationMS      *int64           `json:"duration_ms"`
-	Model           string           `json:"model"`
-	RealModel       string           `json:"real_model"`
-	Tokens          tokensJSON       `json:"tokens"`
-	Cost            string           `json:"cost"`
-	CostByDirection *directionsJSON  `json:"cost_by_direction"`
-	Unpriced        bool             `json:"unpriced"`
+	Type            string            `json:"type"`
+	Time            time.Time         `json:"time"`
+	RequestID       string            `json:"request_id"`
+	TraceID         *string           `json:"trace_id"`
+	TraceURL        *string           `json:"trace_url"`
+	CallerKind      usage.CallerKind  `json:"caller_kind"`
+	Caller          string            `json:"caller"`
+	CostCenter      string            `json:"cost_center"`
+	Client          string            `json:"client"`
+	Gateway         string            `json:"gateway"`
+	Status          *int              `json:"status"`
+	DurationMS      *int64            `json:"duration_ms"`
+	Model           string            `json:"model"`
+	RealModel       string            `json:"real_model"`
+	Tokens          tokensJSON        `json:"tokens"`
+	Cost            string            `json:"cost"`
+	CostByDirection *directionsJSON   `json:"cost_by_direction"`
+	Unpriced        bool              `json:"unpriced"`
+	Metadata        map[string]string `json:"metadata"`
 }
 
 type listJSON struct {
@@ -186,7 +188,7 @@ func (a *API) callJSON(c journal.Call) callJSON {
 	out := callJSON{
 		Type: TypeModel, Time: c.At, RequestID: c.RequestID, CallerKind: c.CallerKind, Caller: c.Caller,
 		CostCenter: c.CostCenter, Client: c.Client, Gateway: c.Gateway, Model: c.Model, RealModel: c.RealModel, Cost: c.Cost,
-		Unpriced: c.Unpriced,
+		Unpriced: c.Unpriced, Metadata: map[string]string{},
 		Tokens: tokensJSON{
 			Input: c.Tokens.Input, Output: c.Tokens.Output, CacheRead: c.Tokens.CacheRead, CacheWrite: c.Tokens.CacheWrite,
 		},
@@ -201,6 +203,8 @@ func (a *API) callJSON(c journal.Call) callJSON {
 			out.TraceURL = &link
 		}
 	}
+
+	maps.Copy(out.Metadata, c.Tags)
 
 	if c.HTTPStatus != 0 {
 		status := c.HTTPStatus
@@ -243,6 +247,12 @@ func (a *API) query(v url.Values) (journal.CallQuery, error) {
 		fail("gateway", "must be 1 to 32 characters of a-z, 0-9 and -")
 	}
 
+	tags, err := usage.MetadataFilter(v)
+	if err != nil {
+		errs = append(errs, err)
+	}
+
+	q.Tags = tags
 	q.Unpriced = choice("unpriced", v.Get("unpriced"), "false", "true", fail)
 	q.Oldest = choice("dir", v.Get("dir"), "desc", "asc", fail)
 	q.Limit = limit(v.Get("limit"), fail)

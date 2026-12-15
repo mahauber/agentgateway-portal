@@ -29,6 +29,7 @@
   } from "../lib/keys";
   import { gateways } from "../lib/gateways.svelte";
   import { keyPath } from "../lib/links";
+  import { contactDetail, contactLabel } from "../lib/metadata";
   import { amountOrder, compareAmounts, formatEuro } from "../lib/money";
   import { Resource } from "../lib/resource.svelte";
   import { router } from "../lib/router.svelte";
@@ -99,6 +100,7 @@
 
   function cardLine(key: Key): string {
     if (ended(key)) return [key.cost_center || "–", expiresText(key).main].join(" · ");
+    const owner = key.owner ? contactLabel(key.owner) : "";
     const old = oldGeneration(key);
     const until =
       key.status === "rotating" && old
@@ -106,7 +108,7 @@
         : key.expires
           ? `until ${formatDate(key.expires)}`
           : "";
-    return [key.cost_center || "–", formatEuro(key.monthly_budget), until].filter(Boolean).join(" · ");
+    return [owner, key.cost_center || "–", formatEuro(key.monthly_budget), until].filter(Boolean).join(" · ");
   }
 
   function set(name: string, value: string) {
@@ -226,7 +228,7 @@
         class="input"
         type="search"
         aria-label="Search"
-        placeholder="Search names and purposes"
+        placeholder="Search keys and owners"
         value={filter.search}
         oninput={(e) => set("q", e.currentTarget.value)}
       />
@@ -291,6 +293,9 @@
               <td class="name">
                 <a href={gateways.href(keyPath(key.name))}>{key.name}</a>
                 {#if !key.managed && key.status !== "foreign"}<span class="chip">not from portal</span>{/if}
+                {#if key.owner}<br /><span class="small owner" title={contactDetail(key.owner)}
+                    >{contactLabel(key.owner)}</span
+                  >{/if}
               </td>
               <td>
                 <Tone tone={statusTone(key.status)} label={statusLabel(key.status)} />
@@ -399,6 +404,15 @@
 
   .name .chip {
     margin-left: 4px;
+  }
+
+  .owner {
+    display: inline-block;
+    max-width: 220px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: bottom;
   }
 
   .legend {

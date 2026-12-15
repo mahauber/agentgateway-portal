@@ -394,6 +394,72 @@ func TestEditKey(t *testing.T) {
 	expect(t, "limits", strings.Contains(w.Body.String(), `"requests_per_minute"`), false)
 }
 
+func TestKeys_ownerAndMetadata(t *testing.T) {
+	t.Parallel()
+
+	s := newServer(t)
+
+	type contact struct {
+		Kind    string `json:"kind"`
+		Email   string `json:"email"`
+		Subject string `json:"subject"`
+		Issuer  string `json:"issuer"`
+		Name    string `json:"name"`
+	}
+
+	type key struct {
+		Name            string            `json:"name"`
+		Owner           *contact          `json:"owner"`
+		Metadata        map[string]string `json:"metadata"`
+		ResourceVersion string            `json:"resource_version"`
+	}
+
+	body := func(name, extra string) string {
+		return fmt.Sprintf(`{"name":%q,"purpose":"search","cost_center":"CC-1001","models":["low"],"monthly_budget":"15.00","expires":"2027-03-01"%s}`, name, extra)
+	}
+
+	w := s.admin(t, http.MethodPost, "/api/v1/keys", body("team-search", `,"owner":{"kind":"group","email":"search@example.org","name":"Search team"},"metadata":{"project":"search","environment":"prod"}`), nil)
+	created := decodeBody[struct{ Key key }](t, w).Key
+	expect(t, "created", []any{w.Code, *created.Owner, created.Metadata},
+		[]any{http.StatusCreated, contact{Kind: "group", Email: "search@example.org", Name: "Search team"}, map[string]string{"project": "search", "environment": "prod"}})
+
+	w = s.admin(t, http.MethodPost, "/api/v1/keys", body("team-default", ""), nil)
+	defaulted := decodeBody[struct{ Key key }](t, w).Key
+	expect(t, "owner defaults to the creator", []any{w.Code, *defaulted.Owner, defaulted.Metadata},
+		[]any{http.StatusCreated, contact{Kind: "subject", Subject: "sub-admin1", Issuer: "https://id.example", Name: "admin1"}, map[string]string{}})
+
+	for _, tt := range []struct{ name, extra string }{
+		{"empty owner", `,"owner":{}`},
+		{"unknown owner field", `,"owner":{"kind":"person","mail":"a@example.org"}`},
+		{"owner without address", `,"owner":{"kind":"person"}`},
+		{"metadata not allowed", `,"metadata":{"team":"a"}`},
+		{"metadata value too long", `,"metadata":{"project":"` + strings.Repeat("a", 129) + `"}`},
+		{"metadata value not text", `,"metadata":{"project":7}`},
+	} {
+		w := s.admin(t, http.MethodPost, "/api/v1/keys", body("refused", tt.extra), nil)
+		expect(t, tt.name, []any{w.Code, decodeBody[errorBody](t, w).Error.Code}, []any{http.StatusBadRequest, "invalid"})
+	}
+
+	l := decodeBody[struct {
+		Limits struct {
+			MetadataNames []string `json:"metadata_names"`
+		} `json:"limits"`
+		Keys []key `json:"keys"`
+	}](t, s.admin(t, http.MethodGet, "/api/v1/keys", "", nil))
+	expect(t, "list", []any{l.Limits.MetadataNames, len(l.Keys), l.Keys[1].Name, l.Keys[1].Owner.Email, l.Keys[1].Metadata["project"]},
+		[]any{[]string{"project", "environment"}, 2, "team-search", "search@example.org", "search"})
+
+	w = s.admin(t, http.MethodPatch, "/api/v1/keys/team-search",
+		`{"owner":{"kind":"person","email":"jane@example.org"},"metadata":{"project":"search-relaunch"},"reason":"handed over"}`,
+		map[string]string{"If-Match": `"` + created.ResourceVersion + `"`})
+	edited := decodeBody[struct{ Key key }](t, w).Key
+	expect(t, "edited", []any{w.Code, *edited.Owner, edited.Metadata},
+		[]any{http.StatusOK, contact{Kind: "person", Email: "jane@example.org"}, map[string]string{"project": "search-relaunch"}})
+
+	got := decodeBody[struct{ Key key }](t, s.admin(t, http.MethodGet, "/api/v1/keys/team-search", "", nil)).Key
+	expect(t, "detail", []any{got.Owner.Email, got.Metadata}, []any{"jane@example.org", map[string]string{"project": "search-relaunch"}})
+}
+
 func TestEditKey_concurrent(t *testing.T) {
 	t.Parallel()
 

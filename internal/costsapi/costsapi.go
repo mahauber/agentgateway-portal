@@ -11,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 
@@ -23,7 +24,7 @@ import (
 
 // Journal sums the journal over a range of days and finds the models whose calls lost their price.
 type Journal interface {
-	Summary(ctx context.Context, from, to time.Time, gateway string) (journal.Summary, error)
+	Summary(ctx context.Context, from, to time.Time, gateway string, tags map[string]string) (journal.Summary, error)
 	PriceLosses(ctx context.Context, since time.Time, gateway string, kind usage.CallerKind, caller string) ([]usage.PriceLoss, error)
 }
 
@@ -56,7 +57,9 @@ func New(j Journal, e Exporter, c Counter, log *slog.Logger) *API {
 }
 
 // Register adds GET /api/v1/focus, GET /api/v1/focus/preview and GET /api/v1/costs/summary to
-// mux. Each takes the optional parameter gateway, which keeps the calls of that gateway only. The export takes the FOCUS version 1.4 or 1.5, 1.5 when none is given, and answers 429 with
+// mux. Each takes the optional parameter gateway, which keeps the calls of that gateway only, and
+// the parameters metadata.<name>, which keep the calls of keys with that metadata only. The export
+// takes the FOCUS version 1.4 or 1.5, 1.5 when none is given, and answers 429 with
 // the code busy while the exporter runs as many exports as it allows. The preview takes the same
 // filters and version and returns the first limit rows of that export as JSON, 10 when no limit is
 // given and at most focus.MaxPreviewRows; it never answers busy. All answer 401 without an actor in
@@ -135,7 +138,7 @@ type summaryJSON struct {
 func (a *API) summary(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 
-	f, err := filter(q.Get("from"), q.Get("to"), "", "", q.Get("gateway"))
+	f, err := filter(q, "", "")
 	if err == nil && f.Gateway != "" && !usage.ValidGateway(f.Gateway) {
 		err = focus.ErrGateway
 	}
@@ -146,7 +149,7 @@ func (a *API) summary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s, err := a.journal.Summary(r.Context(), f.From, f.To, f.Gateway)
+	s, err := a.journal.Summary(r.Context(), f.From, f.To, f.Gateway, f.Metadata)
 	if err != nil {
 		a.unavailable(w, r, "summary", err)
 
@@ -187,7 +190,7 @@ func (a *API) summary(w http.ResponseWriter, r *http.Request) {
 func (a *API) selection(w http.ResponseWriter, r *http.Request) (focus.Filter, focus.Version, bool) {
 	q := r.URL.Query()
 
-	f, err := filter(q.Get("from"), q.Get("to"), q.Get("caller_kind"), q.Get("cost_center"), q.Get("gateway"))
+	f, err := filter(q, q.Get("caller_kind"), q.Get("cost_center"))
 	if err == nil {
 		err = a.exporter.Check(f)
 	}
@@ -306,13 +309,18 @@ func (a *API) preview(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-func filter(from, to, kind, costCenter, gateway string) (focus.Filter, error) {
+func filter(q url.Values, kind, costCenter string) (focus.Filter, error) {
 	var errs []error
 
-	f := focus.Filter{CallerKind: usage.CallerKind(kind), CostCenter: costCenter, Gateway: gateway}
+	f := focus.Filter{CallerKind: usage.CallerKind(kind), CostCenter: costCenter, Gateway: q.Get("gateway")}
 
-	f.From, errs = parseDay("from", from, errs)
-	f.To, errs = parseDay("to", to, errs)
+	f.From, errs = parseDay("from", q.Get("from"), errs)
+	f.To, errs = parseDay("to", q.Get("to"), errs)
+
+	var err error
+	if f.Metadata, err = usage.MetadataFilter(q); err != nil {
+		errs = append(errs, err)
+	}
 
 	if err := errors.Join(errs...); err != nil {
 		return f, err

@@ -117,6 +117,10 @@ spec:
         add:
           - name: portal.gateway
             expression: '"default"'
+          {{- range .Values.keys.metadataNames }}
+          - name: {{ printf "portal.tags.%s" . | quote }}
+            expression: {{ printf "apiKey.tags[%q]" . | squote }}
+          {{- end }}
           {{- range $p.accessLog.attributes }}
           - name: {{ .name | quote }}
             expression: {{ .expression | squote }}

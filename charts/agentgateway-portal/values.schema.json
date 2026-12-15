@@ -177,6 +177,17 @@
           "minItems": 1,
           "description": "Shares of a key's monthly budget in percent, ascending, at which the portal warns: the key list and the key page mark the key, and the gauge keys_budget_warning counts the keys at each threshold (KEYS_BUDGET_WARNINGS)."
         },
+        "metadataNames": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,31}$",
+            "not": { "enum": ["caller", "caller_kind", "client", "cost_center", "gateway", "unpriced"] }
+          },
+          "maxItems": 16,
+          "uniqueItems": true,
+          "description": "Names of the metadata a key may carry, each 1 to 32 characters of a-z, 0-9 and _, starting with a letter, at most 16; not caller, caller_kind, client, cost_center, gateway or unpriced. The key forms offer one field per name; a key's metadata goes into its Secret (apiKey.tags), the access log, the journal and the FOCUS tags agentgateway/<name>. Empty offers none (KEYS_METADATA_NAMES)."
+        },
         "removeAfter": {
           "$ref": "#/definitions/duration",
           "description": "How long after its expiry a key generation is deleted, a duration (KEYS_REMOVE_AFTER)."

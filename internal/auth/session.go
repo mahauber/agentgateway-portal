@@ -18,6 +18,7 @@ import (
 type Session struct {
 	Subject string
 	Name    string
+	Email   string
 	Admin   bool
 	IDToken string
 }
@@ -70,9 +71,9 @@ func (s *Sessions) Create(ctx context.Context, sess Session, expires time.Time) 
 			return err
 		}
 
-		_, err := tx.Exec(ctx, `INSERT INTO auth_session (token_hash, subject, name, admin, id_token, expires_at)
-			VALUES ($1, $2, $3, $4, $5, $6)`,
-			hash(token), sess.Subject, sess.Name, sess.Admin, sess.IDToken, expires)
+		_, err := tx.Exec(ctx, `INSERT INTO auth_session (token_hash, subject, name, email, admin, id_token, expires_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+			hash(token), sess.Subject, sess.Name, sess.Email, sess.Admin, sess.IDToken, expires)
 
 		return err
 	})
@@ -87,9 +88,9 @@ func (s *Sessions) Create(ctx context.Context, sess Session, expires time.Time) 
 func (s *Sessions) Lookup(ctx context.Context, token string) (Session, bool, error) {
 	var sess Session
 
-	err := s.pool.QueryRow(ctx, `SELECT subject, name, admin, id_token FROM auth_session
+	err := s.pool.QueryRow(ctx, `SELECT subject, name, email, admin, id_token FROM auth_session
 		WHERE token_hash = $1 AND expires_at > $2`, hash(token), s.now(),
-	).Scan(&sess.Subject, &sess.Name, &sess.Admin, &sess.IDToken)
+	).Scan(&sess.Subject, &sess.Name, &sess.Email, &sess.Admin, &sess.IDToken)
 
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):

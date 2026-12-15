@@ -269,3 +269,31 @@ func generate(ctx context.Context, log *slog.Logger, pool *pgxpool.Pool, c confi
 
 	return nil
 }
+
+const tagSQL = `
+WITH tagged AS (
+    SELECT id, jsonb_build_object('project', 'p-' || (n % 7), 'environment', 'production') AS tags
+    FROM (SELECT caller_id AS id, substr(caller_id, 5)::int AS n FROM journal_daily
+        WHERE caller_kind = 'virtual_key' AND day >= $1 GROUP BY caller_id) AS k
+    WHERE n % 5 = 0
+),
+events AS (
+    UPDATE journal_event e SET tags = t.tags FROM tagged t
+    WHERE e.caller_kind = 'virtual_key' AND e.caller_id = t.id AND e.occurred_at >= $1
+)
+UPDATE journal_daily d SET tags = t.tags, tags_at = d.day + interval '1 day' FROM tagged t
+WHERE d.caller_kind = 'virtual_key' AND d.caller_id = t.id AND d.day >= $1`
+
+// tagKeys gives every fifth key metadata in the current month's calls and daily sums, as the gateway
+// logs it for keys with metadata (migration 014).
+func tagKeys(ctx context.Context, log *slog.Logger, pool *pgxpool.Pool, today time.Time) error {
+	began := time.Now()
+
+	if _, err := pool.Exec(ctx, tagSQL, monthOf(today)); err != nil {
+		return fmt.Errorf("tag keys: %w", err)
+	}
+
+	log.Info("key metadata", "took", time.Since(began).Round(time.Second))
+
+	return nil
+}

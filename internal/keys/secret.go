@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/mahauber/agentgateway-portal/internal/budget"
+	"github.com/mahauber/agentgateway-portal/internal/identity"
 )
 
 // Metadata is the metadata of a key entry as the gateway reads it (apiKey.*).
@@ -28,6 +30,9 @@ type Metadata struct {
 	// BudgetMode is empty for budget.Hard.
 	BudgetMode                string `json:"budget_mode,omitempty"`
 	ThrottleRequestsPerMinute int64  `json:"throttle_requests_per_minute,omitempty"`
+	// Tags is the key's metadata, which the gateway's access log passes on to the journal
+	// (apiKey.tags["<name>"]); omitted when the key has none.
+	Tags map[string]string `json:"tags,omitempty"`
 }
 
 type entry struct {
@@ -200,6 +205,8 @@ func (s *Service) keyFromMeta(m Metadata, obj *corev1.Secret) Key {
 		Issued:                    m.Issued,
 		BudgetMode:                budget.Mode(m.BudgetMode),
 		ThrottleRequestsPerMinute: m.ThrottleRequestsPerMinute,
+		Metadata:                  maps.Clone(m.Tags),
+		Owner:                     decodeOwner(obj.Annotations[AnnotationOwner]),
 		CreatedBy:                 obj.Annotations[AnnotationCreatedBy],
 		RotationInterval:          parseInterval(obj.Annotations[AnnotationRotationInterval]),
 	}
@@ -248,4 +255,26 @@ func preconditions(obj *corev1.Secret) client.Preconditions {
 	uid, rv := obj.UID, obj.ResourceVersion
 
 	return client.Preconditions{UID: &uid, ResourceVersion: &rv}
+}
+
+func encodeOwner(o identity.Contact) string {
+	if o.IsZero() {
+		return ""
+	}
+
+	b, err := json.Marshal(o)
+	if err != nil {
+		return ""
+	}
+
+	return string(b)
+}
+
+func decodeOwner(s string) identity.Contact {
+	var o identity.Contact
+	if s == "" || json.Unmarshal([]byte(s), &o) != nil {
+		return identity.Contact{}
+	}
+
+	return o
 }

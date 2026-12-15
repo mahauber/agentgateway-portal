@@ -279,7 +279,10 @@ export class MockApi {
         (row) =>
           (!q.get("caller_kind") || tag(row, "caller_kind") === q.get("caller_kind")) &&
           (!q.get("cost_center") || tag(row, "cost_center") === q.get("cost_center")) &&
-          (!q.get("gateway") || tag(row, "gateway") === q.get("gateway")),
+          (!q.get("gateway") || tag(row, "gateway") === q.get("gateway")) &&
+          [...q.entries()]
+            .filter(([k]) => k.startsWith("metadata."))
+            .every(([k, v]) => tag(row, k.slice("metadata.".length)) === v),
       )
       .slice(0, Number(q.get("limit") ?? 10));
     return route.fulfill({ json: { version: q.get("version") ?? "1.5", rows } });
@@ -298,6 +301,9 @@ export class MockApi {
       (!q.get("model") || c.model === q.get("model")) &&
       (!q.get("client") || c.client === q.get("client")) &&
       (!q.get("gateway") || c.gateway === q.get("gateway")) &&
+      [...q.entries()]
+        .filter(([k]) => k.startsWith("metadata."))
+        .every(([k, v]) => c.metadata?.[k.slice("metadata.".length)] === v) &&
       (q.get("unpriced") !== "true" || c.unpriced);
     const all = this.data
       .calls()
@@ -320,6 +326,8 @@ export class MockApi {
     const key: Key = {
       name: input.name,
       status: "active",
+      owner: input.owner ?? this.data.admin.contact ?? null,
+      metadata: input.metadata ?? {},
       cost_center: input.cost_center,
       models: input.models,
       monthly_budget: input.monthly_budget,
@@ -370,6 +378,8 @@ export class MockApi {
     if (patch.purpose !== undefined) key.purpose = patch.purpose;
     if (patch.cost_center) key.cost_center = patch.cost_center;
     if (patch.expires) key.expires = `${patch.expires}T00:00:00Z`;
+    if (patch.owner) key.owner = patch.owner;
+    if (patch.metadata) key.metadata = patch.metadata;
     if (patch.limits) {
       key.requests_per_minute = patch.limits.requests_per_minute;
       key.tokens_per_minute = patch.limits.tokens_per_minute;

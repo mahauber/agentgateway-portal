@@ -3,6 +3,7 @@ package keys
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -44,6 +45,7 @@ type Bounds struct {
 	RotationOverlaps  []time.Duration
 	RotationIntervals []time.Duration
 	BudgetModes       []budget.Mode
+	MetadataNames     []string
 }
 
 // Bounds returns the namespace and limits of the service.
@@ -56,6 +58,7 @@ func (s *Service) Bounds() Bounds {
 		RotationOverlaps:  slices.Clone(s.opts.RotationOverlaps),
 		RotationIntervals: slices.Clone(s.opts.RotationIntervals),
 		BudgetModes:       slices.Clone(s.opts.BudgetModes),
+		MetadataNames:     slices.Clone(s.opts.MetadataNames),
 	}
 }
 
@@ -119,7 +122,8 @@ func (s *Service) List(ctx context.Context) ([]Key, error) {
 }
 
 // Get returns a key and its revisions, newest first. A name without a managed Secret returns
-// the first foreign entry of that name.
+// the first foreign entry of that name. A managed key without an owner gets its creator, as
+// WithOwners gives it.
 func (s *Service) Get(ctx context.Context, name string) (Key, []Revision, error) {
 	if !ValidName(name) {
 		return Key{}, nil, ErrNotFound
@@ -140,9 +144,14 @@ func (s *Service) Get(ctx context.Context, name string) (Key, []Revision, error)
 		return Key{}, nil, err
 	}
 
+	k := all[i]
+	if k.Managed && k.Owner.IsZero() {
+		k.Owner = creator(revs)
+	}
+
 	slices.Reverse(revs)
 
-	return all[i], revs, nil
+	return k, revs, nil
 }
 
 func (s *Service) managedGenerations(ctx context.Context, name string) ([]generation, error) {
@@ -261,6 +270,7 @@ func (s *Service) settingsOf(g generation, next Settings, expires time.Time) Met
 		TokensPerMinute:           next.TokensPerMinute,
 		BudgetMode:                metadataMode(next.BudgetMode),
 		ThrottleRequestsPerMinute: next.ThrottleRequestsPerMinute,
+		Tags:                      maps.Clone(next.Metadata),
 	}
 }
 

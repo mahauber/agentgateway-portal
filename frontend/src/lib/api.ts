@@ -1,5 +1,6 @@
 import { type FocusQuery, focusPreviewPath } from "./focus";
 import { loginPath, type Params, withQuery } from "./links";
+import { metadataParams } from "./metadata";
 import type {
   CallList,
   CostSummary,
@@ -11,6 +12,7 @@ import type {
   KeyList,
   KeyPatch,
   Me,
+  Metadata,
   Model,
   NewKey,
   Revision,
@@ -104,8 +106,8 @@ export const api = {
   models: (gateway?: string) => call<Model[]>("GET", at("/models", gateway)),
   gateway: (gateway?: string) => call<Gateway>("GET", at("/gateway", gateway)),
   calls: (params: Params) => call<CallList>("GET", withQuery("/calls", params)),
-  costSummary: (from: string, to: string, gateway?: string) =>
-    call<CostSummary>("GET", withQuery("/costs/summary", { from, to, gateway })),
+  costSummary: (from: string, to: string, gateway?: string, metadata: Metadata = {}) =>
+    call<CostSummary>("GET", withQuery("/costs/summary", { from, to, gateway, ...metadataParams(metadata) })),
   focusPreview: (query: FocusQuery, limit: number) =>
     call<FocusPreview>("GET", focusPreviewPath(query, limit).slice(BASE.length)),
 };
