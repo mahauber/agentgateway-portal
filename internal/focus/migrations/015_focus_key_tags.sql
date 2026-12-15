@@ -1,3 +1,9 @@
+CREATE FUNCTION focus_key_tags(tags jsonb) RETURNS jsonb
+LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+AS $$
+    SELECT coalesce(jsonb_object_agg('agentgateway/' || key, value), '{}'::jsonb) FROM jsonb_each(tags)
+$$;
+
 CREATE OR REPLACE VIEW focus_token_charge AS
 WITH settings AS (
     SELECT
@@ -25,9 +31,7 @@ SELECT
     t.quantity,
     t.cost,
     format(CASE WHEN u.unsplit > 0 THEN t.unsplit_description ELSE t.description END, d.model, d.real_model) AS description,
-    CASE WHEN d.tags IS NULL THEN b.tags ELSE (
-        SELECT coalesce(jsonb_object_agg('agentgateway/' || m.key, m.value), '{}'::jsonb) FROM jsonb_each(d.tags) AS m
-    ) || b.tags END AS tags,
+    CASE WHEN d.tags IS NULL THEN b.tags ELSE focus_key_tags(d.tags) || b.tags END AS tags,
     d.gateway
 FROM journal_daily d
 CROSS JOIN settings s
