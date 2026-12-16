@@ -13,6 +13,19 @@ without it.
 
 ### Added
 
+- Owners keep their keys on the page Mine (#96,
+  [ADR-015](docs/decisions/ADR-015-owners-keep-their-keys-on-mine.md)): the person named as a key's
+  owner, every member of the owning group and, for a key from before owners, its creator may rotate
+  it with the overlaps of the admin dialog and see the new value once, revoke the previous key,
+  revoke the key and choose its alert channel among those offered to keys, with a reason each
+  (`POST /api/v1/me/keys/{name}/rotate`, `…/revoke-previous`, `…/revoke` and
+  `PATCH /api/v1/me/keys/{name}`, each with `gateway` as on the admin routes). The portal checks the
+  ownership on the key at the moment of the action, answers 404 for a key of someone else, takes no
+  action on an expired key and records the owner as actor in the audit log. Budget, models, expiry,
+  cost centre, metadata, the owner and the rotation interval stay with admins. `GET /api/v1/me/keys`
+  adds `managed`, `alerts`, `previous_expires`, `resource_version` and the `gateways` with their
+  overlaps and alert channels.
+
 - The page Usage (#138), admins only: people, applications (callers of kind `machine`), cost
   centres, keys, agents and models of a month or a
   range of up to 13 months ranked by cost, tokens or requests, each with the change against the

@@ -10,6 +10,7 @@ import type {
   KeyDetail,
   KeyPatch,
   Me,
+  MyGateway,
   MyKey,
   NewKey,
   Revision,
@@ -70,6 +71,7 @@ export class MockApi {
   exportsRunning = 0;
   private exportGate: Promise<void> = Promise.resolve();
   private versions = new Map<string, number>();
+  private acting: string | null = null;
 
   readonly scenario: Scenario;
   readonly data: Fixtures;
@@ -138,7 +140,7 @@ export class MockApi {
 
   private revise(name: string, rev: Omit<Revision, "name" | "revision" | "time" | "actor">) {
     const revision = Math.max(0, ...this.revisions.filter((r) => r.name === name).map((r) => r.revision)) + 1;
-    this.revisions.push({ name, revision, time: this.data.now, actor: this.data.admin.name, ...rev });
+    this.revisions.push({ name, revision, time: this.data.now, actor: this.acting ?? this.data.admin.name, ...rev });
   }
 
   private list(withRevoked: boolean) {
@@ -183,7 +185,20 @@ export class MockApi {
     if (me === "signed-out") return error(route, 401, "unauthenticated", "Sign in first.");
     if (path === "/me" && method === "GET") return route.fulfill({ json: me });
     if (path === "/me/usage" && method === "GET") return this.myUsage(route, url.searchParams);
-    if (path === "/me/keys" && method === "GET") return route.fulfill({ json: { keys: this.myKeys(me) } });
+    if (path === "/me/keys" && method === "GET") {
+      return route.fulfill({ json: { keys: this.myKeys(me), gateways: this.myGateways() } });
+    }
+    const owned = /^\/me\/keys\/([^/]+)(?:\/(rotate|revoke-previous|revoke))?$/.exec(path);
+    if (owned && (method === "POST") === Boolean(owned[2]) && ["POST", "PATCH"].includes(method)) {
+      if (request.headers()["x-portal-request"] !== "1") {
+        return error(route, 403, "csrf", "The request header X-Portal-Request is missing.");
+      }
+      const gateway = url.searchParams.get("gateway") ?? "default";
+      const api = gateway === "staging" && this.staging ? this.staging : gateway === this.gatewayName ? this : null;
+      if (!api) return error(route, 404, "unknown_gateway", "no such gateway");
+      const ifMatch = request.headers()["if-match"] ?? "";
+      return api.ownerAction(route, me, decodeURIComponent(owned[1]), owned[2] ?? "alerts", body, ifMatch);
+    }
     if (!me.admin) return error(route, 403, "forbidden", "Admins only.");
     if (method !== "GET" && request.headers()["x-portal-request"] !== "1") {
       return error(route, 403, "csrf", "The request header X-Portal-Request is missing.");
@@ -294,14 +309,25 @@ export class MockApi {
     return route.fulfill({ json: usage });
   }
 
-  private myKeys(me: Me): MyKey[] {
+  private owns(me: Me, k: Key): boolean {
     const plain = (v: string) => v.replace(/^\//, "").toLowerCase();
     const groups = (this.data.memberships[me.name] ?? []).map(plain);
-    const owns = (k: Key) =>
+    return (
       (k.owner?.kind === "person" && k.owner.email === me.contact?.email) ||
-      (k.owner?.kind === "group" && groups.includes(plain(k.owner.group || k.owner.email || "")));
-    const mine = (k: Key, gateway: string): MyKey => ({
-      gateway,
+      (k.owner?.kind === "group" && groups.includes(plain(k.owner.group || k.owner.email || "")))
+    );
+  }
+
+  private mine(k: Key): MyKey {
+    const now = Date.parse(this.data.now);
+    const newest = Math.max(...k.generations.map((g) => g.generation));
+    const previous = k.generations
+      .filter((g) => g.generation !== newest && Date.parse(g.expires) > now)
+      .map((g) => g.expires)
+      .sort()
+      .at(-1);
+    return {
+      gateway: this.gatewayName,
       name: k.name,
       status: k.status,
       owner: k.owner ?? { kind: "person" },
@@ -317,8 +343,58 @@ export class MockApi {
       expires: k.expires ?? null,
       rotation_due: k.rotation_due ?? false,
       rotation_due_at: k.rotation_due_at ?? null,
-    });
-    return [...this.keys.filter(owns).map((k) => mine(k, this.gatewayName)), ...(this.staging?.myKeys(me) ?? [])];
+      managed: k.managed,
+      alerts: k.alerts ?? null,
+      previous_expires: k.managed ? (previous ?? null) : null,
+      resource_version: k.managed ? this.etag(k.name).replaceAll('"', "") : "",
+    };
+  }
+
+  private myKeys(me: Me): MyKey[] {
+    return [...this.keys.filter((k) => this.owns(me, k)).map((k) => this.mine(k)), ...(this.staging?.myKeys(me) ?? [])];
+  }
+
+  private channels(): string[] {
+    return this.scenario.noAlertChannels ? [] : (this.data.limits.alert_channels ?? []);
+  }
+
+  private myGateways(): MyGateway[] {
+    const own: MyGateway = {
+      name: this.gatewayName,
+      base_url: this.data.gateway.base_url ?? undefined,
+      rotation_overlaps: this.data.limits.rotation_overlaps,
+      alert_channels: this.channels(),
+    };
+    return [own, ...(this.staging?.myGateways() ?? [])];
+  }
+
+  ownerAction(route: Route, me: Me, name: string, action: string, body: unknown, ifMatch: string) {
+    const key = this.keys.find((k) => k.name === name && this.owns(me, k));
+    if (!key?.managed) return error(route, 404, "not_found", "no such key");
+    if (!key.expires || Date.parse(key.expires) <= Date.parse(this.data.now)) {
+      return error(route, 409, "conflict", "the key has expired");
+    }
+    const mine = {
+      fulfill: (o: { status?: number; json?: { key?: Key }; headers?: Record<string, string> }) =>
+        route.fulfill({ ...o, json: o.json?.key ? { ...o.json, key: this.mine(o.json.key) } : o.json }),
+    } as unknown as Route;
+    this.acting = me.name;
+    try {
+      if (action === "rotate") return this.rotate(mine, key, body);
+      if (action === "revoke-previous") return this.revokePrevious(mine, key, body, ifMatch);
+      if (action === "revoke") return this.revoke(mine, key, body);
+      const { alerts, reason } = body as { alerts: { channel: string }; reason: string };
+      if (alerts.channel && !this.channels().includes(alerts.channel)) {
+        return error(route, 400, "invalid", `alerts.channel "${alerts.channel}" is not offered`);
+      }
+      const thresholds = key.alerts?.budget_thresholds;
+      const next = alerts.channel
+        ? { channel: alerts.channel, ...(thresholds ? { budget_thresholds: thresholds } : {}) }
+        : { channel: "" };
+      return this.update(mine, key, { alerts: next, reason }, ifMatch);
+    } finally {
+      this.acting = null;
+    }
   }
 
   private testChannel(route: Route, name: string) {

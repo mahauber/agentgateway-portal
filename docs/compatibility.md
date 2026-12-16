@@ -140,6 +140,14 @@ of `/me/usage` accepts the current month and the 12 before it, a range that may 
 release. Opening another route to people who are not admins is a minor change named in
 `CHANGELOG.md`; closing one of these to them needs `/api/v2`.
 
+The owner actions `POST /me/keys/{name}/rotate`, `POST /me/keys/{name}/revoke-previous`,
+`POST /me/keys/{name}/revoke` and `PATCH /me/keys/{name}` (#96) were added after 0.3.0 and are
+open to every signed-in person for the keys that person owns; `GET /me/keys` gained `managed`,
+`alerts`, `previous_expires`, `resource_version` and `gateways` with them. A key the person does
+not own answers 404 on every one of them; the fields an owner may change are the alert channel
+only, and adding one is a minor change named in `CHANGELOG.md`. The revisions these routes write
+are those of the admin routes, with the owner as actor.
+
 The OTLP intake `/v1/logs` follows the OTLP/HTTP specification. The health endpoints and the names
 and labels of the metrics are stable within a major version; new metrics are minor changes, such as
 the gauge `keys_rotation_due` (label `gateway`) of 0.3.0.

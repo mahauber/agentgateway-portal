@@ -1,4 +1,4 @@
-import { EMPLOYEE } from "./fixtures/data.ts";
+import { EMPLOYEE, OWNER, ROTATED_KEY } from "./fixtures/data.ts";
 import { expect, nav, test } from "./helpers.ts";
 
 test.describe("for a person without the admin role", () => {
@@ -63,7 +63,7 @@ test.describe("for a person without the admin role", () => {
     ).toEqual(["", "", "2025-12", "2026-11"]);
   });
 
-  test("My keys lists the keys of the person's groups, read-only", async ({ page }) => {
+  test("My keys lists the keys of the person's groups with the owner's actions only", async ({ page }) => {
     await page.goto("/mine");
     const keys = page.getByRole("region", { name: "My keys" });
     const rows = keys.locator("tbody tr");
@@ -73,8 +73,80 @@ test.describe("for a person without the admin role", () => {
     await expect(rows.first()).toContainText("€18.20 in");
     await expect(rows.first().getByRole("img", { name: "91 percent of the budget used" })).toBeVisible();
     await expect(keys.getByRole("link")).toHaveCount(0);
-    await expect(keys.getByRole("button")).toHaveCount(0);
+    await expect(keys.getByRole("button")).toHaveText(["Rotate", "Alerts: none", "Revoke"]);
     await expect(keys.getByRole("columnheader", { name: "Gateway" })).toHaveCount(0);
+  });
+
+  test("a member of the owning group rotates the key, sees the new value once and revokes the previous key", async ({
+    page,
+    api,
+  }) => {
+    await page.goto("/mine");
+    const keys = page.getByRole("region", { name: "My keys" });
+    await keys.getByRole("button", { name: "Rotate" }).click();
+    const dialog = page.getByRole("dialog", { name: "Rotate opencode-team-alpha" });
+    await expect(dialog.getByRole("button", { name: "7 days" })).toHaveAttribute("aria-pressed", "true");
+    await dialog.getByRole("button", { name: "1 day" }).click();
+    await dialog.getByLabel("Reason").fill("Laptop lost");
+    await dialog.getByRole("button", { name: "Rotate" }).click();
+
+    const shown = page.getByRole("dialog", { name: "Key rotated: opencode-team-alpha" });
+    await expect(shown.getByLabel("Key", { exact: true })).toHaveText(ROTATED_KEY);
+    await expect(shown.getByText("export OPENAI_BASE_URL=https://ai.example.com/v1")).toBeVisible();
+    const [rotate] = api.writes();
+    expect([rotate.method, rotate.path, rotate.query.get("gateway")]).toEqual([
+      "POST",
+      "/me/keys/opencode-team-alpha/rotate",
+      "default",
+    ]);
+    expect(rotate.body).toEqual({ overlap_days: 1, reason: "Laptop lost" });
+    expect(rotate.headers["x-portal-request"]).toBe("1");
+    await shown.getByLabel("I have stored the key").check();
+    await shown.getByRole("button", { name: "Done" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    expect(await page.content()).not.toContain(ROTATED_KEY);
+    expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k !== "theme"))).toEqual([]);
+    expect(await page.evaluate(() => sessionStorage.length)).toBe(0);
+
+    await keys.getByRole("button", { name: "Revoke previous key" }).click();
+    const previous = page.getByRole("dialog", { name: "Revoke the previous key of opencode-team-alpha?" });
+    await previous.getByLabel("Reason").fill("Everyone has the new key");
+    await previous.getByRole("button", { name: "Revoke previous key" }).click();
+    await expect(previous).toHaveCount(0);
+    await expect(keys.getByRole("button", { name: "Revoke previous key" })).toHaveCount(0);
+    const revoke = api.writes()[1];
+    expect([revoke.path, revoke.headers["if-match"]]).toEqual([
+      "/me/keys/opencode-team-alpha/revoke-previous",
+      '"opencode-team-alpha-2"',
+    ]);
+    expect(
+      api.revisions.filter((r) => r.name === "opencode-team-alpha").map((r) => [r.action, r.actor]),
+    ).toContainEqual(["previous_revoked", "employee1"]);
+    expect(api.calls.filter((c) => !c.path.startsWith("/me"))).toEqual([]);
+  });
+
+  test("a member chooses the key's alert channel among those offered to keys", async ({ page, api }) => {
+    await page.goto("/mine");
+    const keys = page.getByRole("region", { name: "My keys" });
+    await keys.getByRole("button", { name: "Alerts: none" }).click();
+    const dialog = page.getByRole("dialog", { name: "Alerts of opencode-team-alpha" });
+    const channel = dialog.getByLabel("Alert channel");
+    await expect(channel.locator("option")).toHaveText(["None", "search-team", "billing"]);
+    await expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
+    await channel.selectOption("search-team");
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(dialog.getByText("A reason is required.")).toBeVisible();
+    await dialog.getByLabel("Reason").fill("Alerts to our channel");
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(keys.getByRole("button", { name: "Alerts: search-team" })).toBeVisible();
+    const [write] = api.writes();
+    expect([write.method, write.path, write.headers["if-match"]]).toEqual([
+      "PATCH",
+      "/me/keys/opencode-team-alpha",
+      '"opencode-team-alpha-1"',
+    ]);
+    expect(write.body).toEqual({ alerts: { channel: "search-team" }, reason: "Alerts to our channel" });
   });
 
   test("an address of an admin page outside the navigation keeps the admin page closed", async ({ page, api }) => {
@@ -83,6 +155,55 @@ test.describe("for a person without the admin role", () => {
       await expect(page.getByRole("heading", { level: 1, name: "Admins only" })).toBeVisible();
     }
     expect(api.calls.filter((c) => !["/me", "/me/usage", "/me/keys"].includes(c.path))).toEqual([]);
+  });
+});
+
+test.describe("for the person named as a key's owner", () => {
+  test.use({ scenario: { me: OWNER } });
+
+  test("an expired key offers no actions, and a revoked key leaves the list", async ({ page, api }) => {
+    await page.goto("/mine");
+    const keys = page.getByRole("region", { name: "My keys" });
+    await expect(keys.locator("tbody tr")).toHaveCount(2);
+    const expired = keys.getByRole("row", { name: /legacy-batch/ });
+    await expect(expired).toContainText("Expired");
+    await expect(expired.getByRole("button")).toHaveCount(0);
+
+    const rotating = keys.getByRole("row", { name: /grafana-assistant/ });
+    await expect(rotating.getByRole("button")).toHaveText([
+      "Rotate",
+      "Revoke previous key",
+      "Alerts: billing",
+      "Revoke",
+    ]);
+    await rotating.getByRole("button", { name: "Revoke", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Revoke grafana-assistant?" });
+    await dialog.getByLabel("Reason").fill("Not needed any more");
+    await expect(dialog.getByRole("button", { name: "Revoke key" })).toBeDisabled();
+    await dialog.getByLabel("Type the name to confirm").fill("grafana-assistant");
+    await dialog.getByRole("button", { name: "Revoke key" }).click();
+    await expect(keys.locator("tbody tr")).toHaveCount(1);
+    const [write] = api.writes();
+    expect([write.path, write.body]).toEqual([
+      "/me/keys/grafana-assistant/revoke",
+      { reason: "Not needed any more", confirm_name: "grafana-assistant" },
+    ]);
+    expect(api.revisions.at(-1)).toMatchObject({ name: "grafana-assistant", action: "revoked", actor: "employee2" });
+  });
+});
+
+test.describe("when someone else changed the key meanwhile", () => {
+  test.use({ scenario: { me: OWNER, changedByOthers: true } });
+
+  test("Mine says so and shows the key as it is now", async ({ page }) => {
+    await page.goto("/mine");
+    const keys = page.getByRole("region", { name: "My keys" });
+    await keys.getByRole("button", { name: "Revoke previous key" }).click();
+    const dialog = page.getByRole("dialog", { name: "Revoke the previous key of grafana-assistant?" });
+    await dialog.getByLabel("Reason").fill("Done");
+    await dialog.getByRole("button", { name: "Revoke previous key" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(keys.getByRole("alert")).toContainText("The key was changed meanwhile.");
   });
 });
 

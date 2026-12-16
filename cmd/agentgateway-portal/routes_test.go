@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -21,6 +22,7 @@ import (
 	"github.com/mahauber/agentgateway-portal/internal/callsapi"
 	"github.com/mahauber/agentgateway-portal/internal/costsapi"
 	"github.com/mahauber/agentgateway-portal/internal/identity"
+	"github.com/mahauber/agentgateway-portal/internal/keys"
 	"github.com/mahauber/agentgateway-portal/internal/keysapi"
 	"github.com/mahauber/agentgateway-portal/internal/meapi"
 	"github.com/mahauber/agentgateway-portal/internal/server"
@@ -34,7 +36,35 @@ var (
 	routePattern = regexp.MustCompile(`"((?:GET|HEAD|POST|PUT|PATCH|DELETE) /api/v1/[^"]*)"`)
 	pathValue    = regexp.MustCompile(`\{[^}]+\}`)
 	openRoutes   = []string{"GET /api/v1/me", "GET /api/v1/me/usage", "GET /api/v1/me/keys"}
+	ownerRoutes  = map[string]string{
+		"POST /api/v1/me/keys/{name}/rotate":          `{"overlap_days":0,"reason":"r"}`,
+		"POST /api/v1/me/keys/{name}/revoke-previous": `{"reason":"r"}`,
+		"POST /api/v1/me/keys/{name}/revoke":          `{"reason":"r","confirm_name":"x"}`,
+		"PATCH /api/v1/me/keys/{name}":                `{"alerts":{"channel":""},"reason":"r"}`,
+	}
 )
+
+type noKeys struct{}
+
+func (noKeys) List(context.Context) ([]keys.Key, error)     { return nil, nil }
+func (noKeys) WithOwners(context.Context, []keys.Key) error { return nil }
+func (noKeys) Bounds() keys.Bounds                          { return keys.Bounds{} }
+
+func (noKeys) Revoke(context.Context, identity.Actor, string, keys.RevokeInput) error {
+	return keys.ErrNotFound
+}
+
+func (noKeys) Rotate(context.Context, identity.Actor, string, keys.RotateInput) (keys.Key, keys.Value, error) {
+	return keys.Key{}, keys.Value{}, keys.ErrNotFound
+}
+
+func (noKeys) RevokePrevious(context.Context, identity.Actor, string, string, keys.RevokePreviousInput) (keys.Key, error) {
+	return keys.Key{}, keys.ErrNotFound
+}
+
+func (noKeys) Edit(context.Context, identity.Actor, string, string, keys.EditInput) (keys.Key, error) {
+	return keys.Key{}, keys.ErrNotFound
+}
 
 type testAuth struct{}
 
@@ -103,7 +133,7 @@ func uiHandler() http.Handler {
 		costs:  costsapi.New(nil, nil, nil, log),
 		calls:  callsapi.New(nil, callsapi.Options{}, log),
 		alerts: alertsapi.New(nil, log),
-		mine:   meapi.New(emptyJournal{}, nil, log),
+		mine:   meapi.New(emptyJournal{}, []meapi.Gateway{{Name: "default", Keys: noKeys{}}}, log),
 		usage:  usageapi.New(nil, nil, log),
 	}
 
@@ -114,14 +144,18 @@ func uiHandler() http.Handler {
 func call(t *testing.T, h http.Handler, method, path string, header map[string]string) (int, string) {
 	t.Helper()
 
-	var body *strings.Reader
+	body := ""
 	if method != http.MethodGet && method != http.MethodHead {
-		body = strings.NewReader(`{"reason":"r","confirm_name":"x"}`)
-	} else {
-		body = strings.NewReader("")
+		body = `{"reason":"r","confirm_name":"x"}`
 	}
 
-	r := httptest.NewRequestWithContext(t.Context(), method, path, body)
+	return callWith(t, h, method, path, body, header)
+}
+
+func callWith(t *testing.T, h http.Handler, method, path, body string, header map[string]string) (int, string) {
+	t.Helper()
+
+	r := httptest.NewRequestWithContext(t.Context(), method, path, strings.NewReader(body))
 	for k, v := range header {
 		r.Header.Set(k, v)
 	}
@@ -144,7 +178,7 @@ func TestRoutes_adminOnlyButMine(t *testing.T) {
 	t.Parallel()
 
 	routes := registeredRoutes(t)
-	for _, open := range openRoutes {
+	for _, open := range append(slices.Collect(maps.Keys(ownerRoutes)), openRoutes...) {
 		if !slices.Contains(routes, open) {
 			t.Errorf("%s is not registered", open)
 		}
@@ -180,6 +214,11 @@ func checkRoute(t *testing.T, h http.Handler, route string) {
 		want, wantCode = http.StatusOK, ""
 	}
 
+	if body, ok := ownerRoutes[route]; ok {
+		status, code = callWith(t, h, method, path, body, sent)
+		want, wantCode = http.StatusNotFound, "not_found"
+	}
+
 	if status != want || code != wantCode {
 		t.Errorf("%s as a person who is not an admin = %d %q, want %d %q", route, status, code, want, wantCode)
 	}
@@ -212,6 +251,27 @@ func TestRoutes_mineTakesNoWrites(t *testing.T) {
 	for _, path := range []string{"/api/v1/me/usage/sub-admin1", "/api/v1/me/keys/x", "/api/v1/me/other", "/api/v1/me/usage.csv"} {
 		if status, code := call(t, h, http.MethodGet, path, sent); status != http.StatusNotFound || code != "not_found" {
 			t.Errorf("GET %s = %d %s, want 404 not_found", path, status, code)
+		}
+	}
+}
+
+func TestRoutes_ownerActionsTakeTheirMethodOnly(t *testing.T) {
+	t.Parallel()
+
+	h := uiHandler()
+	sent := map[string]string{"Origin": testOrigin, keysapi.CSRFHeader: "1", "X-Test-Actor": "employee1"}
+
+	for _, path := range []string{"/api/v1/me/keys/x/rotate", "/api/v1/me/keys/x/revoke", "/api/v1/me/keys/x/revoke-previous", "/api/v1/me/keys/x/edit"} {
+		for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodDelete} {
+			if status, code := call(t, h, method, path, sent); status != http.StatusNotFound || code != "not_found" {
+				t.Errorf("%s %s = %d %s, want 404 not_found", method, path, status, code)
+			}
+		}
+	}
+
+	for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodDelete} {
+		if status, code := call(t, h, method, "/api/v1/me/keys/x", sent); status != http.StatusNotFound || code != "not_found" {
+			t.Errorf("%s /api/v1/me/keys/x = %d %s, want 404 not_found", method, status, code)
 		}
 	}
 }

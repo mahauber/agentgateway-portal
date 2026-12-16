@@ -138,7 +138,9 @@ type Limits struct {
 // EditInput changes a key. Nil fields stay as they are. A ThrottleRequestsPerMinute applies in
 // the budget mode budget.Throttle only; a RotationInterval of 0 ends scheduled rotation. A Metadata
 // that is not nil replaces every pair of the key; an empty one removes them. Alerts that are not nil
-// replace the key's; a zero Alerts stops them.
+// replace the key's; a zero Alerts stops them. AsOwner makes it an owner's edit, taken as an owner's
+// rotation is (RotateInput): it may set the alert channel only, and the key keeps its budget
+// thresholds.
 type EditInput struct {
 	Owner                     *identity.Contact
 	Metadata                  map[string]string
@@ -153,6 +155,31 @@ type EditInput struct {
 	Limits                    *Limits
 	RotationInterval          *time.Duration
 	Reason                    string
+	AsOwner                   bool
+}
+
+func (in EditInput) ownerProblems() []string {
+	if !in.AsOwner {
+		return nil
+	}
+
+	other := in
+	other.Alerts, other.Reason, other.AsOwner = nil, "", false
+
+	if in.Alerts == nil || in.Alerts.BudgetThresholds != nil || !other.isEmpty() {
+		return []string{"an owner changes only the alert channel"}
+	}
+
+	return nil
+}
+
+func (in EditInput) alerts(cur Alerts) Alerts {
+	thresholds := in.Alerts.BudgetThresholds
+	if in.AsOwner {
+		thresholds = cur.BudgetThresholds
+	}
+
+	return Alerts{Channel: in.Alerts.Channel, BudgetThresholds: slices.Clone(thresholds)}
 }
 
 func (in EditInput) isEmpty() bool {
@@ -174,7 +201,7 @@ func (in EditInput) apply(v Settings) Settings {
 	}
 
 	if in.Alerts != nil {
-		v.Alerts = Alerts{Channel: in.Alerts.Channel, BudgetThresholds: slices.Clone(in.Alerts.BudgetThresholds)}
+		v.Alerts = in.alerts(v.Alerts)
 	}
 
 	if in.Purpose != nil {
@@ -224,11 +251,15 @@ func (s *Service) Edit(ctx context.Context, actor identity.Actor, name, resource
 		return Key{}, err
 	}
 
+	cur := s.managedKey(gens)
+
+	if err := s.ownedBy(ctx, actor, cur, in.AsOwner); err != nil {
+		return Key{}, err
+	}
+
 	if resourceVersion == "" {
 		return Key{}, ErrPreconditionRequired
 	}
-
-	cur := s.managedKey(gens)
 
 	next, err := s.owned(ctx, actor, name, in, in.apply(cur.Settings))
 	if err != nil {
@@ -238,7 +269,12 @@ func (s *Service) Edit(ctx context.Context, actor identity.Actor, name, resource
 	rev := s.newRevision(actor, name, ActionUpdated, in.Reason)
 	rev.Change.Before, rev.Change.After = stateOf(cur.Settings), stateOf(next)
 
-	if err := invalid(s.checkEdit(in, cur.Settings, next)); err != nil {
+	err = expiredFor(in.AsOwner, cur, s.now())
+	if err == nil {
+		err = invalid(append(in.ownerProblems(), s.checkEdit(in, cur.Settings, next)...))
+	}
+
+	if err != nil {
 		return Key{}, s.refuse(ctx, rev, err)
 	}
 
@@ -299,6 +335,36 @@ func (s *Service) owned(ctx context.Context, actor identity.Actor, name string, 
 	return next, nil
 }
 
+func (s *Service) ownedBy(ctx context.Context, actor identity.Actor, k Key, asOwner bool) error {
+	if !asOwner {
+		return nil
+	}
+
+	owner := k.Owner
+	if owner.IsZero() {
+		creator, err := s.creatorOf(ctx, k.Name)
+		if err != nil {
+			return err
+		}
+
+		owner = creator
+	}
+
+	if !owner.Includes(actor) {
+		return ErrNotFound
+	}
+
+	return nil
+}
+
+func expiredFor(asOwner bool, k Key, now time.Time) error {
+	if asOwner && !k.Expires.After(now) {
+		return conflict("the key has expired")
+	}
+
+	return nil
+}
+
 func (s *Service) checkEdit(in EditInput, cur, next Settings) []string {
 	problems := append(checkReason(in.Reason), s.checkSettings(next)...)
 	problems = append(problems, s.checkMetadata(next.Metadata, cur.Metadata)...)
@@ -324,10 +390,15 @@ func (s *Service) checkEdit(in EditInput, cur, next Settings) []string {
 	return problems
 }
 
-// RotateInput rotates a key: the old generations stay valid for Overlap.
+// RotateInput rotates a key: the old generations stay valid for Overlap. AsOwner makes it the
+// action of the key's owner on the page Mine: it is taken only when the owner of the key as read
+// for the action, or for a key without an owner its creator, includes the actor
+// (identity.Contact.Includes); a key the actor does not own answers ErrNotFound and an expired one
+// is refused as a conflict.
 type RotateInput struct {
 	Overlap time.Duration
 	Reason  string
+	AsOwner bool
 }
 
 // Rotate issues a new generation of a key with the same metadata and returns its value.
@@ -339,8 +410,17 @@ func (s *Service) Rotate(ctx context.Context, actor identity.Actor, name string,
 
 	now := s.now()
 	cur := s.managedKey(gens)
+
+	if err := s.ownedBy(ctx, actor, cur, in.AsOwner); err != nil {
+		return Key{}, Value{}, err
+	}
+
 	rev := s.newRevision(actor, name, ActionRotated, in.Reason)
 	rev.Change.Before = &State{Generation: cur.Newest().Number}
+
+	if err := expiredFor(in.AsOwner, cur, now); err != nil {
+		return Key{}, Value{}, s.refuse(ctx, rev, err)
+	}
 
 	problems := checkReason(in.Reason)
 	if !slices.Contains(s.opts.RotationOverlaps, in.Overlap) {
@@ -531,10 +611,12 @@ func (s *Service) restore(ctx context.Context, name string, cut map[string]short
 	return fmt.Errorf("keys: restore older generations of %s: %w", name, ErrConflict)
 }
 
-// RevokeInput revokes a key; ConfirmName must repeat its name.
+// RevokeInput revokes a key; ConfirmName must repeat its name. AsOwner makes it an owner's
+// revocation, taken as an owner's rotation is (RotateInput).
 type RevokeInput struct {
 	Reason      string
 	ConfirmName string
+	AsOwner     bool
 }
 
 // Revoke deletes every generation of a key.
@@ -544,8 +626,18 @@ func (s *Service) Revoke(ctx context.Context, actor identity.Actor, name string,
 		return err
 	}
 
+	cur := s.managedKey(gens)
+
+	if err := s.ownedBy(ctx, actor, cur, in.AsOwner); err != nil {
+		return err
+	}
+
 	rev := s.newRevision(actor, name, ActionRevoked, in.Reason)
 	rev.Change.Before = &State{Generation: gens[len(gens)-1].number}
+
+	if err := expiredFor(in.AsOwner, cur, s.now()); err != nil {
+		return s.refuse(ctx, rev, err)
+	}
 
 	problems := checkReason(in.Reason)
 	if in.ConfirmName != name {
@@ -573,9 +665,11 @@ func (s *Service) Revoke(ctx context.Context, actor identity.Actor, name string,
 	return s.finish(ctx, rev, ResultDone, nil)
 }
 
-// RevokePreviousInput ends the overlap of a rotation at once.
+// RevokePreviousInput ends the overlap of a rotation at once. AsOwner makes it the owner's action,
+// taken as an owner's rotation is (RotateInput).
 type RevokePreviousInput struct {
-	Reason string
+	Reason  string
+	AsOwner bool
 }
 
 // RevokePrevious sets the expiry of every older generation of a key that still works to now. The
@@ -583,6 +677,12 @@ type RevokePreviousInput struct {
 func (s *Service) RevokePrevious(ctx context.Context, actor identity.Actor, name, resourceVersion string, in RevokePreviousInput) (Key, error) {
 	gens, err := s.lookup(ctx, name)
 	if err != nil {
+		return Key{}, err
+	}
+
+	cur := s.managedKey(gens)
+
+	if err := s.ownedBy(ctx, actor, cur, in.AsOwner); err != nil {
 		return Key{}, err
 	}
 
@@ -595,6 +695,10 @@ func (s *Service) RevokePrevious(ctx context.Context, actor identity.Actor, name
 	rev := s.newRevision(actor, name, ActionPreviousRevoked, in.Reason)
 	rev.Change.Before = &State{Generation: newest.number, OldKeyExpires: previousExpiry(gens, now)}
 	rev.Change.After = &State{Generation: newest.number, OldKeyExpires: now}
+
+	if err := expiredFor(in.AsOwner, cur, now); err != nil {
+		return Key{}, s.refuse(ctx, rev, err)
+	}
 
 	if err := invalid(checkReason(in.Reason)); err != nil {
 		return Key{}, s.refuse(ctx, rev, err)

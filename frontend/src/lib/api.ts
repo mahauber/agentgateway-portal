@@ -16,7 +16,9 @@ import type {
   Me,
   Metadata,
   Model,
+  MyIssued,
   MyKeys,
+  MyUpdated,
   MyUsage,
   NewKey,
   Revision,
@@ -93,6 +95,14 @@ export const api = {
   me: () => call<Me>("GET", "/me"),
   myUsage: (month?: string) => call<MyUsage>("GET", withQuery("/me/usage", { month })),
   myKeys: () => call<MyKeys>("GET", "/me/keys"),
+  rotateMyKey: (gateway: string, name: string, overlapDays: number, reason: string) =>
+    call<MyIssued>("POST", at(`/me${keyUrl(name)}/rotate`, gateway), { overlap_days: overlapDays, reason }),
+  revokeMyPrevious: (gateway: string, name: string, etag: string, reason: string) =>
+    call<MyUpdated>("POST", at(`/me${keyUrl(name)}/revoke-previous`, gateway), { reason }, { "If-Match": etag }),
+  revokeMyKey: (gateway: string, name: string, reason: string, confirmName: string) =>
+    call<Revoked>("POST", at(`/me${keyUrl(name)}/revoke`, gateway), { reason, confirm_name: confirmName }),
+  setMyAlertChannel: (gateway: string, name: string, etag: string, channel: string, reason: string) =>
+    call<MyUpdated>("PATCH", at(`/me${keyUrl(name)}`, gateway), { alerts: { channel }, reason }, { "If-Match": etag }),
   gateways: () => call<GatewayList>("GET", "/gateways"),
   keys: (gateway?: string) => call<KeyList>("GET", at("/keys", gateway, { revoked: "true" })),
   key: async (name: string, gateway?: string): Promise<{ detail: KeyDetail; etag: string }> => {

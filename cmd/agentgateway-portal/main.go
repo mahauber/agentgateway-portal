@@ -215,7 +215,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		costs:  costsapi.New(store, exporter, journalMetrics, log),
 		calls:  callsapi.New(store, cfg.Calls, log),
 		alerts: alertsapi.New(notifier, log),
-		mine:   meapi.New(store, ownGateways(gateways), log),
+		mine:   meapi.New(store, ownGateways(gateways, cfg.Gateways), log),
 		usage:  usageapi.New(store, usageGateways(gateways), log),
 	}
 
@@ -255,10 +255,10 @@ func (a apis) register(mux *http.ServeMux) {
 	a.usage.Register(mux)
 }
 
-func ownGateways(list []keysapi.Gateway) []meapi.Gateway {
+func ownGateways(list []keysapi.Gateway, conf []config.Gateway) []meapi.Gateway {
 	out := make([]meapi.Gateway, 0, len(list))
-	for _, g := range list {
-		out = append(out, meapi.Gateway{Name: g.Name, Keys: g.Keys})
+	for i, g := range list {
+		out = append(out, meapi.Gateway{Name: g.Name, BaseURL: conf[i].Check.BaseURL, Keys: g.Keys})
 	}
 
 	return out

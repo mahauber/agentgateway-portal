@@ -88,9 +88,15 @@ func (f *fakeJournal) TotalsOf(_ context.Context, gateway string, kind usage.Cal
 }
 
 type fakeKeys struct {
+	Keys
+
 	list     []keys.Key
 	creators map[string]identity.Contact
 	err      error
+}
+
+func (f fakeKeys) Bounds() keys.Bounds {
+	return keys.Bounds{RotationOverlaps: []time.Duration{0, 24 * time.Hour}, AlertChannels: []string{"team"}}
 }
 
 func (f fakeKeys) List(context.Context) ([]keys.Key, error) {
@@ -322,11 +328,18 @@ func ownedGateways() (*fakeJournal, []Gateway) {
 	foreign := key("foreign", identity.Contact{})
 	foreign.Managed = false
 
+	rotating := key("by-group-name", identity.Contact{Kind: identity.ContactGroup, Group: "/Employee", Email: "staff@example.org"})
+	rotating.Generations = append([]keys.Generation{
+		{Number: 1, Expires: now.Add(-time.Hour)}, {Number: 2, Expires: now.Add(24 * time.Hour)},
+	}, keys.Generation{Number: 3, Expires: rotating.Expires})
+	rotating.Alerts = keys.Alerts{Channel: "team", BudgetThresholds: []int{50}}
+	rotating.ResourceVersion = "42"
+
 	def := fakeKeys{
 		list: []keys.Key{
 			key("by-email", person),
 			key("by-group", group),
-			key("by-group-name", identity.Contact{Kind: identity.ContactGroup, Group: "/Employee", Email: "staff@example.org"}),
+			rotating,
 			due,
 			key("other-person", identity.Contact{Kind: identity.ContactPerson, Email: "employee2@example.org"}),
 			key("other-group", identity.Contact{Kind: identity.ContactGroup, Email: "team-billing@example.org"}),
@@ -430,7 +443,7 @@ func TestKeys_fields(t *testing.T) {
 		Gateway: "default", Name: "by-email", Status: keys.StatusActive,
 		Owner:   identity.Contact{Kind: identity.ContactPerson, Email: "Employee1@example.org", Name: "employee1"},
 		Purpose: "p by-email", CostCenter: "CC-1", Models: []string{"low"}, MonthlyBudget: &budgetOf, BudgetMode: budget.Hard,
-		SpendMonth: &spend, CallsMonth: &calls, UsedPercent: &pct, LastCall: &last, Expires: &expires,
+		SpendMonth: &spend, CallsMonth: &calls, UsedPercent: &pct, LastCall: &last, Expires: &expires, Managed: true,
 	}
 
 	if email := byName["default/by-email"]; !reflect.DeepEqual(email, expected) {
@@ -455,6 +468,35 @@ func TestKeys_fields(t *testing.T) {
 	}
 }
 
+func TestKeys_ownerFields(t *testing.T) {
+	t.Parallel()
+
+	j, gateways := ownedGateways()
+	body := decode[keysJSON](t, get(t, newAPI(j, gateways...), "/api/v1/me/keys", &employee1))
+
+	var r keyJSON
+
+	for _, k := range body.Keys {
+		if k.Gateway == "default" && k.Name == "by-group-name" {
+			r = k
+		}
+	}
+
+	previous := now.Add(24 * time.Hour)
+	if !reflect.DeepEqual([]any{r.Previous, r.Version, r.Alerts}, []any{&previous, "42", &keys.Alerts{Channel: "team", BudgetThresholds: []int{50}}}) {
+		t.Errorf("by-group-name = %+v, want the previous key's expiry, its resource version and alerts", r)
+	}
+
+	want := []gatewayJSON{
+		{Name: "default", RotationOverlaps: []int{0, 1}, AlertChannels: []string{"team"}},
+		{Name: "remote", RotationOverlaps: []int{0, 1}, AlertChannels: []string{"team"}},
+	}
+
+	if !reflect.DeepEqual(body.Gateways, want) {
+		t.Errorf("gateways = %+v, want %+v", body.Gateways, want)
+	}
+}
+
 func TestKeys_journalUnavailable(t *testing.T) {
 	t.Parallel()
 
@@ -469,7 +511,12 @@ func TestKeys_journalUnavailable(t *testing.T) {
 	}
 
 	for _, k := range list {
-		if k.SpendMonth != nil || k.CallsMonth != nil || k.UsedPercent != nil || k.Status != keys.StatusActive {
+		want := keys.StatusActive
+		if k.Name == "by-group-name" {
+			want = keys.StatusRotating
+		}
+
+		if k.SpendMonth != nil || k.CallsMonth != nil || k.UsedPercent != nil || k.Status != want {
 			t.Errorf("%s = %+v, want no usage and the status without it", k.Name, k)
 		}
 	}

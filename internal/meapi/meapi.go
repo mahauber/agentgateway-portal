@@ -1,6 +1,8 @@
 // Package meapi serves a signed-in person their own usage and keys: GET /api/v1/me/usage and
-// GET /api/v1/me/keys. Both are open to every signed-in person, admin or not, and take the person
-// from the actor of the request alone, never from a query parameter, a header or the body.
+// GET /api/v1/me/keys, and the actions of a key's owner under /api/v1/me/keys/{name}: rotate,
+// revoke the previous key, revoke and choose the alert channel. All are open to every signed-in
+// person, admin or not, and take the person from the actor of the request alone, never from a
+// query parameter, a header or the body; the actions are taken only on a key the person owns.
 package meapi
 
 import (
@@ -8,6 +10,7 @@ import (
 	"encoding/json/v2"
 	"log/slog"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/mahauber/agentgateway-portal/internal/budget"
@@ -28,16 +31,24 @@ type Journal interface {
 	TotalsOf(ctx context.Context, gateway string, kind usage.CallerKind, callers []string, month time.Time) (map[string]usage.Total, error)
 }
 
-// Keys lists the keys of one gateway with their owners; *keys.Service is one.
+// Keys lists the keys of one gateway with their owners and takes the actions of their owners;
+// *keys.Service is one.
 type Keys interface {
 	List(ctx context.Context) ([]keys.Key, error)
 	WithOwners(ctx context.Context, list []keys.Key) error
+	Bounds() keys.Bounds
+	Rotate(ctx context.Context, actor identity.Actor, name string, in keys.RotateInput) (keys.Key, keys.Value, error)
+	RevokePrevious(ctx context.Context, actor identity.Actor, name, resourceVersion string, in keys.RevokePreviousInput) (keys.Key, error)
+	Revoke(ctx context.Context, actor identity.Actor, name string, in keys.RevokeInput) error
+	Edit(ctx context.Context, actor identity.Actor, name, resourceVersion string, in keys.EditInput) (keys.Key, error)
 }
 
-// Gateway is one gateway whose keys a person may own.
+// Gateway is one gateway whose keys a person may own, with the OpenAI base URL shown beside a new
+// key value, empty when none is configured.
 type Gateway struct {
-	Name string
-	Keys Keys
+	Name    string
+	BaseURL string
+	Keys    Keys
 }
 
 // API holds the handlers of the routes under /api/v1/me/.
@@ -53,11 +64,16 @@ func New(j Journal, gateways []Gateway, log *slog.Logger) *API {
 	return &API{journal: j, gateways: gateways, log: log, now: time.Now}
 }
 
-// Register adds GET /api/v1/me/usage and GET /api/v1/me/keys to mux. Both answer 401 without an
-// actor in the request context, which the session or bearer middleware puts there.
+// Register adds GET /api/v1/me/usage, GET /api/v1/me/keys and the owner's actions on a key to mux.
+// All answer 401 without an actor in the request context, which the session or bearer middleware
+// puts there.
 func (a *API) Register(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/me/usage", signedIn(a.usage))
 	mux.Handle("GET /api/v1/me/keys", signedIn(a.keys))
+	mux.Handle("POST /api/v1/me/keys/{name}/rotate", a.write(a.rotate))
+	mux.Handle("POST /api/v1/me/keys/{name}/revoke-previous", a.write(a.revokePrevious))
+	mux.Handle("POST /api/v1/me/keys/{name}/revoke", a.write(a.revoke))
+	mux.Handle("PATCH /api/v1/me/keys/{name}", a.write(a.setAlerts))
 }
 
 func signedIn(next func(http.ResponseWriter, *http.Request, identity.Actor)) http.Handler {
@@ -191,14 +207,43 @@ type keyJSON struct {
 	Expires       *time.Time       `json:"expires"`
 	RotationDue   bool             `json:"rotation_due"`
 	RotationDueAt *time.Time       `json:"rotation_due_at,omitempty"`
+	Managed       bool             `json:"managed"`
+	Alerts        *keys.Alerts     `json:"alerts"`
+	Previous      *time.Time       `json:"previous_expires"`
+	Version       string           `json:"resource_version"`
+}
+
+type gatewayJSON struct {
+	Name             string   `json:"name"`
+	BaseURL          string   `json:"base_url,omitempty"`
+	RotationOverlaps []int    `json:"rotation_overlaps"`
+	AlertChannels    []string `json:"alert_channels"`
+}
+
+type keysJSON struct {
+	Keys     []keyJSON     `json:"keys"`
+	Gateways []gatewayJSON `json:"gateways"`
+}
+
+func gatewayOf(g Gateway) gatewayJSON {
+	b := g.Keys.Bounds()
+	out := gatewayJSON{Name: g.Name, BaseURL: g.BaseURL, RotationOverlaps: []int{}, AlertChannels: append([]string{}, b.AlertChannels...)}
+
+	for _, o := range b.RotationOverlaps {
+		out.RotationOverlaps = append(out.RotationOverlaps, int(o/day))
+	}
+
+	return out
 }
 
 func (a *API) keys(w http.ResponseWriter, r *http.Request, actor identity.Actor) {
 	now := a.now()
 	month := a.currentMonth()
-	out := []keyJSON{}
+	out := keysJSON{Keys: []keyJSON{}, Gateways: make([]gatewayJSON, 0, len(a.gateways))}
 
 	for _, g := range a.gateways {
+		out.Gateways = append(out.Gateways, gatewayOf(g))
+
 		owned, err := ownedKeys(r.Context(), g.Keys, actor)
 		if err != nil {
 			a.log.ErrorContext(r.Context(), "own keys unavailable", "gateway", g.Name, "subject", actor.Subject, "error", err)
@@ -219,11 +264,11 @@ func (a *API) keys(w http.ResponseWriter, r *http.Request, actor identity.Actor)
 
 		for _, k := range owned {
 			t, ok := totals[k.Name]
-			out = append(out, keyOf(g.Name, k, t, uerr == nil && (ok || k.Managed), now))
+			out.Keys = append(out.Keys, keyOf(g.Name, k, t, uerr == nil && (ok || k.Managed), now))
 		}
 	}
 
-	writeJSON(w, http.StatusOK, map[string][]keyJSON{"keys": out})
+	writeJSON(w, http.StatusOK, out)
 }
 
 func ownedKeys(ctx context.Context, k Keys, actor identity.Actor) ([]keys.Key, error) {
@@ -251,7 +296,16 @@ func keyOf(gateway string, k keys.Key, t usage.Total, known bool, now time.Time)
 	out := keyJSON{
 		Gateway: gateway, Name: k.Name, Status: keys.StatusOf(k, t.Spend, known, now), Owner: k.Owner,
 		Purpose: k.Purpose, CostCenter: k.CostCenter, Models: append([]string{}, k.Models...), BudgetMode: k.BudgetMode,
-		RotationDue: k.RotationDueAt(now),
+		RotationDue: k.RotationDueAt(now), Managed: k.Managed, Previous: previousExpires(k, now),
+	}
+
+	if k.Managed {
+		out.Version = k.ResourceVersion
+	}
+
+	if !k.Alerts.IsZero() {
+		alerts := keys.Alerts{Channel: k.Alerts.Channel, BudgetThresholds: slices.Clone(k.Alerts.BudgetThresholds)}
+		out.Alerts = &alerts
 	}
 
 	if k.MonthlyBudget > 0 {
@@ -280,6 +334,26 @@ func keyOf(gateway string, k keys.Key, t usage.Total, known bool, now time.Time)
 	}
 
 	return out
+}
+
+func previousExpires(k keys.Key, now time.Time) *time.Time {
+	newest := k.Newest().Number
+
+	var latest time.Time
+
+	for _, g := range k.Generations {
+		if g.Number != newest && g.Expires.After(now) && g.Expires.After(latest) {
+			latest = g.Expires
+		}
+	}
+
+	if latest.IsZero() || !k.Managed {
+		return nil
+	}
+
+	latest = latest.UTC()
+
+	return &latest
 }
 
 type errorJSON struct {
