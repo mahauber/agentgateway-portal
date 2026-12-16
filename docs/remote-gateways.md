@@ -6,7 +6,7 @@ The gateway of the chart's `gateway` and `keys.namespace` values is the gateway 
 portal's own cluster. Further gateways go into `gateways`, each in the same cluster or in another
 one. The UI shows a gateway switch as soon as there is more than one.
 
-![The key list of the gateway Production with the gateway switch at the top of the sidebar; invented sample data](images/gateway-switch.png)
+![The key list of the gateway Production with the gateway switch at the top of the sidebar; invented sample data](images/gateway-switch.webp)
 
 ## Values
 
