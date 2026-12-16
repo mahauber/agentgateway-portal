@@ -18,7 +18,7 @@ FOCUS 1.5 or 1.4. One Go binary with an embedded Svelte 5 frontend.
 
 | Folder | Content |
 |---|---|
-| `cmd/agentgateway-portal/` | `main.go`: reads the config, opens the metrics listener (`whileProbed`; `/readyz` behind a `server.Gate` until the rest has started), opens and migrates Postgres (the migrations under `DATABASE_MIGRATION_TIMEOUT`), discovers the OIDC provider, starts the controller-runtime manager (cache restricted to the default gateway's keys namespace, leader election by a Lease there, a `cluster.Cluster` per gateway in another cluster, a `keys.Service`, `gateway.Checker` and leader-only `keys.Cleaner` per gateway, the journal maintenance and the `alerts.Notifier` as leader-only runnables) and serves the UI and OTLP listeners until SIGTERM; `start_integration_test.go` runs the start against Postgres with a migration held back by an advisory lock; `dist/` holds the built frontend, embedded with `//go:embed all:dist` |
+| `cmd/agentgateway-portal/` | `main.go`: reads the config, opens the metrics listener (`whileProbed`; `/readyz` behind a `server.Gate` until the rest has started), opens and migrates Postgres (the migrations under `DATABASE_MIGRATION_TIMEOUT`), discovers the OIDC provider, starts the controller-runtime manager (cache restricted to the default gateway's keys namespace, Secrets and ConfigMaps never cached on it or on a remote cluster (`uncachedKeys`), leader election by a Lease there, a `cluster.Cluster` per gateway in another cluster, a `keys.Service`, `gateway.Checker` and leader-only `keys.Cleaner` per gateway, the journal maintenance and the `alerts.Notifier` as leader-only runnables) and serves the UI and OTLP listeners until SIGTERM; `start_integration_test.go` runs the start against Postgres with a migration held back by an advisory lock; `dist/` holds the built frontend, embedded with `//go:embed all:dist` |
 | `internal/config/` | every setting from the environment, secrets from the files `DATABASE_URL_FILE` and `OIDC_CLIENT_SECRET_FILE` name, the further gateways from the JSON file `GATEWAYS_FILE` names (the default gateway from the single-gateway settings first); `Load` reports every problem at once |
 | `internal/kubeconfig/` | `Load` reads the kubeconfig of a gateway in another cluster and refuses anything but a bearer token or token file over verified https (ADR-003) |
 | `internal/auth/` | OIDC sign-in (code flow with PKCE, `/auth/login`, `/auth/callback`, `POST /auth/logout` with `id_token_hint`), sessions with the e-mail address and the groups (`OIDC_GROUPS_CLAIM`) of the sign-in in the table `auth_session` under the SHA-256 of an opaque cookie (migrations in `migrations/`, app `auth` in `schema_migration`), bearer JWTs of tools, and the middleware that puts the `identity.Actor` into the context |
@@ -824,6 +824,11 @@ package cannot be made private again.
   exactly `PORTAL_URL`, the sign-out form included. `Referrer-Policy` is `same-origin` because with
   `no-referrer` browsers send `Origin: null` on same-origin form posts, and the sign-out failed
   with 403 (seen in `test:e2e-real`).
+- The `Permissions-Policy` of `internal/server` is repeated in the preview headers of
+  `frontend/vite.config.ts`, as the CSP is, so that `mise run test:e2e` runs under it; change both.
+  It must not name `clipboard-write`: the dialog that shows a new key copies it with
+  `navigator.clipboard.writeText`. A feature name Chromium does not know does not fail the e2e
+  tests (tried with a made-up name), so check a new name against the browsers' lists.
 - The session migrations are numbered on their own under the app `auth` in `schema_migration` and
   create `auth_session`, not the platform's `portal_session`. `main.go` runs `journal.Migrate` with
   `focus.Migrations()` first; it creates `schema_migration`.
@@ -872,12 +877,18 @@ package cannot be made private again.
   `sub` of the portal's sign-in; nothing checks that the gateway and the portal see the same
   subject of the same issuer, and a mismatch shows as a month without calls. The groups claim is
   read at sign-in and kept with the session like the admin claim. A group owner matches a value of
-  the claim exactly, but for case and one leading `/` on either side: no last path segment, no
-  domain stripped, so `search-team` does not match Keycloak's `/platform/search-team` and
-  `Search Team` does not match AD FS's `EXAMPLE\Search Team`. The group is the owner field `group`;
-  `email` stays an e-mail address, a group's optional contact. A group owner without `group`
-  (written before RFC #48) matches by its `email` and stays valid on edits that leave the owner
-  alone; an edit or create that names a group owner needs `group` (`keys.checkNamedOwner`).
+  the claim exactly, case and every `/` included (owner decision of 2026-12-17): no last path
+  segment, no domain stripped, so `search-team` matches neither Keycloak's `/platform/search-team`
+  nor `/search-team`, and `Search Team` does not match AD FS's `EXAMPLE\Search Team`. The group is
+  the owner field `group`; `email` stays an e-mail address, a group's optional contact. A group
+  owner without `group` (written before RFC #48) matches by its `email`, exactly as well, and stays
+  valid on edits that leave the owner alone; an edit or create that names a group owner needs
+  `group` (`keys.checkNamedOwner`).
+- The actor's e-mail address, which person owners match, is the `email` claim only when the claim
+  `OIDC_EMAIL_VERIFIED_CLAIM` is `true` or `"true"`, or, with `OIDC_TRUST_UNVERIFIED_EMAIL`,
+  missing or null (`email` in `internal/auth/claims.go`). The test provider of `internal/oidctest`
+  sends `email_verified: true` with every address; a fixture provider without it leaves every
+  actor without an e-mail address.
 - An AgentgatewayPolicy targets a Gateway of its own namespace and reads key Secrets of that
   namespace only, so the chart's policy template needs `gateway.namespace` equal to the keys
   namespace. The config does not check that, since the portal only reads the policy.

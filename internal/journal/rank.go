@@ -136,6 +136,16 @@ var dimensions = map[Dimension]dimension{
 	ByModel:      {id: "model", gateway: noGateway},
 }
 
+type measure struct {
+	column, cast string
+}
+
+var measures = map[Measure]measure{
+	MeasureCost:     {column: "cost", cast: "::numeric"},
+	MeasureTokens:   {column: "tokens", cast: "::bigint"},
+	MeasureRequests: {column: "requests", cast: "::bigint"},
+}
+
 const rankSQL = `
 WITH ranked AS (
     SELECT {{id}} AS id, {{gateway}} AS gw, sum(cost_eur) AS cost, sum(input_tokens + output_tokens)::bigint AS tokens,
@@ -175,7 +185,8 @@ WHERE caller_kind = $4 AND month >= $1::date AND month <= $2::date AND caller_na
 ORDER BY caller_id, last_call_at DESC NULLS LAST`
 
 // Rank returns the page of the usage view that q selects, each row with its cost in the period
-// before, and the totals of every row q selects.
+// before, and the totals of every row q selects. It refuses a By that is not a Dimension and an
+// Order that is neither empty nor a Measure.
 func (s *Store) Rank(ctx context.Context, q RankQuery) (Ranking, error) {
 	r, err := s.rank(ctx, q)
 	if err != nil {
@@ -191,12 +202,17 @@ func (s *Store) rank(ctx context.Context, q RankQuery) (Ranking, error) {
 		return Ranking{}, fmt.Errorf("unknown dimension %q", q.By)
 	}
 
+	m, ok := measures[cmp.Or(q.Order, MeasureCost)]
+	if !ok {
+		return Ranking{}, fmt.Errorf("unknown order %q", q.Order)
+	}
+
 	from, to := monthOf(q.From), monthOf(q.To)
 	if to < from {
 		return Ranking{}, errors.New("the range ends before it starts")
 	}
 
-	out, err := s.ranked(ctx, d, q, from, to)
+	out, err := s.ranked(ctx, d, m, q, from, to)
 	if err != nil || len(out.Rows) == 0 {
 		return out, err
 	}
@@ -214,8 +230,8 @@ func (s *Store) rank(ctx context.Context, q RankQuery) (Ranking, error) {
 	return out, nil
 }
 
-func (s *Store) ranked(ctx context.Context, d dimension, q RankQuery, from, to month) (Ranking, error) {
-	query, args := rankQuery(d, q, from, to)
+func (s *Store) ranked(ctx context.Context, d dimension, m measure, q RankQuery, from, to month) (Ranking, error) {
+	query, args := rankQuery(d, m, q, from, to)
 
 	var out Ranking
 
@@ -296,7 +312,7 @@ func filters(d dimension, q RankQuery, args *sqlArgs) []string {
 	return where
 }
 
-func rankQuery(d dimension, q RankQuery, from, to month) (string, []any) {
+func rankQuery(d dimension, m measure, q RankQuery, from, to month) (string, []any) {
 	args := sqlArgs{from.day(), to.day()}
 	where := append([]string{"month >= $1::date", "month <= $2::date"}, filters(d, q, &args)...)
 
@@ -313,13 +329,6 @@ func rankQuery(d dimension, q RankQuery, from, to month) (string, []any) {
 		where = append(where, match)
 	}
 
-	value := string(cmp.Or(q.Order, MeasureCost))
-	cast := "::bigint"
-
-	if value == string(MeasureCost) {
-		cast = "::numeric"
-	}
-
 	dir, cmp := "DESC", "<"
 	if q.Ascending {
 		dir, cmp = "ASC", ">"
@@ -328,9 +337,9 @@ func rankQuery(d dimension, q RankQuery, from, to month) (string, []any) {
 	after := "true"
 
 	if q.After != nil {
-		v := args.add(q.After.Value) + cast
+		v := args.add(q.After.Value) + m.cast
 		after = fmt.Sprintf("(%[1]s %[2]s %[3]s OR (%[1]s = %[3]s AND (id, gw) > (%[4]s, %[5]s)))",
-			value, cmp, v, args.add(q.After.ID), args.add(q.After.Gateway))
+			m.column, cmp, v, args.add(q.After.ID), args.add(q.After.Gateway))
 	}
 
 	limit := ""
@@ -340,7 +349,7 @@ func rankQuery(d dimension, q RankQuery, from, to month) (string, []any) {
 
 	query := strings.NewReplacer(
 		"{{id}}", d.id, "{{gateway}}", d.gateway, "{{where}}", strings.Join(where, " AND "), "{{after}}", after,
-		"{{order}}", value+" "+dir+", id, gw", "{{limit}}", limit,
+		"{{order}}", m.column+" "+dir+", id, gw", "{{limit}}", limit,
 	).Replace(rankSQL)
 
 	return query, args

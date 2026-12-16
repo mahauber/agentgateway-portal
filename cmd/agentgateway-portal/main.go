@@ -17,6 +17,7 @@ import (
 
 	"github.com/go-logr/logr"
 	"github.com/jackc/pgx/v5/pgxpool"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/klog/v2"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
@@ -148,19 +149,35 @@ func newManager(cfg config.Config) (manager.Manager, error) {
 		return nil, fmt.Errorf("kubernetes config: %w", err)
 	}
 
-	mgr, err := ctrl.NewManager(rest, ctrl.Options{
-		Cache:                         cache.Options{DefaultNamespaces: map[string]cache.Config{cfg.Keys.Namespace: {}}},
-		Metrics:                       metricsserver.Options{BindAddress: "0"},
-		LeaderElection:                true,
-		LeaderElectionID:              cfg.LeaderElectionID,
-		LeaderElectionNamespace:       cfg.Keys.Namespace,
-		LeaderElectionReleaseOnCancel: true,
-	})
+	mgr, err := ctrl.NewManager(rest, managerOptions(cfg))
 	if err != nil {
 		return nil, fmt.Errorf("manager: %w", err)
 	}
 
 	return mgr, nil
+}
+
+func managerOptions(cfg config.Config) ctrl.Options {
+	return ctrl.Options{
+		Cache:                         cache.Options{DefaultNamespaces: map[string]cache.Config{cfg.Keys.Namespace: {}}},
+		Client:                        uncachedKeys(),
+		Metrics:                       metricsserver.Options{BindAddress: "0"},
+		LeaderElection:                true,
+		LeaderElectionID:              cfg.LeaderElectionID,
+		LeaderElectionNamespace:       cfg.Keys.Namespace,
+		LeaderElectionReleaseOnCancel: true,
+	}
+}
+
+func uncachedKeys() client.Options {
+	return client.Options{Cache: &client.CacheOptions{DisableFor: []client.Object{&corev1.Secret{}, &corev1.ConfigMap{}}}}
+}
+
+func remoteOptions(namespace string) func(*cluster.Options) {
+	return func(o *cluster.Options) {
+		o.Cache.DefaultNamespaces = map[string]cache.Config{namespace: {}}
+		o.Client = uncachedKeys()
+	}
 }
 
 type probes struct {
@@ -225,6 +242,7 @@ func start(ctx context.Context, cfg config.Config, log *slog.Logger, p probes) e
 		Issuer: cfg.OIDC.Issuer, ClientID: cfg.OIDC.ClientID, ClientSecret: cfg.OIDC.ClientSecret,
 		RedirectURL: cfg.OIDC.RedirectURL, Scopes: cfg.OIDC.Scopes, AdminClaim: cfg.OIDC.AdminClaim,
 		AdminValue: cfg.OIDC.AdminValue, NameClaim: cfg.OIDC.NameClaim, GroupsClaim: cfg.OIDC.GroupsClaim,
+		EmailVerifiedClaim: cfg.OIDC.EmailVerifiedClaim, TrustUnverifiedEmail: cfg.OIDC.TrustUnverifiedEmail,
 		BearerAudience: cfg.OIDC.BearerAudience, PublicURL: cfg.PublicURL, SessionMaxAge: cfg.SessionMaxAge,
 		CookieSecure: cfg.CookieSecure, HTTP: client,
 	}, auth.NewSessions(pool, nil), log)
@@ -381,9 +399,7 @@ func clusterOf(mgr manager.Manager, g config.Gateway) (client.Client, client.Rea
 		return nil, nil, err
 	}
 
-	remote, err := cluster.New(rest, func(o *cluster.Options) {
-		o.Cache.DefaultNamespaces = map[string]cache.Config{g.Keys.Namespace: {}}
-	})
+	remote, err := cluster.New(rest, remoteOptions(g.Keys.Namespace))
 	if err != nil {
 		return nil, nil, fmt.Errorf("cluster: %w", err)
 	}

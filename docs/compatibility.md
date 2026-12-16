@@ -288,6 +288,13 @@ finished then finishes now.
 `oidc.groupsClaim` (0.3.0) defaults to `groups`; it only adds keys of a person's groups to the
 page My usage and changes nothing an admin sees.
 
+`oidc.emailVerifiedClaim` (default `email_verified`) and `oidc.trustUnverifiedEmail` (default
+`false`) are new after 0.3.0. Before, the portal took the `email` claim unless `email_verified` was
+the boolean `false`; now it takes it only when the verification claim is `true` or `"true"`, or,
+with `oidc.trustUnverifiedEmail`, missing. An installation whose provider sends no verification
+claim (Entra ID, AD FS) sets one of the two, or its people are known by subject and issuer only and
+no longer match key owners of the kind `person`. Stored owners do not change.
+
 ### Configuration
 
 Environment variables and flags of the binary follow the rules of the Helm values.

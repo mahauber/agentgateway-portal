@@ -19,11 +19,20 @@ portal is at <https://mahauber.github.io/agentgateway-portal/>.
   must trust the same issuer and the provider must give a person the same subject in the portal's
   ID token and in the token the gateway checks (Keycloak's default; not with pairwise subjects). A
   key owned by a group shows for a person whose groups claim (`oidc.groupsClaim`, default `groups`)
-  carries the owner's group, compared without regard to case and to one leading `/`; enter it in the
-  key form's "Group as the groups claim carries it" as the claim carries it. With Keycloak, the group name or, with `Full group path` on the groups mapper, the path such as
+  carries the owner's group exactly, case and every `/` included; enter it in the
+  key form's "Group as the groups claim carries it" exactly as the claim carries it. With Keycloak, the group name or, with `Full group path` on the groups mapper, the path such as
   `/platform/search`; Entra ID, the group's object ID, or its name when the app registration emits
   `sAMAccountName` or cloud group names; AD FS, the value its group claim rule emits, such as
   `EXAMPLE\Search Team`.
+  The e-mail address of a sign-in names the person for key owners of the kind `person`
+  and becomes a new key's default owner only when the token says it is verified:
+  `oidc.emailVerifiedClaim` (default `email_verified`) must be `true` or `"true"`. Keycloak sends
+  `email_verified` (`true` once the address is verified or an admin marks it so). Entra ID sends
+  no such claim: add the optional claim `xms_edov` (and `email`) to the app registration and set
+  `oidc.emailVerifiedClaim: xms_edov`. AD FS sends none either: emit one with a claim rule, or,
+  where only admins set the `mail` attribute, set `oidc.trustUnverifiedEmail: true`, which takes
+  the address when the claim is missing. Without a verified address the person is known by
+  subject and issuer.
 - agentgateway 1.8 or later in Kubernetes mode with its CRDs.
 
 ## Examples
@@ -105,7 +114,9 @@ plugin. Cilium, for one, matches neither pods nor nodes by CIDR unless its
 
 There is no `get`, `watch` or `patch` on Secrets: the portal lists them by label and never reads
 one by name. `list` still returns every Secret of the namespace with its data, so the portal's
-service account can read whatever else lives there. Anyone who can write Secrets in the keys
+service account can read whatever else lives there: no other credentials belong in the keys
+namespace. The portal keeps no Secret or ConfigMap in a cache; it reads them from the API server
+when it needs them. Anyone who can write Secrets in the keys
 namespace can create keys the gateway accepts; keep that right to the portal and cluster admins.
 
 A gateway in another cluster (`gateways` with `kubeconfigSecret`) gets its rights there from a
@@ -409,7 +420,9 @@ and runs `promtool test rules` against series that rise, stay flat or belong to 
 | oidc.adminClaim | string | `"realm_access.roles"` | Dotted path into the ID token's claims, or a bearer token's, whose value (a string or a list of strings) must hold `adminValue` (`OIDC_ADMIN_CLAIM`). |
 | oidc.adminValue | string | `"platform-admin"` | Value of `adminClaim` that makes an admin (`OIDC_ADMIN_VALUE`). |
 | oidc.nameClaim | string | `"preferred_username"` | Claim, or dotted path, shown as the actor in the UI and in revisions; the subject when missing (`OIDC_NAME_CLAIM`). |
-| oidc.groupsClaim | string | `"groups"` | Claim, or dotted path, of the ID token, or a bearer token's, whose value (a string or a list of strings) names the person's groups. The page My usage lists the keys whose owner is a group with one of these values, compared without regard to case and to one leading slash (`OIDC_GROUPS_CLAIM`). |
+| oidc.groupsClaim | string | `"groups"` | Claim, or dotted path, of the ID token, or a bearer token's, whose value (a string or a list of strings) names the person's groups. The page My usage lists the keys whose owner is a group with exactly one of these values, case and every slash included (`OIDC_GROUPS_CLAIM`). |
+| oidc.emailVerifiedClaim | string | `"email_verified"` | Claim, or dotted path, of the ID token, or a bearer token's, that says whether its `email` is verified; the address names the person (a key owner of the kind person) only when this claim is `true` or `"true"`. Keycloak: `email_verified`; Entra ID: `xms_edov`, added as an optional claim of the app registration (`OIDC_EMAIL_VERIFIED_CLAIM`). |
+| oidc.trustUnverifiedEmail | bool | `false` | Take the `email` claim also when `emailVerifiedClaim` is missing, for providers that send no verification and whose admins alone set the address, such as AD FS. A claim that is `false` still drops the address (`OIDC_TRUST_UNVERIFIED_EMAIL`). |
 | oidc.bearerAudience | string | `""` | Audience a bearer token of a tool must carry for the read-only API (GET and HEAD), such as the FOCUS export; empty refuses bearer tokens (`OIDC_BEARER_AUDIENCE`). Must differ from `clientId`: the portal refuses to start when both are equal, and refuses every bearer whose audience holds `clientId`. |
 | keys | object | see below | Virtual keys as labelled Secrets. |
 | keys.namespace | string | the release namespace | Namespace of the key Secrets, revisions and the leader Lease; must be the AgentgatewayPolicy's. Empty takes the release namespace (`KEYS_NAMESPACE`). |

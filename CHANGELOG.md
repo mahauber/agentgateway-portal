@@ -15,6 +15,8 @@ without it.
 
 - A documentation site at <https://mahauber.github.io/agentgateway-portal/>, built from the
   Markdown of the repository with search, navigation by task and a light and dark theme (#178).
+- The UI and API listener sends a `Permissions-Policy` header that turns off browser features the
+  UI does not use, such as camera, microphone, geolocation, payment and USB.
 
 ### Changed
 
@@ -36,6 +38,24 @@ without it.
   variables moved from the README to `docs/quick-start.md`, `docs/try-locally.md`,
   `docs/install.md` and `docs/configuration.md`, and the chart README is one entry, Helm chart,
   under Configuration reference. The site shows the portal's logo as its logo and favicon.
+- The journal takes at most 10^12 tokens per direction (input, output, cache read, cache write) in
+  one record; a record above that is not written and counts under the new reason
+  `too_many_tokens` of `journal_records_ignored_total`.
+- **Breaking**: a key's group owner matches a value of the groups claim exactly, case and every `/`
+  included; before, case and one leading `/` were ignored. A group owner written without `group`
+  matches by its `email` exactly as well. Step: check the group owners of your keys and enter each
+  group exactly as the claim carries it (with Keycloak's full group path its leading `/`); a member
+  of a group whose owner value differs no longer sees the key on My usage or acts on it as its
+  owner until it is corrected.
+- **Breaking**: the e-mail address of a sign-in or bearer token counts only when the token says it
+  is verified: the claim of the new value `oidc.emailVerifiedClaim` (`OIDC_EMAIL_VERIFIED_CLAIM`,
+  default `email_verified`) is `true` or `"true"`. Before, a missing claim or the string `"false"`
+  passed. The new value `oidc.trustUnverifiedEmail` (`OIDC_TRUST_UNVERIFIED_EMAIL`, default
+  `false`) takes the address when the claim is missing. Stored key owners do not change. Step for
+  Entra ID: add the optional claim `xms_edov` to the app registration and set
+  `oidc.emailVerifiedClaim: xms_edov`; for AD FS: emit a verification claim with a claim rule, or
+  set `oidc.trustUnverifiedEmail: true` where only admins set the `mail` attribute. Without either,
+  people of such providers no longer match key owners of the kind `person` by e-mail address.
 
 ## [0.3.0] - 2026-12-16
 

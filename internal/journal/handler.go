@@ -97,9 +97,10 @@ func (h *Ingest) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.Metrics.ignoredOf(reason).Add(n)
 	}
 
-	if ignored[ReasonInvalid] > 0 || ignored[ReasonOutOfRange] > 0 {
+	if ignored[ReasonInvalid] > 0 || ignored[ReasonOutOfRange] > 0 || ignored[ReasonTooManyTokens] > 0 {
 		h.Log.WarnContext(r.Context(), "records ignored",
-			"invalid", ignored[ReasonInvalid], "out_of_range", ignored[ReasonOutOfRange])
+			"invalid", ignored[ReasonInvalid], "out_of_range", ignored[ReasonOutOfRange],
+			"too_many_tokens", ignored[ReasonTooManyTokens])
 	}
 
 	w.Header().Set("Content-Type", protobufType)

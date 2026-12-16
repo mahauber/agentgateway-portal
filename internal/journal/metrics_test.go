@@ -38,6 +38,7 @@ func TestMetricsServeHTTP(t *testing.T) {
 		`journal_records_ignored_total{reason="no_caller"} 0`,
 		`journal_records_ignored_total{reason="invalid"} 0`,
 		`journal_records_ignored_total{reason="out_of_range"} 0`,
+		`journal_records_ignored_total{reason="too_many_tokens"} 0`,
 	} {
 		if !strings.Contains(w.Body.String(), line+"\n") {
 			t.Errorf("metrics lack %q:\n%s", line, w.Body.String())

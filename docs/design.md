@@ -128,7 +128,8 @@ Name `vk-<name>-<generation>`, generation starting at 1.
   `issuer` of the OIDC provider for a person known only by subject, `name` the optional name
   shown. A group owner from before `group` (RFC #48) has an `email` only; it stays valid until an
   edit names the owner again. A new key's owner defaults to its creator: the
-  e-mail address of the sign-in (the ID token's `email`, unless `email_verified` is false), else
+  e-mail address of the sign-in (the ID token's `email` when `oidc.emailVerifiedClaim`, default
+  `email_verified`, is `true` or `"true"`, or, with `oidc.trustUnverifiedEmail`, missing), else
   the subject and issuer; a subject owner without an issuer gets the editor's. Every generation
   carries it; a rotation copies it. A key from before owners has none: the API shows the creator
   of its newest `created` revision with result `done`, by subject and issuer, and an edit or a
@@ -137,11 +138,11 @@ Name `vk-<name>-<generation>`, generation starting at 1.
   `person` with the e-mail address of the sign-in, of the kind `group` whose `group` equals one of
   the values of the person's groups claim (a group owner without `group`: whose `email` does, as
   before), or of the kind `subject` with the subject and issuer
-  of the sign-in; e-mail addresses and groups compare without regard to case, groups also without
-  one leading `/` on either side, and nothing else matches (`identity.Contact.Includes`): no
-  last path segment, no domain stripped. An admin enters a group as the claim carries it: with
+  of the sign-in; a person's e-mail address compares without regard to case, a group exactly, case
+  and every `/` included, and nothing else matches (`identity.Contact.Includes`): no last path
+  segment, no domain stripped. An admin enters a group exactly as the claim carries it: with
   Keycloak, the group name or, with `Full group path` on the groups mapper, the path such as
-  `/platform/search`; Entra ID, the group's object ID, or its name when the app registration emits
+  `/platform/search` with its leading `/`; Entra ID, the group's object ID, or its name when the app registration emits
   `sAMAccountName` or cloud group names; AD FS, the value its group claim rule emits, such as
   `EXAMPLE\Search Team`. Whoever owns a key in this sense, a key without an owner by its creator,
   may rotate it, revoke its previous key, revoke it and choose its alert channel on My usage, and
@@ -337,7 +338,7 @@ JSON file `GATEWAYS_FILE`.
   `journal_event.unpriced` set and counted in `journal_daily.unpriced_requests`. Metrics:
   `journal_records_unpriced_total` counts these calls, `journal_records_ignored_total` the records
   not written by reason: `no_cost` (no model, or a failed call without a cost), `no_caller`,
-  `invalid` and `out_of_range`.
+  `invalid`, `out_of_range` and `too_many_tokens` (more than 10^12 tokens in one direction).
 - **Exact cost per token direction**: the journal reads the cost of each direction from
   agentgateway's `llm.cost.*` through access log attributes and adds the parts up in exact
   decimals: output (with reasoning and output audio), cache read, cache write (with its one- and
@@ -563,7 +564,10 @@ pattern admits it.
 Response headers of the UI and API listener: `Content-Security-Policy: default-src 'self';
 form-action 'self' <provider>; frame-ancestors 'none'; base-uri 'none'`,
 `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin` (with `no-referrer`, browsers
-send `Origin: null` on same-origin form posts, and the `Origin` check refuses them), and
+send `Origin: null` on same-origin form posts, and the `Origin` check refuses them),
+`Permissions-Policy` with an empty allowlist for `accelerometer`, `camera`, `display-capture`,
+`geolocation`, `gyroscope`, `hid`, `magnetometer`, `microphone`, `midi`, `payment`, `serial` and
+`usb`, none of which the UI uses (it keeps the clipboard, which copies a new key), and
 `Strict-Transport-Security: max-age=<hstsMaxAge>`, by default one year when `publicURL` is https
 and none over http; `hstsMaxAge: 0s` turns it off.
 

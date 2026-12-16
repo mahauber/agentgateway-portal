@@ -25,9 +25,9 @@ Lease, a ClusterRole that reads AgentgatewayModels, AgentgatewayPolicies and HTT
 ValidatingAdmissionPolicy (`admissionPolicy.enabled`, Kubernetes 1.30 or later) that lets it write
 only its own key Secrets and revisions. Anyone who can write Secrets in the keys namespace can
 create keys the gateway accepts; keep that right to the portal and cluster admins. The portal's
-`list` on Secrets reads every Secret of the keys namespace: keep the Gateway's TLS certificate in
-another namespace and reference it through a ReferenceGrant (see the chart's
-[README](../charts/agentgateway-portal/README.md#tls-certificates-in-another-namespace)).
+`list` on Secrets reads every Secret of the keys namespace: no other credentials belong there. Keep
+the Gateway's TLS certificate in another namespace and reference it through a ReferenceGrant (see
+the chart's [README](../charts/agentgateway-portal/README.md#tls-certificates-in-another-namespace)).
 
 ## Steps
 
@@ -52,6 +52,16 @@ another namespace and reference it through a ReferenceGrant (see the chart's
    The admin claim (`oidc.adminClaim`, default `realm_access.roles`, with the value
    `oidc.adminValue`, default `platform-admin`) is read from the ID token at sign-in. Keycloak
    puts realm roles into the access token only; add a mapper that puts them into the ID token.
+
+   The e-mail address of a sign-in names the person for key owners of the kind `person`
+   and becomes a new key's default owner only when the token says it is verified:
+   `oidc.emailVerifiedClaim` (default `email_verified`) must be `true` or `"true"`. Keycloak sends
+   `email_verified` (`true` once the address is verified or an admin marks it so). Entra ID sends
+   no such claim: add the optional claim `xms_edov` (and `email`) to the app registration and set
+   `oidc.emailVerifiedClaim: xms_edov`. AD FS sends none either: emit one with a claim rule, or,
+   where only admins set the `mail` attribute, set `oidc.trustUnverifiedEmail: true`, which takes
+   the address when the claim is missing. Without a verified address the person is known by
+   subject and issuer.
 
 3. Write the values; the ones that matter:
 
