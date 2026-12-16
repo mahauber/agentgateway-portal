@@ -30,7 +30,7 @@
     { key: "audit", label: "Audit log", href: "/audit", icon: ScrollText },
     { key: "costs", label: "Cost data", href: "/costs", icon: Coins },
     { key: "alerts", label: "Alerts", href: "/alerts", icon: Bell },
-    { key: "mine", label: "Mine", href: "/mine", icon: UserRound, everyone: true },
+    { key: "myUsage", label: "My usage", href: "/my-usage", icon: UserRound, everyone: true },
   ];
   const shown = $derived(links.filter((link) => admin || link.everyone));
 

@@ -4,6 +4,10 @@
 
 Accepted
 
+Note of 2026-12-16 (issue [#169](https://github.com/mahauber/agentgateway-portal/issues/169)): the
+page Mine is now called My usage, at `/my-usage`; its API stays under `/api/v1/me/`. The decision
+below is unchanged.
+
 ## Date
 
 2026-12-16
@@ -60,7 +64,7 @@ RFC on 2026-12-16 with the decisions below.
   fails when one besides the three `/me` routes answers a person who is not an admin.
 - The journal's daily sums are keyed by caller kind, caller and day first, so one person's month is
   a range of the primary key; no new index or aggregate was needed (measured in
-  [scale.md](../scale.md#mine-rfc-48)).
+  [scale.md](../scale.md#my-usage-rfc-48)).
 - Matching a group by the value the identity provider puts into its groups claim works without a
   lookup at view time and without knowing the provider: the admin enters the value as the claim
   carries it. It goes into a field of its own, `group`, so that `email` stays an e-mail address,

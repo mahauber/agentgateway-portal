@@ -64,7 +64,7 @@
 
 <div class="titlerow">
   <div>
-    <h1>Mine</h1>
+    <h1>My usage</h1>
     <div class="sub">Your own model calls through the gateway and the keys you own · {me.name}</div>
   </div>
 </div>

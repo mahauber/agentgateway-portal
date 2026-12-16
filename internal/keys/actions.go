@@ -391,7 +391,7 @@ func (s *Service) checkEdit(in EditInput, cur, next Settings) []string {
 }
 
 // RotateInput rotates a key: the old generations stay valid for Overlap. AsOwner makes it the
-// action of the key's owner on the page Mine: it is taken only when the owner of the key as read
+// action of the key's owner on the page My usage: it is taken only when the owner of the key as read
 // for the action, or for a key without an owner its creator, includes the actor
 // (identity.Contact.Includes); a key the actor does not own answers ErrNotFound and an expired one
 // is refused as a conflict.

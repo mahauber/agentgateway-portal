@@ -2,9 +2,9 @@ import { expect, lastMonth, signIn, signOut, test } from "./helpers.ts";
 
 const KEY = /^vk-[A-Za-z0-9_-]{43}$/;
 
-test("a person without the admin role sees Mine only and can sign out", async ({ page }) => {
+test("a person without the admin role sees My usage only and can sign out", async ({ page }) => {
   await signIn(page, "employee1");
-  await expect(page.getByRole("heading", { level: 1, name: "Mine" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "My usage" })).toBeVisible();
   await expect(page.getByRole("region", { name: "My keys" })).toContainText("You own no keys.");
   const month = lastMonth().from.slice(0, 7);
   const usage = await page.request.get(`/api/v1/me/usage?month=${month}&caller=employee-sub&caller_kind=person`);
@@ -316,7 +316,7 @@ test("signing in from a key's page returns there, and only to the portal's own p
   expect(revoked.status()).toBe(200);
 });
 
-test("a member of the owning group rotates and revokes the group's key on Mine, and nothing else", async ({ page }) => {
+test("a member of the owning group rotates and revokes the group's key on My usage, nothing else", async ({ page }) => {
   await signIn(page, "admin1");
   const write = { "X-Portal-Request": "1", Origin: new URL(page.url()).origin };
   const expires = new Date(Date.now() + 90 * 86_400_000).toISOString().slice(0, 10);

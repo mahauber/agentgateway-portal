@@ -366,9 +366,9 @@ single calls; the run timed 010 to 019 together, 393 s here and 20 s in a run of
 `mise run test:scale -- --ci` the same day. The writes measured 5,410 entries a second alone and 1,894 with two dashboard
 readers (one write of 512 at 0.31 / 0.90 s and 0.90 / 2.2 s), within the limits below.
 
-## Mine (RFC #48)
+## My usage (RFC #48)
 
-The page Mine reads one person's month with `journal.Store.CallerMonth`: one query on
+The page My usage reads one person's month with `journal.Store.CallerMonth`: one query on
 `journal_daily` for the caller kind `person` and the person's subject within the month, grouped
 by day and model, by day, by model and in total (`GROUPING SETS`). The primary key of
 `journal_daily` starts with caller kind, caller and day, so the query reads one range of it;
@@ -382,9 +382,9 @@ of a test beside it), ten runs per query:
 
 | Query | p50 | p95 |
 |---|--:|--:|
-| Mine: the busiest person by day and model, current month (13 days) | 0.7 ms | 21 ms |
-| Mine: the same person 12 months before (14 days) | 1.1 ms | 16 ms |
-| Mine: totals of three keys, the busiest among them, current month | 0.9 ms | 6.4 ms |
+| My usage: the busiest person by day and model, current month (13 days) | 0.7 ms | 21 ms |
+| My usage: the same person 12 months before (14 days) | 1.1 ms | 16 ms |
+| My usage: totals of three keys, the busiest among them, current month | 0.9 ms | 6.4 ms |
 
 All three stay far below the 2 s proposed for a page below. The rest of that run: key list 24 ms /
 1.7 s, key page 1.3 / 12 ms, cost page summary 0.68 / 3.8 s (one slow run of ten, over the 3 s of the cost page; this branch does

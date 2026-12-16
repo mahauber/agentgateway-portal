@@ -10,6 +10,7 @@ describe("matchRoute", () => {
     expect(matchRoute("/audit/")).toEqual({ page: "audit" });
     expect(matchRoute("/costs")).toEqual({ page: "costs" });
     expect(matchRoute("/usage")).toEqual({ page: "usage" });
+    expect(matchRoute("/my-usage")).toEqual({ page: "myUsage" });
     expect(matchRoute("/keys/opencode-team-alpha")).toEqual({ page: "key", name: "opencode-team-alpha" });
   });
 
@@ -19,6 +20,7 @@ describe("matchRoute", () => {
     expect(matchRoute("/keys")).toEqual({ page: "notFound" });
     expect(matchRoute("/keys/a/b")).toEqual({ page: "notFound" });
     expect(matchRoute("/admin")).toEqual({ page: "notFound" });
+    expect(matchRoute("/mine")).toEqual({ page: "notFound" });
   });
 
   it("marks a key page as part of the keys section", () => {
