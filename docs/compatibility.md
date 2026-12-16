@@ -119,6 +119,13 @@ header `X-Portal-Signature-256` and the HMAC-SHA256 over the exact body follow t
 `/api/v1`: fields are only added, and a receiver ignores fields it does not know. The texts of the
 messages may change in any release.
 
+The routes `GET /me/usage` and `GET /me/keys` (RFC #48) were added after 0.3.0 and are the
+first besides `GET /me` that a signed-in person who is not an admin may read; every other route
+keeps answering such a person 403. Their fields follow the rules above; the parameter `month`
+of `/me/usage` accepts the current month and the 13 before it, a range that may grow in a minor
+release. Opening another route to people who are not admins is a minor change named in
+`CHANGELOG.md`; closing one of these to them needs `/api/v2`.
+
 The OTLP intake `/v1/logs` follows the OTLP/HTTP specification. The health endpoints and the names
 and labels of the metrics are stable within a major version; new metrics are minor changes, such as
 the gauge `keys_rotation_due` (label `gateway`) of 0.3.0.
@@ -223,6 +230,11 @@ or meaning is a major change.
   ("schema is at version N, newer than the M migrations of this binary"). A downgrade across a
   release that added a migration therefore needs the database restored from before the upgrade.
   `CHANGELOG.md` names every release that adds a migration.
+- The sessions have migrations of their own, numbered under the app `auth` in
+  `schema_migration` (`internal/auth/migrations`): 001 creates `auth_session`, 002 adds `email`,
+  003 the person's groups (`groups`, `text[]`, empty by default). They follow the same rules: a
+  binary refuses a newer session schema, and a session written by the previous release during a
+  rolling upgrade has no groups until the person signs in again.
 - A migration must keep the previous release working while a rolling upgrade runs both: add
   columns and tables, do not drop or rename them in the same release that stops using them.
   Migrations 012 and 016 are exceptions, named in `CHANGELOG.md`: they add `gateway` and `tags` to
@@ -238,6 +250,8 @@ release. A new key has a default that keeps the previous behaviour: `keys.rotati
 (0.3.0) only offers intervals, by default those of 30, 90 and 180 days within `keys.maxLifetime`,
 and no key has one until an admin chooses it. `alerts` (0.3.0) defines no channel by default, so no
 alert is sent until channels are defined and a key chooses one or `alerts.adminChannel` names one.
+`oidc.groupsClaim` (RFC #48) defaults to `groups`; it only adds keys of a person's groups to the
+page Mine and changes nothing an admin sees.
 
 ### Configuration
 
