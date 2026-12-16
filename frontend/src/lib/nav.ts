@@ -1,0 +1,31 @@
+export type NavKey = "keys" | "usage" | "calls" | "costs" | "alerts" | "audit" | "myUsage";
+
+export type NavLink = { key: NavKey; label: string; href: string; everyone?: boolean };
+
+export type NavGroup = { label: string; links: NavLink[] };
+
+export const NAV: NavGroup[] = [
+  { label: "Access", links: [{ key: "keys", label: "Keys", href: "/" }] },
+  {
+    label: "Usage and costs",
+    links: [
+      { key: "usage", label: "Usage", href: "/usage" },
+      { key: "calls", label: "Calls", href: "/calls" },
+      { key: "costs", label: "Cost data", href: "/costs" },
+    ],
+  },
+  {
+    label: "Governance",
+    links: [
+      { key: "alerts", label: "Alerts", href: "/alerts" },
+      { key: "audit", label: "Audit log", href: "/audit" },
+    ],
+  },
+  { label: "Personal", links: [{ key: "myUsage", label: "My usage", href: "/my-usage", everyone: true }] },
+];
+
+export function visibleNav(admin: boolean): NavGroup[] {
+  return NAV.map((group) => ({ ...group, links: group.links.filter((link) => admin || link.everyone) })).filter(
+    (group) => group.links.length > 0,
+  );
+}

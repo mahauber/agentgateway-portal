@@ -13,6 +13,9 @@ without it.
 
 ### Changed
 
+- The sidebar groups its pages into sections with headings (#169): Access (Keys), Usage and costs
+  (Usage, Calls, Cost data), Governance (Alerts, Audit log) and Personal (My usage). People who
+  are not admins still see My usage alone; the collapsed sidebar shows a line between the sections.
 - The page Mine is called My usage, and its address is `/my-usage` (#169). `/mine` answers 404,
   without a redirect; the routes under `/api/v1/me` are unchanged.
 - `mise run demo` shows the features of 0.3.0: its keys carry owners (a person and a group),

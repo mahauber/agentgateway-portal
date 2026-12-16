@@ -580,7 +580,7 @@ to the call log filtered to the key, revisions), edit form, rotate dialog, "Revo
 dialog (shown while the key is rotating: "The previous key stops working now. The current key keeps
 working." and a reason), revoke dialog (type the name to confirm), call log, audit log, cost data
 (FOCUS export, summary, preview, curl example),
-phone list, and the page My usage for every signed-in person. My usage, last in the sidebar, shows a
+phone list, and the page My usage for every signed-in person. My usage, last in the sidebar under Personal, shows a
 month (selector of `months`, kept in the address as `month`, left out for the current month):
 stat tiles for spend, calls and tokens, a card with the spend by model, a card by day and model,
 newest day first, each day with its total, and the card "My keys", a table with each
@@ -609,15 +609,15 @@ rotation is due beside its status and one beyond the maximum lifetime below its 
 page shows both as notices and the reminder in its details, and the attention box lists both.
 While `alert_channels` names any, the key forms offer the alert channel (none or one of them, by
 name) and, with a channel, the key's own thresholds in percent (empty takes
-`alert_budget_thresholds`); the key page shows both in its details. The page Usage, after Calls in the
-sidebar, has a tab each for people, applications (callers of kind `machine`), cost centres, keys, agents and
+`alert_budget_thresholds`); the key page shows both in its details. The page Usage, first under Usage and
+costs in the sidebar, has a tab each for people, applications (callers of kind `machine`), cost centres, keys, agents and
 models (`GET /usage`), the range
 as From and To among the last 13 months (the current month by default), a search, a top-10 chart
 of the first rows above the table, and "Download CSV" of the whole table in the page header; the
 columns Cost, Tokens and Requests sort on the server, "Load more" fetches the next page. A cost
 centre opens its people, a person, application, key or agent their models, and a breadcrumb leads back; the
-drill-down and the other filters stay in the address. The page Alerts, below Cost data in the
-sidebar, lists the channels by name and type with a button per channel that sends a test message
+drill-down and the other filters stay in the address. The page Alerts, first under Governance in
+the sidebar, lists the channels by name and type with a button per channel that sends a test message
 and says whether it was sent, and below them the alerts and tests the portal sent or failed to
 send, newest first, each linking to its key or to the cost data page.
 
@@ -629,9 +629,12 @@ system prefers until the person picks one with the theme toggle (the choice alon
 `localStorage` under `theme` and applied by the script `/theme.js` before the first paint), corner radii of 8, 10 and 12 px, the system font stack and lucide icons
 (`@lucide/svelte`). The shell is kagent's: a sticky full-width header of 56 px with the logo, the
 name, the person and sign-out; below it a sticky sidebar on the left with the pages and their icons
-(240 px, the current page highlighted, its background down to the end of the page) and in its
+(240 px, the current page highlighted, its background down to the end of the page) in sections
+with a heading each, as `frontend/src/lib/nav.ts` lists them: Access (Keys), Usage and costs
+(Usage, Calls, Cost data), Governance (Alerts, Audit log) and Personal (My usage), and in its
 footer a link to the documentation in a new tab, the theme toggle and the Collapse button; it
-collapses to a 68 px rail of icons below 992 px and by that button; the content uses the full width with 24 px padding. Every page starts with
+collapses to a 68 px rail of icons below 992 px and by that button, the headings hidden there and
+a line between the sections; the content uses the full width with 24 px padding. Every page starts with
 kagent's page header: title, description and the page's actions on the right. The key list and the
 audit log follow kagent's list pages (`ModelsPage`, `AgentsPage`): a toolbar with a search field,
 filters and a count, then the table, whose empty text sits in the table; the empty key list keeps
@@ -646,7 +649,7 @@ revoked keys"); the empty key list says so too when revoked keys spent in the mo
 header, then stat tiles, and titled cards for the details (a bordered description list), the spend
 by model and the revisions. The cost data page puts its filters in the toolbar, the download in the
 page header, then stat tiles and titled cards; a field per metadata name filters the summary, the
-preview and the export. The key list shows each key's owner below its name and searches it. The call log, between Keys and Audit log in the sidebar, follows the
+preview and the export. The key list shows each key's owner below its name and searches it. The call log, under Usage and costs in the sidebar, follows the
 list pages: a toolbar with the caller (an exact ID or key name), the time range (last hour, 24
 hours, 7, 30 or 90 days, any time), the kind of caller, cost centre, model and client, a field per
 metadata name, and "Without a price", all kept in the address (`caller`, `range`, `caller_kind`,

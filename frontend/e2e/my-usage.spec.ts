@@ -8,6 +8,8 @@ test.describe("for a person without the admin role", () => {
     await page.goto("/");
     await expect(page.getByRole("heading", { level: 1, name: "My usage" })).toBeVisible();
     await expect(nav(page).getByRole("link")).toHaveText(["My usage"]);
+    await expect(nav(page).getByRole("list")).toHaveCount(1);
+    await expect(nav(page).getByRole("list", { name: "Personal" }).getByRole("link")).toHaveText(["My usage"]);
     await expect(nav(page).getByRole("link", { name: "My usage" })).toHaveAttribute("aria-current", "page");
 
     await expect(page.getByRole("region", { name: "Spend in December" })).toContainText("€0.66");
@@ -236,13 +238,17 @@ test("an admin finds My usage in the navigation, with links to the own keys", as
   await page.goto("/my-usage");
   await expect(nav(page).getByRole("link")).toHaveText([
     "Keys",
-    "Calls",
     "Usage",
-    "Audit log",
+    "Calls",
     "Cost data",
     "Alerts",
+    "Audit log",
     "My usage",
   ]);
+  await expect(nav(page).getByRole("list", { name: "Personal" }).getByRole("link")).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
   await expect(page.getByRole("heading", { level: 1, name: "My usage" })).toBeVisible();
   const keys = page.getByRole("region", { name: "My keys" });
   await expect(keys.getByRole("link", { name: "ci-report-generator" })).toHaveAttribute(
