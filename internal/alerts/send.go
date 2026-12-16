@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/hex"
@@ -11,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net"
 	"net/http"
 	"net/mail"
@@ -414,7 +416,7 @@ func (s *Sender) sendEmail(ctx context.Context, c Channel, a Alert) error {
 		return err
 	}
 
-	message := emailMessage(c, a, recipients, s.now(), s.publicURL)
+	message := emailMessage(c, a, from, recipients, s.now(), s.publicURL)
 	if err := emailSubmit(client, from, to, message); err != nil {
 		return err
 	}
@@ -505,14 +507,16 @@ func (s *Sender) emailCredentials(c Channel) ([]byte, []byte, error) {
 	return username, password, nil
 }
 
-func emailMessage(c Channel, a Alert, recipients []string, now time.Time, publicURL string) string {
-	subject := headerValue("Portal for agentgateway: " + a.Text())
+func emailMessage(c Channel, a Alert, from string, recipients []string, now time.Time, publicURL string) string {
+	subject := mime.QEncoding.Encode("utf-8", headerValue("Portal for agentgateway: "+a.Text()))
+	_, domain, _ := strings.Cut(from, "@")
 
 	return strings.Join([]string{
 		"From: " + headerValue(c.From),
 		"To: " + strings.Join(recipients, ", "),
 		"Subject: " + subject,
 		"Date: " + now.UTC().Format(time.RFC1123Z),
+		"Message-ID: <" + rand.Text() + "@" + domain + ">",
 		"MIME-Version: 1.0",
 		"Content-Type: text/plain; charset=utf-8",
 		"Content-Transfer-Encoding: 8bit",

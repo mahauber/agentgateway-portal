@@ -13,8 +13,10 @@ import (
 	"encoding/pem"
 	"fmt"
 	"math/big"
+	"mime"
 	"net"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -406,7 +408,7 @@ func TestSend_email_startTLS(t *testing.T) {
 		t.Fatalf("message has no header separator: %q", got.data)
 	}
 
-	wantSubject := headerValue("Portal for agentgateway: " + budgetAlert.Text())
+	wantSubject := mime.QEncoding.Encode("utf-8", headerValue("Portal for agentgateway: "+budgetAlert.Text()))
 	if !strings.Contains(headers, "Subject: "+wantSubject) {
 		t.Errorf("headers = %q, want subject %q", headers, wantSubject)
 	}
@@ -483,6 +485,33 @@ func TestSend_email_verifiesCertificate(t *testing.T) {
 	}
 }
 
+func TestSend_email_asciiHeadersAndMessageID(t *testing.T) {
+	t.Parallel()
+
+	srv := newFakeSMTP(t, true, false)
+
+	if err := emailSender(t, srv).Send(t.Context(), emailChannel(srv, TLSStartTLS), budgetAlert); err != nil {
+		t.Fatal(err)
+	}
+
+	headers, _, ok := strings.Cut(srv.received(t).data, "\r\n\r\n")
+	if !ok {
+		t.Fatal("message has no header separator")
+	}
+
+	if !strings.ContainsFunc(budgetAlert.Text(), func(r rune) bool { return r > 0x7e }) {
+		t.Fatal("the budget alert's text has no character outside ASCII to encode")
+	}
+
+	if strings.ContainsFunc(headers, func(r rune) bool { return r > 0x7e }) {
+		t.Errorf("headers = %q, want ASCII only", headers)
+	}
+
+	if !regexp.MustCompile(`(?m)^Message-ID: <[A-Z2-7]+@example\.org>$`).MatchString(strings.ReplaceAll(headers, "\r\n", "\n")) {
+		t.Errorf("headers = %q, want a Message-ID in the sender's domain", headers)
+	}
+}
+
 func TestSend_email_headerInjection(t *testing.T) {
 	t.Parallel()
 
@@ -510,7 +539,7 @@ func TestSend_email_headerInjection(t *testing.T) {
 			}
 		}
 
-		wantSubject := headerValue("Portal for agentgateway: " + a.Text())
+		wantSubject := mime.QEncoding.Encode("utf-8", headerValue("Portal for agentgateway: "+a.Text()))
 		if !strings.Contains(headers, "Subject: "+wantSubject) {
 			t.Errorf("headers = %q, want subject %q", headers, wantSubject)
 		}
