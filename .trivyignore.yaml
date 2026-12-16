@@ -1,3 +1,19 @@
 misconfigurations:
   - id: DS-0026
     statement: The image runs on Kubernetes, which probes /healthz and /readyz; the distroless image has no shell for a HEALTHCHECK.
+  - id: KSV-0020
+    paths:
+      - "**/stack.yaml"
+    statement: The Postgres and Valkey test images run as the uid 999 they ship with; another uid cannot start them.
+  - id: KSV-0021
+    paths:
+      - "**/stack.yaml"
+    statement: The Postgres and Valkey test images run as the gid 999 they ship with; another gid cannot start them.
+  - id: KSV-01010
+    paths:
+      - "**/stack.yaml"
+    statement: The key field of the rate limit service's descriptors names a limit dimension and holds no sensitive data.
+  - id: KSV-0125
+    paths:
+      - "**/stack.yaml"
+    statement: The kind test runs the upstream Valkey and Envoy rate limit images from Docker Hub.
