@@ -216,7 +216,9 @@ or meaning is a major change.
   `tags` (`{}` without metadata) in the keys of `journal_daily` and `journal_monthly` and as the last
   column of `usage_monthly`, dropping `journal_daily.tags_at` and the column `tags` of 014, and
   `focus_token_charge` again on the new column, in the same transaction, 017 the table `alert` of
-  the sent and failed alerts ([alerts.md](alerts.md#storage)).
+  the sent and failed alerts ([alerts.md](alerts.md#storage)), 018 the index
+  `journal_daily_focus_period` on the start of the charge period as the FOCUS views compute it,
+  for the range of the FOCUS export and its preview.
 - A binary refuses to start on a database whose schema is newer than its own migrations
   ("schema is at version N, newer than the M migrations of this binary"). A downgrade across a
   release that added a migration therefore needs the database restored from before the upgrade.

@@ -226,6 +226,10 @@ func TestExport_filters(t *testing.T) {
 				if len(records)-1 != tt.expected {
 					t.Errorf("%d rows, want %d", len(records)-1, tt.expected)
 				}
+
+				if n, err := e.Count(t.Context(), tt.filter); err != nil || n != int64(tt.expected) {
+					t.Errorf("Count() = %d, %v; want %d", n, err, tt.expected)
+				}
 			})
 		}
 	}
@@ -409,7 +413,11 @@ func TestExporterPreview(t *testing.T) {
 		limit    int
 		expected int
 	}{
+		{name: "first row", filter: november(), limit: 1, expected: 1},
+		{name: "first caller", filter: november(), limit: 2, expected: 2},
 		{name: "first four", filter: november(), limit: 4, expected: 4},
+		{name: "past the first day", filter: november(), limit: 7, expected: 7},
+		{name: "up to the last day", filter: november(), limit: 13, expected: 13},
 		{name: "more than there are", filter: november(), limit: MaxPreviewRows, expected: 13},
 		{name: "virtual keys", filter: Filter{From: date("2026-11-01"), To: date("2026-11-30"), CallerKind: usage.VirtualKey}, limit: 3, expected: 3},
 		{name: "cost centre", filter: Filter{From: date("2026-11-01"), To: date("2026-11-30"), CostCenter: "4711"}, limit: 10, expected: 2},

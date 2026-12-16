@@ -237,13 +237,13 @@ func checkMetadata(m map[string]string) error {
 	return nil
 }
 
-func (f Filter) args() []any {
+func (f Filter) args(prefix string) []any {
 	var tags *string
 
 	if len(f.Metadata) > 0 {
 		prefixed := make(map[string]string, len(f.Metadata))
 		for name, value := range f.Metadata {
-			prefixed[TagPrefix+name] = value
+			prefixed[prefix+name] = value
 		}
 
 		b, _ := json.Marshal(prefixed)
@@ -318,7 +318,7 @@ func (e *Exporter) query(ctx context.Context, tx pgx.Tx, f Filter, v Version) (p
 		return nil, err
 	}
 
-	return tx.Query(ctx, selectSQL[v], f.args()...)
+	return tx.Query(ctx, selectSQL[v], f.args(TagPrefix)...)
 }
 
 func stream(rows pgx.Rows, scan func(pgx.Rows) (Row, error), first Row, hasFirst bool) iter.Seq2[Row, error] {
@@ -374,7 +374,7 @@ func (e *Exporter) Count(ctx context.Context, f Filter) (int64, error) {
 	}
 
 	var n int64
-	if err := e.pool.QueryRow(ctx, countSQL, f.args()...).Scan(&n); err != nil {
+	if err := e.pool.QueryRow(ctx, countSQL, f.args("")...).Scan(&n); err != nil {
 		return 0, fmt.Errorf("focus: count: %w", err)
 	}
 
@@ -382,8 +382,8 @@ func (e *Exporter) Count(ctx context.Context, f Filter) (int64, error) {
 }
 
 // Preview returns the first limit rows that an export of f as FOCUS version v would hold, in the
-// same order, read in one short transaction. It takes no export slot, so it runs while
-// Options.MaxConcurrent exports do.
+// same order, read in one short transaction from the days and callers that hold them. It takes no
+// export slot, so it runs while Options.MaxConcurrent exports do.
 func (e *Exporter) Preview(ctx context.Context, f Filter, v Version, limit int) ([]Row, error) {
 	if err := e.Check(f); err != nil {
 		return nil, err
@@ -397,12 +397,30 @@ func (e *Exporter) Preview(ctx context.Context, f Filter, v Version, limit int) 
 		return nil, ErrPreviewLimit
 	}
 
-	tx, err := e.pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
+	tx, err := e.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return nil, fmt.Errorf("focus: begin: %w", err)
 	}
 
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+
+	out := make([]Row, 0, limit)
+
+	var (
+		end          time.Time
+		kind, caller string
+	)
+
+	err = tx.QueryRow(ctx, previewBoundSQL, append(f.args(""), limit)...).Scan(&end, &kind, &caller)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return out, nil
+	}
+
+	if err != nil {
+		return nil, fmt.Errorf("focus: preview: %w", err)
+	}
+
+	f.To = end
 
 	if _, err := tx.Exec(ctx, settingsSQL,
 		e.opts.Currency, e.opts.BillingAccountID, e.opts.BillingAccountName, e.opts.ProviderName,
@@ -410,7 +428,7 @@ func (e *Exporter) Preview(ctx context.Context, f Filter, v Version, limit int) 
 		return nil, fmt.Errorf("focus: preview: %w", err)
 	}
 
-	rows, err := tx.Query(ctx, previewSQL[v], append(f.args(), limit)...)
+	rows, err := tx.Query(ctx, previewSQL[v], append(f.args(TagPrefix), day(end), kind, caller, limit)...)
 	if err != nil {
 		return nil, fmt.Errorf("focus: preview: %w", err)
 	}
@@ -418,7 +436,6 @@ func (e *Exporter) Preview(ctx context.Context, f Filter, v Version, limit int) 
 	defer rows.Close()
 
 	scan := scanner(v)
-	out := make([]Row, 0, limit)
 
 	for rows.Next() {
 		r, err := scan(rows)
