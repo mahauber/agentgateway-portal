@@ -20,6 +20,7 @@ import type {
   Revision,
   Revoked,
   Updated,
+  UsageTable,
 } from "./types";
 
 const BASE = "/api/v1";
@@ -112,6 +113,8 @@ export const api = {
     call<CostSummary>("GET", withQuery("/costs/summary", { from, to, gateway, ...metadataParams(metadata) })),
   focusPreview: (query: FocusQuery, limit: number) =>
     call<FocusPreview>("GET", focusPreviewPath(query, limit).slice(BASE.length)),
+  usage: (params: Params) => call<UsageTable>("GET", withQuery("/usage", params)),
+  usageCsvUrl: (params: Params) => withQuery(`${BASE}/usage.csv`, params),
   alerts: () => call<AlertList>("GET", "/alerts"),
   testChannel: (name: string) =>
     call<{ alert: AlertEntry }>("POST", `/alerts/channels/${encodeURIComponent(name)}/test`),

@@ -1,6 +1,7 @@
 import type {
   AlertList,
   Call,
+  CallerKind,
   CostSummary,
   FocusRecord,
   Gateway,
@@ -31,6 +32,7 @@ export interface Fixtures {
   focusRows: FocusRecord[];
   focusCsv: string;
   calls: () => Call[];
+  monthly: () => MonthlySum[];
   newKey: string;
   rotatedKey: string;
 }
@@ -680,6 +682,129 @@ export function focusCsv(rows: FocusRecord[]): string {
   )}\r\n`;
 }
 
+export interface MonthlySum {
+  month: string;
+  caller_kind: CallerKind;
+  caller: string;
+  name?: string;
+  cost_center: string;
+  model: string;
+  gateway: string;
+  cost: string;
+  tokens: number;
+  requests: number;
+  last_call: string | null;
+}
+
+export function monthlySum(
+  month: string,
+  kind: CallerKind,
+  caller: string,
+  cost_center: string,
+  model: string,
+  cost: string,
+  tokens: number,
+  requests: number,
+  last_call: string | null,
+  extra: Partial<MonthlySum> = {},
+): MonthlySum {
+  return {
+    month,
+    caller_kind: kind,
+    caller,
+    cost_center,
+    model,
+    gateway: "default",
+    cost,
+    tokens,
+    requests,
+    last_call,
+    ...extra,
+  };
+}
+
+export const ADMIN1_SUBJECT = "0b6f3c1e-admin1";
+
+function monthly(): MonthlySum[] {
+  const admin1 = { name: "admin1@example.org" };
+  return [
+    monthlySum(
+      "2026-12",
+      "person",
+      ADMIN1_SUBJECT,
+      "CC-1001",
+      "medium",
+      "4.20",
+      52_000,
+      120,
+      "2026-12-11T13:55:00Z",
+      admin1,
+    ),
+    monthlySum(
+      "2026-12",
+      "person",
+      ADMIN1_SUBJECT,
+      "CC-1001",
+      "high",
+      "2.10",
+      9_000,
+      12,
+      "2026-12-10T09:00:00Z",
+      admin1,
+    ),
+    monthlySum("2026-12", "person", "7c1d0a52-ada", "CC-1001", "low", "1.30", 30_000, 80, "2026-12-11T12:00:00Z", {
+      name: "Ada Brenner",
+    }),
+    monthlySum("2026-12", "person", "9e2f41b7-bob", "CC-2001", "medium", "0.90", 20_000, 40, "2026-12-09T08:30:00Z"),
+    monthlySum("2026-12", "person", "a1b24c90-cy", "", "low", "0.15", 4_000, 10, "2026-12-05T16:00:00Z", {
+      name: "Cy",
+    }),
+    monthlySum(
+      "2026-12",
+      "virtual_key",
+      "opencode-team-alpha",
+      "CC-1001",
+      "medium",
+      "12.40",
+      300_000,
+      800,
+      "2026-12-11T14:00:00Z",
+    ),
+    monthlySum(
+      "2026-12",
+      "virtual_key",
+      "ci-report-generator",
+      "CC-2001",
+      "low",
+      "3.10",
+      90_000,
+      300,
+      "2026-12-11T06:00:00Z",
+    ),
+    monthlySum(
+      "2026-12",
+      "virtual_key",
+      "jira-summaries",
+      "CC-3002",
+      "high",
+      "2.05",
+      21_000,
+      25,
+      "2026-12-08T10:00:00Z",
+    ),
+    monthlySum("2026-12", "agent", "it-helpdesk", "", "medium", "1.75", 40_000, 60, "2026-12-11T11:00:00Z"),
+    monthlySum("2026-12", "machine", "svc-batch-7f3a", "CC-2001", "low", "0.40", 12_000, 30, "2026-12-10T02:00:00Z"),
+    monthlySum("2026-11", "person", ADMIN1_SUBJECT, "CC-1001", "medium", "3.00", 40_000, 90, null, admin1),
+    monthlySum("2026-11", "person", "7c1d0a52-ada", "CC-1001", "low", "1.60", 35_000, 90, null, {
+      name: "Ada Brenner",
+    }),
+    monthlySum("2026-11", "person", "9e2f41b7-bob", "CC-2001", "medium", "0.20", 4_000, 10, null),
+    monthlySum("2026-11", "virtual_key", "opencode-team-alpha", "CC-1001", "medium", "10.00", 250_000, 700, null),
+    monthlySum("2026-11", "virtual_key", "ci-report-generator", "CC-2001", "low", "4.00", 100_000, 320, null),
+    monthlySum("2026-11", "agent", "it-helpdesk", "", "medium", "2.00", 45_000, 70, null),
+  ];
+}
+
 export const FIXTURES: Fixtures = {
   now: NOW,
   namespace: NAMESPACE,
@@ -696,6 +821,7 @@ export const FIXTURES: Fixtures = {
   focusRows: FOCUS_ROWS,
   focusCsv: focusCsv(FOCUS_ROWS),
   calls,
+  monthly,
   newKey: NEW_KEY,
   rotatedKey: ROTATED_KEY,
 };

@@ -13,6 +13,20 @@ without it.
 
 ### Added
 
+- The page Usage (#138), admins only: people, cost centres, keys, agents and models of a month or a
+  range of up to 13 months ranked by cost, tokens or requests, each with the change against the
+  period before, the top model, the last call and, for a key in a single month, its budget used;
+  a top-10 chart, search, drill-down from a cost centre to its people and from a person, key or
+  agent to their models (a person also to the keys they own), and the table as CSV
+  (`GET /api/v1/usage`, `GET /api/v1/usage.csv`). Calls without a cost centre are their own row.
+  The chart's access log policy adds the attribute `portal.caller_name` from the new value
+  `gatewayPolicy.accessLog.callerNameClaim` (default `preferred_username`; empty leaves it out),
+  and the journal stores it with each call; a policy of your own adds it as in
+  [docs/gateway.md](docs/gateway.md#caller-name-attribute). Migration 019 adds the name to
+  `journal_event` and the time and name of the newest call to `journal_daily` and
+  `journal_monthly`, and fills the last call of the monthly sums from the single calls still kept;
+  older months show no last call. A downgrade needs the database from before the upgrade.
+
 - The Superset dataset `focus_v1_5` gains the calculated column `gateway` (`Tags` ->
   `agentgateway/gateway`, #147). Import the assets again to get it.
 

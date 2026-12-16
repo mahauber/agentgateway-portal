@@ -398,3 +398,44 @@ export interface CallList {
   calls: Call[];
   next_cursor: string | null;
 }
+
+export type UsageBy = "person" | "cost_center" | "key" | "agent" | "model";
+
+export type UsageMeasure = "cost" | "tokens" | "requests";
+
+export interface UsageBudget {
+  used: string;
+  limit: string;
+  percent: number;
+}
+
+export interface UsageRow {
+  id: string;
+  gateway: string | null;
+  name: string | null;
+  cost: string;
+  tokens: number;
+  requests: number;
+  previous_cost: string;
+  top_model: string | null;
+  last_call: string | null;
+  budget: UsageBudget | null;
+}
+
+export interface UsageTotal {
+  rows: number;
+  cost: string;
+  tokens: number;
+  requests: number;
+}
+
+export interface UsageTable {
+  by: UsageBy;
+  from: string;
+  to: string;
+  previous_from: string;
+  previous_to: string;
+  total: UsageTotal;
+  rows: UsageRow[];
+  next_cursor: string | null;
+}

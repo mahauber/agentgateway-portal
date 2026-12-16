@@ -15,12 +15,16 @@ import type {
   Revoked,
   Updated,
   Usage,
+  UsageBy,
+  UsageRow,
+  UsageTable,
 } from "../../src/lib/types.ts";
 import {
   ALERTS,
   FIXTURES,
   type Fixtures,
   GATEWAYS,
+  type MonthlySum,
   PRICE_LOSS,
   STAGING_GATEWAY,
   STAGING_NAMESPACE,
@@ -38,6 +42,7 @@ export interface Scenario {
   priceLoss?: boolean;
   gateways?: boolean;
   callsDown?: boolean;
+  usageDown?: boolean;
   noAlertChannels?: boolean;
 }
 
@@ -186,7 +191,7 @@ export class MockApi {
     const gateway = url.searchParams.get("gateway") ?? "";
     const known = this.scenario.gateways ? GATEWAYS.map((g) => g.name) : ["default"];
     if (gateway && !known.includes(gateway)) return error(route, 404, "unknown_gateway", "no such gateway");
-    const perGateway = !/^\/(costs|focus)(\/|$)/.test(path);
+    const perGateway = !/^\/(costs|focus|usage)(\/|$)|^\/usage\.csv$/.test(path);
     if (gateway === "staging" && perGateway && this.staging) {
       return this.staging.serve(route, request, url, path, method, body);
     }
@@ -243,6 +248,10 @@ export class MockApi {
       });
     }
     if (path === "/calls") return this.callList(route, url.searchParams);
+    if (path === "/usage") return this.usageTable(route, url.searchParams);
+    if (path === "/usage.csv") {
+      return route.fulfill({ contentType: "text/csv", body: "person,gateway,name,cost\n" });
+    }
     if (path === "/alerts" && method === "GET") {
       return route.fulfill({
         json: this.scenario.noAlertChannels ? { channels: [], alerts: [] } : this.alerts,
@@ -356,6 +365,114 @@ export class MockApi {
     const now = new Date(this.data.now);
     const kept_from = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1)).toISOString();
     return route.fulfill({ json: { from, to, kept_from, calls: page, next_cursor: next } });
+  }
+
+  private usageTable(route: Route, q: URLSearchParams) {
+    if (this.scenario.usageDown) return error(route, 503, "unavailable", "The journal cannot be read right now.");
+    const by = (q.get("by") ?? "person") as UsageBy;
+    const to = q.get("to") ?? this.data.now.slice(0, 7);
+    const from = q.get("from") ?? to;
+    const shift = (month: string, n: number) => {
+      const [y, m] = month.split("-").map(Number);
+      const d = new Date(Date.UTC(y, m - 1 + n, 1));
+      return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+    };
+    const [fy, fm] = from.split("-").map(Number);
+    const [ty, tm] = to.split("-").map(Number);
+    const n = (ty - fy) * 12 + tm - fm + 1;
+    const previous = { from: shift(from, -n), to: shift(from, -1) };
+    const kind = ({ person: "person", key: "virtual_key", agent: "agent" } as Record<string, string>)[by];
+    const sums = this.data.monthly();
+    const callerKind = q.get("caller_kind") ?? "";
+    const caller = q.get("caller") ?? "";
+    const owner = by === "key" && callerKind === "person" ? caller : "";
+    const ownerName = sums.find((s) => s.caller === owner && s.name)?.name?.toLowerCase() ?? "";
+    const owned = this.keys
+      .filter(
+        (k) =>
+          (k.owner?.kind === "subject" && k.owner.subject === owner) ||
+          (k.owner?.kind === "person" && ownerName && k.owner.email?.toLowerCase() === ownerName),
+      )
+      .map((k) => k.name);
+    const idOf = (s: MonthlySum) => (by === "cost_center" ? s.cost_center : by === "model" ? s.model : s.caller);
+    const gatewayOf = (s: MonthlySum) => (by === "key" ? s.gateway : null);
+    const keep = (s: MonthlySum) =>
+      (!kind || s.caller_kind === kind) &&
+      (!q.get("gateway") || s.gateway === q.get("gateway")) &&
+      (!q.get("cost_center") || s.cost_center === q.get("cost_center")) &&
+      (q.get("without_cost_center") !== "true" || s.cost_center === "") &&
+      (owner
+        ? s.caller_kind === "virtual_key" && owned.includes(s.caller)
+        : (!callerKind || s.caller_kind === callerKind) && (!caller || s.caller === caller));
+    const within = (s: MonthlySum, a: string, b: string) => s.month >= a && s.month <= b;
+    const groups = new Map<string, MonthlySum[]>();
+    for (const s of sums.filter((s) => keep(s) && within(s, from, to))) {
+      const k = `${gatewayOf(s) ?? ""}/${idOf(s)}`;
+      groups.set(k, [...(groups.get(k) ?? []), s]);
+    }
+    const search = (q.get("q") ?? "").toLowerCase();
+    const single = from === to;
+    let rows: UsageRow[] = [...groups.values()].map((list) => {
+      const first = list[0];
+      const id = idOf(first);
+      const gateway = gatewayOf(first);
+      const cost = sumAmounts(list.map((s) => s.cost));
+      const before = sums.filter(
+        (s) => keep(s) && within(s, previous.from, previous.to) && idOf(s) === id && gatewayOf(s) === gateway,
+      );
+      const byModel = new Map<string, string>();
+      for (const s of list) byModel.set(s.model, sumAmounts([byModel.get(s.model) ?? "0", s.cost]));
+      const top = [...byModel.entries()].sort((a, b) => Number(b[1]) - Number(a[1]) || a[0].localeCompare(b[0]))[0][0];
+      const named = list.filter((s) => s.name).sort((a, b) => (b.last_call ?? "").localeCompare(a.last_call ?? ""));
+      const lasts = list.map((s) => s.last_call).filter((t): t is string => t !== null);
+      const key = by === "key" && single ? this.keys.find((k) => k.name === id && k.monthly_budget) : undefined;
+      return {
+        id,
+        gateway,
+        name: by === "person" ? (named[0]?.name ?? null) : null,
+        cost,
+        tokens: list.reduce((t, s) => t + s.tokens, 0),
+        requests: list.reduce((t, s) => t + s.requests, 0),
+        previous_cost: sumAmounts(["0", ...before.map((s) => s.cost)]),
+        top_model: by === "model" ? null : top,
+        last_call: lasts.length ? (lasts.sort().at(-1) ?? null) : null,
+        budget: key?.monthly_budget
+          ? {
+              used: cost,
+              limit: key.monthly_budget,
+              percent: Math.round((Number(cost) / Number(key.monthly_budget)) * 100),
+            }
+          : null,
+      };
+    });
+    if (search) {
+      rows = rows.filter((r) => r.id.toLowerCase().includes(search) || (r.name ?? "").toLowerCase().includes(search));
+    }
+    const measure = q.get("sort") ?? "cost";
+    const value = (r: UsageRow) =>
+      measure === "tokens" ? r.tokens : measure === "requests" ? r.requests : Number(r.cost);
+    const sign = q.get("dir") === "asc" ? 1 : -1;
+    rows.sort((a, b) => sign * (value(a) - value(b)) || a.id.localeCompare(b.id));
+    const start = q.get("cursor") ? Number(atob(q.get("cursor") ?? "")) : 0;
+    const limit = Number(q.get("limit") ?? 50);
+    const page = rows.slice(start, start + limit);
+    return route.fulfill({
+      json: {
+        by,
+        from,
+        to,
+        previous_from: previous.from,
+        previous_to: previous.to,
+        total: {
+          rows: rows.length,
+          cost: sumAmounts(["0", ...rows.map((r) => r.cost)]),
+          tokens: rows.reduce((t, r) => t + r.tokens, 0),
+          requests: rows.reduce((t, r) => t + r.requests, 0),
+        },
+        rows: page,
+        next_cursor: start + limit < rows.length ? btoa(String(start + limit)) : null,
+      } satisfies UsageTable,
+    });
   }
 
   private create(route: Route, input: NewKey) {

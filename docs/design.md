@@ -527,7 +527,13 @@ rotation is due beside its status and one beyond the maximum lifetime below its 
 page shows both as notices and the reminder in its details, and the attention box lists both.
 While `alert_channels` names any, the key forms offer the alert channel (none or one of them, by
 name) and, with a channel, the key's own thresholds in percent (empty takes
-`alert_budget_thresholds`); the key page shows both in its details. The page Alerts, last in the
+`alert_budget_thresholds`); the key page shows both in its details. The page Usage, after Calls in the
+sidebar, has a tab each for people, cost centres, keys, agents and models (`GET /usage`), the range
+as From and To among the last 13 months (the current month by default), a search, a top-10 chart
+of the first rows above the table, and "Download CSV" of the whole table in the page header; the
+columns Cost, Tokens and Requests sort on the server, "Load more" fetches the next page. A cost
+centre opens its people, a person, key or agent their models, and a breadcrumb leads back; the
+drill-down and the other filters stay in the address. The page Alerts, last in the
 sidebar, lists the channels by name and type with a button per channel that sends a test message
 and says whether it was sent, and below them the alerts and tests the portal sent or failed to
 send, newest first, each linking to its key or to the cost data page.
