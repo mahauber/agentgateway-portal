@@ -10,7 +10,7 @@ Portal for agentgateway: virtual keys and FOCUS cost data for
 the gateway, one Go binary with an embedded UI, installed with a Helm chart. The repository, image
 and chart are named `agentgateway-portal`.
 
-![The key list: seven virtual keys with status, cost centre, models, budget used this month, expiry and last call, a notice for keys that need attention, and the gateway check below](docs/images/keys.png)
+![The key list: seven virtual keys with status, cost centre, models, budget used this month, expiry and last call, a notice for keys that need attention, and the gateway check below](docs/images/keys.webp)
 
 ## What it does
 
@@ -28,7 +28,7 @@ and chart are named `agentgateway-portal`.
   limit service; the portal shows each key's spend against its budget.
 - **A journal from the access log.** The portal receives the gateway's access log over OTLP/HTTP
   and records every priced model call in PostgreSQL with its exact cost per token direction
-  (input, output, cache read, cache write), for virtual keys, people, machines and agents.
+  (input, output, cache read, cache write), for virtual keys, people, applications and agents.
 - **A call log without content.** Admins page through every model call of the journal, newest
   first, filtered by time, caller, key, cost centre, model, client or missing price, with tokens,
   cost per direction, status and duration, and a link to the call's trace when a tracing UI is
@@ -38,7 +38,7 @@ and chart are named `agentgateway-portal`.
   before, the top model, the last call and a key's budget, a top-10 chart, search and a CSV of the
   table. A cost centre opens its people, a person their models and the keys they own (a group's
   keys show under Keys only), an
-  application (a machine caller) its models. People and applications show with the name claim the
+  application (a caller of kind `machine`) its models. People and applications show with the name claim the
   gateway logs (`preferred_username` by default), else by subject.
 - **FOCUS export.** The daily sums of the journal export as FOCUS 1.5 (the default) or FOCUS 1.4,
   as CSV or Parquet, in the UI with a preview of the first rows, or for tools with a bearer token.
@@ -100,45 +100,45 @@ The screenshots show invented sample data. `mise run screenshots` renders them a
 
 ### New key
 
-![The drawer for a new virtual key with name, purpose, cost centre, monthly budget, expiry, models and an optional limit of requests per minute](docs/images/new-key.png)
+![The drawer for a new virtual key with name, purpose, cost centre, monthly budget, expiry, models and an optional limit of requests per minute](docs/images/new-key.webp)
 
 ### The key value, shown once
 
-![The created key with its value, a warning that it is shown only once, and the environment variables for an OpenAI-compatible client](docs/images/key-created.png)
+![The created key with its value, a warning that it is shown only once, and the environment variables for an OpenAI-compatible client](docs/images/key-created.webp)
 
 ### Key detail with revisions
 
-![The detail of the key team-search: spend, calls and tokens this month, its details, spend by model, its newest calls, and its revisions with a rotation and a refused budget raise](docs/images/key-detail.png)
+![The detail of the key team-search: spend, calls and tokens this month, its details, spend by model, its newest calls, and its revisions with a rotation and a refused budget raise](docs/images/key-detail.webp)
 
 ### Rotation
 
-![The rotate dialog with the choice of how long the old key keeps working and a reason](docs/images/rotate-key.png)
+![The rotate dialog with the choice of how long the old key keeps working and a reason](docs/images/rotate-key.webp)
 
 ### Call log
 
-![The call log of the last 24 hours: the toolbar with caller, time range, kind of caller, cost centre, model, client and a filter for calls without a price, and a table of calls newest first with caller, model, client, tokens, cost, status, duration and a link to the trace](docs/images/calls.png)
+![The call log of the last 24 hours: the toolbar with caller, time range, kind of caller, cost centre, model, client and a filter for calls without a price, and a table of calls newest first with caller, model, client, tokens, cost, status, duration and a link to the trace](docs/images/calls.webp)
 
-![The drawer of one call with its time, caller, cost centre, client, model and the model that served it, status, duration, tokens by direction, cost by direction, request and trace id, and the note that prompts and answers are not recorded](docs/images/call-detail.png)
+![The drawer of one call with its time, caller, cost centre, client, model and the model that served it, status, duration, tokens by direction, cost by direction, request and trace id, and the note that prompts and answers are not recorded](docs/images/call-detail.webp)
 
 ### Usage
 
-![The usage page of December: tabs for people, applications, cost centres, keys, agents and models, the range and a search, a top-10 chart of the people by cost, and the table with each person's name and subject, cost, change against November, tokens, requests, top model and last call](docs/images/usage.png)
+![The usage page of December: tabs for people, applications, cost centres, keys, agents and models, the range and a search, a top-10 chart of the people by cost, and the table with each person's name and subject, cost, change against November, tokens, requests, top model and last call](docs/images/usage.webp)
 
 ### Cost data and FOCUS export
 
-![The cost data page with the range, caller and format filters, the total of the month by caller kind, a preview of the first FOCUS rows and the curl command for tools](docs/images/costs.png)
+![The cost data page with the range, caller and format filters, the total of the month by caller kind, a preview of the first FOCUS rows and the curl command for tools](docs/images/costs.webp)
 
 ### Audit log
 
-![The audit log of the month with created, updated, rotated, revoked, expired and refused revisions](docs/images/audit.png)
+![The audit log of the month with created, updated, rotated, revoked, expired and refused revisions](docs/images/audit.webp)
 
 ### My usage
 
-![The page My usage of a person who is not an admin: the month selector, spend, calls and tokens of December, the spend by model, the calls by day and model, and the key team-search that the person's group owns with its spend against its budget, expiry, rotation reminder and the owner's actions Rotate, Alerts and Revoke](docs/images/my-usage.png)
+![The page My usage of a person who is not an admin: the month selector, spend, calls and tokens of December, the spend by model, the calls by day and model, and the key team-search that the person's group owns with its spend against its budget, expiry, rotation reminder and the owner's actions Rotate, Alerts and Revoke](docs/images/my-usage.webp)
 
 ### Gateway check
 
-![The empty key list with the gateway check: the policy is accepted, the budget descriptor is found and three models are offered](docs/images/gateway-check.png)
+![The empty key list with the gateway check: the policy is accepted, the budget descriptor is found and three models are offered](docs/images/gateway-check.webp)
 
 </details>
 
@@ -172,7 +172,7 @@ calls a real model, and a test OpenID provider:
 
 ```bash
 mise trust && mise install
-mise run demo -- --release 0.1.0
+mise run demo -- --release 0.3.0
 ```
 
 `--release` installs the published chart and image of that version after verifying both with
@@ -227,7 +227,7 @@ The audit log of the seeded actions:
 
 The cost data of the synthetic November month with the FOCUS preview:
 
-![The cost data page of the demo in the dark theme for November 2026: 1,464 rows, 787 calls and €5.64 from virtual keys, people and machines, 20 calls without a price, filters for project and environment, and the first FOCUS rows by token direction and cache action](docs/images/demo/demo-costs.jpg)
+![The cost data page of the demo in the dark theme for November 2026: 1,464 rows, 787 calls and €5.64 from virtual keys, people and applications, 20 calls without a price, filters for project and environment, and the first FOCUS rows by token direction and cache action](docs/images/demo/demo-costs.jpg)
 
 The alert channels and the alerts sent to them; the demo's channels point at an address that does
 not exist:

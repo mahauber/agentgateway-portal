@@ -81,6 +81,7 @@ describe("cells", () => {
   it("names caller kinds in the singular", () => {
     expect(callerKindName("virtual_key")).toBe("Key");
     expect(callerKindName("person")).toBe("Person");
+    expect(callerKindName("machine")).toBe("Application");
     expect(callerKindName("robot")).toBe("robot");
   });
 

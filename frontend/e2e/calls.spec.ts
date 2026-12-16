@@ -59,7 +59,7 @@ test("the call log filters by the toolbar and keeps the filters in the address",
   await expect(rows).toHaveCount(1);
   expect(callRequests(api).at(-1)?.query.get("caller_kind")).toBe("agent");
 
-  await page.getByLabel("Callers").selectOption({ label: "Machines" });
+  await page.getByLabel("Callers").selectOption({ label: "Applications" });
   await expect(rows).toHaveText(["No calls in the last 24 hours match the filters."]);
   await page.getByLabel("Time range").selectOption({ label: "Last 7 days" });
   await expect(page).toHaveURL("/calls?caller_kind=machine&range=7d");

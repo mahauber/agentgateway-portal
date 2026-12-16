@@ -83,7 +83,7 @@ const KIND: Record<CallerKind, string> = {
   person: "Person",
   agent: "Agent",
   virtual_key: "Key",
-  machine: "Machine",
+  machine: "Application",
 };
 
 export function callerKindName(kind: string): string {

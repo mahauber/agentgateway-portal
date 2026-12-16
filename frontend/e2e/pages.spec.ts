@@ -69,7 +69,7 @@ test("the cost data page exports FOCUS and previews the first rows", async ({ pa
   const total = page.getByRole("region", { name: "Total" });
   await expect(total).toContainText("November total €412.36 31,904 calls · 248 M tokens");
   await expect(page.getByRole("region", { name: "By caller kind" })).toContainText(
-    "People €244.10 · Agents €121.70 · Virtual keys €38.92 · Machines €7.64",
+    "People €244.10 · Agents €121.70 · Virtual keys €38.92 · Applications €7.64",
   );
   await expect(page.getByRole("region", { name: "Without a price" })).toContainText(
     "42 calls at €0, tagged agentgateway/unpriced · journal complete since 11 Nov 2026",
@@ -168,7 +168,7 @@ test("the preview shows rows while the filters change quickly and every export s
   expect(await page.evaluate((path) => fetch(path).then((res) => res.status), href)).toBe(429);
 
   const callers = page.getByLabel("Callers");
-  for (const label of ["People", "Agents", "Virtual keys", "Machines", "All kinds of callers", "People"]) {
+  for (const label of ["People", "Agents", "Virtual keys", "Applications", "All kinds of callers", "People"]) {
     await callers.selectOption({ label });
   }
   await page.getByLabel("Cost centre").pressSequentially("CC-1002");

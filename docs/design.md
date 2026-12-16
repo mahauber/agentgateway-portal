@@ -320,7 +320,7 @@ JSON file `GATEWAYS_FILE`.
   price.
 - OTLP/HTTP intake on `:4318/v1/logs` (protobuf, plain or gzip), deduplication by trace and span
   id (hash fallback), 503 when Postgres is down so that the collector retries. The OTLP decoding
-  is fuzzed. Callers are people and machines (`jwt.sub`), virtual keys (`virtual_key`) and agents
+  is fuzzed. Callers are people and applications (`jwt.sub`), virtual keys (`virtual_key`) and agents
   (`agent_namespace`).
 - **Gateway**: each call is recorded under the gateway the access log attribute `portal.gateway`
   names, `default` without it (migration 012: `gateway` in `journal_event`, `journal_daily`,
@@ -462,7 +462,7 @@ person's call under the `jwt.sub` of the token the gateway checked, so both must
 subject of the same issuer: the gateway and the portal trust the same issuer, and the identity
 provider gives the person the same subject in both clients' tokens (Keycloak's default; a provider
 with pairwise subjects per client breaks it). The portal does not check this; with different
-subjects a person sees no calls. The calls of keys, machines and agents are not a person's
+subjects a person sees no calls. The calls of keys, applications and agents are not a person's
 usage; a person's keys show on `GET /me/keys` instead. A group owner matches when its value is
 one of the values the groups claim carries (see Key Secret, Owner).
 
@@ -506,7 +506,7 @@ and how many followed; the newest loss comes first, an empty list means none. A 
 `type` (`model`), `time` (RFC 3339 with microseconds), `request_id` (the record's trace and span id
 as `<trace>-<span>`, or `sha256-…` for a record without them), `trace_id` (null without one),
 `trace_url` (the configured `tracing.urlTemplate` with the trace id, null without a template or a
-trace id), `caller_kind`, `caller` (a key's name, a person's or machine's subject, an agent's
+trace id), `caller_kind`, `caller` (a key's name, a person's or application's subject, an agent's
 namespace), `cost_center` (empty when the call had none), `client`, `gateway`, `status` and `duration_ms`
 (null when the record carried none), `model` (as the caller named it), `real_model`, `tokens`
 `{input, output, cache_read, cache_write}` (input includes the cache tokens, as agentgateway logs
@@ -524,7 +524,7 @@ subject; the UI calls them applications), `cost_center` (the cost
 centre recorded on each call, so each call counts once and the rows add up to the range's total; the
 calls without one are the row with the empty `id`), `key` (by key name and gateway), `agent` (by
 namespace) or `model` (as the caller named it). Each row: `id`, `gateway` (keys only, else null),
-`name` (the newest name the calls of a person or machine in the range carried, see [gateway.md](gateway.md#caller-name-attribute),
+`name` (the newest name the calls of a person or application in the range carried, see [gateway.md](gateway.md#caller-name-attribute),
 else null), `cost`, `tokens` (input and output), `requests`, `previous_cost` (the same number of
 months right before `from`, named by `previous_from` and `previous_to`), `top_model` (the model of
 the highest cost, null for models), `last_call` (null when the journal does not know it) and

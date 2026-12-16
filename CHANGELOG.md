@@ -23,6 +23,7 @@ without it.
   that does not exist so that the page Alerts lists failed alerts, and calls of people and
   applications go straight to the journal for the pages Usage and My usage.
 - The README's demo screenshots are of release 0.3.0 and add the pages Usage, Alerts and Mine.
+- The cost data page and the call log call machine callers applications, as the page Usage does.
 
 ## [0.3.0] - 2026-12-16
 

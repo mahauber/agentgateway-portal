@@ -43,12 +43,12 @@ FOCUS 1.5 or 1.4. One Go binary with an embedded Svelte 5 frontend.
 | `internal/meapi/` | the routes of the page My usage, `GET /api/v1/me/usage` (`journal.Store.CallerMonth`), `GET /api/v1/me/keys` (the keys `Contact.Includes` gives the person, with `journal.Store.TotalsOf`, and each gateway's overlaps and alert channels) and the owner actions `POST /api/v1/me/keys/{name}/rotate`, `…/revoke-previous`, `…/revoke` and `PATCH /api/v1/me/keys/{name}` (alert channel only) through the key service with `AsOwner` (ADR-015), open to every signed-in person, the person from the request's actor only; `New(journal, gateways, log).Register(mux)` |
 | `internal/alertsapi/` | the admin-only routes `GET /api/v1/alerts` and `POST /api/v1/alerts/channels/{name}/test`; `New(notifier, log).Register(mux)` |
 | `internal/callsapi/` | the admin-only call log `GET /api/v1/calls` on `journal.Store.Calls` (filters, cursor paging, the trace link of `TRACE_URL_TEMPLATE`); `New(journal, options, log).Register(mux)` |
-| `internal/usageapi/` | the admin-only usage view `GET /api/v1/usage` and `GET /api/v1/usage.csv` on `journal.Store.Rank` (people, machines as applications, cost centres, keys, agents and models of a range of months, cursor paging, the budgets and owners of keys from each gateway's `keys.Service`); `New(journal, gateways, log).Register(mux)` |
+| `internal/usageapi/` | the admin-only usage view `GET /api/v1/usage` and `GET /api/v1/usage.csv` on `journal.Store.Rank` (people, applications (callers of kind `machine`), cost centres, keys, agents and models of a range of months, cursor paging, the budgets and owners of keys from each gateway's `keys.Service`); `New(journal, gateways, log).Register(mux)` |
 | `internal/costsapi/` | the admin-only routes `GET /api/v1/focus` (`version` 1.4 or 1.5, default 1.5), `GET /api/v1/focus/preview` (the same filters, the first `limit` rows as JSON) and `GET /api/v1/costs/summary`; `New(journal, exporter, metrics, log).Register(mux)` |
 | `hack/` | scripts behind mise tasks, hooks and workflows: `test-db.sh` runs a command against a throwaway Postgres container (memory, CPUs and server settings as options), `test-scale.sh` runs `test/scale` against one with the resources of `docs/scale.md`, `test-focus.sh` writes sample FOCUS exports of both versions and `focus-validate.ts` validates them, `test-offline.sh` runs the Go tests in a container without network, `fuzz.sh` runs every fuzz target, `licenses.sh` holds the licence allowlist and its exceptions, `versions.sh` prints the images of `test/versions` and the envtest version derived from its kind node, `ci-changes.sh` tells CI which classes of files changed (Go, frontend, chart, Superset) and whether the hooks may run on the changed files alone, `security-diff.ts` compares the weekly scan with the previous one, `release-notes.sh` checks a version and prints its section of `CHANGELOG.md`, `test-e2e-real.sh` runs `test/e2e-real`, `test-kind.ts` runs the end-to-end test on kind and `demo.ts` the demo of `mise run demo`, both on `kind.ts` (the cluster, the stack with the images of `test/versions`, the portal from the working tree or a verified release, the API client), `superset-kind.ts` the Superset part of the kind test and the demo with its pins, `remote-gateway.sh` the ServiceAccount, RBAC and admission policy of a gateway in another cluster and the kubeconfig Secret beside the portal (docs/remote-gateways.md), `superset-pack.ts` packs `superset/assets` into a ZIP, `superset-import.ts` imports one through Superset's API, `validate-chart.sh` lints and validates the chart with the schemas `crd-schemas.ts` builds from `internal/gateway/testdata/crds` |
 | `frontend/` | Svelte 5 + Vite + TypeScript; `npm run build` writes into `cmd/agentgateway-portal/dist`. `src/lib/api.ts` is the client of every `/api/v1` route with the types of `src/lib/types.ts`, `src/lib/router.svelte.ts` routes `/`, `/keys/:name`, `/calls`, `/usage`, `/audit`, `/costs`, `/alerts` and `/my-usage` with the History API (`visiblePage` in `src/lib/routes.ts` shows a person who is not an admin My usage on `/` and `/my-usage` and "Admins only" elsewhere), `src/lib/nav.ts` the sidebar's sections, their order and which of them a person who is not an admin sees (the icons are in `src/components/Sidebar.svelte`), `src/pages/` holds one component per screen, `src/components/` the dialogs and parts; `e2e/` the Playwright tests, with the API answered by `e2e/fixtures/api.ts` from the data in `e2e/fixtures/data.ts`; `e2e-real/` the Playwright tests against the real binary (`playwright.real.config.ts`); `scripts/shoot.ts` takes the screenshots named like the mock's, `scripts/screenshots.ts` those of `docs/images/` with the invented data of `e2e/fixtures/showcase.ts`, both through `scripts/preview.ts` |
 | `docs/` | `design.md`, `alerts.md` (channels, rules, the signed webhook and its check, Slack and Teams setup), `gateway.md` (the access log attributes the gateway exports for the journal, with their CEL expressions), `remote-gateways.md` (further gateways in the values, the objects of a remote cluster, its policies), the ADRs in `decisions/`, `compatibility.md` (what stays stable, semver rules), `scale.md` (the load test's numbers before and after the monthly sums, the hardware and the limits) and `supported-versions.md` (agentgateway, Kubernetes, Gateway API, PostgreSQL and what tests them) |
-| `docs/images/` | the screenshots of the README and of `docs/remote-gateways.md` (`gateway-switch.png`) from fixtures, written by `mise run screenshots`; never edited by hand |
+| `docs/images/` | the screenshots of the README and of `docs/remote-gateways.md` (`gateway-switch.webp`) from fixtures, written by `mise run screenshots`; never edited by hand |
 | `docs/images/demo/` | screenshots taken by hand from `mise run demo`, not regenerated by `mise run screenshots`; retake them when a page they show changes. The `demo-*.jpg` are from release 0.3.0 in the dark theme, taken with headless Chromium after signing in as admin1, `demo-mine.jpg` (My usage, called Mine in 0.3.0) as employee1. `superset.jpg` is the dashboard `focus-costs` from `mise run demo -- --superset`, signed in as admin1 |
 | `.github/` | Dependabot, the composite action `actions/go-cache`, the workflows `ci.yml`, `fuzz.yml`, `security-scan-weekly.yml`, `scorecard.yml` and `release.yml`, the pull request template and the issue forms; no CODEOWNERS |
 
@@ -158,9 +158,9 @@ screenshots of the real UI under the names of the approved mock (desktop 1440x90
 `mise run screenshots` is not part of it: it builds the frontend and renders the screenshots of
 `docs/images/` (`frontend/scripts/screenshots.ts`) at 1440x900 and 1.5, dark theme, with the
 clock fixed at the data's time and every `/api/v1` call answered by the mock API of the e2e tests
-from `e2e/fixtures/showcase.ts`, under the origin `http://portal.example.org`, then compresses them
-losslessly with oxipng. A rerun on the same machine writes identical files; another OS renders the
-fonts differently. Run it after any change to a screen, dialog or the sample data that the
+from `e2e/fixtures/showcase.ts`, under the origin `http://portal.example.org`, and encodes them as
+WebP with Chromium at quality 0.9. A rerun on the same machine writes identical files; another OS
+renders the fonts differently. Run it after any change to a screen, dialog or the sample data that the
 screenshots show, look at every image, and commit them with the change. The sample data is
 invented: no real people, companies or anything that looks like a secret; its key values are
 joined from pieces for betterleaks. Date fields show the operating system's date format:
@@ -318,7 +318,7 @@ exist next to each other; each node is capped at 6 GiB.
 memory, 4 CPUs and the server settings of [docs/scale.md](docs/scale.md), bound to `127.0.0.1` and
 removed with its volumes at the end. It writes the schema up to migration 009, 13 months of
 synthetic daily sums (100,000 people of whom 30,000 call a day, 10,000 cost centres, 2,000 keys,
-500 machines, 50 agents, six models, six clients) and the current month's single calls in SQL that
+500 applications, 50 agents, six models, six clients) and the current month's single calls in SQL that
 sums as the journal's write statement does, runs the later migrations (timed), then measures the
 portal's cost summary, FOCUS preview, key list, key detail, call log, the page My usage and the usage view (after
 naming the people of the current and the previous month's monthly sums) through `journal.Store` and
@@ -401,7 +401,7 @@ To release a version:
    with `version` and `appVersion`, in the copy it packages, and takes the other annotations as
    committed. No digest is ever committed to `main`. Point the screenshot in
    `charts/agentgateway-portal/README.md.gotmpl` at the release tag
-   (`https://raw.githubusercontent.com/mahauber/agentgateway-portal/v<version>/docs/images/keys.png`)
+   (`https://raw.githubusercontent.com/mahauber/agentgateway-portal/v<version>/docs/images/keys.webp`)
    and let helm-docs regenerate the chart README: Artifact Hub shows the README of the packaged
    chart, and the image appears once the release has created the tag. Merge that to `main`.
 2. Run `release.yml` on `main` with `version` set to `<version>` without `v` (`1.2.0`,
@@ -604,7 +604,7 @@ package cannot be made private again.
 - The Dockerfile copies `go.mod` and `go.sum` before the sources so that `go mod download` is cached;
   keep both in that `COPY`.
 - The journal reads the caller of a virtual key call from the attribute `virtual_key` when
-  `caller_kind` is `virtual_key`, people and machines from `jwt.sub`, agents from
+  `caller_kind` is `virtual_key`, people and applications from `jwt.sub`, agents from
   `agent_namespace`. The platform's journal reads every caller but agents from `jwt.sub`, which a
   key call does not carry; there such a call counts as `no_caller` (read in its code, not tried).
 - agentgateway writes an access log attribute `gateway` of its own (`<namespace>/<name>` of the
