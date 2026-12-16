@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { budgetChecks } from "./budgets-kind.ts";
 import {
   chat,
   freePort,
@@ -59,7 +60,14 @@ key with a soft budget keeps answering 200 past it, a throttled key gets its req
 429 beyond them, with a Retry-After of at most a minute, once its budget is used up and both show as such in the key list, a
 model without a price works, does not count on the budget and is journalled at 0 marked unpriced, a
 free one works, a revoked key gets 401 within seconds, and that the access log reaches the journal
-with the cost per direction and the FOCUS 1.5 export. Without --release it also runs a second
+with the cost per direction and the FOCUS 1.5 export. Without --release it also checks budgets beyond
+keys on the listener people, whose policy test/kind/stack.yaml gives JWT authentication by the
+provider and the budget descriptors of a tier per person and of a cost centre, with tokens that the
+fixtures sign: that the tier's amount from budgets.defaults is rendered into the rate limit service's
+ConfigMap, reloaded and confirmed, that the gateway refuses a person once it is used up and only that
+person, that an amount set in the portal applies without a restart of the rate limit service, that a
+cost centre's pot limits everyone in it, that the audit log, the page Usage and a hand edit of the
+amounts show it, and that a change of the rendered ConfigMap is set back. Without --release it also runs a second
 gateway, ${REMOTE.GATEWAY}, in the namespace ${REMOTE.NAMESPACE} with a stub upstream of its own, and gives the
 portal access to it the way a gateway in another cluster gets it: hack/remote-gateway.sh creates a
 ServiceAccount with its RBAC and admission policy there and the kubeconfig Secret beside the portal,
@@ -939,6 +947,12 @@ async function main(): Promise<number> {
     kind.say(`running the checks against agentgateway ${version} and the portal from ${source.describe}`);
     const portal = new Portal(portalURL, issuer);
     const prefix = await checks(portal, gateway);
+    if (!values.release) {
+      const people = await kind.forward("ai-gateway", "agentgateway", 8082, await freePort());
+      const mint = await kind.forward("agp-fixtures", "fixtures", 8082, await freePort());
+      kind.say("running the checks of budgets beyond keys");
+      await budgetChecks({ kind, portal, check, gateway: people, mint, run, perCall: PRICED.total });
+    }
     if (remoteValues) {
       const remoteGateway = await (second ?? kind).forward(REMOTE.NAMESPACE, "agentgateway", 8080, await freePort());
       kind.say(`running the checks of the gateway ${REMOTE.GATEWAY}${second ? ` in ${second.cluster}` : ""}`);
