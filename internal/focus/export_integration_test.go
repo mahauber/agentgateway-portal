@@ -161,7 +161,8 @@ func TestExport_parquet(t *testing.T) {
 		c := csv15[i+1]
 		checkParquetRow(t, i, p.parquetRow, c)
 
-		if p.CredentialID != nil || defuse(*p.PrincipalID) != c[34] || *p.RequesterDetails != c[35] {
+		if p.CredentialID != nil || defuse(*p.PrincipalID) != c[34] || *p.RequesterDetails != c[35] ||
+			p.SubAccountID != c[36] || p.SubAccountName != c[37] || p.SubAccountType != c[38] {
 			t.Errorf("row %d of 1.5 differs from the CSV: %v %v", i, *p.PrincipalID, *p.RequesterDetails)
 		}
 	}
@@ -306,6 +307,49 @@ func TestExporterCount(t *testing.T) {
 
 	if n, err := e.Count(t.Context(), Filter{From: date("2000-01-01"), To: date("2999-12-31")}); err != nil || n != 13 {
 		t.Errorf("Count() of a millennium = %d, %v; want 13", n, err)
+	}
+}
+
+func TestExport_subAccounts(t *testing.T) {
+	t.Parallel()
+
+	pool := openFocus(t)
+
+	e, err := New(pool, Options{GatewayDisplayNames: map[string]string{"default": "Production", "staging": "Staging", "lab": ""}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rows, err := e.Preview(t.Context(), november(), Version15, 1)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("Preview() = %d rows, %v; want 1", len(rows), err)
+	}
+
+	if rows[0].SubAccountID != "default" || rows[0].SubAccountName != "Production" || rows[0].SubAccountType != "Gateway" {
+		t.Errorf("sub account = %q, %q, %q", rows[0].SubAccountID, rows[0].SubAccountName, rows[0].SubAccountType)
+	}
+
+	records, err := csv.NewReader(bytes.NewReader(export(t, e, november(), Version15, CSV))).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := records[1][36:]; !slices.Equal(got, []string{"default", "Production", "Gateway"}) {
+		t.Errorf("CSV sub account columns = %q", got)
+	}
+
+	plain, err := New(pool, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rows, err = plain.Preview(t.Context(), november(), Version15, 1)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("Preview() = %d rows, %v; want 1", len(rows), err)
+	}
+
+	if rows[0].SubAccountID != "default" || rows[0].SubAccountName != "default" || rows[0].SubAccountType != "Gateway" {
+		t.Errorf("sub account without display names = %q, %q, %q", rows[0].SubAccountID, rows[0].SubAccountName, rows[0].SubAccountType)
 	}
 }
 

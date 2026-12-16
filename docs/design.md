@@ -401,7 +401,9 @@ JSON file `GATEWAYS_FILE`.
     `TokenDirection` and `TokenCacheAction` that 1.5 defines, and the requester columns after
     them: `CredentialId` stays null (the journal records neither the key generation nor a
     session), `PrincipalId` is `<caller_kind>:<caller>`, `RequesterDetails` holds one `Principal`
-    of type `User`, `Service Account`, `API Key` or `Agent`.
+    of type `User`, `Service Account`, `API Key` or `Agent`; then the sub account columns:
+    `SubAccountId` is the gateway's name, `SubAccountName` its display name (its name when none is
+    set) and `SubAccountType` `Gateway`.
 - Export `GET /api/v1/focus?from=YYYY-MM-DD&to=YYYY-MM-DD[&version=1.5|1.4][&format=csv|parquet][&caller_kind=…][&cost_center=…][&gateway=…][&metadata.<name>=…]`,
   version 1.5 and format CSV by default, streamed, range limited (`focus.maxRangeDays`, default
   92 days), admin only (session, or a bearer JWT with the admin claim). Sums of `BilledCost`

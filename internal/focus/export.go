@@ -97,6 +97,9 @@ type Options struct {
 	// ProviderName fills HostProviderName, InvoiceIssuerName and ServiceProviderName,
 	// agentgateway by default.
 	ProviderName string
+	// GatewayDisplayNames maps a gateway's name to its display name for SubAccountName in FOCUS 1.5;
+	// a gateway not in it, or with an empty display name, carries its name.
+	GatewayDisplayNames map[string]string
 	// MaxRangeDays is the longest range of days one export covers, 92 by default.
 	MaxRangeDays int
 	// MaxConcurrent is the most exports that run at once, each holding a database connection, 2 by
@@ -142,6 +145,16 @@ func (o Options) check() error {
 	for _, s := range []string{o.BillingAccountID, o.BillingAccountName, o.ProviderName} {
 		if !shortText(s) {
 			errs = append(errs, fmt.Errorf("%q is not a short text", s))
+		}
+	}
+
+	for name, display := range o.GatewayDisplayNames {
+		if !usage.ValidGateway(name) {
+			errs = append(errs, fmt.Errorf("gateway %q is not a gateway name", name))
+		}
+
+		if display != "" && !shortText(display) {
+			errs = append(errs, fmt.Errorf("%q is not a short text", display))
 		}
 	}
 
@@ -314,6 +327,7 @@ func (e *Exporter) Export(ctx context.Context, f Filter, v Version, format Forma
 func (e *Exporter) query(ctx context.Context, tx pgx.Tx, f Filter, v Version) (pgx.Rows, error) {
 	if _, err := tx.Exec(ctx, settingsSQL,
 		e.opts.Currency, e.opts.BillingAccountID, e.opts.BillingAccountName, e.opts.ProviderName,
+		e.opts.gatewayDisplayNames(),
 	); err != nil {
 		return nil, err
 	}
@@ -354,6 +368,20 @@ func day(t time.Time) time.Time {
 	y, m, d := t.UTC().Date()
 
 	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+}
+
+func (o Options) gatewayDisplayNames() string {
+	names := make(map[string]string, len(o.GatewayDisplayNames))
+
+	for name, display := range o.GatewayDisplayNames {
+		if display != "" {
+			names[name] = display
+		}
+	}
+
+	b, _ := json.Marshal(names)
+
+	return string(b)
 }
 
 func shortText(s string) bool {
@@ -424,6 +452,7 @@ func (e *Exporter) Preview(ctx context.Context, f Filter, v Version, limit int) 
 
 	if _, err := tx.Exec(ctx, settingsSQL,
 		e.opts.Currency, e.opts.BillingAccountID, e.opts.BillingAccountName, e.opts.ProviderName,
+		e.opts.gatewayDisplayNames(),
 	); err != nil {
 		return nil, fmt.Errorf("focus: preview: %w", err)
 	}

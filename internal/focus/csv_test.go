@@ -75,13 +75,14 @@ func TestWriteCSV_version15(t *testing.T) {
 
 	header := strings.Join(records[0], ",")
 	if !strings.HasPrefix(header, strings.Join(names(columns14), ",")+",") ||
-		!strings.HasSuffix(header, ",CredentialId,PrincipalId,RequesterDetails") {
-		t.Fatalf("header %q, want the columns of 1.4 followed by CredentialId, PrincipalId and RequesterDetails", header)
+		!strings.HasSuffix(header, ",CredentialId,PrincipalId,RequesterDetails,SubAccountId,SubAccountName,SubAccountType") {
+		t.Fatalf("header %q, want the columns of 1.4 followed by the 1.5 columns", header)
 	}
 
-	last := records[1][len(records[1])-3:]
-	if last[0] != "" || last[1] != "agent:it-helpdesk" || last[2] != `[{"key": "Principal", "value": {"Name": "it-helpdesk", "Type": "Agent"}}]` {
-		t.Errorf("CredentialId, PrincipalId and RequesterDetails = %q", last)
+	last := records[1][len(records[1])-6:]
+	if last[0] != "" || last[1] != "agent:it-helpdesk" || last[2] != `[{"key": "Principal", "value": {"Name": "it-helpdesk", "Type": "Agent"}}]` ||
+		last[3] != "default" || last[4] != "default" || last[5] != "Gateway" {
+		t.Errorf("1.5 columns = %q", last)
 	}
 }
 

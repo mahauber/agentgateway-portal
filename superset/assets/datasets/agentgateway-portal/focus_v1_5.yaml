@@ -432,6 +432,39 @@ columns:
     description: null
     python_date_format: null
     extra: {}
+  - column_name: SubAccountId
+    type: TEXT
+    is_dttm: false
+    is_active: true
+    groupby: true
+    filterable: true
+    expression: null
+    verbose_name: null
+    description: null
+    python_date_format: null
+    extra: {}
+  - column_name: SubAccountName
+    type: TEXT
+    is_dttm: false
+    is_active: true
+    groupby: true
+    filterable: true
+    expression: null
+    verbose_name: null
+    description: null
+    python_date_format: null
+    extra: {}
+  - column_name: SubAccountType
+    type: TEXT
+    is_dttm: false
+    is_active: true
+    groupby: true
+    filterable: true
+    expression: null
+    verbose_name: null
+    description: null
+    python_date_format: null
+    extra: {}
   - column_name: caller
     verbose_name: Caller
     type: TEXT

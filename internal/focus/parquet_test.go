@@ -125,7 +125,8 @@ func TestWriteParquet_readBack15(t *testing.T) {
 		}
 
 		if got[i].parquetRow != expected || got[i].CredentialID != nil || *got[i].PrincipalID != *r.PrincipalID ||
-			*got[i].RequesterDetails != *r.RequesterDetails {
+			*got[i].RequesterDetails != *r.RequesterDetails || got[i].SubAccountID != r.SubAccountID ||
+			got[i].SubAccountName != r.SubAccountName || got[i].SubAccountType != r.SubAccountType {
 			t.Errorf("row %d = %+v, want %+v", i, got[i], r)
 		}
 	}
