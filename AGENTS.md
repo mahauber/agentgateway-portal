@@ -406,8 +406,9 @@ To release a version:
    `artifacthub.io/images` to `ghcr.io/mahauber/agentgateway-portal:<version>@<digest>`. It
    packages the copy with that version, checks that the package's values, annotation and rendered
    Deployment (with `ci/minimal-values.yaml`) name exactly that image, then pushes it to
-   `oci://ghcr.io/mahauber/charts` and signs it. It fails on a digest that is not `sha256:` and 64
-   hex digits. `publish` attaches the
+   `oci://ghcr.io/mahauber/charts`, signs it, and pushes `artifacthub-repo.yml` to
+   `ghcr.io/mahauber/charts/agentgateway-portal:artifacthub.io` with oras. It fails on a digest
+   that is not `sha256:` and 64 hex digits. `publish` attaches the
    chart, the SBOMs and the two digest files, writes `SHA256SUMS` with its Sigstore bundle, and
    publishes the release, which creates the tag.
 4. `SECURITY.md` says how to verify image, chart and checksums.

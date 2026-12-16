@@ -23,7 +23,7 @@ annotations:
       url: https://github.com/mahauber/agentgateway-portal/issues
   artifacthub.io/images: |
     - name: agentgateway-portal
-      image: ghcr.io/mahauber/agentgateway-portal:0.1.0
+      image: ghcr.io/mahauber/agentgateway-portal:0.2.0
       platforms:
         - linux/amd64
         - linux/arm64

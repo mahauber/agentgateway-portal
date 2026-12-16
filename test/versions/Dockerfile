@@ -4,3 +4,4 @@ FROM ghcr.io/agentgateway/controller:v1.8.1@sha256:3020537a8a54041b7fdfe011e1510
 FROM ghcr.io/agentgateway/agentgateway:v1.8.1@sha256:d6298255637ec9712b02287d7eb097dc419dd2093b0946567714b51838b9b695 AS agentgateway-proxy
 FROM apache/superset:6.1.0-dev@sha256:be6a6d4938aeb7888bd29cd4b84fa37c6d071c36ae19fef8b929024bf6d5ab8f AS superset
 FROM oven/bun:1.4.5-distroless@sha256:3a210956422ad81cf7532e1fc1f2eb9275d6ef4c2337a9d25d530f798e80726a AS bun
+USER 65532:65532

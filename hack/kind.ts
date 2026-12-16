@@ -33,7 +33,7 @@ function agentgatewayVersions(): Record<string, { controller: string; proxy: str
 export const VERSIONS = agentgatewayVersions();
 export const NEWEST = Object.keys(VERSIONS)[0];
 const NODE_IMAGE = imageRefs("kind-node")[0].ref;
-const POSTGRES_IMAGE = imageRefs("postgres")[0].ref;
+const POSTGRES = imageRefs("postgres")[0];
 const CHARTS = "oci://cr.agentgateway.dev/charts";
 const GATEWAY_API = {
   url: "https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.0/standard-install.yaml",
@@ -58,6 +58,11 @@ export type Client = { redirectURIs: string[]; postLogoutRedirectURIs: string[] 
 
 export function portalClient(portalURL: string): Client {
   return { redirectURIs: [`${portalURL}/auth/callback`], postLogoutRedirectURIs: [`${portalURL}/`] };
+}
+
+function splitImageRef(image: string): { repository: string; tag: string } {
+  const at = image.lastIndexOf(":");
+  return { repository: image.slice(0, at), tag: image.slice(at + 1) };
 }
 
 export function render(text: string, vars: Record<string, string>): string {
@@ -468,17 +473,20 @@ export class Kind {
     extra?: { path: string; vars: Record<string, string> },
   ) {
     const digests = VERSIONS[version];
+    const fixtures = splitImageRef(fixturesImage);
     await this.installCRDs(version);
 
     this.say("applying the namespaces, Postgres, Valkey, the rate limit service, the fixtures and the Gateway");
     await this.applyTemplate("test/kind/stack.yaml", {
-      FIXTURES_IMAGE: fixturesImage,
+      FIXTURES_REPOSITORY: fixtures.repository,
+      FIXTURES_TAG: fixtures.tag,
       ISSUER_URL: issuerURL,
       REDIRECT_URIS: client.redirectURIs.join(","),
       POST_LOGOUT_REDIRECT_URIS: client.postLogoutRedirectURIs.join(","),
       PROXY_TAG: `v${version}`,
       PROXY_DIGEST: digests.proxy,
-      POSTGRES_IMAGE,
+      POSTGRES_TAG: POSTGRES.tag,
+      POSTGRES_DIGEST: POSTGRES.digest,
     });
     if (extra) {
       this.say(`applying ${extra.path}`);
@@ -506,11 +514,13 @@ export class Kind {
     more?: { path: string; vars: Record<string, string> },
   ) {
     const namespace = vars.NAMESPACE;
+    const fixtures = splitImageRef(fixturesImage);
     if (agentgateway) await this.installCRDs(version);
     this.say(`applying the gateway ${vars.GATEWAY} in ${namespace}`);
     await this.applyTemplate("test/kind/remote.yaml", {
       ...vars,
-      FIXTURES_IMAGE: fixturesImage,
+      FIXTURES_REPOSITORY: fixtures.repository,
+      FIXTURES_TAG: fixtures.tag,
       PROXY_TAG: `v${version}`,
       PROXY_DIGEST: VERSIONS[version].proxy,
     });

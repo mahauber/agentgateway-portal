@@ -13,6 +13,9 @@ without it.
 
 ### Added
 
+- The Superset dataset `focus_v1_5` gains the calculated column `gateway` (`Tags` ->
+  `agentgateway/gateway`, #147). Import the assets again to get it.
+
 - Alerts (#91, [docs/alerts.md](docs/alerts.md)): channels defined by name in the new chart value
   `alerts.channels` (`ALERT_CHANNELS_FILE`), each a signed webhook (HMAC-SHA256 in
   `X-Portal-Signature-256`), a Slack incoming webhook or a Teams webhook of the Workflows app, with
