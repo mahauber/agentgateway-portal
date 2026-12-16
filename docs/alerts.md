@@ -3,7 +3,8 @@
 The portal tells the people behind a key before something breaks, and the admins when a model lost
 its price. Alerts go to channels: a signed webhook, a Slack incoming webhook or a Microsoft Teams
 webhook of the Workflows app. Channels are defined by name in the chart values; their URLs and
-signing keys come from Kubernetes Secrets and never reach the UI, the API or the log.
+signing keys come from Kubernetes Secrets and never reach the UI, the API or the log. The decision
+and its alternatives are in [ADR-013](decisions/ADR-013-alerts-to-channels-per-key.md).
 
 Operations alerts on the portal's and the gateway's metrics, such as calls without a price
 (`journal_records_unpriced_total`, the chart's `prometheusRule`), keys at a budget warning

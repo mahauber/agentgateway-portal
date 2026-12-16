@@ -72,7 +72,9 @@ in [#129](https://github.com/mahauber/agentgateway-portal/issues/129).
 ## Consequences
 
 - Nothing rotates by itself: a key whose rotation is due keeps working until its expiry, and an
-  admin has to see the reminder in the portal until #91 sends it.
+  admin has to see the reminder in the portal until #91 sends it. Since pull request #144 the
+  alert rule `rotation_due` sends it to the key's channel, once per due date
+  ([ADR-013](ADR-013-alerts-to-channels-per-key.md)).
 - A new value still reaches its user only through the admin who rotated, once.
 - "Revoke previous key" relies on the expiry rule of the key policy; without that rule the previous
   value works until the cleanup loop deletes its Secret (ADR-001, Key handling).
