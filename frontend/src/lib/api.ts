@@ -2,6 +2,8 @@ import { type FocusQuery, focusPreviewPath } from "./focus";
 import { loginPath, type Params, withQuery } from "./links";
 import { metadataParams } from "./metadata";
 import type {
+  AlertEntry,
+  AlertList,
   CallList,
   CostSummary,
   FocusPreview,
@@ -110,4 +112,7 @@ export const api = {
     call<CostSummary>("GET", withQuery("/costs/summary", { from, to, gateway, ...metadataParams(metadata) })),
   focusPreview: (query: FocusQuery, limit: number) =>
     call<FocusPreview>("GET", focusPreviewPath(query, limit).slice(BASE.length)),
+  alerts: () => call<AlertList>("GET", "/alerts"),
+  testChannel: (name: string) =>
+    call<{ alert: AlertEntry }>("POST", `/alerts/channels/${encodeURIComponent(name)}/test`),
 };

@@ -322,8 +322,18 @@ function changedFields(before: KeyFields, after: KeyFields): Field[] {
     "rotation_interval_days",
     "owner",
     "metadata",
+    "alerts",
   ];
-  return fields.filter((f) => f in after && !SAME(before[f], after[f]));
+  return fields.filter(
+    (f) => (f in after || (f === "alerts" && f in before)) && !SAME(before[f] ?? null, after[f] ?? null),
+  );
+}
+
+function alertsText(alerts: KeyFields["alerts"]): string {
+  if (!alerts?.channel) return "none";
+  return alerts.budget_thresholds?.length
+    ? `${alerts.channel} at ${alerts.budget_thresholds.join(", ")} %`
+    : alerts.channel;
 }
 
 function modelChange(before: string[], after: string[]): Segment[] {
@@ -394,6 +404,8 @@ function fieldChange(field: Field, before: KeyFields, after: KeyFields): Describ
         title: "Metadata changed",
         detail: [`${metadataText(before.metadata) || "none"} → ${metadataText(after.metadata) || "none"}`],
       };
+    case "alerts":
+      return { title: "Alerts changed", detail: [`${alertsText(before.alerts)} → ${alertsText(after.alerts)}`] };
     case "requests_per_minute":
       return {
         title: "Limits changed",

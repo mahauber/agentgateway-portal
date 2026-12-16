@@ -1,8 +1,9 @@
+import { parseThresholds, thresholdsError, thresholdsText } from "./alerts";
 import { addDays, addMonths, formatDate, isoDay } from "./format";
 import { nameError } from "./keys";
 import { contactAddress, metadataValueError, sameContact, sameMetadata } from "./metadata";
 import { compareAmounts, formatEuro, parseBudget } from "./money";
-import type { BudgetMode, Contact, ContactKind, Key, KeyLimits, KeyPatch, Metadata, NewKey } from "./types";
+import type { BudgetMode, Contact, ContactKind, Key, KeyAlerts, KeyLimits, KeyPatch, Metadata, NewKey } from "./types";
 
 export interface KeyForm {
   ownerKind: ContactKind;
@@ -21,6 +22,8 @@ export interface KeyForm {
   rpm: string;
   tpm: string;
   interval: string;
+  alertChannel: string;
+  alertThresholds: string;
 }
 
 export type KeyFormErrors = Partial<Record<Exclude<keyof KeyForm, "metadata">, string>> & {
@@ -61,6 +64,8 @@ export function emptyForm(now: Date, limits: KeyLimits, owner?: Contact): KeyFor
     rpm: "",
     tpm: "",
     interval: "",
+    alertChannel: "",
+    alertThresholds: "",
   };
 }
 
@@ -81,7 +86,15 @@ export function formOf(key: Key, limits?: KeyLimits): KeyForm {
     rpm: key.requests_per_minute ? String(key.requests_per_minute) : "",
     tpm: key.tokens_per_minute ? String(key.tokens_per_minute) : "",
     interval: key.rotation_interval_days ? String(key.rotation_interval_days) : "",
+    alertChannel: key.alerts?.channel ?? "",
+    alertThresholds: thresholdsText(key.alerts?.budget_thresholds),
   };
+}
+
+export function channelChoices(limits: KeyLimits, current: string): string[] {
+  const channels = [...(limits.alert_channels ?? [])];
+  if (current && !channels.includes(current)) channels.push(current);
+  return channels;
 }
 
 export function maxExpiry(now: Date, limits: KeyLimits): string {
@@ -167,7 +180,22 @@ export function validate(form: KeyForm, now: Date, limits: KeyLimits, isNew: boo
     if (error) metadata[name] = error;
   }
   if (Object.keys(metadata).length) errors.metadata = metadata;
+  const thresholds = form.alertChannel ? thresholdsError(form.alertThresholds) : "";
+  if (thresholds) errors.alertThresholds = thresholds;
   return errors;
+}
+
+export function alertsOf(form: KeyForm): KeyAlerts {
+  if (!form.alertChannel) return { channel: "" };
+  const thresholds = parseThresholds(form.alertThresholds) ?? [];
+  return { channel: form.alertChannel, ...(thresholds.length ? { budget_thresholds: thresholds } : {}) };
+}
+
+function sameAlerts(a: KeyAlerts, b: KeyAlerts | null | undefined): boolean {
+  return (
+    a.channel === (b?.channel ?? "") &&
+    thresholdsText(a.budget_thresholds) === (b?.channel ? thresholdsText(b.budget_thresholds) : "")
+  );
 }
 
 export function contactOf(form: KeyForm): Contact {
@@ -200,6 +228,7 @@ export function toNewKey(form: KeyForm): NewKey {
   return {
     owner: contactOf(form),
     ...(Object.keys(metadata).length ? { metadata } : {}),
+    ...(form.alertChannel ? { alerts: alertsOf(form) } : {}),
     name: form.name,
     purpose: form.purpose.trim(),
     cost_center: form.costCenter.trim(),
@@ -223,6 +252,8 @@ export function toPatch(form: KeyForm, key: Key, reason: string): KeyPatch | nul
   if (!sameContact(owner, key.owner)) patch.owner = owner;
   const metadata = metadataOf(form);
   if (!sameMetadata(metadata, key.metadata)) patch.metadata = metadata;
+  const alerts = alertsOf(form);
+  if (!sameAlerts(alerts, key.alerts)) patch.alerts = alerts;
   if (form.purpose.trim() !== before.purpose) patch.purpose = form.purpose.trim();
   if (form.costCenter.trim() !== before.costCenter) patch.cost_center = form.costCenter.trim();
   const budget = parseBudget(form.budget);

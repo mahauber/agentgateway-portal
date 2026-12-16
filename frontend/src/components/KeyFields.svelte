@@ -1,7 +1,9 @@
 <script lang="ts">
   import { untrack } from "svelte";
+  import { percentList } from "../lib/alerts";
   import {
     budgetHint,
+    channelChoices,
     expiryHint,
     intervalChoices,
     intervalHint,
@@ -43,6 +45,8 @@
   const choices = $derived([...new Set([...models, ...form.models])]);
   const modes = untrack(() => modeChoices(limits, form.mode)).map((m) => ({ value: m, label: modeLabel(m) }));
   const intervals = untrack(() => intervalChoices(limits, form.interval));
+  const channels = untrack(() => channelChoices(limits, form.alertChannel));
+  const defaultThresholds = $derived(percentList(limits.alert_budget_thresholds ?? []));
 </script>
 
 {#if isNew}
@@ -205,6 +209,43 @@
     <span class="label strong">Rotation reminder</span>
     <Segmented label="Rotation reminder" options={intervals} bind:value={form.interval} />
     <span class="hint">{intervalHint(form.interval)}</span>
+  </div>
+{/if}
+{#if channels.length}
+  <div class="two">
+    <div class="field">
+      <label class="label strong" for={id("alert-channel")}>Alert channel <span class="optional">optional</span></label>
+      <select id={id("alert-channel")} class="input" bind:value={form.alertChannel} aria-describedby={id("alert-hint")}>
+        <option value="">None</option>
+        {#each channels as c (c)}<option value={c}>{c}</option>{/each}
+      </select>
+      <span id={id("alert-hint")} class="hint">
+        {form.alertChannel
+          ? "Budget thresholds, the expiry and the end of a rotation's overlap, each once a month"
+          : "No alerts for this key"}
+      </span>
+    </div>
+    {#if form.alertChannel}
+      <div class="field">
+        <label class="label strong" for={id("alert-thresholds")}
+          >Alert thresholds (%) <span class="optional">optional</span></label
+        >
+        <input
+          id={id("alert-thresholds")}
+          class="input"
+          inputmode="numeric"
+          autocomplete="off"
+          placeholder={(limits.alert_budget_thresholds ?? []).join(", ")}
+          bind:value={form.alertThresholds}
+          aria-invalid={errors.alertThresholds ? "true" : undefined}
+          aria-describedby={id("alert-thresholds-hint")}
+        />
+        <span id={id("alert-thresholds-hint")} class="hint">
+          {#if errors.alertThresholds}<span class="error-text">{errors.alertThresholds}</span>{:else}Shares of the
+            monthly budget; empty: {defaultThresholds}{/if}
+        </span>
+      </div>
+    {/if}
   </div>
 {/if}
 <fieldset class="field" aria-describedby={id("models-hint")}>

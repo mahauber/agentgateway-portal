@@ -484,6 +484,8 @@ export const SHOWCASE: Fixtures = {
     default_throttle_requests_per_minute: 2,
     budget_warnings: [80, 100],
     metadata_names: ["project", "environment"],
+    alert_channels: ["search-team", "finops"],
+    alert_budget_thresholds: [80, 100],
   },
   models: ["high", "low", "medium"].map((name) => ({
     name,

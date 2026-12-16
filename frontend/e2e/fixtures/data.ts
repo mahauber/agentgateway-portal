@@ -1,4 +1,5 @@
 import type {
+  AlertList,
   Call,
   CostSummary,
   FocusRecord,
@@ -57,6 +58,72 @@ export const LIMITS: KeyLimits = {
   default_throttle_requests_per_minute: 2,
   budget_warnings: [80, 100],
   metadata_names: ["project", "environment"],
+  alert_channels: ["search-team", "billing"],
+  alert_budget_thresholds: [80, 100],
+};
+
+export const ALERTS: AlertList = {
+  channels: [
+    { name: "search-team", type: "slack", admin: false },
+    { name: "billing", type: "teams", admin: false },
+    { name: "platform-admins", type: "webhook", admin: true },
+  ],
+  alerts: [
+    {
+      id: 3,
+      rule: "budget",
+      gateway: "default",
+      key: "opencode-team-alpha",
+      model: null,
+      real_model: null,
+      threshold: 80,
+      month: "2026-12",
+      channel: "search-team",
+      status: "sent",
+      attempts: 1,
+      error: null,
+      message:
+        "Key opencode-team-alpha on gateway default has used 80% of its monthly budget: €12.00 of €15.00 in December 2026.",
+      first_at: "2026-12-11T13:58:00Z",
+      last_at: "2026-12-11T13:58:00Z",
+    },
+    {
+      id: 2,
+      rule: "price_loss",
+      gateway: "default",
+      key: null,
+      model: "chat-preview",
+      real_model: "chat-preview",
+      threshold: null,
+      month: "2026-12",
+      channel: "platform-admins",
+      status: "failed",
+      attempts: 4,
+      error: "the channel answered 404: no such hook",
+      message:
+        "Model chat-preview on gateway default has no price since 11 December 2026 09:12 UTC: 5 calls were recorded at €0. Its last call with a price was on 10 December 2026 16:40 UTC. Check the gateway's price catalog.",
+      first_at: "2026-12-11T09:15:00Z",
+      last_at: "2026-12-11T14:09:00Z",
+    },
+    {
+      id: 1,
+      rule: "expiry",
+      gateway: "staging",
+      key: "ci-nightly",
+      model: null,
+      real_model: null,
+      threshold: null,
+      month: "2026-12",
+      channel: "billing",
+      status: "sent",
+      attempts: 1,
+      error: null,
+      message:
+        "Key ci-nightly on gateway staging expires on 15 December 2026 00:00 UTC. Extend it, or replace it before then.",
+      first_at: "2026-12-08T00:01:00Z",
+      last_at: "2026-12-08T00:01:00Z",
+    },
+  ],
 };
 
 export const MODELS: Model[] = [

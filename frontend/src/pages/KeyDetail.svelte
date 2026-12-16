@@ -16,6 +16,7 @@
   import SortHeader from "../components/SortHeader.svelte";
   import Status from "../components/Status.svelte";
   import Tone from "../components/Tone.svelte";
+  import { alertsSummary } from "../lib/alerts";
   import { api } from "../lib/api";
   import {
     formatCount,
@@ -311,6 +312,8 @@
         {#if key.managed && !gone}
           <dt>Rotation reminder</dt>
           <dd>{rotationText(key)}</dd>
+          <dt>Alerts</dt>
+          <dd>{alertsSummary(key.alerts, list.data?.limits.alert_budget_thresholds ?? [])}</dd>
         {/if}
         {#if current}
           <dt>Current key</dt>
