@@ -208,6 +208,37 @@ test("the call log lists the seeded calls with their trace links, for admins onl
   await request.dispose();
 });
 
+test("an admin ranks the previous month's usage with the names from the access log", async ({ page, playwright }) => {
+  await signIn(page, "admin1");
+  const month = lastMonth().from.slice(0, 7);
+  await page.goto(`/usage?to=${month}`);
+  const rows = page.getByRole("region", { name: "Usage by person" }).locator("tbody tr");
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toHaveText(/Employee One\s*employee-sub\s*€1\.25\s*new\s*1\.2 k\s*1\s*low/);
+
+  await page.getByRole("navigation", { name: "Usage by" }).getByRole("link", { name: "Cost centres" }).click();
+  await expect(page.getByRole("region", { name: "Usage by cost centre" }).locator("tbody tr")).toHaveText([
+    /^Without cost centre\s*€2\.50/,
+    /^CC-1002\s*€1\.25/,
+    /^CC-1001\s*€0\.75/,
+  ]);
+
+  const request = await playwright.request.newContext({ baseURL: process.env.PORTAL_URL });
+  const path = `/api/v1/usage?by=key&from=${month}&to=${month}`;
+  const admin = await request.get(path, { headers: { Authorization: `Bearer ${process.env.E2E_BEARER_TOKEN}` } });
+  expect(admin.status()).toBe(200);
+  const body = (await admin.json()) as { rows: { id: string; gateway: string; cost: string }[] };
+  expect(body.rows.map((r) => [r.id, r.gateway, r.cost])).toEqual([["e2e-alpha", "default", "0.75"]]);
+  const csv = await request.get(`/api/v1/usage.csv?by=key&from=${month}&to=${month}`, {
+    headers: { Authorization: `Bearer ${process.env.E2E_BEARER_TOKEN}` },
+  });
+  expect((await csv.text()).split("\n")[1]).toMatch(/^e2e-alpha,default,,0\.75,2800,1,0\.00,medium,/);
+  const employee = await request.get(path, { headers: { Authorization: `Bearer ${process.env.E2E_EMPLOYEE_TOKEN}` } });
+  expect(employee.status()).toBe(403);
+  expect((await request.get(path)).status()).toBe(401);
+  await request.dispose();
+});
+
 test("a tool reads the FOCUS export and its preview with a bearer token of an admin only", async ({ playwright }) => {
   const { from, to } = lastMonth();
   const request = await playwright.request.newContext({ baseURL: process.env.PORTAL_URL });
