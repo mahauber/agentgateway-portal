@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mahauber/agentgateway-portal/internal/alerts"
 	"github.com/mahauber/agentgateway-portal/internal/budget"
 	"github.com/mahauber/agentgateway-portal/internal/callsapi"
 	"github.com/mahauber/agentgateway-portal/internal/focus"
@@ -65,6 +66,10 @@ type Config struct {
 	JournalIntake    journal.Limits
 	FOCUS            focus.Options
 	Calls            callsapi.Options
+
+	// Alerts are the channels of ALERT_CHANNELS_FILE and the rules; every gateway's keys may choose
+	// any channel but the admin channel.
+	Alerts alerts.Options
 
 	LeaderElectionID string
 }
@@ -141,6 +146,8 @@ func Load(getenv func(string) string, readFile func(string) ([]byte, error)) (Co
 	cfg.HSTSMaxAge = r.duration("HSTS_MAX_AGE", hsts)
 	cfg.OIDC = r.oidc(cfg.PublicURL)
 	cfg.Keys, cfg.DefaultMonthlyBudget = r.keys()
+	cfg.Alerts = r.alerts()
+	cfg.Keys.AlertChannels = cfg.Alerts.KeyChannels()
 	cfg.DefaultThrottleRequestsPerMinute = int64(r.integer("KEYS_DEFAULT_THROTTLE_REQUESTS_PER_MINUTE", 2, 1, keys.MaxThrottleRequestsPerMinute))
 	cfg.BudgetWarnings = r.thresholds("KEYS_BUDGET_WARNINGS", "80,100")
 	cfg.Gateway = r.gateway(cfg.Keys)

@@ -46,6 +46,7 @@ func (s *Service) Create(ctx context.Context, actor identity.Actor, in CreateInp
 	problems := append(s.checkSettings(in.Settings), s.checkOffered(in.BudgetMode)...)
 	problems = append(problems, s.checkInterval(in.RotationInterval)...)
 	problems = append(problems, s.checkMetadata(in.Metadata, nil)...)
+	problems = append(problems, s.checkAlertChannel(in.Alerts)...)
 
 	if err := invalid(append(problems, s.checkExpires(in.Expires, now)...)); err != nil {
 		return Key{}, Value{}, s.refuse(ctx, rev, err)
@@ -94,6 +95,7 @@ func (s *Service) Create(ctx context.Context, actor identity.Actor, in CreateInp
 	obj, err := s.newSecret(in.Name, 1, hash, meta, map[string]string{
 		AnnotationPurpose:          in.Purpose,
 		AnnotationOwner:            encodeOwner(in.Owner),
+		AnnotationAlerts:           encodeAlerts(in.Alerts),
 		AnnotationCreatedBy:        actor.Name,
 		AnnotationCreatedAt:        now.Format(time.RFC3339),
 		AnnotationRotationInterval: intervalText(in.RotationInterval),
@@ -134,10 +136,12 @@ type Limits struct {
 
 // EditInput changes a key. Nil fields stay as they are. A ThrottleRequestsPerMinute applies in
 // the budget mode budget.Throttle only; a RotationInterval of 0 ends scheduled rotation. A Metadata
-// that is not nil replaces every pair of the key; an empty one removes them.
+// that is not nil replaces every pair of the key; an empty one removes them. Alerts that are not nil
+// replace the key's; a zero Alerts stops them.
 type EditInput struct {
 	Owner                     *identity.Contact
 	Metadata                  map[string]string
+	Alerts                    *Alerts
 	Purpose                   *string
 	CostCenter                *string
 	Models                    []string
@@ -153,7 +157,7 @@ type EditInput struct {
 func (in EditInput) isEmpty() bool {
 	return in.Purpose == nil && in.CostCenter == nil && in.Models == nil && in.MonthlyBudget == nil &&
 		in.BudgetMode == nil && in.ThrottleRequestsPerMinute == nil && in.Expires == nil && in.Limits == nil &&
-		in.RotationInterval == nil && in.Owner == nil && in.Metadata == nil
+		in.RotationInterval == nil && in.Owner == nil && in.Metadata == nil && in.Alerts == nil
 }
 
 func (in EditInput) apply(v Settings) Settings {
@@ -166,6 +170,10 @@ func (in EditInput) apply(v Settings) Settings {
 
 	if in.Metadata != nil {
 		v.Metadata = maps.Clone(in.Metadata)
+	}
+
+	if in.Alerts != nil {
+		v.Alerts = Alerts{Channel: in.Alerts.Channel, BudgetThresholds: slices.Clone(in.Alerts.BudgetThresholds)}
 	}
 
 	if in.Purpose != nil {
@@ -402,6 +410,7 @@ func (s *Service) rotate(ctx context.Context, actor identity.Actor, newest gener
 		AnnotationCreatedAt:        now.Format(time.RFC3339),
 		AnnotationReason:           reason,
 		AnnotationRotationInterval: newest.obj.Annotations[AnnotationRotationInterval],
+		AnnotationAlerts:           newest.obj.Annotations[AnnotationAlerts],
 	})
 	if err != nil {
 		return err
@@ -683,6 +692,8 @@ func earlier(a, b time.Time) time.Time {
 
 func withSettings(ann map[string]string, v Settings) map[string]string {
 	ann = withAnnotation(withAnnotation(ann, AnnotationPurpose, v.Purpose), AnnotationRotationInterval, intervalText(v.RotationInterval))
+
+	ann = withAnnotation(ann, AnnotationAlerts, encodeAlerts(v.Alerts))
 
 	return withAnnotation(ann, AnnotationOwner, encodeOwner(v.Owner))
 }

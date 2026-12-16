@@ -26,6 +26,7 @@ const (
 	AnnotationCreatedAt = "agentgateway-portal.dev/created-at"
 	AnnotationReason    = "agentgateway-portal.dev/reason"
 	AnnotationOwner     = "agentgateway-portal.dev/owner"
+	AnnotationAlerts    = "agentgateway-portal.dev/alerts"
 
 	AnnotationRotationInterval = "agentgateway-portal.dev/rotation-interval-days"
 
@@ -80,8 +81,10 @@ func (e *ValidationError) Error() string {
 // new key or an edit may choose for scheduled rotation, by default DefaultRotationIntervals; a key
 // keeps one that is no longer offered until an edit changes it. MetadataNames are the names a key's
 // metadata may use, an allow list of usage.ValidMetadataName; a key keeps a pair whose name is no
-// longer listed until an edit changes it. WriteTimeout bounds a write action from its first write
-// on; the action no longer follows the caller's cancellation from there.
+// longer listed until an edit changes it. AlertChannels are the names of the alert channels a new
+// key or an edit may choose; a key keeps one that is no longer offered until an edit changes it.
+// WriteTimeout bounds a write action from its first write on; the action no longer follows the
+// caller's cancellation from there.
 type Options struct {
 	Namespace            string
 	SelectorKey          string
@@ -92,6 +95,7 @@ type Options struct {
 	RotationIntervals    []time.Duration
 	BudgetModes          []budget.Mode
 	MetadataNames        []string
+	AlertChannels        []string
 	RemoveAfter          time.Duration
 	AuditRetentionMonths int
 	UnitsPerEuro         int64

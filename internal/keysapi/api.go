@@ -36,8 +36,9 @@ type Gateway struct {
 // Deps are what the handlers use. Gateways lists every gateway, the default first; a request
 // without the query parameter gateway is served by the default. DefaultMonthlyBudget is the budget
 // the new-key dialog suggests, DefaultThrottleRequestsPerMinute the rate it suggests for the budget
-// mode throttle; BudgetWarnings are the shares of a key's budget at which a key is marked. Now
-// defaults to time.Now.
+// mode throttle; BudgetWarnings are the shares of a key's budget at which a key is marked, and
+// AlertBudgetThresholds those at which a key with an alert channel alerts unless it names its own.
+// Now defaults to time.Now.
 type Deps struct {
 	Gateways                         []Gateway
 	Usage                            usage.Source
@@ -45,6 +46,7 @@ type Deps struct {
 	DefaultMonthlyBudget             money.Units
 	DefaultThrottleRequestsPerMinute int64
 	BudgetWarnings                   budget.Thresholds
+	AlertBudgetThresholds            budget.Thresholds
 	Now                              func() time.Time
 }
 

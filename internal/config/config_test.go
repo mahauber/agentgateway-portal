@@ -46,6 +46,21 @@ var files = map[string]string{
 		{"name": "twice", "keysNamespace": "b", "gatewayNamespace": "b", "gatewayName": "b"}
 	]`,
 	"/run/gateways-unknown.json": `[{"name": "x", "cluster": "elsewhere"}]`,
+	"/run/alerts/team/url":       "https://hooks.example.org/services/team\n",
+	"/run/alerts/hook/url":       "http://receiver.example.svc:8080/alerts",
+	"/run/alerts/hook/key":       "signing-key",
+	"/run/alerts/bad/url":        "not a url",
+	"/run/channels.json": `[
+		{"name": "team", "type": "slack", "urlFile": "/run/alerts/team/url"},
+		{"name": "ops", "type": "teams", "urlFile": "/run/alerts/team/url"},
+		{"name": "hook", "type": "webhook", "urlFile": "/run/alerts/hook/url", "signingKeyFile": "/run/alerts/hook/key"}
+	]`,
+	"/run/channels-bad.json": `[
+		{"name": "Team", "type": "email", "urlFile": "relative/url"},
+		{"name": "hook", "type": "webhook", "urlFile": "/run/alerts/bad/url"},
+		{"name": "slack", "type": "slack", "urlFile": "/run/nope", "signingKeyFile": "/run/alerts/hook/key"},
+		{"name": "slack", "type": "teams", "urlFile": "/run/empty"}
+	]`,
 }
 
 func load(t *testing.T, values map[string]string) (Config, error) {

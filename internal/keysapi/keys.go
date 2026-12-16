@@ -37,6 +37,7 @@ type keyJSON struct {
 	Managed           bool              `json:"managed"`
 	Owner             *identity.Contact `json:"owner"`
 	Metadata          map[string]string `json:"metadata"`
+	Alerts            *keys.Alerts      `json:"alerts"`
 	Purpose           string            `json:"purpose"`
 	CostCenter        string            `json:"cost_center"`
 	Models            []string          `json:"models"`
@@ -87,6 +88,8 @@ type limitsJSON struct {
 	DefaultThrottleRPM   int64         `json:"default_throttle_requests_per_minute"`
 	BudgetWarnings       []int         `json:"budget_warnings"`
 	MetadataNames        []string      `json:"metadata_names"`
+	AlertChannels        []string      `json:"alert_channels"`
+	AlertThresholds      []int         `json:"alert_budget_thresholds"`
 }
 
 type modelSpendJSON struct {
@@ -173,6 +176,11 @@ func (h *handler) keyJSON(k keys.Key, total usage.Total, known bool) keyJSON {
 	if !k.Owner.IsZero() {
 		owner := k.Owner
 		out.Owner = &owner
+	}
+
+	if !k.Alerts.IsZero() {
+		alerts := keys.Alerts{Channel: k.Alerts.Channel, BudgetThresholds: slices.Clone(k.Alerts.BudgetThresholds)}
+		out.Alerts = &alerts
 	}
 
 	maps.Copy(out.Metadata, k.Metadata)
@@ -313,6 +321,8 @@ func (h *handler) limits() limitsJSON {
 		DefaultThrottleRPM:   h.DefaultThrottleRequestsPerMinute,
 		BudgetWarnings:       append([]int{}, h.BudgetWarnings...),
 		MetadataNames:        append([]string{}, b.MetadataNames...),
+		AlertChannels:        append([]string{}, b.AlertChannels...),
+		AlertThresholds:      append([]int{}, h.AlertBudgetThresholds...),
 	}
 
 	if b.MaxMonthlyBudget > 0 {
@@ -418,6 +428,7 @@ func detailJSON(d usage.Detail, losses []usage.PriceLoss) *usageJSON {
 type createRequest struct {
 	Owner             *identity.Contact `json:"owner"`
 	Metadata          map[string]string `json:"metadata"`
+	Alerts            *keys.Alerts      `json:"alerts"`
 	Name              string            `json:"name"`
 	Purpose           string            `json:"purpose"`
 	CostCenter        string            `json:"cost_center"`
@@ -514,6 +525,7 @@ func (h *handler) createKey(w http.ResponseWriter, r *http.Request, a identity.A
 		BudgetMode:                budget.Mode(req.BudgetMode),
 		ThrottleRequestsPerMinute: deref(req.ThrottleRPM),
 		RotationInterval:          interval,
+		Alerts:                    deref(req.Alerts),
 	})
 	if err != nil {
 		h.fail(w, r, err)
@@ -524,9 +536,10 @@ func (h *handler) createKey(w http.ResponseWriter, r *http.Request, a identity.A
 	writeJSON(w, http.StatusCreated, issued{Key: h.keyJSON(k, usage.Total{}, true), Secret: value.Reveal()})
 }
 
-func deref(p *int64) int64 {
+func deref[T any](p *T) T {
+	var zero T
 	if p == nil {
-		return 0
+		return zero
 	}
 
 	return *p
@@ -540,6 +553,7 @@ type limitsRequest struct {
 type editRequest struct {
 	Owner         *identity.Contact `json:"owner"`
 	Metadata      map[string]string `json:"metadata"`
+	Alerts        *keys.Alerts      `json:"alerts"`
 	Purpose       *string           `json:"purpose"`
 	CostCenter    *string           `json:"cost_center"`
 	Models        []string          `json:"models"`
@@ -554,7 +568,7 @@ type editRequest struct {
 
 func (req editRequest) input() (keys.EditInput, error) {
 	in := keys.EditInput{
-		Owner: req.Owner, Metadata: req.Metadata,
+		Owner: req.Owner, Metadata: req.Metadata, Alerts: req.Alerts,
 		Purpose: req.Purpose, CostCenter: req.CostCenter, Models: req.Models, ThrottleRequestsPerMinute: req.ThrottleRPM, Reason: req.Reason,
 	}
 

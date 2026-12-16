@@ -45,10 +45,12 @@ const (
 // the mode budget.Throttle and 0 in every other mode. RotationInterval is how long a generation
 // may be in use before its rotation is due, 0 for a key without scheduled rotation. Owner answers
 // for the key and receives its notices; it is zero only for a key from before owners whose creator
-// is unknown. Metadata holds the key's metadata pairs, nil when it has none.
+// is unknown. Metadata holds the key's metadata pairs, nil when it has none. Alerts is where the
+// key's alerts go, zero for none.
 type Settings struct {
 	Owner                     identity.Contact
 	Metadata                  map[string]string
+	Alerts                    Alerts
 	Purpose                   string
 	CostCenter                string
 	Models                    []string
@@ -73,6 +75,8 @@ func (v Settings) normalized() Settings {
 	if v.BudgetMode != budget.Throttle {
 		v.ThrottleRequestsPerMinute = 0
 	}
+
+	v.Alerts = v.Alerts.normalized()
 
 	return v
 }
@@ -113,6 +117,8 @@ func (s *Service) checkSettings(v Settings) []string {
 	p = append(p, checkMode(v)...)
 
 	p = append(p, checkOwner(v.Owner)...)
+
+	p = append(p, checkAlerts(v.Alerts)...)
 
 	if v.RequestsPerMinute < 0 || v.RequestsPerMinute > maxLimit {
 		p = append(p, "requests_per_minute must be positive")
@@ -240,6 +246,10 @@ func (s *Service) checkChanged(cur, next Settings) []string {
 
 	if next.RotationInterval != cur.RotationInterval {
 		p = append(p, s.checkInterval(next.RotationInterval)...)
+	}
+
+	if next.Alerts.Channel != cur.Alerts.Channel {
+		p = append(p, s.checkAlertChannel(next.Alerts)...)
 	}
 
 	return p

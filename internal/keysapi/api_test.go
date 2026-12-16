@@ -148,7 +148,7 @@ func newServerWithLimit(t *testing.T, maxBudget money.Units) *server {
 	for _, g := range []struct{ name, display, ns string }{{"default", "Production", ns}, {"staging", "Staging", staging}} {
 		svc, err := keys.New(c, c, keys.Options{
 			Namespace: g.ns, MaxMonthlyBudget: maxBudget, BudgetModes: []budget.Mode{budget.Hard, budget.Soft},
-			MetadataNames: []string{"project", "environment"}, Now: now,
+			MetadataNames: []string{"project", "environment"}, AlertChannels: []string{"team", "billing"}, Now: now,
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -169,7 +169,8 @@ func newServerWithLimit(t *testing.T, maxBudget money.Units) *server {
 	log := slog.New(slog.NewJSONHandler(s.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	s.deps = Deps{
 		Gateways: gateways, Usage: s.usage, Log: log, DefaultMonthlyBudget: 250 * money.PerEuro,
-		DefaultThrottleRequestsPerMinute: 2, BudgetWarnings: budget.Thresholds{80, 100}, Now: now,
+		DefaultThrottleRequestsPerMinute: 2, BudgetWarnings: budget.Thresholds{80, 100},
+		AlertBudgetThresholds: budget.Thresholds{75, 100}, Now: now,
 	}
 	Register(s.mux, s.deps)
 

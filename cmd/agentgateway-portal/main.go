@@ -25,6 +25,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
+	"github.com/mahauber/agentgateway-portal/internal/alerts"
+	"github.com/mahauber/agentgateway-portal/internal/alertsapi"
 	"github.com/mahauber/agentgateway-portal/internal/auth"
 	"github.com/mahauber/agentgateway-portal/internal/callsapi"
 	"github.com/mahauber/agentgateway-portal/internal/config"
@@ -191,11 +193,17 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		return fmt.Errorf("manager: %w", err)
 	}
 
+	notifier := newNotifier(cfg, gateways, store, alerts.NewStore(pool), log)
+	if err := mgr.Add(notifier); err != nil {
+		return fmt.Errorf("manager: %w", err)
+	}
+
 	journalMetrics := journal.NewMetrics()
 	metrics := server.NewMetrics()
 	keyDeps := keysapi.Deps{
 		Gateways: gateways, Usage: store, Log: log, DefaultMonthlyBudget: cfg.DefaultMonthlyBudget,
 		DefaultThrottleRequestsPerMinute: cfg.DefaultThrottleRequestsPerMinute, BudgetWarnings: cfg.BudgetWarnings,
+		AlertBudgetThresholds: cfg.Alerts.Rules.BudgetThresholds,
 	}
 	metrics.MustRegister(keysapi.NewWarningCollector(keyDeps), keysapi.NewRotationCollector(keyDeps))
 
@@ -203,6 +211,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		keysapi.Register(mux, keyDeps)
 		costsapi.New(store, exporter, journalMetrics, log).Register(mux)
 		callsapi.New(store, cfg.Calls, log).Register(mux)
+		alertsapi.New(notifier, log).Register(mux)
 	}
 
 	ui := server.Handler(server.Options{
@@ -250,6 +259,18 @@ func newGateways(mgr manager.Manager, list []config.Gateway, log *slog.Logger) (
 	}
 
 	return out, nil
+}
+
+func newNotifier(cfg config.Config, gateways []keysapi.Gateway, u *journal.Store, ledger *alerts.Store, log *slog.Logger) *alerts.Notifier {
+	list := make([]alerts.Gateway, 0, len(gateways))
+	for _, g := range gateways {
+		list = append(list, alerts.Gateway{Name: g.Name, Keys: g.Keys})
+	}
+
+	client := &http.Client{Timeout: outgoingTimeout, CheckRedirect: alerts.NoRedirects}
+	sender := alerts.NewSender(client, cfg.PublicURL.String())
+
+	return alerts.NewNotifier(list, u, ledger, sender, cfg.Alerts, log.With("component", "alerts"))
 }
 
 func clusterOf(mgr manager.Manager, g config.Gateway) (client.Client, client.Reader, error) {
