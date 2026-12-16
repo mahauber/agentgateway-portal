@@ -1,16 +1,22 @@
 // Package identity carries the signed-in person through a request.
 package identity
 
-import "context"
+import (
+	"context"
+	"slices"
+	"strings"
+)
 
 // Actor is the person on whose behalf a request runs. Subject and Issuer identify the person
 // stably; Name is what the portal shows and may change at the provider. Email is the address the
-// provider gave at sign-in, empty when it gave none.
+// provider gave at sign-in, empty when it gave none. Groups are the values of the groups claim at
+// sign-in.
 type Actor struct {
 	Name    string
 	Subject string
 	Issuer  string
 	Email   string
+	Groups  []string
 	Admin   bool
 }
 
@@ -51,6 +57,23 @@ func (a Actor) Contact() Contact {
 		return Contact{Kind: ContactSubject, Subject: a.Subject, Issuer: a.Issuer, Name: a.Name}
 	default:
 		return Contact{}
+	}
+}
+
+// Includes reports whether the actor is c or belongs to it: a person by the e-mail address of the
+// sign-in, a group by an e-mail address among the actor's groups, a subject by subject and issuer.
+// E-mail addresses compare without regard to case; an empty address, subject or issuer matches
+// nothing.
+func (c Contact) Includes(a Actor) bool {
+	switch c.Kind {
+	case ContactPerson:
+		return c.Email != "" && strings.EqualFold(c.Email, a.Email)
+	case ContactGroup:
+		return c.Email != "" && slices.ContainsFunc(a.Groups, func(g string) bool { return strings.EqualFold(c.Email, g) })
+	case ContactSubject:
+		return c.Subject != "" && c.Issuer != "" && c.Subject == a.Subject && c.Issuer == a.Issuer
+	default:
+		return false
 	}
 }
 

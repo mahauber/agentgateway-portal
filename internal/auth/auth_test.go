@@ -13,6 +13,7 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -130,7 +131,7 @@ func newPortal(t *testing.T, secure bool) *portal {
 		Issuer: p.iss.URL(), ClientID: oidctest.ClientID, ClientSecret: oidctest.ClientSecret,
 		RedirectURL: p.srv.URL + "/auth/callback", Scopes: []string{"openid", "profile"},
 		AdminClaim: "realm_access.roles", AdminValue: oidctest.AdminRole, NameClaim: "preferred_username",
-		BearerAudience: audience, PublicURL: public, SessionMaxAge: 10 * time.Hour, CookieSecure: secure,
+		GroupsClaim: "groups", BearerAudience: audience, PublicURL: public, SessionMaxAge: 10 * time.Hour, CookieSecure: secure,
 		HTTP: &http.Client{Timeout: 5 * time.Second},
 	}, p.sessions, slog.New(slog.NewTextHandler(t.Output(), nil)))
 	if err != nil {
@@ -259,9 +260,9 @@ func TestAuth_signIn(t *testing.T) {
 		user     string
 		expected identity.Actor
 	}{
-		{user: "admin1", expected: identity.Actor{Name: "admin1", Subject: "0b6f3c1e-admin1", Email: "admin1@example.org", Admin: true}},
-		{user: "admin2", expected: identity.Actor{Name: "admin2", Subject: "5d2a9e47-admin2", Admin: true}},
-		{user: "employee1", expected: identity.Actor{Name: "employee1", Subject: "9c4e1f20-employee1", Email: "employee1@example.org", Admin: false}},
+		{user: "admin1", expected: identity.Actor{Name: "admin1", Subject: "0b6f3c1e-admin1", Email: "admin1@example.org", Groups: []string{oidctest.AdminRole}, Admin: true}},
+		{user: "admin2", expected: identity.Actor{Name: "admin2", Subject: "5d2a9e47-admin2", Groups: []string{oidctest.AdminRole, "employee"}, Admin: true}},
+		{user: "employee1", expected: identity.Actor{Name: "employee1", Subject: "9c4e1f20-employee1", Email: "employee1@example.org", Groups: []string{"employee"}, Admin: false}},
 	}
 
 	for _, tt := range tests {
@@ -289,7 +290,7 @@ func TestAuth_signIn(t *testing.T) {
 				t.Fatalf("session cookie = %+v, want HttpOnly, Lax and two hours", session)
 			}
 
-			if actor, status := p.me(t, nil); status != http.StatusOK || actor != expected {
+			if actor, status := p.me(t, nil); status != http.StatusOK || !reflect.DeepEqual(actor, expected) {
 				t.Errorf("me = %d %+v, want %+v", status, actor, expected)
 			}
 
@@ -589,8 +590,8 @@ func TestAuth_Middleware_bearer(t *testing.T) {
 		expectedStatus int
 		expected       identity.Actor
 	}{
-		{name: "admin", token: iss.AccessToken("admin1", audience, time.Minute), expectedStatus: http.StatusOK, expected: identity.Actor{Name: "admin1", Subject: "0b6f3c1e-admin1", Issuer: iss.URL(), Email: "admin1@example.org", Admin: true}},
-		{name: "not an admin", token: iss.AccessToken("employee1", audience, time.Minute), expectedStatus: http.StatusOK, expected: identity.Actor{Name: "employee1", Subject: "9c4e1f20-employee1", Issuer: iss.URL(), Email: "employee1@example.org"}},
+		{name: "admin", token: iss.AccessToken("admin1", audience, time.Minute), expectedStatus: http.StatusOK, expected: identity.Actor{Name: "admin1", Subject: "0b6f3c1e-admin1", Issuer: iss.URL(), Email: "admin1@example.org", Groups: []string{oidctest.AdminRole}, Admin: true}},
+		{name: "not an admin", token: iss.AccessToken("employee1", audience, time.Minute), expectedStatus: http.StatusOK, expected: identity.Actor{Name: "employee1", Subject: "9c4e1f20-employee1", Issuer: iss.URL(), Email: "employee1@example.org", Groups: []string{"employee"}}},
 		{name: "other audience", token: iss.AccessToken("admin1", "account", time.Minute), expectedStatus: http.StatusUnauthorized},
 		{name: "the portal's client in the audience", token: alsoPortal, expectedStatus: http.StatusUnauthorized},
 		{name: "expired", token: expired, expectedStatus: http.StatusUnauthorized},
@@ -622,7 +623,7 @@ func TestAuth_Middleware_bearer(t *testing.T) {
 			}
 
 			var a identity.Actor
-			if err := json.Unmarshal([]byte(h.body), &a); err != nil || a != tt.expected {
+			if err := json.Unmarshal([]byte(h.body), &a); err != nil || !reflect.DeepEqual(a, tt.expected) {
 				t.Errorf("actor = %+v (%v), want %+v", a, err, tt.expected)
 			}
 		})
@@ -733,6 +734,38 @@ func TestHolds(t *testing.T) {
 				t.Errorf("holds(%q, %q) = %v, want %v", tt.path, tt.value, got, tt.expected)
 			}
 		})
+	}
+}
+
+func TestTexts(t *testing.T) {
+	t.Parallel()
+
+	claims := map[string]any{
+		"groups": []any{"team-search@example.org", 7, "", "employee"},
+		"group":  "admins@example.org",
+		"empty":  "",
+		"nested": map[string]any{"groups": []any{"x@example.org"}},
+		"number": 3,
+	}
+
+	tests := []struct {
+		path     string
+		expected []string
+	}{
+		{path: "groups", expected: []string{"team-search@example.org", "employee"}},
+		{path: "group", expected: []string{"admins@example.org"}},
+		{path: "nested.groups", expected: []string{"x@example.org"}},
+		{path: "empty"},
+		{path: "number"},
+		{path: "nested"},
+		{path: "missing"},
+		{path: ""},
+	}
+
+	for _, tt := range tests {
+		if got := texts(claims, tt.path); !reflect.DeepEqual(got, tt.expected) {
+			t.Errorf("texts(%q) = %q, want %q", tt.path, got, tt.expected)
+		}
 	}
 }
 

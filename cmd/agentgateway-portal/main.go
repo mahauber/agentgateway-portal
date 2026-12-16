@@ -162,8 +162,9 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	signIn, err := auth.New(discoverCtx, auth.Options{
 		Issuer: cfg.OIDC.Issuer, ClientID: cfg.OIDC.ClientID, ClientSecret: cfg.OIDC.ClientSecret,
 		RedirectURL: cfg.OIDC.RedirectURL, Scopes: cfg.OIDC.Scopes, AdminClaim: cfg.OIDC.AdminClaim,
-		AdminValue: cfg.OIDC.AdminValue, NameClaim: cfg.OIDC.NameClaim, BearerAudience: cfg.OIDC.BearerAudience,
-		PublicURL: cfg.PublicURL, SessionMaxAge: cfg.SessionMaxAge, CookieSecure: cfg.CookieSecure, HTTP: client,
+		AdminValue: cfg.OIDC.AdminValue, NameClaim: cfg.OIDC.NameClaim, GroupsClaim: cfg.OIDC.GroupsClaim,
+		BearerAudience: cfg.OIDC.BearerAudience, PublicURL: cfg.PublicURL, SessionMaxAge: cfg.SessionMaxAge,
+		CookieSecure: cfg.CookieSecure, HTTP: client,
 	}, auth.NewSessions(pool, nil), log)
 	if err != nil {
 		return err

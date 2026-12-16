@@ -49,6 +49,9 @@ type Options struct {
 	AdminValue string
 	// NameClaim names the claim shown as the actor; the subject when it is missing.
 	NameClaim string
+	// GroupsClaim is a dotted path into the claims whose value, a string or a list of strings,
+	// names the groups of the person; the groups are empty when it is missing.
+	GroupsClaim string
 	// BearerAudience is the audience a bearer token must carry; empty refuses bearer tokens. A
 	// bearer token whose audience holds ClientID is refused.
 	BearerAudience string
@@ -315,7 +318,7 @@ func (a *Auth) complete(r *http.Request, f flow) (Session, time.Time, error) {
 
 	actor := a.actorOf(idToken.Subject, idToken.Issuer, claims)
 
-	return Session{Subject: idToken.Subject, Name: actor.Name, Email: actor.Email, Admin: actor.Admin, IDToken: raw},
+	return Session{Subject: idToken.Subject, Name: actor.Name, Email: actor.Email, Groups: actor.Groups, Admin: actor.Admin, IDToken: raw},
 		a.sessionEnd(token, idToken.Expiry), nil
 }
 
@@ -326,7 +329,7 @@ func (a *Auth) actorOf(subject, issuer string, claims map[string]any) identity.A
 	}
 
 	return identity.Actor{
-		Name: name, Subject: subject, Issuer: issuer, Email: email(claims),
+		Name: name, Subject: subject, Issuer: issuer, Email: email(claims), Groups: texts(claims, a.opts.GroupsClaim),
 		Admin: holds(claims, a.opts.AdminClaim, a.opts.AdminValue),
 	}
 }
@@ -395,7 +398,9 @@ func (a *Auth) Middleware(next http.Handler) http.Handler {
 		}
 
 		if ok {
-			r = r.WithContext(identity.WithActor(r.Context(), identity.Actor{Name: sess.Name, Subject: sess.Subject, Issuer: a.opts.Issuer, Email: sess.Email, Admin: sess.Admin}))
+			r = r.WithContext(identity.WithActor(r.Context(), identity.Actor{
+				Name: sess.Name, Subject: sess.Subject, Issuer: a.opts.Issuer, Email: sess.Email, Groups: sess.Groups, Admin: sess.Admin,
+			}))
 		}
 
 		next.ServeHTTP(w, r)

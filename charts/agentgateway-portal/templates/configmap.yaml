@@ -26,6 +26,7 @@ data:
   OIDC_ADMIN_CLAIM: {{ .Values.oidc.adminClaim | quote }}
   OIDC_ADMIN_VALUE: {{ .Values.oidc.adminValue | quote }}
   OIDC_NAME_CLAIM: {{ .Values.oidc.nameClaim | quote }}
+  OIDC_GROUPS_CLAIM: {{ .Values.oidc.groupsClaim | quote }}
   {{- with .Values.oidc.bearerAudience }}
   OIDC_BEARER_AUDIENCE: {{ . | quote }}
   {{- end }}
