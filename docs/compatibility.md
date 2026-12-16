@@ -218,7 +218,11 @@ or meaning is a major change.
   `focus_token_charge` again on the new column, in the same transaction, 017 the table `alert` of
   the sent and failed alerts ([alerts.md](alerts.md#storage)), 018 the index
   `journal_daily_focus_period` on the start of the charge period as the FOCUS views compute it,
-  for the range of the FOCUS export and its preview.
+  for the range of the FOCUS export and its preview, 019 the columns `journal_event.caller_name`
+  and `last_call_at` and `caller_name` in `journal_daily` and `journal_monthly`, outside their keys,
+  the triggers of `journal_monthly` again to keep the last two, and the last call of each monthly
+  sum from the single calls kept at the upgrade. A release before it writes neither column; its
+  sums keep the time and name they had, and the triggers keep the monthly sums exact.
 - A binary refuses to start on a database whose schema is newer than its own migrations
   ("schema is at version N, newer than the M migrations of this binary"). A downgrade across a
   release that added a migration therefore needs the database restored from before the upgrade.
@@ -238,6 +242,9 @@ release. A new key has a default that keeps the previous behaviour: `keys.rotati
 (0.3.0) only offers intervals, by default those of 30, 90 and 180 days within `keys.maxLifetime`,
 and no key has one until an admin chooses it. `alerts` (0.3.0) defines no channel by default, so no
 alert is sent until channels are defined and a key chooses one or `alerts.adminChannel` names one.
+`gatewayPolicy.accessLog.callerNameClaim` (0.3.0) adds the attribute `portal.caller_name` to the
+chart's access log policy, `preferred_username` by default; a journal of an earlier release ignores
+it, and an empty value leaves it out.
 
 ### Configuration
 

@@ -191,7 +191,9 @@ target `gateway.name`, listener `gateway.listener`, and a third while `throttle`
   by default the caller attributes and the cost per direction of `docs/gateway.md`, and for each
   name of `keys.metadataNames` the attribute `portal.tags.<name>` with the expression
   `apiKey.tags["<name>"]`, the key's metadata, which the journal records and the FOCUS export
-  writes as the tag `agentgateway/<name>`.
+  writes as the tag `agentgateway/<name>`. Unless `gatewayPolicy.accessLog.callerNameClaim` is
+  empty, it adds `portal.caller_name` with that claim of the caller's token
+  (`jwt["preferred_username"]` by default), the name the page Usage shows for each person.
 
 Rules that come with them:
 
@@ -509,4 +511,5 @@ and runs `promtool test rules` against series that rise, stay flat or belong to 
 | gatewayPolicy.rateLimit.tokensPerMinute.unlimited | int | `1000000000000` | Limit of a key without `tokens_per_minute`. |
 | gatewayPolicy.accessLog | object | see below | The access log export to the portal's OTLP Service. |
 | gatewayPolicy.accessLog.filter | string | `"has(llm.requestModel)"` | CEL filter of the exported records; empty exports every record. |
+| gatewayPolicy.accessLog.callerNameClaim | string | `"preferred_username"` | Claim of the caller's token, or a dotted path to one, that the policy adds as the attribute `portal.caller_name`; the journal stores it with each call and the page Usage shows the newest one per person, the subject without it. Empty adds no attribute. |
 | gatewayPolicy.accessLog.attributes | list | the caller and cost attributes of docs/gateway.md, listed in values.yaml | Attributes added to every record, each a `name` and a CEL `expression`: the caller attributes and the cost per direction that the journal reads (docs/gateway.md). |

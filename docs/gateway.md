@@ -95,6 +95,36 @@ own with the Gateway's `<namespace>/<name>`; the journal does not read it, since
 have Gateways of the same name. A name that is not configured is recorded as it is: its costs
 appear in the cost data and FOCUS, but no key page shows them.
 
+## Caller name attribute
+
+| Attribute | CEL expression | Journal use |
+|---|---|---|
+| `portal.caller_name` | a claim of the caller's token, such as `jwt["preferred_username"]` or `jwt["email"]` | the name of the caller, stored with each call (`journal_event.caller_name`) and, from the newest call, with the daily and monthly sums; the page Usage shows the newest name of each person and falls back to the subject |
+
+The chart's access log policy renders it from `gatewayPolicy.accessLog.callerNameClaim` (default
+`preferred_username`; a dotted path such as `realm.user_name` reads a nested claim, and an empty
+value leaves the attribute out). A policy of your own adds it beside the others:
+
+```yaml
+spec:
+  frontend:
+    accessLog:
+      attributes:
+        add:
+          - name: portal.caller_name
+            expression: 'jwt["preferred_username"]'
+```
+
+- Calls with a virtual key carry no token, so the expression fails and agentgateway leaves the
+  attribute out; they are shown by the key's name.
+- The journal takes a value of 1 to 255 bytes of valid UTF-8 without control characters; any other
+  value is left out and the call is recorded without a name, never refused.
+- The portal never asks the identity provider for a name. A person whose token carries no such
+  claim is shown by subject; a renamed person shows the new name from the first call after the
+  change.
+- Each gateway's access log policy needs the attribute; a gateway in another cluster
+  ([remote-gateways.md](remote-gateways.md)) adds it to its own.
+
 ## Key metadata attributes
 
 A key's metadata (`keys.metadataNames` in the chart's values, `KEYS_METADATA_NAMES`) lives in its

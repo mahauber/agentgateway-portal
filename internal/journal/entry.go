@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
@@ -77,6 +78,9 @@ type Entry struct {
 	Unpriced bool
 	// Tags is the metadata of the call's key, nil when the record carried none.
 	Tags map[string]string
+	// CallerName is the name of the caller its token gave, empty when the record carried none that
+	// could be a name.
+	CallerName string
 }
 
 // Split is the cost of one call per token direction, as decimal strings. Input holds what the
@@ -217,6 +221,7 @@ func (m Mapping) entry(rec *logspb.LogRecord, res *resourcepb.Resource, attrs ma
 
 	return Entry{
 		Tags:         m.tags(attrs),
+		CallerName:   callerName(attrs, m.CallerName),
 		Duration:     took,
 		HasDuration:  timed,
 		OccurredAt:   at,
@@ -279,6 +284,15 @@ func (m Mapping) tags(attrs map[string]*commonpb.AnyValue) map[string]string {
 	}
 
 	return out
+}
+
+func callerName(attrs map[string]*commonpb.AnyValue, names []string) string {
+	s, err := text(attrs, names)
+	if err != nil || strings.IndexFunc(s, unicode.IsControl) >= 0 || strings.TrimSpace(s) == "" {
+		return ""
+	}
+
+	return s
 }
 
 func occurredAt(rec *logspb.LogRecord) (time.Time, error) {

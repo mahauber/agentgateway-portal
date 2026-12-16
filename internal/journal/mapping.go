@@ -27,6 +27,7 @@ type Mapping struct {
 	Duration       []string
 	UserAgent      []string
 	Gateway        []string
+	CallerName     []string
 	MetadataNames  []string
 }
 
@@ -58,5 +59,6 @@ func DefaultMapping() Mapping {
 		Duration:   []string{"duration"},
 		UserAgent:  []string{"user_agent"},
 		Gateway:    []string{"portal.gateway"},
+		CallerName: []string{"portal.caller_name"},
 	}
 }

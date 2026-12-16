@@ -191,7 +191,9 @@ target `gateway.name`, listener `gateway.listener`, and a third while `throttle`
   by default the caller attributes and the cost per direction of `docs/gateway.md`, and for each
   name of `keys.metadataNames` the attribute `portal.tags.<name>` with the expression
   `apiKey.tags["<name>"]`, the key's metadata, which the journal records and the FOCUS export
-  writes as the tag `agentgateway/<name>`.
+  writes as the tag `agentgateway/<name>`. Unless `gatewayPolicy.accessLog.callerNameClaim` is
+  empty, it adds `portal.caller_name` with that claim of the caller's token
+  (`jwt["preferred_username"]` by default), the name the page Usage shows for each person.
 
 Rules that come with them:
 

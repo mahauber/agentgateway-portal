@@ -117,6 +117,12 @@ spec:
         add:
           - name: portal.gateway
             expression: '"default"'
+          {{- with $p.accessLog.callerNameClaim }}
+          {{- $claim := "jwt" }}
+          {{- range splitList "." . }}{{ $claim = printf "%s[%q]" $claim . }}{{ end }}
+          - name: portal.caller_name
+            expression: {{ $claim | squote }}
+          {{- end }}
           {{- range .Values.keys.metadataNames }}
           - name: {{ printf "portal.tags.%s" . | quote }}
             expression: {{ printf "apiKey.tags[%q]" . | squote }}

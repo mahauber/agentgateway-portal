@@ -287,6 +287,36 @@ func TestMappingDecide_tags(t *testing.T) {
 	}
 }
 
+func TestMappingDecide_callerName(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		rec      *logspb.LogRecord
+		expected string
+	}{
+		{name: "none", rec: personCall()},
+		{name: "a name", rec: personCall(str("portal.caller_name", "Ada Lovelace")), expected: "Ada Lovelace"},
+		{name: "an e-mail address", rec: personCall(str("portal.caller_name", "ada@example.org")), expected: "ada@example.org"},
+		{name: "not a string", rec: personCall(num("portal.caller_name", 7))},
+		{name: "blank", rec: personCall(str("portal.caller_name", "  "))},
+		{name: "a control character", rec: personCall(str("portal.caller_name", "ada\nlovelace"))},
+		{name: "too long", rec: personCall(str("portal.caller_name", strings.Repeat("a", 256)))},
+		{name: "not UTF-8", rec: personCall(str("portal.caller_name", "ada\xff"))},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := DefaultMapping().Decide(tt.rec, &resourcepb.Resource{}, testWindow)
+			if got.Reason != "" || got.Entry.CallerName != tt.expected {
+				t.Errorf("Decide() = %q with caller name %q, want %q", got.Reason, got.Entry.CallerName, tt.expected)
+			}
+		})
+	}
+}
+
 func TestMappingDecide_unpriced(t *testing.T) {
 	t.Parallel()
 
