@@ -279,10 +279,10 @@ WITH tagged AS (
 ),
 events AS (
     UPDATE journal_event e SET tags = t.tags FROM tagged t
-    WHERE e.caller_kind = 'virtual_key' AND e.caller_id = t.id AND e.occurred_at >= $1
+    WHERE e.caller_kind = 'virtual_key' AND e.caller_id = t.id AND e.occurred_at >= $1 AND e.tags IS NULL
 )
 UPDATE journal_daily d SET tags = t.tags FROM tagged t
-WHERE d.caller_kind = 'virtual_key' AND d.caller_id = t.id AND d.day >= $1`
+WHERE d.caller_kind = 'virtual_key' AND d.caller_id = t.id AND d.day >= $1 AND d.tags = '{}'`
 
 const nameSQL = `
 UPDATE journal_monthly m SET caller_name = 'Person ' || lpad(c.n::text, 6, '0')
