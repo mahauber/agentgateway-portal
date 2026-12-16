@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { ownerForm } from "./keyform";
 import {
+  contactAddress,
   contactDetail,
   contactLabel,
   metadataFromQuery,
@@ -42,7 +44,22 @@ describe("contacts", () => {
     expect(contactDetail({ kind: "subject", subject: "f3a1" })).toBe("OIDC subject · f3a1");
   });
 
+  it("shows a group by its group and its contact address, and a group from before the field group by its address", () => {
+    const group = { kind: "group" as const, group: "/platform/search", email: "search@example.org" };
+    expect(contactLabel(group)).toBe("/platform/search");
+    expect(contactDetail(group)).toBe("group · /platform/search · search@example.org");
+    expect(contactDetail({ kind: "group", group: "3f2c8a1e" })).toBe("group · 3f2c8a1e");
+    expect(contactAddress(group)).toBe("/platform/search");
+    expect(contactAddress({ kind: "group", email: "team@example.org" })).toBe("team@example.org");
+    expect(ownerForm({ kind: "group", email: "team@example.org" })).toMatchObject({
+      ownerAddress: "team@example.org",
+      ownerContact: "team@example.org",
+    });
+    expect(ownerForm(group)).toMatchObject({ ownerAddress: "/platform/search", ownerContact: "search@example.org" });
+  });
+
   it("compares every field", () => {
+    expect(sameContact({ kind: "group", group: "a" }, { kind: "group", email: "a" })).toBe(false);
     expect(sameContact({ kind: "person", email: "a@example.org" }, { kind: "person", email: "a@example.org" })).toBe(
       true,
     );

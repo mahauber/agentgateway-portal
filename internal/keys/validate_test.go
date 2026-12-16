@@ -83,11 +83,7 @@ func TestService_checkSettings(t *testing.T) {
 
 	s := unitService(t, Options{})
 
-	tests := []struct {
-		name     string
-		change   func(*Settings)
-		expected string
-	}{
+	tests := []settingsCase{
 		{name: "valid", change: func(*Settings) {}},
 		{name: "all models", change: func(v *Settings) { v.Models = []string{AllModels} }},
 		{name: "limits", change: func(v *Settings) { v.RequestsPerMinute, v.TokensPerMinute = 60, 200_000 }},
@@ -117,18 +113,65 @@ func TestService_checkSettings(t *testing.T) {
 		},
 		{name: "rate without throttle is dropped", change: func(v *Settings) { v.ThrottleRequestsPerMinute = -5 }},
 		{name: "unknown budget mode", change: func(v *Settings) { v.BudgetMode = "loose" }, expected: "budget_mode"},
+		{name: "rotation interval", change: func(v *Settings) { v.RotationInterval = 90 * day }},
+		{name: "negative rotation interval", change: func(v *Settings) { v.RotationInterval = -day }, expected: "rotation_interval_days"},
+	}
+
+	checkSettingsCases(t, s, tests)
+}
+
+func TestService_checkSettings_owner(t *testing.T) {
+	t.Parallel()
+
+	checkSettingsCases(t, unitService(t, Options{}), []settingsCase{
 		{name: "no owner", change: func(v *Settings) { v.Owner = identity.Contact{} }},
 		{name: "person", change: func(v *Settings) {
 			v.Owner = identity.Contact{Kind: identity.ContactPerson, Email: "jane@example.org", Name: "Jane"}
 		}},
-		{name: "group", change: func(v *Settings) {
+		{name: "group from before the field group", change: func(v *Settings) {
 			v.Owner = identity.Contact{Kind: identity.ContactGroup, Email: "search-team@example.org"}
 		}},
+		{name: "group by Keycloak path", change: func(v *Settings) {
+			v.Owner = identity.Contact{Kind: identity.ContactGroup, Group: "/platform/search-team"}
+		}},
+		{name: "group by Entra object ID with a contact address", change: func(v *Settings) {
+			v.Owner = identity.Contact{Kind: identity.ContactGroup, Group: "3f2c8a1e-5b7d-4c0e-9a61-2d4f8b9c0e17", Email: "search@example.org"}
+		}},
+		{name: "group by AD FS name", change: func(v *Settings) {
+			v.Owner = identity.Contact{Kind: identity.ContactGroup, Group: `EXAMPLE\Search Team`}
+		}},
+		{name: "group by e-mail address", change: func(v *Settings) {
+			v.Owner = identity.Contact{Kind: identity.ContactGroup, Group: "search@example.org"}
+		}},
+		{name: "group of 256 characters", change: func(v *Settings) {
+			v.Owner = identity.Contact{Kind: identity.ContactGroup, Group: strings.Repeat("g", 256)}
+		}},
+		{name: "group of 257 characters", change: func(v *Settings) {
+			v.Owner = identity.Contact{Kind: identity.ContactGroup, Group: strings.Repeat("g", 257)}
+		}, expected: "owner.group must be"},
+		{name: "group with a control character", change: func(v *Settings) {
+			v.Owner = identity.Contact{Kind: identity.ContactGroup, Group: "search\tteam"}
+		}, expected: "owner.group must be"},
+		{name: "group with space at the end", change: func(v *Settings) {
+			v.Owner = identity.Contact{Kind: identity.ContactGroup, Group: "search-team "}
+		}, expected: "owner.group must be"},
+		{name: "group with a contact that is no e-mail address", change: func(v *Settings) {
+			v.Owner = identity.Contact{Kind: identity.ContactGroup, Group: "search-team", Email: "/platform/search-team"}
+		}, expected: "owner.email must be an e-mail address"},
+		{name: "group with a subject", change: func(v *Settings) {
+			v.Owner = identity.Contact{Kind: identity.ContactGroup, Group: "search-team", Subject: "f3a1"}
+		}, expected: "takes no subject"},
+		{name: "person with a group", change: func(v *Settings) {
+			v.Owner = identity.Contact{Kind: identity.ContactPerson, Email: "jane@example.org", Group: "search-team"}
+		}, expected: "takes no group"},
+		{name: "subject with a group", change: func(v *Settings) {
+			v.Owner = identity.Contact{Kind: identity.ContactSubject, Subject: "f3a1", Issuer: testIssuer, Group: "search-team"}
+		}, expected: "takes no email or group"},
 		{name: "subject", change: func(v *Settings) {
 			v.Owner = identity.Contact{Kind: identity.ContactSubject, Subject: "f3a1", Issuer: testIssuer}
 		}},
 		{name: "unknown owner kind", change: func(v *Settings) { v.Owner = identity.Contact{Kind: "team", Email: "a@example.org"} }, expected: "owner.kind"},
-		{name: "owner without address", change: func(v *Settings) { v.Owner = identity.Contact{Kind: identity.ContactGroup} }, expected: "owner.email"},
+		{name: "group without group or address", change: func(v *Settings) { v.Owner = identity.Contact{Kind: identity.ContactGroup} }, expected: "owner.group is required"},
 		{name: "owner address with a name", change: func(v *Settings) {
 			v.Owner = identity.Contact{Kind: identity.ContactPerson, Email: "Jane <jane@example.org>"}
 		}, expected: "owner.email"},
@@ -138,13 +181,21 @@ func TestService_checkSettings(t *testing.T) {
 		{name: "subject without subject", change: func(v *Settings) { v.Owner = identity.Contact{Kind: identity.ContactSubject, Issuer: testIssuer} }, expected: "owner.subject is required"},
 		{name: "subject with an address", change: func(v *Settings) {
 			v.Owner = identity.Contact{Kind: identity.ContactSubject, Subject: "f3a1", Email: "jane@example.org"}
-		}, expected: "takes no email"},
+		}, expected: "takes no email or group"},
 		{name: "owner name with control characters", change: func(v *Settings) {
 			v.Owner = identity.Contact{Kind: identity.ContactGroup, Email: "a@example.org", Name: "a\nb"}
 		}, expected: "owner.name"},
-		{name: "rotation interval", change: func(v *Settings) { v.RotationInterval = 90 * day }},
-		{name: "negative rotation interval", change: func(v *Settings) { v.RotationInterval = -day }, expected: "rotation_interval_days"},
-	}
+	})
+}
+
+type settingsCase struct {
+	name     string
+	change   func(*Settings)
+	expected string
+}
+
+func checkSettingsCases(t *testing.T, s *Service, tests []settingsCase) {
+	t.Helper()
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

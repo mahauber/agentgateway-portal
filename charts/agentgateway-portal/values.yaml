@@ -84,6 +84,11 @@ oidc:
   # -- Claim, or dotted path, shown as the actor in the UI and in revisions; the subject when
   # missing (`OIDC_NAME_CLAIM`).
   nameClaim: preferred_username
+  # -- Claim, or dotted path, of the ID token, or a bearer token's, whose value (a string or a
+  # list of strings) names the person's groups. The page Mine lists the keys whose owner is a
+  # group with one of these values, compared without regard to case and to one leading slash
+  # (`OIDC_GROUPS_CLAIM`).
+  groupsClaim: groups
   # -- Audience a bearer token of a tool must carry for the read-only API (GET and HEAD), such as
   # the FOCUS export; empty refuses bearer tokens (`OIDC_BEARER_AUDIENCE`). Must differ from
   # `clientId`: the portal refuses to start when both are equal, and refuses every bearer whose

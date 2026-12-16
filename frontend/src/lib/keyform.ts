@@ -1,13 +1,14 @@
 import { parseThresholds, thresholdsError, thresholdsText } from "./alerts";
 import { addDays, addMonths, formatDate, isoDay } from "./format";
 import { nameError } from "./keys";
-import { contactAddress, metadataValueError, sameContact, sameMetadata } from "./metadata";
+import { contactAddress, MAX_GROUP, metadataValueError, sameContact, sameMetadata } from "./metadata";
 import { compareAmounts, formatEuro, parseBudget } from "./money";
 import type { BudgetMode, Contact, ContactKind, Key, KeyAlerts, KeyLimits, KeyPatch, Metadata, NewKey } from "./types";
 
 export interface KeyForm {
   ownerKind: ContactKind;
   ownerAddress: string;
+  ownerContact: string;
   ownerName: string;
   ownerIssuer: string;
   metadata: Metadata;
@@ -34,6 +35,7 @@ export function ownerForm(owner: Contact | null | undefined) {
   return {
     ownerKind: owner?.kind ?? "person",
     ownerAddress: contactAddress(owner),
+    ownerContact: owner?.kind === "group" ? (owner.email ?? "") : "",
     ownerName: owner?.name ?? "",
     ownerIssuer: owner?.kind === "subject" ? (owner.issuer ?? "") : "",
   };
@@ -169,11 +171,11 @@ export function validate(form: KeyForm, now: Date, limits: KeyLimits, isNew: boo
   if (tpm) errors.tpm = tpm;
   if (form.mode === "throttle" && !/^[1-9]\d{0,8}$/.test(form.throttle.trim()))
     errors.throttle = "A whole number above zero.";
-  const address = form.ownerAddress.trim();
-  if (!address)
-    errors.ownerAddress = form.ownerKind === "subject" ? "A subject is required." : "An e-mail address is required.";
-  else if (form.ownerKind !== "subject" && !/^[^\s@<>]+@[^\s@<>]+$/.test(address))
-    errors.ownerAddress = "An e-mail address such as team@example.org.";
+  const ownerError = ownerAddressError(form.ownerKind, form.ownerAddress.trim());
+  if (ownerError) errors.ownerAddress = ownerError;
+  const contact = form.ownerContact.trim();
+  if (form.ownerKind === "group" && contact && !EMAIL.test(contact))
+    errors.ownerContact = "An e-mail address such as team@example.org, or nothing.";
   const metadata: Record<string, string> = {};
   for (const [name, value] of Object.entries(form.metadata)) {
     const error = metadataValueError(value.trim());
@@ -184,6 +186,19 @@ export function validate(form: KeyForm, now: Date, limits: KeyLimits, isNew: boo
   if (thresholds) errors.alertThresholds = thresholds;
   return errors;
 }
+
+function ownerAddressError(kind: ContactKind, address: string): string {
+  if (kind === "subject") return address ? "" : "A subject is required.";
+  if (kind === "group") {
+    if (!address) return "A group is required.";
+    if ([...address].length > MAX_GROUP) return `At most ${MAX_GROUP} characters.`;
+    return /\p{Cc}/u.test(address) ? "No control characters." : "";
+  }
+  if (!address) return "An e-mail address is required.";
+  return EMAIL.test(address) ? "" : "An e-mail address such as team@example.org.";
+}
+
+const EMAIL = /^[^\s@<>]+@[^\s@<>]+$/;
 
 export function alertsOf(form: KeyForm): KeyAlerts {
   if (!form.alertChannel) return { channel: "" };
@@ -200,10 +215,16 @@ function sameAlerts(a: KeyAlerts, b: KeyAlerts | null | undefined): boolean {
 
 export function contactOf(form: KeyForm): Contact {
   const address = form.ownerAddress.trim();
+  const contact = form.ownerContact.trim();
   const name = form.ownerName.trim();
   return {
     kind: form.ownerKind,
-    ...(form.ownerKind === "subject" ? { subject: address } : { email: address }),
+    ...(form.ownerKind === "subject"
+      ? { subject: address }
+      : form.ownerKind === "group"
+        ? { group: address }
+        : { email: address }),
+    ...(form.ownerKind === "group" && contact ? { email: contact } : {}),
     ...(form.ownerKind === "subject" && form.ownerIssuer ? { issuer: form.ownerIssuer } : {}),
     ...(name ? { name } : {}),
   };

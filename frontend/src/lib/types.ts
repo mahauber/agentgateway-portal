@@ -3,6 +3,7 @@ export type ContactKind = "person" | "group" | "subject";
 export interface Contact {
   kind: ContactKind;
   email?: string;
+  group?: string;
   subject?: string;
   issuer?: string;
   name?: string;
@@ -157,6 +158,52 @@ export interface Usage {
   last_client?: string | null;
   last_call?: string | null;
   price_losses: PriceLoss[];
+}
+
+export interface MyDay {
+  day: string;
+  calls: number;
+  tokens: number;
+  cost: string;
+  unpriced_calls: number;
+  by_model: ModelUsage[];
+}
+
+export interface MyUsage {
+  month: string;
+  months: string[];
+  spend: string;
+  calls: number;
+  unpriced_calls: number;
+  tokens_in: number;
+  tokens_out: number;
+  cache_read: number;
+  cache_write: number;
+  by_model: ModelUsage[];
+  by_day: MyDay[];
+}
+
+export interface MyKey {
+  gateway: string;
+  name: string;
+  status: KeyStatus;
+  owner: Contact;
+  purpose: string;
+  cost_center: string;
+  models: string[];
+  monthly_budget: string | null;
+  budget_mode: BudgetMode;
+  spend_month: string | null;
+  calls_month: number | null;
+  used_percent: number | null;
+  last_call: string | null;
+  expires: string | null;
+  rotation_due: boolean;
+  rotation_due_at?: string | null;
+}
+
+export interface MyKeys {
+  keys: MyKey[];
 }
 
 export type RevisionAction =

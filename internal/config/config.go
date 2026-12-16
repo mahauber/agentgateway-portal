@@ -97,6 +97,9 @@ type OIDC struct {
 	AdminClaim string
 	AdminValue string
 	NameClaim  string
+	// GroupsClaim is a dotted path into the token's claims whose value, a string or a list of
+	// strings, names the groups of the person.
+	GroupsClaim string
 	// BearerAudience is the audience a bearer token must carry; empty refuses bearer tokens. It
 	// must differ from ClientID.
 	BearerAudience string
@@ -189,6 +192,7 @@ func (r *reader) oidc(public *url.URL) OIDC {
 		AdminClaim:     r.required("OIDC_ADMIN_CLAIM"),
 		AdminValue:     r.required("OIDC_ADMIN_VALUE"),
 		NameClaim:      r.text("OIDC_NAME_CLAIM", "preferred_username"),
+		GroupsClaim:    r.text("OIDC_GROUPS_CLAIM", "groups"),
 		BearerAudience: r.getenv("OIDC_BEARER_AUDIENCE"),
 	}
 
@@ -205,6 +209,10 @@ func (r *reader) oidc(public *url.URL) OIDC {
 
 	if o.AdminClaim != "" && slices.Contains(strings.Split(o.AdminClaim, "."), "") {
 		r.fail("OIDC_ADMIN_CLAIM", errors.New("must be a dotted path such as realm_access.roles"))
+	}
+
+	if slices.Contains(strings.Split(o.GroupsClaim, "."), "") {
+		r.fail("OIDC_GROUPS_CLAIM", errors.New("must be a dotted path such as groups"))
 	}
 
 	if o.BearerAudience != "" && o.BearerAudience == o.ClientID {

@@ -1,16 +1,22 @@
 // Package identity carries the signed-in person through a request.
 package identity
 
-import "context"
+import (
+	"context"
+	"slices"
+	"strings"
+)
 
 // Actor is the person on whose behalf a request runs. Subject and Issuer identify the person
 // stably; Name is what the portal shows and may change at the provider. Email is the address the
-// provider gave at sign-in, empty when it gave none.
+// provider gave at sign-in, empty when it gave none. Groups are the values of the groups claim at
+// sign-in.
 type Actor struct {
 	Name    string
 	Subject string
 	Issuer  string
 	Email   string
+	Groups  []string
 	Admin   bool
 }
 
@@ -26,11 +32,15 @@ const (
 )
 
 // Contact is a person or group the portal can name and reach, such as the owner of a key. Email is
-// set for the kinds person and group, Subject and Issuer for the kind subject; Name is shown for
-// it and may be empty.
+// an e-mail address: a person's for the kind person, the group's optional contact address for the
+// kind group. Group is the group as the identity provider's groups claim carries it (a name, a
+// path, an ID, DOMAIN\group or an e-mail address), for the kind group; groups from before it have
+// an Email only. Subject and Issuer are set for the kind subject. Name is shown for it and may be
+// empty.
 type Contact struct {
 	Kind    ContactKind `json:"kind"`
 	Email   string      `json:"email,omitempty"`
+	Group   string      `json:"group,omitempty"`
 	Subject string      `json:"subject,omitempty"`
 	Issuer  string      `json:"issuer,omitempty"`
 	Name    string      `json:"name,omitempty"`
@@ -51,6 +61,33 @@ func (a Actor) Contact() Contact {
 		return Contact{Kind: ContactSubject, Subject: a.Subject, Issuer: a.Issuer, Name: a.Name}
 	default:
 		return Contact{}
+	}
+}
+
+// Includes reports whether the actor is c or belongs to it: a person by the e-mail address of the
+// sign-in, a group by its Group among the actor's groups, or by its Email when it has no Group, a
+// subject by subject and issuer. E-mail addresses and groups compare without regard to case,
+// groups also without one leading "/" on either side; an empty address, group, subject or issuer
+// matches nothing.
+func (c Contact) Includes(a Actor) bool {
+	switch c.Kind {
+	case ContactPerson:
+		return c.Email != "" && strings.EqualFold(c.Email, a.Email)
+	case ContactGroup:
+		group := c.Group
+		if group == "" {
+			group = c.Email
+		}
+
+		group = strings.TrimPrefix(group, "/")
+
+		return group != "" && slices.ContainsFunc(a.Groups, func(g string) bool {
+			return strings.EqualFold(group, strings.TrimPrefix(g, "/"))
+		})
+	case ContactSubject:
+		return c.Subject != "" && c.Issuer != "" && c.Subject == a.Subject && c.Issuer == a.Issuer
+	default:
+		return false
 	}
 }
 

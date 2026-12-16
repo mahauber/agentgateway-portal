@@ -28,6 +28,7 @@ const (
 	maxPurpose = 200
 	maxReason  = 500
 	maxEmail   = 254
+	maxGroup   = 256
 	maxSubject = 255
 	maxName    = 200
 	maxModels  = 64
@@ -145,8 +146,10 @@ func checkOwner(o identity.Contact) []string {
 		}
 
 		return []string{"owner.kind must be person, group or subject"}
-	case identity.ContactPerson, identity.ContactGroup:
+	case identity.ContactPerson:
 		p = checkEmailOwner(o)
+	case identity.ContactGroup:
+		p = checkGroupOwner(o)
 	case identity.ContactSubject:
 		p = checkSubjectOwner(o)
 	default:
@@ -160,18 +163,58 @@ func checkOwner(o identity.Contact) []string {
 	return p
 }
 
-func checkEmailOwner(o identity.Contact) []string {
-	var p []string
-
-	if a, err := mail.ParseAddress(o.Email); err != nil || a.Address != o.Email || len(o.Email) > maxEmail {
-		p = append(p, fmt.Sprintf("owner.email must be an e-mail address of at most %d characters", maxEmail))
+func emailProblem(email string) []string {
+	if a, err := mail.ParseAddress(email); err != nil || a.Address != email || len(email) > maxEmail {
+		return []string{fmt.Sprintf("owner.email must be an e-mail address of at most %d characters", maxEmail)}
 	}
 
+	return nil
+}
+
+func checkEmailOwner(o identity.Contact) []string {
+	p := emailProblem(o.Email)
+
 	if o.Subject != "" || o.Issuer != "" {
-		p = append(p, fmt.Sprintf("owner of kind %s takes no subject or issuer", o.Kind))
+		p = append(p, "owner of kind person takes no subject or issuer")
+	}
+
+	if o.Group != "" {
+		p = append(p, "owner of kind person takes no group")
 	}
 
 	return p
+}
+
+func checkGroupOwner(o identity.Contact) []string {
+	var p []string
+
+	switch {
+	case o.Group == "" && o.Email == "":
+		p = append(p, groupRequired)
+	case o.Group != "" && (strings.TrimSpace(o.Group) != o.Group || checkText(o.Group, maxGroup) != ""):
+		p = append(p, fmt.Sprintf("owner.group must be the group as the groups claim carries it, "+
+			"1 to %d characters without control characters or space at either end", maxGroup))
+	}
+
+	if o.Email != "" {
+		p = append(p, emailProblem(o.Email)...)
+	}
+
+	if o.Subject != "" || o.Issuer != "" {
+		p = append(p, "owner of kind group takes no subject or issuer")
+	}
+
+	return p
+}
+
+const groupRequired = "owner.group is required for the kind group"
+
+func checkNamedOwner(o identity.Contact) []string {
+	if o.Kind == identity.ContactGroup && o.Group == "" {
+		return []string{groupRequired}
+	}
+
+	return nil
 }
 
 func checkSubjectOwner(o identity.Contact) []string {
@@ -187,8 +230,8 @@ func checkSubjectOwner(o identity.Contact) []string {
 		p = append(p, "owner.issuer "+msg)
 	}
 
-	if o.Email != "" {
-		p = append(p, "owner of kind subject takes no email")
+	if o.Email != "" || o.Group != "" {
+		p = append(p, "owner of kind subject takes no email or group")
 	}
 
 	return p

@@ -2,8 +2,16 @@ import { expect, lastMonth, signIn, signOut, test } from "./helpers.ts";
 
 const KEY = /^vk-[A-Za-z0-9_-]{43}$/;
 
-test("a person without the admin role is told the portal is for admins and can sign out", async ({ page }) => {
+test("a person without the admin role sees Mine only and can sign out", async ({ page }) => {
   await signIn(page, "employee1");
+  await expect(page.getByRole("heading", { level: 1, name: "Mine" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "My keys" })).toContainText("You own no keys.");
+  const month = lastMonth().from.slice(0, 7);
+  const usage = await page.request.get(`/api/v1/me/usage?month=${month}&caller=employee-sub&caller_kind=person`);
+  expect(usage.status()).toBe(200);
+  expect(await usage.json()).toMatchObject({ month, calls: 0, by_day: [] });
+  expect((await page.request.get("/api/v1/me/keys")).status()).toBe(200);
+  await page.goto("/costs");
   await expect(page.getByRole("heading", { level: 1, name: "Admins only" })).toBeVisible();
   const me = await page.request.get("/api/v1/me");
   expect(await me.json()).toEqual({

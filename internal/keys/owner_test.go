@@ -48,7 +48,7 @@ func TestService_Create_ownerAndMetadata(t *testing.T) {
 	c, ns := env.Client(t)
 	s := metadataService(t, c, ns, "project", "environment")
 	ctx := t.Context()
-	group := identity.Contact{Kind: identity.ContactGroup, Email: "search-team@example.org", Name: "Search team"}
+	group := identity.Contact{Kind: identity.ContactGroup, Group: "/platform/search-team", Email: "search-team@example.org", Name: "Search team"}
 	jane := identity.Actor{Name: "jane", Subject: "sub-jane", Issuer: testIssuer, Email: "jane@example.org"}
 
 	in := CreateInput{Name: "by-subject", Settings: validSettings()}
@@ -101,6 +101,9 @@ func TestService_Create_ownerAndMetadata(t *testing.T) {
 		{name: "metadata not allowed", change: func(in *CreateInput) { in.Metadata = map[string]string{"team": "a"} }},
 		{name: "empty value", change: func(in *CreateInput) { in.Metadata = map[string]string{"project": ""} }},
 		{name: "owner without address", change: func(in *CreateInput) { in.Owner = identity.Contact{Kind: identity.ContactPerson} }},
+		{name: "group by e-mail address only", change: func(in *CreateInput) {
+			in.Owner = identity.Contact{Kind: identity.ContactGroup, Email: "search-team@example.org"}
+		}},
 	} {
 		in := CreateInput{Name: "refused", Settings: validSettings()}
 		tt.change(&in)
@@ -129,7 +132,11 @@ func TestService_Edit_ownerAndMetadata(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	group := identity.Contact{Kind: identity.ContactGroup, Email: "search-team@example.org"}
+	legacy := identity.Contact{Kind: identity.ContactGroup, Email: "search-team@example.org"}
+	_, err = s.Edit(ctx, admin2, "team-a", k.ResourceVersion, EditInput{Owner: &legacy, Reason: "group by address"})
+	expectInvalid(t, "a new group owner without group", err)
+
+	group := identity.Contact{Kind: identity.ContactGroup, Group: "Search Team"}
 
 	k, err = s.Edit(ctx, admin2, "team-a", k.ResourceVersion, EditInput{
 		Owner: &group, Metadata: map[string]string{"project": "search-relaunch"}, Reason: "new project",
@@ -293,4 +300,51 @@ func TestEndedKey_ownerOfLegacyRevisions(t *testing.T) {
 		{Key: "new", Number: 1, Time: at, Actor: "admin1", ActorSubject: "sub-admin1", Action: ActionCreated, Result: ResultDone, Change: Change{After: &withOwner}},
 	})
 	expect(t, "stored owner", []any{k.Owner, maps.Clone(k.Metadata)}, []any{stored, map[string]string{"project": "search"}})
+}
+
+func TestService_Edit_groupOwnerFromBeforeTheFieldGroup(t *testing.T) {
+	t.Parallel()
+
+	s, c, _ := envService(t)
+	ctx := t.Context()
+	legacy := identity.Contact{Kind: identity.ContactGroup, Email: "search-team@example.org", Name: "Search team"}
+
+	createKey(t, s, "legacy-group")
+
+	var list corev1.SecretList
+	if err := c.List(ctx, &list, client.InNamespace(s.opts.Namespace), client.MatchingLabels{LabelName: "legacy-group"}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, obj := range list.Items {
+		obj.Annotations[AnnotationOwner] = `{"kind":"group","email":"search-team@example.org","name":"Search team"}`
+
+		if err := c.Update(ctx, &obj); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	k, _, err := s.Get(ctx, "legacy-group")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	member := identity.Actor{Subject: "sub-x", Issuer: testIssuer, Groups: []string{"Search-Team@example.org"}}
+	expect(t, "read", []any{k.Owner, k.Owner.Includes(member)}, []any{legacy, true})
+
+	k, err = s.Edit(ctx, admin1, "legacy-group", k.ResourceVersion, EditInput{Purpose: new("other purpose"), Reason: "keeps its owner"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	expect(t, "an edit that keeps the owner", []any{k.Owner, ownerOf(t, secretsOf(t, s, "legacy-group")[0])}, []any{legacy, legacy})
+
+	named := identity.Contact{Kind: identity.ContactGroup, Group: "search-team@example.org", Email: "search-team@example.org", Name: "Search team"}
+
+	k, err = s.Edit(ctx, admin1, "legacy-group", k.ResourceVersion, EditInput{Owner: &named, Reason: "now with its group"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	expect(t, "an edit that names the group", []any{k.Owner, k.Owner.Includes(member)}, []any{named, true})
 }

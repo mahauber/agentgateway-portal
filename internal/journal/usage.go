@@ -140,9 +140,13 @@ func (s *Store) totals(ctx context.Context, gateway string, kind usage.CallerKin
 		return nil, err
 	}
 
+	return collectTotals(rows)
+}
+
+func collectTotals(rows pgx.Rows) (map[string]usage.Total, error) {
 	totals := map[string]usage.Total{}
 
-	_, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (struct{}, error) {
+	_, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (struct{}, error) {
 		var (
 			id, spend string
 			t         usage.Total
@@ -156,6 +160,8 @@ func (s *Store) totals(ctx context.Context, gateway string, kind usage.CallerKin
 		if last != nil {
 			t.LastCall = last.UTC()
 		}
+
+		var err error
 
 		t.Spend, err = money.Round(spend)
 		totals[id] = t
