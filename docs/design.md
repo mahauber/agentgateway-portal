@@ -12,20 +12,22 @@ GitHub `mahauber/agentgateway-portal`, public, licence Apache-2.0, UI and docs i
 
 Two jobs:
 
-1. **Virtual key management, admin-only in v1**: issue, edit, rotate, revoke, expire; a key is
-   shown once.
+1. **Virtual key management**: admins issue, edit, rotate, revoke and expire keys; a key is
+   shown once. A key's owners do its upkeep on the page Mine: rotate, revoke the previous key,
+   revoke and choose its alert channel (#96,
+   [ADR-015](decisions/ADR-015-owners-keep-their-keys-on-mine.md)).
 2. **Cost data**: record every model call from the gateway's OTLP access log in Postgres
    (the "journal"), with its exact cost per token direction, and export it as **FOCUS 1.5** (the
    default) or **FOCUS 1.4** (CSV, Parquet) for other tools.
 
 Beside them, every signed-in person reads their own usage and keys on the page **Mine** (RFC #48,
-[ADR-014](decisions/ADR-014-mine-a-read-only-page-for-every-signed-in-person.md)); it changes
-nothing.
+[ADR-014](decisions/ADR-014-mine-a-read-only-page-for-every-signed-in-person.md)); besides the
+owner's actions on their keys it changes nothing.
 
 One portal serves several gateways, in its own cluster or in others (see "Several gateways"
 below).
 
-Not in v1: self-service beyond the read-only page Mine, approval flow, per-key routing or guardrails, own
+Not in v1: self-service beyond the page Mine (no keys created by their owners), approval flow, per-key routing or guardrails, own
 analytics beyond the screens listed under UI, OpenCost plugin (after v1), budget raises, models
 attached through a ListenerSet (later).
 
@@ -137,7 +139,10 @@ Name `vk-<name>-<generation>`, generation starting at 1.
   Keycloak, the group name or, with `Full group path` on the groups mapper, the path such as
   `/platform/search`; Entra ID, the group's object ID, or its name when the app registration emits
   `sAMAccountName` or cloud group names; AD FS, the value its group claim rule emits, such as
-  `EXAMPLE\Search Team`.
+  `EXAMPLE\Search Team`. Whoever owns a key in this sense, a key without an owner by its creator,
+  may rotate it, revoke its previous key, revoke it and choose its alert channel on Mine, and
+  nothing else; the key service checks it on the key as it reads it for the action (see API,
+  "Owner actions").
 
 Life cycle:
 
@@ -402,7 +407,10 @@ JSON file `GATEWAYS_FILE`.
 ## API
 
 JSON under `/api/v1`, admin only but for `GET /me`, `GET /me/usage` and `GET /me/keys`, which
-every signed-in person may read; on any other route a signed-in non-admin gets 403. A request
+every signed-in person may read, and the owner actions `POST /me/keys/{name}/rotate`,
+`POST /me/keys/{name}/revoke-previous`, `POST /me/keys/{name}/revoke` and
+`PATCH /me/keys/{name}`, which every signed-in person may send for the keys they own; on any other
+route a signed-in non-admin gets 403. A request
 without a session or bearer gets 401 everywhere. The routes under `/me` take the person from the
 session or bearer alone, never from a query parameter, header or body. CSRF protection: a `SameSite=Lax`, `HttpOnly` session cookie (`__Host-` prefixed and
 `Secure` under https), an `Origin` check that refuses every request but GET, HEAD and OPTIONS
@@ -410,7 +418,7 @@ whose `Origin` is not exactly the portal's URL (sign-out included), and the head
 `X-Portal-Request: 1` on writes. Bearer JWTs with the audience `oidc.bearerAudience` are accepted
 on GET and HEAD only; a bearer that fails its checks answers 401.
 
-Every route of keys, audit, models and the gateway check takes the query parameter `gateway`, the
+Every route of keys, owner actions, audit, models and the gateway check takes the query parameter `gateway`, the
 name of a gateway; without it the default gateway answers, and an unknown name answers 404
 `unknown_gateway`. The cost routes take `gateway` as a filter and cover every gateway without it.
 
@@ -418,7 +426,11 @@ name of a gateway; without it the default gateway answers, and an unknown name a
 |---|---|---|
 | `GET /me` | | `{name, admin, contact}`; `contact` is the owner a new key gets by default (see Key Secret) |
 | `GET /me/usage?month=` | `month` (`YYYY-MM`, the current month in UTC or one of the 12 before it, 13 in all, as the admin view of #138; default the current month, anything else 400 `invalid_request`) | the calls whose journal caller is the person's subject (caller kind `person`) through every gateway in that month: `{month, months, spend, calls, unpriced_calls, tokens_in, tokens_out, cache_read, cache_write, by_model[{model, calls, tokens, cost, unpriced_calls}], by_day[{day, calls, tokens, cost, unpriced_calls, by_model[]}]}`; `months` lists the months that may be asked for, newest first; `by_model` the most expensive first, `by_day` the days with calls, oldest first; `model` as the caller named it; costs the journal's exact sums rounded to €0.00001; 503 `unavailable` when the journal cannot be read. No amount or remaining of a person's or cost centre's budget (#62) |
-| `GET /me/keys` | | `{keys: [{gateway, name, owner, status, purpose, cost_center, models, monthly_budget, budget_mode, spend_month, calls_month, used_percent, last_call, expires, rotation_due, rotation_due_at}]}`: the keys with a Secret on every gateway, the default first, that the person owns (see Key Secret, Owner), in the meaning of `GET /keys`; `spend_month`, `calls_month`, `used_percent` and `last_call` null when the journal cannot be read; 503 `unavailable` when the keys of a gateway cannot be read |
+| `GET /me/keys` | | `{keys: [{gateway, name, owner, status, purpose, cost_center, models, monthly_budget, budget_mode, spend_month, calls_month, used_percent, last_call, expires, rotation_due, rotation_due_at, managed, alerts, previous_expires, resource_version}], gateways: [{name, base_url, rotation_overlaps, alert_channels}]}`: the keys with a Secret on every gateway, the default first, that the person owns (see Key Secret, Owner), in the meaning of `GET /keys`; `spend_month`, `calls_month`, `used_percent` and `last_call` null when the journal cannot be read; `alerts` as in `GET /keys`; `previous_expires` the latest expiry of an older generation that still works, null without one; `resource_version` empty for a key not from the portal; `gateways` lists every gateway with its OpenAI base URL (absent without one), the overlaps a rotation may choose and the alert channels a key may choose; 503 `unavailable` when the keys of a gateway cannot be read |
+| `POST /me/keys/{name}/rotate` | `{overlap_days?, reason}`, as `POST /keys/{name}/rotate` | `{key, secret}`, `key` in the shape of `GET /me/keys` |
+| `POST /me/keys/{name}/revoke-previous` | `{reason}` with `If-Match` = `resource_version` | 200 `{key}` with the `ETag`; 428 without `If-Match`; 409 when changed meanwhile or without an older generation that still works |
+| `POST /me/keys/{name}/revoke` | `{reason, confirm_name}` | `{name, revoked: true}` |
+| `PATCH /me/keys/{name}` | `{alerts: {channel}, reason}` with `If-Match` = `resource_version`; `channel` one of `alert_channels` or `""` for none; any other field answers 400 | 200 `{key}` with the `ETag`; the key keeps its budget thresholds; 428 without `If-Match`; 409 when changed meanwhile |
 | `GET /gateways` | | `{gateways: [{name, display_name, default}]}`, the default gateway first |
 | `GET /keys?revoked=` | `revoked` (`true` or `false`, default `false`) | `{gateway, namespace, limits, keys, spend_month, revoked_spend_month}`; `limits`: `max_monthly_budget` (null without a limit), `default_monthly_budget`, `max_lifetime_days`, `remove_after_days`, `rotation_overlaps`, `rotation_intervals`, `budget_modes`, `default_throttle_requests_per_minute`, `budget_warnings`, `metadata_names`, `alert_channels` (the names a key may choose), `alert_budget_thresholds` (the default thresholds); each key: `name`, `owner` (null without one), `metadata` (an object, empty without any), `alerts` (`{channel, budget_thresholds}`, thresholds absent for the defaults; null without a channel), `status` (`active`, `budget_used`, `over_budget` (a soft budget used up), `throttled` (a throttled key's budget used up), `rotating`, `expiring`, `expired`, `foreign`, and with `revoked=true` `revoked` or `removed`), `managed` (bool), `purpose`, `cost_center`, `models`, `monthly_budget`, `budget_mode` (`hard`, `soft` or `throttle`), `throttle_requests_per_minute` (with `throttle` only), `budget_warning` (the highest threshold of `keys.budgetWarnings` the month's spend reached, null when none or unknown), `requests_per_minute`, `tokens_per_minute`, `issued`, `expires`, `beyond_max_lifetime` (bool: a key with a Secret, from the portal or not, that expires later than `keys.maxLifetime` from now), `rotation_interval_days` (absent without an interval), `rotation_due_at` (when the newest generation's rotation falls due, absent without an interval), `rotation_due` (bool: due now and not expired), `created_by`, `generations` `[{generation, expires, secret}]`, `spend_month`, `used_percent`, `last_call` (the last three null when the journal cannot be read), `resource_version`, `revoked_at`; `spend_month` at the top is the journal's spend of every virtual key in the month and `revoked_spend_month` the part of names without a key Secret, both null when the journal cannot be read. See "Revoked keys" below |
 | `POST /keys` | `{name, owner?, metadata?, alerts? ({channel, budget_thresholds?}; a channel not in alert_channels answers 400), purpose, cost_center, models, monthly_budget (decimal string), expires (date), requests_per_minute?, tokens_per_minute?, budget_mode? (default hard), throttle_requests_per_minute? (required with throttle), rotation_interval_days? (one of rotation_intervals, 0 or absent for none)}`; a mode not in `budget_modes` or a metadata name not in `metadata_names` answers 400; without `owner` the creator owns the key | 201 `{key, secret: "vk-…"}`; 409 `name_taken` |
@@ -449,6 +461,21 @@ with pairwise subjects per client breaks it). The portal does not check this; wi
 subjects a person sees no calls. The calls of keys, machines and agents are not a person's
 usage; a person's keys show on `GET /me/keys` instead. A group owner matches when its value is
 one of the values the groups claim carries (see Key Secret, Owner).
+
+**Owner actions.** The routes under `/me/keys/{name}` take the same path as an admin's action
+through the key service, with one more check: the service takes the action only when the owner of
+the key as it reads it for the action, or for a key without an owner its creator, includes the
+person (`identity.Contact.Includes`). A key the person does not own answers 404 `not_found`, as a
+key that does not exist, before the body or `If-Match` is looked at by the service, and writes no
+revision; a key not from the portal answers 404 too. An expired key takes no owner action: 409
+`conflict` ("the key has expired") and a refused revision. Everything else is the admin path:
+the revision names the person as actor with subject and issuer, refusals and failures are
+recorded, a change in between ends in 409 `conflict`, and the gateway and the alerts see the same
+writes. A rotation updates the generation it checked under that generation's `resourceVersion`,
+and an edit and the revocation of the previous key compare `If-Match` with the generation they
+checked, so an owner change between the check and the write ends in a conflict. An admin is an
+owner like anyone else on these routes. Owners change no other field and create no keys
+([ADR-015](decisions/ADR-015-owners-keep-their-keys-on-mine.md)).
 
 **Revoked keys.** Revoking deletes a key's Secrets; its calls stay in the journal. With
 `revoked=true` the key list adds every name that has no key Secret and either has spend in the
@@ -552,10 +579,16 @@ working." and a reason), revoke dialog (type the name to confirm), call log, aud
 phone list, and the page Mine for every signed-in person. Mine, last in the sidebar, shows a
 month (selector of `months`, kept in the address as `month`, left out for the current month):
 stat tiles for spend, calls and tokens, a card with the spend by model, a card by day and model,
-newest day first, each day with its total, and the card "My keys", a read-only table with each
+newest day first, each day with its total, and the card "My keys", a table with each
 key's owner, gateway (when one of them is not on the default gateway), status and "Rotation due",
-budget bar with spend and calls, budget and mode, expiry and last call; an admin's key names link
-to the key page. A person who is not an admin sees the sidebar with Mine alone and Mine on `/`;
+budget bar with spend and calls, budget and mode, expiry and last call, and the owner's actions
+of a key from the portal that has not expired: Rotate (the admin's rotate dialog with the
+gateway's overlaps and the one-time key display), Revoke previous key (while an older generation
+still works), "Alerts:" with the key's channel or "none" (a dialog with None and the channels offered to keys, and a
+reason; shown when a channel is offered or set) and Revoke (the admin's revoke dialog); a 409 to
+Revoke previous key or Alerts closes the dialog, reloads the table and says that the key was changed meanwhile,
+other refusals show in the dialog. Nothing of the
+admin's edit form shows there. An admin's key names link to the key page. A person who is not an admin sees the sidebar with Mine alone and Mine on `/`;
 any admin page says it is for admins and links to Mine, without calling an admin route. With more than one gateway, a
 gateway switch in kagent's look sits at the top of the sidebar; the key list, the key detail, the
 dialogs and the audit log follow it, and the address keeps it as `gateway=<name>` (left out for the

@@ -59,13 +59,18 @@ and chart are named `agentgateway-portal`.
   by e-mail address, sign-in or a group of theirs, with each key's spend against its budget,
   expiry and due rotation. The portal takes the person from the sign-in alone, never from the
   request ([ADR-014](docs/decisions/ADR-014-mine-a-read-only-page-for-every-signed-in-person.md)).
+- **Owners keep their keys.** On Mine, a key's owner, or every member of the owning group, rotates
+  it and sees the new value once, revokes the previous key, revokes the key and chooses its alert
+  channel, without an admin. Budget, models, expiry and everything else stay with admins; the
+  audit log names the owner
+  ([ADR-015](docs/decisions/ADR-015-owners-keep-their-keys-on-mine.md)).
 - **Several gateways.** One portal can manage the keys and record the costs of several
   gateways, in its own cluster or in others reached with a ServiceAccount token; the UI then
   shows a gateway switch ([docs/remote-gateways.md](docs/remote-gateways.md),
   [ADR-003](docs/decisions/ADR-003-one-portal-for-several-gateways-and-clusters.md)).
 
 Sign-in is OpenID Connect; people with the configured admin claim manage keys and read every cost,
-everyone else who signs in sees the page Mine only. The design is in [docs/design.md](docs/design.md).
+everyone else who signs in sees the page Mine only and does the upkeep of the keys they own there. The design is in [docs/design.md](docs/design.md).
 
 ## How it fits next to agentgateway
 
@@ -129,7 +134,7 @@ The screenshots show invented sample data. `mise run screenshots` renders them a
 
 ### Mine
 
-![The page Mine of a person who is not an admin: the month selector, spend, calls and tokens of December, the spend by model, the calls by day and model, and the key team-search that the person's group owns with its spend against its budget, expiry and rotation reminder](docs/images/mine.png)
+![The page Mine of a person who is not an admin: the month selector, spend, calls and tokens of December, the spend by model, the calls by day and model, and the key team-search that the person's group owns with its spend against its budget, expiry, rotation reminder and the owner's actions Rotate, Alerts and Revoke](docs/images/mine.png)
 
 ### Gateway check
 
