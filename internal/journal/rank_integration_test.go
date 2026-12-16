@@ -33,7 +33,7 @@ func rankJournal(t *testing.T) *Store {
 		rankEntry(oct, "o1", usage.Person, "sub-ada", "ada", "CC-1", "low", "1"),
 		rankEntry(oct, "o2", usage.Person, "sub-bob", "Bob", "CC-2", "low", "3"),
 		rankEntry(nov, "p1", usage.Person, "sub-ada", "ada", "CC-1", "low", "0.5"),
-		rankEntry(nov.Add(time.Hour), "p2", usage.Person, "sub-ada", "Ada Lovelace", "CC-1", "high", "1.5"),
+		rankEntry(nov.Add(time.Hour), "p2", usage.Person, "sub-ada", "Ada Testperson", "CC-1", "high", "1.5"),
 		rankEntry(nov.Add(2*time.Hour), "p3", usage.Person, "sub-bob", "", "CC-2", "low", "1"),
 		rankEntry(nov.Add(3*time.Hour), "p4", usage.Person, "sub-cy", "Cy", "", "high", "0.25"),
 		rankEntry(nov.Add(4*time.Hour), "k1", usage.VirtualKey, "team-a", "", "CC-1", "low", "0.75"),
@@ -88,7 +88,7 @@ func TestStoreRank(t *testing.T) {
 		{
 			name:     "people",
 			query:    with(func(q *RankQuery) { q.By = ByPerson }),
-			expected: "sub-ada  Ada Lovelace 2.0 220 2 1 high 03T10 | sub-bob   1 110 1 3 low 03T11 | sub-cy  Cy 0.25 110 1 0 high 03T12",
+			expected: "sub-ada  Ada Testperson 2.0 220 2 1 high 03T10 | sub-bob   1 110 1 3 low 03T11 | sub-cy  Cy 0.25 110 1 0 high 03T12",
 			total:    "3 3.25 440 4",
 		},
 		{
@@ -119,7 +119,7 @@ func TestStoreRank(t *testing.T) {
 		{
 			name:     "people of a cost centre",
 			query:    with(func(q *RankQuery) { q.By, q.HasCostCenter, q.CostCenter = ByPerson, true, "CC-1" }),
-			expected: "sub-ada  Ada Lovelace 2.0 220 2 1 high 03T10",
+			expected: "sub-ada  Ada Testperson 2.0 220 2 1 high 03T10",
 			total:    "1 2.0 220 2",
 		},
 		{
@@ -156,8 +156,8 @@ func TestStoreRank(t *testing.T) {
 		},
 		{
 			name:     "search by a name the person had",
-			query:    with(func(q *RankQuery) { q.By, q.Search = ByPerson, "LOVELACE" }),
-			expected: "sub-ada  Ada Lovelace 2.0 220 2 1 high 03T10",
+			query:    with(func(q *RankQuery) { q.By, q.Search = ByPerson, "TESTPERSON" }),
+			expected: "sub-ada  Ada Testperson 2.0 220 2 1 high 03T10",
 			total:    "1 2.0 220 2",
 		},
 		{
@@ -190,7 +190,7 @@ func TestStoreRank(t *testing.T) {
 		{
 			name:     "two months",
 			query:    RankQuery{By: ByPerson, From: nov.AddDate(0, -1, 0), To: nov},
-			expected: "sub-bob  Bob 4 220 2 0 low 03T11 | sub-ada  Ada Lovelace 3.0 330 3 0 high 03T10 | sub-cy  Cy 0.25 110 1 0 high 03T12",
+			expected: "sub-bob  Bob 4 220 2 0 low 03T11 | sub-ada  Ada Testperson 3.0 330 3 0 high 03T10 | sub-cy  Cy 0.25 110 1 0 high 03T12",
 			total:    "3 7.25 660 6",
 		},
 	}

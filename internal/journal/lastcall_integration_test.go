@@ -29,8 +29,8 @@ func TestJournalWrite_lastCallAndName(t *testing.T) {
 
 	for _, batch := range [][]Entry{
 		{named("a", "sub-ada", "ada", nine), named("b", "sub-ada", "", nine.Add(time.Hour))},
-		{named("c", "sub-ada", "ada.lovelace", nine.Add(-time.Hour))},
-		{named("d", "sub-ada", "Ada Lovelace", nine.Add(2*time.Hour)), named("e", "sub-bob", "", nine)},
+		{named("c", "sub-ada", "ada.testperson", nine.Add(-time.Hour))},
+		{named("d", "sub-ada", "Ada Testperson", nine.Add(2*time.Hour)), named("e", "sub-bob", "", nine)},
 		{named("f", "sub-ada", "", nine.Add(3*time.Hour))},
 	} {
 		if _, err := j.Write(ctx, batch); err != nil {
@@ -39,12 +39,12 @@ func TestJournalWrite_lastCallAndName(t *testing.T) {
 	}
 
 	if got := scalar[string](t, pool, `SELECT concat_ws(' ', requests, last_call_at, caller_name) FROM journal_daily
-		WHERE caller_id = 'sub-ada'`); got != "5 2026-11-10 12:00:00+00 Ada Lovelace" {
+		WHERE caller_id = 'sub-ada'`); got != "5 2026-11-10 12:00:00+00 Ada Testperson" {
 		t.Errorf("daily sum of sub-ada = %q, want 5 calls, the last at 12:00 and the newest name", got)
 	}
 
 	if got := scalar[string](t, pool, `SELECT concat_ws(' ', requests, last_call_at, caller_name) FROM journal_monthly
-		WHERE caller_id = 'sub-ada'`); got != "5 2026-11-10 12:00:00+00 Ada Lovelace" {
+		WHERE caller_id = 'sub-ada'`); got != "5 2026-11-10 12:00:00+00 Ada Testperson" {
 		t.Errorf("monthly sum of sub-ada = %q, want 5 calls, the last at 12:00 and the newest name", got)
 	}
 
@@ -54,7 +54,7 @@ func TestJournalWrite_lastCallAndName(t *testing.T) {
 	}
 
 	if got := scalar[string](t, pool, `SELECT string_agg(coalesce(caller_name, '-'), ' ' ORDER BY request_id)
-		FROM journal_event`); got != "ada - ada.lovelace Ada Lovelace - -" {
+		FROM journal_event`); got != "ada - ada.testperson Ada Testperson - -" {
 		t.Errorf("names of the calls = %q, want each call's own", got)
 	}
 
@@ -65,7 +65,7 @@ func TestJournalWrite_lastCallAndName(t *testing.T) {
 	}
 
 	if got := scalar[string](t, pool, `SELECT concat_ws(' ', requests, last_call_at, caller_name) FROM journal_monthly
-		WHERE caller_id = 'sub-ada'`); got != "6 2026-11-10 12:00:00+00 Ada Lovelace" {
+		WHERE caller_id = 'sub-ada'`); got != "6 2026-11-10 12:00:00+00 Ada Testperson" {
 		t.Errorf("monthly sum of sub-ada after a daily sum without either = %q, want both kept", got)
 	}
 

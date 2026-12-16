@@ -132,7 +132,7 @@ func people() journal.Ranking {
 		Count: 3, Cost: "3.250004", Tokens: 440, Requests: 4,
 		Rows: []journal.RankRow{
 			{
-				ID: "sub-ada", Name: "Ada Lovelace", Cost: "2.000004", Tokens: 220, Requests: 2, PreviousCost: "1",
+				ID: "sub-ada", Name: "Ada Testperson", Cost: "2.000004", Tokens: 220, Requests: 2, PreviousCost: "1",
 				TopModel: "high", LastCall: time.Date(2026, time.December, 3, 10, 0, 0, 0, time.UTC),
 			},
 			{ID: "sub-bob", Cost: "1", Tokens: 110, Requests: 1, PreviousCost: "3", TopModel: "low"},
@@ -191,7 +191,7 @@ func TestUsage_page(t *testing.T) {
 
 	want := `{"by":"person","from":"2026-12","next_cursor":"eyJ2IjoiMSIsImkiOiJzdWItYm9iIiwiZyI6IiJ9","previous_from":"2026-11",` +
 		`"previous_to":"2026-11","rows":[{"budget":null,"cost":"2.00",` +
-		`"gateway":null,"id":"sub-ada","last_call":"2026-12-03T10:00:00Z","name":"Ada Lovelace","previous_cost":"1.00",` +
+		`"gateway":null,"id":"sub-ada","last_call":"2026-12-03T10:00:00Z","name":"Ada Testperson","previous_cost":"1.00",` +
 		`"requests":2,"tokens":220,"top_model":"high"},{"budget":null,"cost":"1.00","gateway":null,"id":"sub-bob",` +
 		`"last_call":null,"name":null,"previous_cost":"3.00","requests":1,"tokens":110,"top_model":"low"}],` +
 		`"to":"2026-12","total":{"cost":"3.25","requests":4,"rows":3,"tokens":440}}`
@@ -486,7 +486,7 @@ func TestUsage_csv(t *testing.T) {
 
 	want := [][]string{
 		{"person", "gateway", "name", "cost", "tokens", "requests", "previous_cost", "top_model", "last_call", "budget_used", "budget_limit", "budget_percent"},
-		{"sub-ada", "", "Ada Lovelace", "2.00", "220", "2", "1.00", "high", "2026-12-03T10:00:00Z", "", "", ""},
+		{"sub-ada", "", "Ada Testperson", "2.00", "220", "2", "1.00", "high", "2026-12-03T10:00:00Z", "", "", ""},
 		{"sub-bob", "", "", "1.00", "110", "1", "3.00", "low", "", "", "", ""},
 		{"'=sub-cy", "", "", "0.25", "110", "1", "0.00", "high", "", "", "", ""},
 	}

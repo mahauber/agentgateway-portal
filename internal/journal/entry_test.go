@@ -296,11 +296,11 @@ func TestMappingDecide_callerName(t *testing.T) {
 		expected string
 	}{
 		{name: "none", rec: personCall()},
-		{name: "a name", rec: personCall(str("portal.caller_name", "Ada Lovelace")), expected: "Ada Lovelace"},
+		{name: "a name", rec: personCall(str("portal.caller_name", "Ada Testperson")), expected: "Ada Testperson"},
 		{name: "an e-mail address", rec: personCall(str("portal.caller_name", "ada@example.org")), expected: "ada@example.org"},
 		{name: "not a string", rec: personCall(num("portal.caller_name", 7))},
 		{name: "blank", rec: personCall(str("portal.caller_name", "  "))},
-		{name: "a control character", rec: personCall(str("portal.caller_name", "ada\nlovelace"))},
+		{name: "a control character", rec: personCall(str("portal.caller_name", "ada\ntestperson"))},
 		{name: "too long", rec: personCall(str("portal.caller_name", strings.Repeat("a", 256)))},
 		{name: "not UTF-8", rec: personCall(str("portal.caller_name", "ada\xff"))},
 	}
