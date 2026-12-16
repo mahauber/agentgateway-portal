@@ -11,6 +11,11 @@ without it.
 
 ## [Unreleased]
 
+### Added
+
+- A documentation site at <https://mahauber.github.io/agentgateway-portal/>, built from the
+  Markdown of the repository with search, navigation by task and a light and dark theme (#178).
+
 ### Changed
 
 - The sidebar groups its pages into sections with headings (#169): Access (Keys), Usage and costs

@@ -54,7 +54,7 @@ for every row it reads; give it a time range of a month or two, not "No filter".
 
 ## 1. A role that reads only the views
 
-[`superset/focus-reader.sql`](../superset/focus-reader.sql) creates the login role `focus_reader`,
+[`superset/focus-reader.sql`](https://github.com/mahauber/agentgateway-portal/blob/main/superset/focus-reader.sql) creates the login role `focus_reader`,
 or updates it when it exists, and grants it `SELECT` on `focus_v1_5`, `focus_v1_4` and
 `usage_monthly` and `USAGE` on their schema; nothing else. The views run with the rights of their
 owner, the portal's login, so the role reads them without any right on the journal's tables. Its
@@ -130,7 +130,7 @@ curl -s -b cookies.txt "$SUPERSET/api/v1/assets/import/" \
   -F 'passwords={"databases/agentgateway-portal.yaml": "<password of focus_reader>"}'
 ```
 
-[`hack/superset-import.ts`](../hack/superset-import.ts) does the same with the passwords read from
+[`hack/superset-import.ts`](https://github.com/mahauber/agentgateway-portal/blob/main/hack/superset-import.ts) does the same with the passwords read from
 files; the kind test runs it as a Job:
 
 ```bash

@@ -1,0 +1,79 @@
+:root,
+[data-md-color-scheme="default"] {
+  --md-primary-fg-color: #6d28d9;
+  --md-primary-fg-color--light: #8b5cf6;
+  --md-primary-fg-color--dark: #5b21b6;
+  --md-primary-bg-color: #f9fafb;
+  --md-accent-fg-color: #7c3aed;
+  --md-accent-fg-color--transparent: rgba(109, 40, 217, 0.1);
+  --md-typeset-a-color: #6d28d9;
+  --portal-line: #ddd7e7;
+  --portal-wash: radial-gradient(120% 90% at 100% 0%, #6d28d922 0%, #6d28d90d 35%, transparent 70%);
+  --portal-shadow: 0 6px 16px rgba(21, 25, 39, 0.08), 0 3px 6px -4px rgba(21, 25, 39, 0.12);
+}
+
+[data-md-color-scheme="slate"] {
+  --md-primary-fg-color: #8b5cf6;
+  --md-primary-fg-color--light: #a78bfa;
+  --md-primary-fg-color--dark: #6d28d9;
+  --md-accent-fg-color: #a78bfa;
+  --md-accent-fg-color--transparent: rgba(139, 92, 246, 0.22);
+  --md-typeset-a-color: #a78bfa;
+  --md-default-bg-color: #0d0b12;
+  --md-code-bg-color: #17151d;
+  --portal-line: #322c3d;
+  --portal-wash: radial-gradient(120% 90% at 100% 0%, #8b5cf633 0%, #8b5cf614 35%, transparent 70%);
+  --portal-shadow: 0 10px 28px rgba(0, 0, 0, 0.45), 0 3px 8px -4px rgba(0, 0, 0, 0.6);
+}
+
+.md-typeset .hero {
+  margin: 0 0 2rem;
+  padding: 2.4rem 1.6rem 2rem;
+  border: 1px solid var(--portal-line);
+  border-radius: 12px;
+  background: var(--portal-wash);
+}
+
+.md-typeset .hero h1 {
+  margin-bottom: 0.8rem;
+  font-weight: 700;
+  font-size: 2.2rem;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  color: var(--md-default-fg-color);
+}
+
+.md-typeset .hero p {
+  max-width: 44rem;
+  font-size: 0.95rem;
+}
+
+.md-typeset .hero .md-button {
+  margin: 0.4rem 0.4rem 0 0;
+}
+
+.md-typeset img.screenshot,
+.md-typeset img[src$=".webp"],
+.md-typeset img[src$=".jpg"] {
+  border: 1px solid var(--portal-line);
+  border-radius: 10px;
+  box-shadow: var(--portal-shadow);
+}
+
+.md-typeset .grid.cards > ul > li {
+  border-color: var(--portal-line);
+  border-radius: 10px;
+}
+
+.md-typeset .grid.cards > ul > li:hover {
+  border-color: var(--md-accent-fg-color);
+  box-shadow: var(--portal-shadow);
+}
+
+.md-typeset .grid.cards a {
+  text-decoration: none;
+}
+
+.md-typeset .grid.cards .twemoji {
+  color: var(--md-primary-fg-color);
+}

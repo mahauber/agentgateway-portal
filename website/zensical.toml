@@ -1,0 +1,92 @@
+[project]
+site_name = "Portal for agentgateway"
+site_description = "Virtual keys and FOCUS cost data for agentgateway in Kubernetes mode"
+site_url = "https://mahauber.github.io/agentgateway-portal/"
+repo_url = "https://github.com/mahauber/agentgateway-portal"
+repo_name = "mahauber/agentgateway-portal"
+copyright = "Apache-2.0. Not affiliated with or endorsed by the agentgateway or kagent projects. agentgateway™ is a trademark of LF Projects, LLC."
+docs_dir = "stage"
+site_dir = "build/agentgateway-portal"
+extra_css = ["assets/extra.css"]
+nav = [
+  { "Home" = "index.md" },
+  { "Getting started" = [
+    { "Overview" = "overview.md" },
+    { "Quick start" = "overview/#quick-start" },
+    { "Try it locally" = "overview/#try-it-locally" },
+  ] },
+  { "Install and upgrade" = [
+    { "Install" = "overview/#install" },
+    { "Helm chart" = "charts/agentgateway-portal/README.md" },
+    { "Upgrade notes" = "CHANGELOG.md" },
+    { "Supported versions" = "docs/supported-versions.md" },
+    { "Compatibility" = "docs/compatibility.md" },
+  ] },
+  { "Configuration reference" = [
+    { "Environment variables" = "overview/#configuration" },
+    { "Chart values" = "charts/agentgateway-portal/#values" },
+  ] },
+  { "Gateway setup" = [
+    { "Access log for the journal" = "docs/gateway.md" },
+    { "Several gateways and clusters" = "docs/remote-gateways.md" },
+  ] },
+  { "Budgets" = "docs/gateway/#budget-modes" },
+  { "Alerts" = "docs/alerts.md" },
+  { "Superset" = "docs/superset.md" },
+  { "Scale and sizing" = "docs/scale.md" },
+  { "Security and verification" = "SECURITY.md" },
+  { "Design" = "docs/design.md" },
+  { "Decisions" = "docs/decisions/index.md" },
+]
+
+[project.theme]
+language = "en"
+logo = "assets/logo.svg"
+favicon = "assets/favicon.svg"
+font = false
+features = [
+  "content.code.copy",
+  "content.tabs.link",
+  "navigation.footer",
+  "navigation.instant",
+  "navigation.path",
+  "navigation.sections",
+  "navigation.top",
+  "navigation.tracking",
+  "search.highlight",
+  "toc.follow",
+]
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+primary = "custom"
+accent = "custom"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+primary = "custom"
+accent = "custom"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to light mode"
+
+[project.markdown_extensions]
+admonition = {}
+attr_list = {}
+md_in_html = {}
+tables = {}
+toc.permalink = true
+pymdownx.details = {}
+pymdownx.emoji.emoji_generator = "zensical.extensions.emoji.to_svg"
+pymdownx.emoji.emoji_index = "zensical.extensions.emoji.twemoji"
+pymdownx.highlight.anchor_linenums = true
+pymdownx.highlight.pygments_lang_class = true
+pymdownx.inlinehilite = {}
+pymdownx.quotes.callouts = true
+pymdownx.superfences.custom_fences = [
+  { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" },
+]
+pymdownx.tabbed.alternate_style = true
