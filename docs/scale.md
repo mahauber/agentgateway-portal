@@ -365,6 +365,32 @@ single calls; the run timed 010 to 019 together, 393 s here and 20 s in a run of
 `mise run test:scale -- --ci` the same day. The writes measured 5,410 entries a second alone and 1,894 with two dashboard
 readers (one write of 512 at 0.31 / 0.90 s and 0.90 / 2.2 s), within the limits below.
 
+## Mine (RFC #48)
+
+The page Mine reads one person's month with `journal.Store.CallerMonth`: one query on
+`journal_daily` for the caller kind `person` and the person's subject within the month, grouped
+by day and model, by day, by model and in total (`GROUPING SETS`). The primary key of
+`journal_daily` starts with caller kind, caller and day, so the query reads one range of it;
+no index or migration was added. "My keys" reads the month's totals of the person's keys only
+(`journal.Store.TotalsOf`, `caller_id = ANY(…)` on `journal_monthly` and the newest call of each
+through `journal_event_caller`), not those of all 2,000 keys as the key list does.
+
+Measured at the full size of the setup above on 2026-12-16 on the Apple M4 Max, one fresh run of
+`mise run test:scale` on this branch (load average 6 to 9 on 14 cores, another Postgres container
+of a test beside it), ten runs per query:
+
+| Query | p50 | p95 |
+|---|--:|--:|
+| Mine: the busiest person by day and model, current month (13 days) | 0.7 ms | 21 ms |
+| Mine: the same person 12 months before (14 days) | 1.1 ms | 16 ms |
+| Mine: totals of three keys, the busiest among them, current month | 0.9 ms | 6.4 ms |
+
+All three stay far below the 2 s proposed for a page below. The rest of that run: key list 24 ms /
+1.7 s, key page 1.3 / 12 ms, cost page summary 0.68 / 3.8 s (one slow run of ten, over the 3 s of the cost page; this branch does
+not touch it), row count
+0.15 / 0.23 s, preview 0.36 / 0.59 s, totals of every person 36 s (one run); history 917 s,
+migrations 264 s; `monthly-equals-daily` without mismatches.
+
 ## Limits proposed
 
 For the owner to agree, at the size above on a database of 4 CPUs and 4 GiB:

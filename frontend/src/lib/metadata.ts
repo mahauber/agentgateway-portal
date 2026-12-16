@@ -3,12 +3,25 @@ import type { Contact, ContactKind, Metadata } from "./types";
 
 export const METADATA_PARAM = "metadata.";
 export const MAX_METADATA_VALUE = 128;
+export const MAX_GROUP = 256;
 
 export const CONTACT_KINDS: { value: ContactKind; label: string }[] = [
   { value: "person", label: "Person" },
   { value: "group", label: "Group" },
   { value: "subject", label: "OIDC subject" },
 ];
+
+export const OWNER_LABELS: Record<ContactKind, string> = {
+  person: "E-mail address of the owner",
+  group: "Group as the groups claim carries it",
+  subject: "Subject of the owner",
+};
+
+export const OWNER_PLACEHOLDERS: Record<ContactKind, string> = {
+  person: "name@example.org",
+  group: "e-mail, name, /path or ID",
+  subject: "Subject at the identity provider",
+};
 
 export function metadataParams(metadata: Metadata): Params {
   return Object.fromEntries(Object.entries(metadata).map(([name, value]) => [METADATA_PARAM + name, value]));
@@ -45,12 +58,14 @@ export function metadataValueError(value: string): string {
 
 export function contactLabel(contact: Contact | null | undefined): string {
   if (!contact) return "–";
-  return contact.name || contact.email || contact.subject || "–";
+  return contact.name || contact.group || contact.email || contact.subject || "–";
 }
 
 export function contactAddress(contact: Contact | null | undefined): string {
   if (!contact) return "";
-  return contact.kind === "subject" ? (contact.subject ?? "") : (contact.email ?? "");
+  if (contact.kind === "subject") return contact.subject ?? "";
+  if (contact.kind === "group") return contact.group || (contact.email ?? "");
+  return contact.email ?? "";
 }
 
 export function contactKindLabel(kind: ContactKind): string {
@@ -62,11 +77,13 @@ export function contactDetail(contact: Contact | null | undefined): string {
   const parts = [contact.kind === "subject" ? contactKindLabel(contact.kind) : contact.kind];
   const address = contactAddress(contact);
   if (address && address !== contact.name) parts.push(address);
+  if (contact.kind === "group" && contact.group && contact.email && contact.email !== contact.group)
+    parts.push(contact.email);
   return parts.join(" · ");
 }
 
 export function sameContact(a: Contact | null | undefined, b: Contact | null | undefined): boolean {
   const norm = (c: Contact | null | undefined) =>
-    c ? [c.kind, c.email ?? "", c.subject ?? "", c.issuer ?? "", c.name ?? ""].join("\u0000") : "";
+    c ? [c.kind, c.email ?? "", c.group ?? "", c.subject ?? "", c.issuer ?? "", c.name ?? ""].join("\u0000") : "";
   return norm(a) === norm(b);
 }

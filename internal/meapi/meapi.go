@@ -1,0 +1,304 @@
+// Package meapi serves a signed-in person their own usage and keys: GET /api/v1/me/usage and
+// GET /api/v1/me/keys. Both are open to every signed-in person, admin or not, and take the person
+// from the actor of the request alone, never from a query parameter, a header or the body.
+package meapi
+
+import (
+	"context"
+	"encoding/json/v2"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"github.com/mahauber/agentgateway-portal/internal/budget"
+	"github.com/mahauber/agentgateway-portal/internal/identity"
+	"github.com/mahauber/agentgateway-portal/internal/keys"
+	"github.com/mahauber/agentgateway-portal/internal/money"
+	"github.com/mahauber/agentgateway-portal/internal/usage"
+)
+
+// MonthsBack is how many months before the current one the usage can be asked for.
+const MonthsBack = 12
+
+const monthLayout = "2006-01"
+
+// Journal reads a person's month and the month's totals of some keys; *journal.Store is one.
+type Journal interface {
+	CallerMonth(ctx context.Context, kind usage.CallerKind, caller string, month time.Time) (usage.Month, error)
+	TotalsOf(ctx context.Context, gateway string, kind usage.CallerKind, callers []string, month time.Time) (map[string]usage.Total, error)
+}
+
+// Keys lists the keys of one gateway with their owners; *keys.Service is one.
+type Keys interface {
+	List(ctx context.Context) ([]keys.Key, error)
+	WithOwners(ctx context.Context, list []keys.Key) error
+}
+
+// Gateway is one gateway whose keys a person may own.
+type Gateway struct {
+	Name string
+	Keys Keys
+}
+
+// API holds the handlers of the routes under /api/v1/me/.
+type API struct {
+	journal  Journal
+	gateways []Gateway
+	log      *slog.Logger
+	now      func() time.Time
+}
+
+// New returns the routes on j and the keys of gateways, the default gateway first, logging to log.
+func New(j Journal, gateways []Gateway, log *slog.Logger) *API {
+	return &API{journal: j, gateways: gateways, log: log, now: time.Now}
+}
+
+// Register adds GET /api/v1/me/usage and GET /api/v1/me/keys to mux. Both answer 401 without an
+// actor in the request context, which the session or bearer middleware puts there.
+func (a *API) Register(mux *http.ServeMux) {
+	mux.Handle("GET /api/v1/me/usage", signedIn(a.usage))
+	mux.Handle("GET /api/v1/me/keys", signedIn(a.keys))
+}
+
+func signedIn(next func(http.ResponseWriter, *http.Request, identity.Actor)) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		actor, ok := identity.ActorFrom(r.Context())
+		if !ok || actor.Name == "" || actor.Subject == "" {
+			writeError(w, http.StatusUnauthorized, "unauthenticated", "Sign in first.")
+
+			return
+		}
+
+		next(w, r, actor)
+	})
+}
+
+func (a *API) currentMonth() time.Time {
+	now := a.now().UTC()
+
+	return time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+}
+
+func (a *API) months() []time.Time {
+	current := a.currentMonth()
+	out := make([]time.Time, 0, MonthsBack+1)
+
+	for i := range MonthsBack + 1 {
+		out = append(out, current.AddDate(0, -i, 0))
+	}
+
+	return out
+}
+
+type modelJSON struct {
+	Model         string      `json:"model"`
+	Calls         int64       `json:"calls"`
+	Tokens        int64       `json:"tokens"`
+	Cost          money.Units `json:"cost"`
+	UnpricedCalls int64       `json:"unpriced_calls"`
+}
+
+type dayJSON struct {
+	Day           string      `json:"day"`
+	Calls         int64       `json:"calls"`
+	Tokens        int64       `json:"tokens"`
+	Cost          money.Units `json:"cost"`
+	UnpricedCalls int64       `json:"unpriced_calls"`
+	ByModel       []modelJSON `json:"by_model"`
+}
+
+type usageJSON struct {
+	Month         string      `json:"month"`
+	Months        []string    `json:"months"`
+	Spend         money.Units `json:"spend"`
+	Calls         int64       `json:"calls"`
+	UnpricedCalls int64       `json:"unpriced_calls"`
+	TokensIn      int64       `json:"tokens_in"`
+	TokensOut     int64       `json:"tokens_out"`
+	CacheRead     int64       `json:"cache_read"`
+	CacheWrite    int64       `json:"cache_write"`
+	ByModel       []modelJSON `json:"by_model"`
+	ByDay         []dayJSON   `json:"by_day"`
+}
+
+func modelsJSON(in []usage.ModelSpend) []modelJSON {
+	out := make([]modelJSON, 0, len(in))
+	for _, m := range in {
+		out = append(out, modelJSON{Model: m.Model, Calls: m.Calls, Tokens: m.Tokens, Cost: m.Spend, UnpricedCalls: m.Unpriced})
+	}
+
+	return out
+}
+
+func (a *API) usage(w http.ResponseWriter, r *http.Request, actor identity.Actor) {
+	months := a.months()
+	month := months[0]
+
+	if v := r.URL.Query().Get("month"); v != "" {
+		m, err := time.Parse(monthLayout, v)
+		if err != nil || m.After(months[0]) || m.Before(months[len(months)-1]) {
+			writeError(w, http.StatusBadRequest, "invalid_request",
+				"month must be YYYY-MM, the current month or one of the 12 before it")
+
+			return
+		}
+
+		month = m
+	}
+
+	m, err := a.journal.CallerMonth(r.Context(), usage.Person, actor.Subject, month)
+	if err != nil {
+		a.log.ErrorContext(r.Context(), "own usage unavailable", "subject", actor.Subject, "error", err)
+		writeError(w, http.StatusServiceUnavailable, "unavailable", "Your usage cannot be read right now.")
+
+		return
+	}
+
+	out := usageJSON{
+		Month: month.Format(monthLayout), Months: make([]string, 0, len(months)), Spend: m.Spend, Calls: m.Calls,
+		UnpricedCalls: m.Unpriced, TokensIn: m.Tokens.Input, TokensOut: m.Tokens.Output, CacheRead: m.Tokens.CacheRead,
+		CacheWrite: m.Tokens.CacheWrite, ByModel: modelsJSON(m.ByModel), ByDay: make([]dayJSON, 0, len(m.Days)),
+	}
+
+	for _, mo := range months {
+		out.Months = append(out.Months, mo.Format(monthLayout))
+	}
+
+	for _, d := range m.Days {
+		out.ByDay = append(out.ByDay, dayJSON{
+			Day: d.Day.Format(time.DateOnly), Calls: d.Calls, Tokens: d.Tokens, Cost: d.Spend, UnpricedCalls: d.Unpriced,
+			ByModel: modelsJSON(d.ByModel),
+		})
+	}
+
+	writeJSON(w, http.StatusOK, out)
+}
+
+type keyJSON struct {
+	Gateway       string           `json:"gateway"`
+	Name          string           `json:"name"`
+	Status        keys.Status      `json:"status"`
+	Owner         identity.Contact `json:"owner"`
+	Purpose       string           `json:"purpose"`
+	CostCenter    string           `json:"cost_center"`
+	Models        []string         `json:"models"`
+	MonthlyBudget *money.Units     `json:"monthly_budget"`
+	BudgetMode    budget.Mode      `json:"budget_mode"`
+	SpendMonth    *money.Units     `json:"spend_month"`
+	CallsMonth    *int64           `json:"calls_month"`
+	UsedPercent   *int             `json:"used_percent"`
+	LastCall      *time.Time       `json:"last_call"`
+	Expires       *time.Time       `json:"expires"`
+	RotationDue   bool             `json:"rotation_due"`
+	RotationDueAt *time.Time       `json:"rotation_due_at,omitempty"`
+}
+
+func (a *API) keys(w http.ResponseWriter, r *http.Request, actor identity.Actor) {
+	now := a.now()
+	month := a.currentMonth()
+	out := []keyJSON{}
+
+	for _, g := range a.gateways {
+		owned, err := ownedKeys(r.Context(), g.Keys, actor)
+		if err != nil {
+			a.log.ErrorContext(r.Context(), "own keys unavailable", "gateway", g.Name, "subject", actor.Subject, "error", err)
+			writeError(w, http.StatusServiceUnavailable, "unavailable", "Your keys cannot be read right now.")
+
+			return
+		}
+
+		names := make([]string, 0, len(owned))
+		for _, k := range owned {
+			names = append(names, k.Name)
+		}
+
+		totals, uerr := a.journal.TotalsOf(r.Context(), g.Name, usage.VirtualKey, names, month)
+		if uerr != nil {
+			a.log.WarnContext(r.Context(), "usage unavailable", "gateway", g.Name, "error", uerr)
+		}
+
+		for _, k := range owned {
+			t, ok := totals[k.Name]
+			out = append(out, keyOf(g.Name, k, t, uerr == nil && (ok || k.Managed), now))
+		}
+	}
+
+	writeJSON(w, http.StatusOK, map[string][]keyJSON{"keys": out})
+}
+
+func ownedKeys(ctx context.Context, k Keys, actor identity.Actor) ([]keys.Key, error) {
+	list, err := k.List(ctx)
+	if err == nil {
+		err = k.WithOwners(ctx, list)
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	owned := make([]keys.Key, 0, len(list))
+
+	for _, key := range list {
+		if key.Owner.Includes(actor) {
+			owned = append(owned, key)
+		}
+	}
+
+	return owned, nil
+}
+
+func keyOf(gateway string, k keys.Key, t usage.Total, known bool, now time.Time) keyJSON {
+	out := keyJSON{
+		Gateway: gateway, Name: k.Name, Status: keys.StatusOf(k, t.Spend, known, now), Owner: k.Owner,
+		Purpose: k.Purpose, CostCenter: k.CostCenter, Models: append([]string{}, k.Models...), BudgetMode: k.BudgetMode,
+		RotationDue: k.RotationDueAt(now),
+	}
+
+	if k.MonthlyBudget > 0 {
+		b := k.MonthlyBudget
+		out.MonthlyBudget = &b
+	}
+
+	if !k.Expires.IsZero() {
+		e := k.Expires.UTC()
+		out.Expires = &e
+	}
+
+	if due := k.RotationDue(); !due.IsZero() {
+		due = due.UTC()
+		out.RotationDueAt = &due
+	}
+
+	if known {
+		spend, calls, pct := t.Spend, t.Calls, money.Percent(t.Spend, k.MonthlyBudget)
+		out.SpendMonth, out.CallsMonth, out.UsedPercent = &spend, &calls, &pct
+
+		if !t.LastCall.IsZero() {
+			last := t.LastCall.UTC()
+			out.LastCall = &last
+		}
+	}
+
+	return out
+}
+
+type errorJSON struct {
+	Error struct {
+		Code    string `json:"code"`
+		Message string `json:"message"`
+	} `json:"error"`
+}
+
+func writeError(w http.ResponseWriter, status int, code, message string) {
+	var e errorJSON
+
+	e.Error.Code, e.Error.Message = code, message
+	writeJSON(w, status, e)
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.MarshalWrite(w, v, json.Deterministic(true))
+}

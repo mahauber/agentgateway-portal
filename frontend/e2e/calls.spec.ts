@@ -10,7 +10,7 @@ function callRequests(api: { calls: { path: string; query: URLSearchParams }[] }
 test("the call log lists the newest calls of the last 24 hours and loads more", async ({ page, api }) => {
   await page.goto("/");
   const links = nav(page).getByRole("link");
-  await expect(links).toHaveText(["Keys", "Calls", "Usage", "Audit log", "Cost data", "Alerts"]);
+  await expect(links).toHaveText(["Keys", "Calls", "Usage", "Audit log", "Cost data", "Alerts", "Mine"]);
   await nav(page).getByRole("link", { name: "Calls" }).click();
   await expect(page).toHaveURL("/calls");
   await expect(page.getByRole("heading", { level: 1, name: "Calls" })).toBeVisible();

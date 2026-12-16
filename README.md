@@ -53,13 +53,18 @@ and chart are named `agentgateway-portal`.
 - **Gateway check.** The UI shows whether the AgentgatewayPolicy that reads the keys is accepted
   and attached, which models the configured listener offers, and policies on the listener's
   HTTPRoutes that override the key check or the limits.
+- **Mine, for everyone who signs in.** Every signed-in person, admin or not, sees their own model
+  calls of a month, up to 12 months back, by model and by day and model, and the keys they own,
+  by e-mail address, sign-in or a group of theirs, with each key's spend against its budget,
+  expiry and due rotation. The portal takes the person from the sign-in alone, never from the
+  request ([ADR-014](docs/decisions/ADR-014-mine-a-read-only-page-for-every-signed-in-person.md)).
 - **Several gateways.** One portal can manage the keys and record the costs of several
   gateways, in its own cluster or in others reached with a ServiceAccount token; the UI then
   shows a gateway switch ([docs/remote-gateways.md](docs/remote-gateways.md),
   [ADR-003](docs/decisions/ADR-003-one-portal-for-several-gateways-and-clusters.md)).
 
-Sign-in is OpenID Connect; only people with the configured admin claim may use the portal. The
-design is in [docs/design.md](docs/design.md).
+Sign-in is OpenID Connect; people with the configured admin claim manage keys and read every cost,
+everyone else who signs in sees the page Mine only. The design is in [docs/design.md](docs/design.md).
 
 ## How it fits next to agentgateway
 
@@ -85,7 +90,7 @@ reads.
 The screenshots show invented sample data. `mise run screenshots` renders them again.
 
 <details>
-<summary>New key, key detail, rotation, call log, cost data, audit log, gateway check</summary>
+<summary>New key, key detail, rotation, call log, cost data, audit log, Mine, gateway check</summary>
 
 ### New key
 
@@ -120,6 +125,10 @@ The screenshots show invented sample data. `mise run screenshots` renders them a
 ### Audit log
 
 ![The audit log of the month with created, updated, rotated, revoked, expired and refused revisions](docs/images/audit.png)
+
+### Mine
+
+![The page Mine of a person who is not an admin: the month selector, spend, calls and tokens of December, the spend by model, the calls by day and model, and the key team-search that the person's group owns with its spend against its budget, expiry and rotation reminder](docs/images/mine.png)
 
 ### Gateway check
 
@@ -382,6 +391,7 @@ exits. The chart sets every variable from its values, each described in
 | `OIDC_ADMIN_CLAIM` | `oidc.adminClaim` | required (chart: `realm_access.roles`) | dotted path into the claims whose string or list must hold the admin value |
 | `OIDC_ADMIN_VALUE` | `oidc.adminValue` | required (chart: `platform-admin`) | value that makes an admin |
 | `OIDC_NAME_CLAIM` | `oidc.nameClaim` | `preferred_username` | claim recorded as the actor; the subject when missing |
+| `OIDC_GROUPS_CLAIM` | `oidc.groupsClaim` | `groups` | dotted path into the claims whose string or list names the person's groups; a key whose owner is a group with one of these values, compared without regard to case and to one leading `/`, shows on the person's page Mine |
 | `OIDC_BEARER_AUDIENCE` | `oidc.bearerAudience` | empty, refuses bearer tokens | audience of bearer tokens, accepted on GET and HEAD |
 | `SESSION_MAX_AGE` | `sessionMaxAge` | `10h` | longest session; it also ends with the provider's session |
 | `SESSION_COOKIE_SECURE` | none | `true` when `PORTAL_URL` is https | `Secure` on the cookies |

@@ -58,3 +58,26 @@ func email(claims map[string]any) string {
 
 	return addr
 }
+
+func texts(claims map[string]any, path string) []string {
+	v, _ := lookup(claims, path)
+
+	switch t := v.(type) {
+	case string:
+		if t != "" {
+			return []string{t}
+		}
+	case []any:
+		var out []string
+
+		for _, e := range t {
+			if s, ok := e.(string); ok && s != "" {
+				out = append(out, s)
+			}
+		}
+
+		return out
+	}
+
+	return nil
+}

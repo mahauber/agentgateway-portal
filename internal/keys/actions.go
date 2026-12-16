@@ -44,6 +44,7 @@ func (s *Service) Create(ctx context.Context, actor identity.Actor, in CreateInp
 	rev.Change.After = stateOf(in.Settings)
 
 	problems := append(s.checkSettings(in.Settings), s.checkOffered(in.BudgetMode)...)
+	problems = append(problems, checkNamedOwner(in.Owner)...)
 	problems = append(problems, s.checkInterval(in.RotationInterval)...)
 	problems = append(problems, s.checkMetadata(in.Metadata, nil)...)
 	problems = append(problems, s.checkAlertChannel(in.Alerts)...)
@@ -304,6 +305,10 @@ func (s *Service) checkEdit(in EditInput, cur, next Settings) []string {
 
 	if in.Owner != nil && in.Owner.IsZero() {
 		problems = append(problems, "owner must name someone")
+	}
+
+	if in.Owner != nil && !in.Owner.IsZero() {
+		problems = append(problems, checkNamedOwner(next.Owner)...)
 	}
 
 	problems = append(problems, s.checkChanged(cur, next)...)

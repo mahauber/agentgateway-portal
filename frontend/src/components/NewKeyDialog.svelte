@@ -41,7 +41,7 @@
 
   api.me().then(
     (me) => {
-      if (me.contact && !form.ownerAddress) form = { ...form, ...ownerForm(me.contact) };
+      if (me.contact && !form.ownerAddress && form.ownerKind === "person") form = { ...form, ...ownerForm(me.contact) };
     },
     () => {},
   );

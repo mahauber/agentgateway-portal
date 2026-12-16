@@ -16,6 +16,8 @@ import type {
   Me,
   Metadata,
   Model,
+  MyKeys,
+  MyUsage,
   NewKey,
   Revision,
   Revoked,
@@ -89,6 +91,8 @@ export interface AuditFilter extends Params {
 
 export const api = {
   me: () => call<Me>("GET", "/me"),
+  myUsage: (month?: string) => call<MyUsage>("GET", withQuery("/me/usage", { month })),
+  myKeys: () => call<MyKeys>("GET", "/me/keys"),
   gateways: () => call<GatewayList>("GET", "/gateways"),
   keys: (gateway?: string) => call<KeyList>("GET", at("/keys", gateway, { revoked: "true" })),
   key: async (name: string, gateway?: string): Promise<{ detail: KeyDetail; etag: string }> => {

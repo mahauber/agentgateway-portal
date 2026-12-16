@@ -10,6 +10,7 @@ import type {
   KeyDetail,
   KeyPatch,
   Me,
+  MyKey,
   NewKey,
   Revision,
   Revoked,
@@ -181,6 +182,8 @@ export class MockApi {
     const me = this.scenario.me ?? this.data.admin;
     if (me === "signed-out") return error(route, 401, "unauthenticated", "Sign in first.");
     if (path === "/me" && method === "GET") return route.fulfill({ json: me });
+    if (path === "/me/usage" && method === "GET") return this.myUsage(route, url.searchParams);
+    if (path === "/me/keys" && method === "GET") return route.fulfill({ json: { keys: this.myKeys(me) } });
     if (!me.admin) return error(route, 403, "forbidden", "Admins only.");
     if (method !== "GET" && request.headers()["x-portal-request"] !== "1") {
       return error(route, 403, "csrf", "The request header X-Portal-Request is missing.");
@@ -275,6 +278,47 @@ export class MockApi {
     }
     if (key && keyMatch?.[2] === "revoke" && method === "POST") return this.revoke(route, key, body);
     return error(route, 404, "not_found", "No such route.");
+  }
+
+  private myUsage(route: Route, q: URLSearchParams) {
+    if (this.scenario.journalDown) return error(route, 503, "unavailable", "Your usage cannot be read right now.");
+    const usage = this.data.myUsage(q.get("month") ?? "");
+    if (!usage) {
+      return error(
+        route,
+        400,
+        "invalid_request",
+        "month must be YYYY-MM, the current month or one of the 13 before it",
+      );
+    }
+    return route.fulfill({ json: usage });
+  }
+
+  private myKeys(me: Me): MyKey[] {
+    const plain = (v: string) => v.replace(/^\//, "").toLowerCase();
+    const groups = (this.data.memberships[me.name] ?? []).map(plain);
+    const owns = (k: Key) =>
+      (k.owner?.kind === "person" && k.owner.email === me.contact?.email) ||
+      (k.owner?.kind === "group" && groups.includes(plain(k.owner.group || k.owner.email || "")));
+    const mine = (k: Key, gateway: string): MyKey => ({
+      gateway,
+      name: k.name,
+      status: k.status,
+      owner: k.owner ?? { kind: "person" },
+      purpose: k.purpose ?? "",
+      cost_center: k.cost_center ?? "",
+      models: k.models,
+      monthly_budget: k.monthly_budget ?? null,
+      budget_mode: k.budget_mode,
+      spend_month: k.spend_month,
+      calls_month: k.spend_month === null ? null : this.data.usage(k).calls,
+      used_percent: k.used_percent,
+      last_call: k.last_call ?? null,
+      expires: k.expires ?? null,
+      rotation_due: k.rotation_due ?? false,
+      rotation_due_at: k.rotation_due_at ?? null,
+    });
+    return [...this.keys.filter(owns).map((k) => mine(k, this.gatewayName)), ...(this.staging?.myKeys(me) ?? [])];
   }
 
   private testChannel(route: Route, name: string) {

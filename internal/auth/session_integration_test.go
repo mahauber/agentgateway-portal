@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/url"
 	"os"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -91,8 +92,8 @@ func TestMigrate(t *testing.T) {
 	auth := count(t, pool, "SELECT count(*) FROM schema_migration WHERE app = 'auth'")
 	jrnl := count(t, pool, "SELECT count(*) FROM schema_migration WHERE app = 'journal'")
 
-	if auth != 2 || jrnl != before {
-		t.Errorf("schema_migration holds %d auth and %d journal rows, want 2 and %d", auth, jrnl, before)
+	if auth != 3 || jrnl != before {
+		t.Errorf("schema_migration holds %d auth and %d journal rows, want 3 and %d", auth, jrnl, before)
 	}
 
 	if err := journal.Migrate(t.Context(), pool, focus.Migrations()); err != nil {
@@ -145,12 +146,19 @@ func TestSessions(t *testing.T) {
 	clock := func() time.Time { return now }
 	s := NewSessions(pool, func() time.Time { return clock() })
 
-	want := Session{Subject: "sub-1", Name: "admin1", Email: "admin1@example.org", Admin: true, IDToken: "a.b.c"}
+	want := Session{
+		Subject: "sub-1", Name: "admin1", Email: "admin1@example.org", Groups: []string{"platform-admin", "team@example.org"},
+		Admin: true, IDToken: "a.b.c",
+	}
 	token := mustCreate(t, s, want, now.Add(time.Hour))
 	short := mustCreate(t, s, Session{Subject: "sub-2", Name: "employee1"}, now.Add(time.Minute))
 
-	if got, ok := found(t, s, token); !ok || got != want {
+	if got, ok := found(t, s, token); !ok || !reflect.DeepEqual(got, want) {
 		t.Fatalf("Lookup = %+v %v, want %+v", got, ok, want)
+	}
+
+	if got, ok := found(t, s, short); !ok || got.Groups == nil || len(got.Groups) != 0 {
+		t.Errorf("Lookup of a session without groups = %+v %v, want empty groups", got, ok)
 	}
 
 	if n := count(t, pool, "SELECT count(*) FROM auth_session WHERE token_hash = $1", []byte(token)); n != 0 {

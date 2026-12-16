@@ -402,6 +402,7 @@ func TestKeys_ownerAndMetadata(t *testing.T) {
 	type contact struct {
 		Kind    string `json:"kind"`
 		Email   string `json:"email"`
+		Group   string `json:"group"`
 		Subject string `json:"subject"`
 		Issuer  string `json:"issuer"`
 		Name    string `json:"name"`
@@ -418,10 +419,10 @@ func TestKeys_ownerAndMetadata(t *testing.T) {
 		return fmt.Sprintf(`{"name":%q,"purpose":"search","cost_center":"CC-1001","models":["low"],"monthly_budget":"15.00","expires":"2027-03-01"%s}`, name, extra)
 	}
 
-	w := s.admin(t, http.MethodPost, "/api/v1/keys", body("team-search", `,"owner":{"kind":"group","email":"search@example.org","name":"Search team"},"metadata":{"project":"search","environment":"prod"}`), nil)
+	w := s.admin(t, http.MethodPost, "/api/v1/keys", body("team-search", `,"owner":{"kind":"group","group":"/platform/search","email":"search@example.org","name":"Search team"},"metadata":{"project":"search","environment":"prod"}`), nil)
 	created := decodeBody[struct{ Key key }](t, w).Key
 	expect(t, "created", []any{w.Code, *created.Owner, created.Metadata},
-		[]any{http.StatusCreated, contact{Kind: "group", Email: "search@example.org", Name: "Search team"}, map[string]string{"project": "search", "environment": "prod"}})
+		[]any{http.StatusCreated, contact{Kind: "group", Group: "/platform/search", Email: "search@example.org", Name: "Search team"}, map[string]string{"project": "search", "environment": "prod"}})
 
 	w = s.admin(t, http.MethodPost, "/api/v1/keys", body("team-default", ""), nil)
 	defaulted := decodeBody[struct{ Key key }](t, w).Key
@@ -432,6 +433,8 @@ func TestKeys_ownerAndMetadata(t *testing.T) {
 		{"empty owner", `,"owner":{}`},
 		{"unknown owner field", `,"owner":{"kind":"person","mail":"a@example.org"}`},
 		{"owner without address", `,"owner":{"kind":"person"}`},
+		{"group by e-mail address only", `,"owner":{"kind":"group","email":"search@example.org"}`},
+		{"group contact that is no e-mail address", `,"owner":{"kind":"group","group":"search","email":"/search"}`},
 		{"metadata not allowed", `,"metadata":{"team":"a"}`},
 		{"metadata value too long", `,"metadata":{"project":"` + strings.Repeat("a", 129) + `"}`},
 		{"metadata value not text", `,"metadata":{"project":7}`},

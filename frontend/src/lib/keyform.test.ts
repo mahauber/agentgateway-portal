@@ -31,7 +31,8 @@ const LIMITS: KeyLimits = {
 
 const FORM: KeyForm = {
   ownerKind: "group",
-  ownerAddress: " beta-team@example.org ",
+  ownerAddress: " /teams/beta ",
+  ownerContact: " beta-team@example.org ",
   ownerName: "Team Beta",
   ownerIssuer: "",
   metadata: { project: " beta ", environment: "" },
@@ -127,7 +128,7 @@ describe("validate", () => {
 describe("requests", () => {
   it("builds the create request with optional limits only when set", () => {
     expect(toNewKey(FORM)).toEqual({
-      owner: { kind: "group", email: "beta-team@example.org", name: "Team Beta" },
+      owner: { kind: "group", group: "/teams/beta", email: "beta-team@example.org", name: "Team Beta" },
       metadata: { project: "beta" },
       name: "opencode-team-beta",
       purpose: "opencode for team Beta",
@@ -217,11 +218,34 @@ describe("owner and metadata", () => {
   });
 
   it("requires an owner and checks its address and the values", () => {
-    expect(validate({ ...FORM, ownerAddress: " " }, NOW, LIMITS, true)).toEqual({
+    expect(validate({ ...FORM, ownerKind: "person", ownerAddress: " " }, NOW, LIMITS, true)).toEqual({
       ownerAddress: "An e-mail address is required.",
     });
-    expect(validate({ ...FORM, ownerAddress: "Team <a@example.org>" }, NOW, LIMITS, true)).toEqual({
-      ownerAddress: "An e-mail address such as team@example.org.",
+    expect(validate({ ...FORM, ownerKind: "person", ownerAddress: "Team <a@example.org>" }, NOW, LIMITS, true)).toEqual(
+      {
+        ownerAddress: "An e-mail address such as team@example.org.",
+      },
+    );
+    expect(validate({ ...FORM, ownerContact: "Team <a@example.org>" }, NOW, LIMITS, true)).toEqual({
+      ownerContact: "An e-mail address such as team@example.org, or nothing.",
+    });
+    expect(validate({ ...FORM, ownerContact: "" }, NOW, LIMITS, true)).toEqual({});
+    expect(validate({ ...FORM, ownerAddress: " " }, NOW, LIMITS, true)).toEqual({
+      ownerAddress: "A group is required.",
+    });
+    for (const group of [
+      "/platform/search",
+      "3f2c8a1e-5b7d-4c0e-9a61-2d4f8b9c0e17",
+      "EXAMPLE\\Search Team",
+      "g".repeat(256),
+    ]) {
+      expect(validate({ ...FORM, ownerAddress: group }, NOW, LIMITS, true)).toEqual({});
+    }
+    expect(validate({ ...FORM, ownerAddress: "g".repeat(257) }, NOW, LIMITS, true)).toEqual({
+      ownerAddress: "At most 256 characters.",
+    });
+    expect(validate({ ...FORM, ownerAddress: "search\tteam" }, NOW, LIMITS, true)).toEqual({
+      ownerAddress: "No control characters.",
     });
     expect(validate({ ...FORM, ownerKind: "subject", ownerAddress: "" }, NOW, LIMITS, true)).toEqual({
       ownerAddress: "A subject is required.",

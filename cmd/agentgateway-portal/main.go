@@ -37,6 +37,7 @@ import (
 	"github.com/mahauber/agentgateway-portal/internal/keys"
 	"github.com/mahauber/agentgateway-portal/internal/keysapi"
 	"github.com/mahauber/agentgateway-portal/internal/kubeconfig"
+	"github.com/mahauber/agentgateway-portal/internal/meapi"
 	"github.com/mahauber/agentgateway-portal/internal/redact"
 	"github.com/mahauber/agentgateway-portal/internal/server"
 	"github.com/mahauber/agentgateway-portal/internal/usageapi"
@@ -163,8 +164,9 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	signIn, err := auth.New(discoverCtx, auth.Options{
 		Issuer: cfg.OIDC.Issuer, ClientID: cfg.OIDC.ClientID, ClientSecret: cfg.OIDC.ClientSecret,
 		RedirectURL: cfg.OIDC.RedirectURL, Scopes: cfg.OIDC.Scopes, AdminClaim: cfg.OIDC.AdminClaim,
-		AdminValue: cfg.OIDC.AdminValue, NameClaim: cfg.OIDC.NameClaim, BearerAudience: cfg.OIDC.BearerAudience,
-		PublicURL: cfg.PublicURL, SessionMaxAge: cfg.SessionMaxAge, CookieSecure: cfg.CookieSecure, HTTP: client,
+		AdminValue: cfg.OIDC.AdminValue, NameClaim: cfg.OIDC.NameClaim, GroupsClaim: cfg.OIDC.GroupsClaim,
+		BearerAudience: cfg.OIDC.BearerAudience, PublicURL: cfg.PublicURL, SessionMaxAge: cfg.SessionMaxAge,
+		CookieSecure: cfg.CookieSecure, HTTP: client,
 	}, auth.NewSessions(pool, nil), log)
 	if err != nil {
 		return err
@@ -208,17 +210,18 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	}
 	metrics.MustRegister(keysapi.NewWarningCollector(keyDeps), keysapi.NewRotationCollector(keyDeps))
 
-	register := func(mux *http.ServeMux) {
-		keysapi.Register(mux, keyDeps)
-		costsapi.New(store, exporter, journalMetrics, log).Register(mux)
-		callsapi.New(store, cfg.Calls, log).Register(mux)
-		alertsapi.New(notifier, log).Register(mux)
-		usageapi.New(store, usageGateways(gateways), log).Register(mux)
+	routes := apis{
+		keys:   keyDeps,
+		costs:  costsapi.New(store, exporter, journalMetrics, log),
+		calls:  callsapi.New(store, cfg.Calls, log),
+		alerts: alertsapi.New(notifier, log),
+		mine:   meapi.New(store, ownGateways(gateways), log),
+		usage:  usageapi.New(store, usageGateways(gateways), log),
 	}
 
 	ui := server.Handler(server.Options{
 		PublicURL: cfg.PublicURL, FormOrigin: signIn.LogoutOrigin(), HSTSMaxAge: cfg.HSTSMaxAge, Log: log, Metrics: metrics,
-	}, signIn, register, server.SPA(files))
+	}, signIn, routes.register, server.SPA(files))
 	mapping := journal.DefaultMapping()
 	mapping.MetadataNames = cfg.Keys.MetadataNames
 	otlp := server.OTLP(journal.NewIngest(store, mapping, journalMetrics, log, cfg.JournalIntake), log)
@@ -232,6 +235,33 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 
 	return runUntilStopped(ctx, mgr, log,
 		server.New(cfg.HTTPAddr, ui, log), server.New(cfg.OTLPAddr, otlp, log), server.New(cfg.MetricsAddr, probes, log))
+}
+
+type apis struct {
+	keys   keysapi.Deps
+	costs  *costsapi.API
+	calls  *callsapi.API
+	alerts *alertsapi.API
+	mine   *meapi.API
+	usage  *usageapi.API
+}
+
+func (a apis) register(mux *http.ServeMux) {
+	keysapi.Register(mux, a.keys)
+	a.costs.Register(mux)
+	a.calls.Register(mux)
+	a.alerts.Register(mux)
+	a.mine.Register(mux)
+	a.usage.Register(mux)
+}
+
+func ownGateways(list []keysapi.Gateway) []meapi.Gateway {
+	out := make([]meapi.Gateway, 0, len(list))
+	for _, g := range list {
+		out = append(out, meapi.Gateway{Name: g.Name, Keys: g.Keys})
+	}
+
+	return out
 }
 
 func newGateways(mgr manager.Manager, list []config.Gateway, log *slog.Logger) ([]keysapi.Gateway, error) {

@@ -43,10 +43,17 @@ AgentgatewayPolicy; operators write those expressions against the names below (A
   `app.kubernetes.io/managed-by: agentgateway-portal`;
 - the annotations `agentgateway-portal.dev/purpose`, `/created-by`, `/created-at`, `/reason` and
   `/rotation-interval-days` (since 0.3.0, the key's rotation interval in whole days);
-  `/owner` (the key's owner as the JSON object `{"kind","email","subject","issuer","name"}` of
-  [design.md](design.md#key-secret), since 0.3.0); `/alerts` (the key's alert channel and
+  `/owner` (the key's owner as the JSON object `{"kind","email","group","subject","issuer","name"}`
+  of [design.md](design.md#key-secret), since 0.3.0; `group`, the group as the groups claim
+  carries it, since RFC #48); `/alerts` (the key's alert channel and
   thresholds as the JSON object `{"channel","budget_thresholds"}`, absent without a channel, since
   0.3.0);
+- for an owner of the kind `group`, `email` stays an e-mail address, now optional as the group's
+  contact address, and `group` names the group. The portal reads group owners with `email` only,
+  as releases before `group` wrote them, and matches them by that address; it does not rewrite
+  them. A release before `group` ignores the field: it shows such a key's owner by its `email`
+  or name, or nothing, and refuses an edit of a key whose group owner has no `email` until the
+  owner is changed;
 - one data entry, key `<name>`, whose value is the JSON
   `{"keyHash":"sha256:<hex>","metadata":{…}}`, with the metadata keys `name`, `models`, `issued`,
   `expires`, `cost_center`, `monthly_budget_units`, `requests_per_minute`, `tokens_per_minute`,
@@ -93,7 +100,9 @@ cursor from an older release may answer 400. Since 0.3.0 keys answer with `owner
 `POST` and `PATCH /keys` take both as optional fields (a new key without `owner` belongs to its
 creator), `GET /me` answers with `contact`, calls answer with `metadata`, and `GET /calls`,
 `/costs/summary`, `/focus` and `/focus/preview` take the query parameters `metadata.<name>`, each
-an exact value of a key's metadata.
+an exact value of a key's metadata. Since RFC #48 an owner carries the optional field `group`, which
+`POST` and `PATCH /keys` require for an owner of the kind `group`; `email` stays an e-mail
+address and is optional for a group.
 The query parameter `gateway` of the key, audit, model and gateway routes selects a
 gateway and defaults to the gateway `default`, so a client that does not send it keeps talking
 to the gateway it always did; the cost routes and `GET /calls` take it as a filter over all
@@ -123,6 +132,13 @@ The routes `GET /usage` and `GET /usage.csv` were added in 0.3.0. The values of 
 documented enumerations; the `cursor` of `GET /usage` is opaque as that of `GET /calls`, and
 `/usage.csv` adds columns only at the end. A person's `budget` and a cost centre's stay null until
 budgets for them exist (#62); a client must expect either to turn into an object.
+
+The routes `GET /me/usage` and `GET /me/keys` (RFC #48) were added after 0.3.0 and are the
+first besides `GET /me` that a signed-in person who is not an admin may read; every other route
+keeps answering such a person 403. Their fields follow the rules above; the parameter `month`
+of `/me/usage` accepts the current month and the 12 before it, a range that may grow in a minor
+release. Opening another route to people who are not admins is a minor change named in
+`CHANGELOG.md`; closing one of these to them needs `/api/v2`.
 
 The OTLP intake `/v1/logs` follows the OTLP/HTTP specification. The health endpoints and the names
 and labels of the metrics are stable within a major version; new metrics are minor changes, such as
@@ -232,6 +248,11 @@ or meaning is a major change.
   ("schema is at version N, newer than the M migrations of this binary"). A downgrade across a
   release that added a migration therefore needs the database restored from before the upgrade.
   `CHANGELOG.md` names every release that adds a migration.
+- The sessions have migrations of their own, numbered under the app `auth` in
+  `schema_migration` (`internal/auth/migrations`): 001 creates `auth_session`, 002 adds `email`,
+  003 the person's groups (`groups`, `text[]`, empty by default). They follow the same rules: a
+  binary refuses a newer session schema, and a session written by the previous release during a
+  rolling upgrade has no groups until the person signs in again.
 - A migration must keep the previous release working while a rolling upgrade runs both: add
   columns and tables, do not drop or rename them in the same release that stops using them.
   Migrations 012 and 016 are exceptions, named in `CHANGELOG.md`: they add `gateway` and `tags` to
@@ -252,6 +273,9 @@ keys of `alerts.channels` were added in 0.3.0.
 `gatewayPolicy.accessLog.callerNameClaim` (0.3.0) adds the attribute `portal.caller_name` to the
 chart's access log policy, `preferred_username` by default; a journal of an earlier release ignores
 it, and an empty value leaves it out.
+
+`oidc.groupsClaim` (RFC #48) defaults to `groups`; it only adds keys of a person's groups to the
+page Mine and changes nothing an admin sees.
 
 ### Configuration
 

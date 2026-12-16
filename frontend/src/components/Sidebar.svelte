@@ -12,13 +12,14 @@
   import ScrollText from "@lucide/svelte/icons/scroll-text";
   import Server from "@lucide/svelte/icons/server";
   import Sun from "@lucide/svelte/icons/sun";
+  import UserRound from "@lucide/svelte/icons/user-round";
   import { untrack } from "svelte";
   import { switchTarget } from "../lib/gateways";
   import { gateways } from "../lib/gateways.svelte";
   import { router } from "../lib/router.svelte";
   import type { Theme } from "../lib/theme";
 
-  let { section, page, theme }: { section: string; page: string; theme: Theme } = $props();
+  let { section, page, theme, admin }: { section: string; page: string; theme: Theme; admin: boolean } = $props();
 
   const DOCS_URL = "https://github.com/mahauber/agentgateway-portal#readme";
 
@@ -29,7 +30,9 @@
     { key: "audit", label: "Audit log", href: "/audit", icon: ScrollText },
     { key: "costs", label: "Cost data", href: "/costs", icon: Coins },
     { key: "alerts", label: "Alerts", href: "/alerts", icon: Bell },
+    { key: "mine", label: "Mine", href: "/mine", icon: UserRound, everyone: true },
   ];
+  const shown = $derived(links.filter((link) => admin || link.everyone));
 
   const narrow = matchMedia("(max-width: 991.98px)");
   let collapsed = $state(narrow.matches);
@@ -83,10 +86,10 @@
     {/if}
     <nav aria-label="Main navigation">
       <ul>
-        {#each links as link (link.key)}
+        {#each shown as link (link.key)}
           <li>
             <a
-              href={gateways.href(link.href)}
+              href={link.everyone ? link.href : gateways.href(link.href)}
               aria-current={section === link.key ? "page" : undefined}
               title={collapsed ? link.label : undefined}
             >

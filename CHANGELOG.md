@@ -28,6 +28,27 @@ without it.
   `journal_monthly`, and fills the last call of the monthly sums from the single calls still kept;
   older months show no last call. A downgrade needs the database from before the upgrade.
 
+- The page Mine for every signed-in person (RFC #48,
+  [ADR-014](docs/decisions/ADR-014-mine-a-read-only-page-for-every-signed-in-person.md)): the own
+  model calls of a month, the current one or one of the 12 before it, in total, by model and by day
+  and model (`GET /api/v1/me/usage`), and the keys the person owns by e-mail address, subject or a
+  group, with their spend against their budget, expiry and due rotation (`GET /api/v1/me/keys`).
+  Both routes are open to people who are not admins and take the person from the session alone;
+  every other route keeps answering them 403. People who are not admins now see Mine instead of the
+  page that the portal is for admins only. The person's groups come from the new chart value
+  `oidc.groupsClaim` (`OIDC_GROUPS_CLAIM`, default `groups`); a group owner matches a value of it
+  without regard to case and to one leading `/`. A group owner gets the new field `group`
+  (`owner.group` in the API and the annotation `agentgateway-portal.dev/owner`), the group as the
+  groups claim carries it: a Keycloak group name or path, an Entra ID object ID or name, an AD FS
+  group such as `EXAMPLE\Search Team`, or an e-mail address, up to 256 characters. A create or an
+  edit that names a group owner requires it; `email` stays an e-mail address and becomes the
+  group's optional contact address. The key forms ask for "Group as the groups claim carries it"
+  and "Contact e-mail". Group owners from before keep their `email`, match by it and are not
+  rewritten; an older release ignores `group`. A person's calls count when the journal's `jwt.sub` is the subject
+  of the portal's sign-in: the gateway and the portal must trust the same issuer and get the same
+  subject. Session migration 003 adds the groups to `auth_session`; a downgrade needs the database
+  from before the upgrade.
+
 - The Superset dataset `focus_v1_5` gains the calculated column `gateway` (`Tags` ->
   `agentgateway/gateway`, #147). Import the assets again to get it.
 

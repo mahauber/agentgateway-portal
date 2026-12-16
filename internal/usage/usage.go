@@ -66,6 +66,28 @@ type Detail struct {
 	ByModel []ModelSpend
 }
 
+// Day is what one caller spent on one day, in total and by model as the caller named it.
+type Day struct {
+	Day      time.Time
+	Calls    int64
+	Tokens   int64
+	Spend    money.Units
+	Unpriced int64
+	ByModel  []ModelSpend
+}
+
+// Month is what one caller spent in a month through every gateway: the totals, the spend by model
+// as the caller named it, the most expensive first, and the days with calls, the oldest first.
+// Each sum is the exact sum of the journal rounded to units.
+type Month struct {
+	Spend    money.Units
+	Calls    int64
+	Unpriced int64
+	Tokens   Tokens
+	ByModel  []ModelSpend
+	Days     []Day
+}
+
 // PriceLossWindow is how far back the journal looks for a model whose calls lost their price.
 const PriceLossWindow = 7 * 24 * time.Hour
 

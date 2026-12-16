@@ -327,6 +327,21 @@ func measurePortal(ctx context.Context, pool *pgxpool.Pool, store *journal.Store
 
 			return int64(len(d.ByModel)), err
 		}},
+		{"Mine: usage", "Busiest person by day and model, current month", func(ctx context.Context) (int64, error) {
+			m, err := store.CallerMonth(ctx, usage.Person, busiestPerson, current)
+
+			return int64(len(m.Days)), err
+		}},
+		{"Mine: usage, 12 months back", "Busiest person of the current month by day and model, 12 months before", func(ctx context.Context) (int64, error) {
+			m, err := store.CallerMonth(ctx, usage.Person, busiestPerson, current.AddDate(0, -12, 0))
+
+			return int64(len(m.Days)), err
+		}},
+		{"Mine: keys", "Totals of three keys, the busiest among them, current month", func(ctx context.Context) (int64, error) {
+			t, err := store.TotalsOf(ctx, usage.DefaultGateway, usage.VirtualKey, []string{busiestKey, "key-00001", "key-00002"}, current)
+
+			return int64(len(t)), err
+		}},
 	}
 
 	calls, err := callLogQueries(ctx, pool, store, c.today, busiestKey, busiestPerson)

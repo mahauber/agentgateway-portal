@@ -7,7 +7,7 @@
   import { gateways } from "./lib/gateways.svelte";
   import { Resource } from "./lib/resource.svelte";
   import { interceptLinks, router } from "./lib/router.svelte";
-  import { documentTitle, matchRoute, navSection, PRODUCT, TITLES } from "./lib/routes";
+  import { documentTitle, matchRoute, navSection, PRODUCT, TITLES, visiblePage } from "./lib/routes";
   import type { Theme } from "./lib/theme";
   import type { Me } from "./lib/types";
   import Alerts from "./pages/Alerts.svelte";
@@ -16,6 +16,7 @@
   import Costs from "./pages/Costs.svelte";
   import KeyDetail from "./pages/KeyDetail.svelte";
   import KeyList from "./pages/KeyList.svelte";
+  import Mine from "./pages/Mine.svelte";
   import NotAllowed from "./pages/NotAllowed.svelte";
   import NotFound from "./pages/NotFound.svelte";
   import Usage from "./pages/Usage.svelte";
@@ -26,13 +27,14 @@
   me.load(() => api.me());
 
   const route = $derived(matchRoute(router.path));
+  const page = $derived(visiblePage(route, me.data?.admin ?? false));
   const view = $derived(
-    route.page === "costs" || route.page === "calls" || route.page === "alerts" || route.page === "usage"
+    page === "costs" || page === "calls" || page === "alerts" || page === "mine" || page === "usage"
       ? router.path
       : `${router.path}?${gateways.selected}`,
   );
-  const section = $derived(navSection(route));
-  const title = $derived(me.data && !me.data.admin ? "Admins only" : TITLES[route.page]);
+  const section = $derived(page === "mine" ? "mine" : navSection(route));
+  const title = $derived(page === "notAllowed" ? "Admins only" : TITLES[page]);
   let main: HTMLElement | undefined = $state();
   let firstPath = true;
   let gatewaysLoaded = false;
@@ -63,16 +65,18 @@
 <a class="skip" href="#main">Skip to content</a>
 <Header me={me.data} title={TITLES[section as keyof typeof TITLES] ?? title} />
 <div class="shell">
-  {#if me.data?.admin}<Sidebar {section} page={route.page} {theme} />{/if}
+  {#if me.data}<Sidebar {section} page={route.page} {theme} admin={me.data.admin} />{/if}
   <div class="content">
     <main id="main" class="main" tabindex="-1" bind:this={main}>
       {#if !me.data}
         <Status loading={me.loading} error={me.status === 401 ? "" : me.error} hasData={false} what="Your account" />
-      {:else if !me.data.admin}
+      {:else if page === "notAllowed"}
         <NotAllowed name={me.data.name} />
       {:else}
         {#key view}
-          {#if route.page === "keys"}
+          {#if page === "mine"}
+            <Mine me={me.data} />
+          {:else if route.page === "keys"}
             <KeyList />
           {:else if route.page === "key"}
             <KeyDetail name={route.name} />

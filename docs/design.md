@@ -18,10 +18,14 @@ Two jobs:
    (the "journal"), with its exact cost per token direction, and export it as **FOCUS 1.5** (the
    default) or **FOCUS 1.4** (CSV, Parquet) for other tools.
 
+Beside them, every signed-in person reads their own usage and keys on the page **Mine** (RFC #48,
+[ADR-014](decisions/ADR-014-mine-a-read-only-page-for-every-signed-in-person.md)); it changes
+nothing.
+
 One portal serves several gateways, in its own cluster or in others (see "Several gateways"
 below).
 
-Not in v1: self-service, approval flow, per-key routing or guardrails, own
+Not in v1: self-service beyond the read-only page Mine, approval flow, per-key routing or guardrails, own
 analytics beyond the screens listed under UI, OpenCost plugin (after v1), budget raises, models
 attached through a ListenerSet (later).
 
@@ -51,8 +55,9 @@ history, and signed commits.
   ([alerts.md](alerts.md)). A gateway
   in another cluster gets a `cluster.Cluster` of its own, reached through a kubeconfig.
 - Generic **OIDC** sign-in (authorization code flow with PKCE, state and nonce); admin from a
-  configurable claim (dotted path and value) of the ID token, read at sign-in. Tools read the API
-  with a bearer JWT.
+  configurable claim (dotted path and value) of the ID token, and the person's groups from another
+  (`oidc.groupsClaim`, default `groups`), both read at sign-in and kept with the session. Tools
+  read the API with a bearer JWT.
 - At start the binary migrates the database and discovers the provider before it listens; either
   failing makes it exit. `/readyz` waits for Postgres and the Kubernetes cache.
 - Language: **Go**, not Rust. Logic races are handled by `resourceVersion` optimistic
@@ -109,15 +114,30 @@ Name `vk-<name>-<generation>`, generation starting at 1.
   without control characters or space at either end. A key keeps a pair whose name has left the
   allow list until an edit changes that pair. The gateway sees them as `apiKey.tags`.
 - **Owner** (issue #92): who answers for the key and receives its notices, as the JSON object
-  `{"kind":"person"|"group"|"subject","email":"…","subject":"…","issuer":"…","name":"…"}`:
-  `email` for a person or a group, `subject` and `issuer` of the OIDC provider for a person known
-  only by subject, `name` the optional name shown. A new key's owner defaults to its creator: the
+  `{"kind":"person"|"group"|"subject","email":"…","group":"…","subject":"…","issuer":"…","name":"…"}`:
+  `email` an e-mail address, a person's (required) or a group's contact address (optional);
+  `group` for a group, the group as the identity provider's groups claim carries it (a name, a
+  path, an ID, `DOMAIN\group` or an e-mail address; 1 to 256 characters without control characters
+  or space at either end), required whenever a create or an edit names a group owner; `subject` and
+  `issuer` of the OIDC provider for a person known only by subject, `name` the optional name
+  shown. A group owner from before `group` (RFC #48) has an `email` only; it stays valid until an
+  edit names the owner again. A new key's owner defaults to its creator: the
   e-mail address of the sign-in (the ID token's `email`, unless `email_verified` is false), else
   the subject and issuer; a subject owner without an issuer gets the editor's. Every generation
   carries it; a rotation copies it. A key from before owners has none: the API shows the creator
   of its newest `created` revision with result `done`, by subject and issuer, and an edit or a
   rotation stores that; a key whose created revision is gone or names no subject shows none until
-  an edit names one.
+  an edit names one. A signed-in person owns a key (the page Mine) when its owner is of the kind
+  `person` with the e-mail address of the sign-in, of the kind `group` whose `group` equals one of
+  the values of the person's groups claim (a group owner without `group`: whose `email` does, as
+  before), or of the kind `subject` with the subject and issuer
+  of the sign-in; e-mail addresses and groups compare without regard to case, groups also without
+  one leading `/` on either side, and nothing else matches (`identity.Contact.Includes`): no
+  last path segment, no domain stripped. An admin enters a group as the claim carries it: with
+  Keycloak, the group name or, with `Full group path` on the groups mapper, the path such as
+  `/platform/search`; Entra ID, the group's object ID, or its name when the app registration emits
+  `sAMAccountName` or cloud group names; AD FS, the value its group claim rule emits, such as
+  `EXAMPLE\Search Team`.
 
 Life cycle:
 
@@ -381,8 +401,10 @@ JSON file `GATEWAYS_FILE`.
 
 ## API
 
-JSON under `/api/v1`, admin only; a signed-in non-admin gets 403, a request without a session or
-bearer 401. CSRF protection: a `SameSite=Lax`, `HttpOnly` session cookie (`__Host-` prefixed and
+JSON under `/api/v1`, admin only but for `GET /me`, `GET /me/usage` and `GET /me/keys`, which
+every signed-in person may read; on any other route a signed-in non-admin gets 403. A request
+without a session or bearer gets 401 everywhere. The routes under `/me` take the person from the
+session or bearer alone, never from a query parameter, header or body. CSRF protection: a `SameSite=Lax`, `HttpOnly` session cookie (`__Host-` prefixed and
 `Secure` under https), an `Origin` check that refuses every request but GET, HEAD and OPTIONS
 whose `Origin` is not exactly the portal's URL (sign-out included), and the header
 `X-Portal-Request: 1` on writes. Bearer JWTs with the audience `oidc.bearerAudience` are accepted
@@ -395,6 +417,8 @@ name of a gateway; without it the default gateway answers, and an unknown name a
 | Method and path | Request | Response |
 |---|---|---|
 | `GET /me` | | `{name, admin, contact}`; `contact` is the owner a new key gets by default (see Key Secret) |
+| `GET /me/usage?month=` | `month` (`YYYY-MM`, the current month in UTC or one of the 12 before it, 13 in all, as the admin view of #138; default the current month, anything else 400 `invalid_request`) | the calls whose journal caller is the person's subject (caller kind `person`) through every gateway in that month: `{month, months, spend, calls, unpriced_calls, tokens_in, tokens_out, cache_read, cache_write, by_model[{model, calls, tokens, cost, unpriced_calls}], by_day[{day, calls, tokens, cost, unpriced_calls, by_model[]}]}`; `months` lists the months that may be asked for, newest first; `by_model` the most expensive first, `by_day` the days with calls, oldest first; `model` as the caller named it; costs the journal's exact sums rounded to €0.00001; 503 `unavailable` when the journal cannot be read. No amount or remaining of a person's or cost centre's budget (#62) |
+| `GET /me/keys` | | `{keys: [{gateway, name, owner, status, purpose, cost_center, models, monthly_budget, budget_mode, spend_month, calls_month, used_percent, last_call, expires, rotation_due, rotation_due_at}]}`: the keys with a Secret on every gateway, the default first, that the person owns (see Key Secret, Owner), in the meaning of `GET /keys`; `spend_month`, `calls_month`, `used_percent` and `last_call` null when the journal cannot be read; 503 `unavailable` when the keys of a gateway cannot be read |
 | `GET /gateways` | | `{gateways: [{name, display_name, default}]}`, the default gateway first |
 | `GET /keys?revoked=` | `revoked` (`true` or `false`, default `false`) | `{gateway, namespace, limits, keys, spend_month, revoked_spend_month}`; `limits`: `max_monthly_budget` (null without a limit), `default_monthly_budget`, `max_lifetime_days`, `remove_after_days`, `rotation_overlaps`, `rotation_intervals`, `budget_modes`, `default_throttle_requests_per_minute`, `budget_warnings`, `metadata_names`, `alert_channels` (the names a key may choose), `alert_budget_thresholds` (the default thresholds); each key: `name`, `owner` (null without one), `metadata` (an object, empty without any), `alerts` (`{channel, budget_thresholds}`, thresholds absent for the defaults; null without a channel), `status` (`active`, `budget_used`, `over_budget` (a soft budget used up), `throttled` (a throttled key's budget used up), `rotating`, `expiring`, `expired`, `foreign`, and with `revoked=true` `revoked` or `removed`), `managed` (bool), `purpose`, `cost_center`, `models`, `monthly_budget`, `budget_mode` (`hard`, `soft` or `throttle`), `throttle_requests_per_minute` (with `throttle` only), `budget_warning` (the highest threshold of `keys.budgetWarnings` the month's spend reached, null when none or unknown), `requests_per_minute`, `tokens_per_minute`, `issued`, `expires`, `beyond_max_lifetime` (bool: a key with a Secret, from the portal or not, that expires later than `keys.maxLifetime` from now), `rotation_interval_days` (absent without an interval), `rotation_due_at` (when the newest generation's rotation falls due, absent without an interval), `rotation_due` (bool: due now and not expired), `created_by`, `generations` `[{generation, expires, secret}]`, `spend_month`, `used_percent`, `last_call` (the last three null when the journal cannot be read), `resource_version`, `revoked_at`; `spend_month` at the top is the journal's spend of every virtual key in the month and `revoked_spend_month` the part of names without a key Secret, both null when the journal cannot be read. See "Revoked keys" below |
 | `POST /keys` | `{name, owner?, metadata?, alerts? ({channel, budget_thresholds?}; a channel not in alert_channels answers 400), purpose, cost_center, models, monthly_budget (decimal string), expires (date), requests_per_minute?, tokens_per_minute?, budget_mode? (default hard), throttle_requests_per_minute? (required with throttle), rotation_interval_days? (one of rotation_intervals, 0 or absent for none)}`; a mode not in `budget_modes` or a metadata name not in `metadata_names` answers 400; without `owner` the creator owns the key | 201 `{key, secret: "vk-…"}`; 409 `name_taken` |
@@ -415,6 +439,16 @@ name of a gateway; without it the default gateway answers, and an unknown name a
 | `GET /usage.csv` | the parameters of `/usage` but `limit` and `cursor` | every row of that table as CSV with the columns `<by>`, `gateway`, `name`, `cost`, `tokens`, `requests`, `previous_cost`, `top_model`, `last_call`, `budget_used`, `budget_limit` and `budget_percent` |
 | `GET /focus` | see above | CSV or Parquet stream |
 | `GET /focus/preview` | the filters and `version` of `/focus`, `limit` (1 to 100, default 10) | `{version, rows[]}`, the first `limit` rows of that export in its order, each an object keyed by FOCUS column: decimals and text as strings, times in RFC 3339, `SkuPriceDetails`, `Tags` and `RequesterDetails` as JSON objects, empty columns null; not counted against the export limit |
+
+**Mine and the journal's caller.** `GET /me/usage` reads the journal's calls of the caller kind
+`person` whose caller is the subject (`sub`) of the portal's sign-in. The journal records a
+person's call under the `jwt.sub` of the token the gateway checked, so both must be the same
+subject of the same issuer: the gateway and the portal trust the same issuer, and the identity
+provider gives the person the same subject in both clients' tokens (Keycloak's default; a provider
+with pairwise subjects per client breaks it). The portal does not check this; with different
+subjects a person sees no calls. The calls of keys, machines and agents are not a person's
+usage; a person's keys show on `GET /me/keys` instead. A group owner matches when its value is
+one of the values the groups claim carries (see Key Secret, Owner).
 
 **Revoked keys.** Revoking deletes a key's Secrets; its calls stay in the journal. With
 `revoked=true` the key list adds every name that has no key Secret and either has spend in the
@@ -486,7 +520,7 @@ first, and is never extended.
 the UI sends the browser there with the page it was on (path and query, URL-encoded, left out on
 `/`). The login keeps the target with state, nonce and PKCE verifier in the flow cookie (ten
 minutes), and a successful `/auth/callback` answers 302 to it. A target passes only with at most
-1024 characters, the path `/`, `/alerts`, `/audit`, `/calls`, `/costs`, `/usage` or `/keys/<name>` (`a-z`, `0-9` and `-`, 1 to
+1024 characters, the path `/`, `/alerts`, `/audit`, `/calls`, `/costs`, `/mine`, `/usage` or `/keys/<name>` (`a-z`, `0-9` and `-`, 1 to
 63 characters), and an optional query of URL characters that parses as one: no fragment, scheme
 or host. Anything else, a missing `return` included, returns to `/`. A failed callback answers
 with an error and sends the browser nowhere. A new route of the UI returns to `/` until that
@@ -512,7 +546,14 @@ to the call log filtered to the key, revisions), edit form, rotate dialog, "Revo
 dialog (shown while the key is rotating: "The previous key stops working now. The current key keeps
 working." and a reason), revoke dialog (type the name to confirm), call log, audit log, cost data
 (FOCUS export, summary, preview, curl example),
-phone list, and a page for signed-in people who are not admins. With more than one gateway, a
+phone list, and the page Mine for every signed-in person. Mine, last in the sidebar, shows a
+month (selector of `months`, kept in the address as `month`, left out for the current month):
+stat tiles for spend, calls and tokens, a card with the spend by model, a card by day and model,
+newest day first, each day with its total, and the card "My keys", a read-only table with each
+key's owner, gateway (when one of them is not on the default gateway), status and "Rotation due",
+budget bar with spend and calls, budget and mode, expiry and last call; an admin's key names link
+to the key page. A person who is not an admin sees the sidebar with Mine alone and Mine on `/`;
+any admin page says it is for admins and links to Mine, without calling an admin route. With more than one gateway, a
 gateway switch in kagent's look sits at the top of the sidebar; the key list, the key detail, the
 dialogs and the audit log follow it, and the address keeps it as `gateway=<name>` (left out for the
 default gateway). The call log and the cost data page filter by gateway, all gateways by default;
@@ -535,7 +576,7 @@ as From and To among the last 13 months (the current month by default), a search
 of the first rows above the table, and "Download CSV" of the whole table in the page header; the
 columns Cost, Tokens and Requests sort on the server, "Load more" fetches the next page. A cost
 centre opens its people, a person, application, key or agent their models, and a breadcrumb leads back; the
-drill-down and the other filters stay in the address. The page Alerts, last in the
+drill-down and the other filters stay in the address. The page Alerts, below Cost data in the
 sidebar, lists the channels by name and type with a button per channel that sends a test message
 and says whether it was sent, and below them the alerts and tests the portal sent or failed to
 send, newest first, each linking to its key or to the cost data page.

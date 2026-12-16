@@ -14,7 +14,15 @@ writes, and optionally the AgentgatewayPolicies of a Gateway listener.
 - An OpenID Connect client of the portal with the redirect URL `<publicURL>/auth/callback` and a
   Secret with its client secret (`oidc.existingSecret`, key `client-secret`). The admin claim
   (`oidc.adminClaim`, default `realm_access.roles`) is read from the ID token: with Keycloak, add a
-  mapper that puts the realm roles into the ID token.
+  mapper that puts the realm roles into the ID token. For the page Mine, the portal and the gateway
+  must trust the same issuer and the provider must give a person the same subject in the portal's
+  ID token and in the token the gateway checks (Keycloak's default; not with pairwise subjects). A
+  key owned by a group shows for a person whose groups claim (`oidc.groupsClaim`, default `groups`)
+  carries the owner's group, compared without regard to case and to one leading `/`; enter it in the
+  key form's "Group as the groups claim carries it" as the claim carries it. With Keycloak, the group name or, with `Full group path` on the groups mapper, the path such as
+  `/platform/search`; Entra ID, the group's object ID, or its name when the app registration emits
+  `sAMAccountName` or cloud group names; AD FS, the value its group claim rule emits, such as
+  `EXAMPLE\Search Team`.
 - agentgateway 1.8 or later in Kubernetes mode with its CRDs.
 
 ## Examples

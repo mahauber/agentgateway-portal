@@ -2,7 +2,7 @@ import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { type Browser, chromium, type Page } from "@playwright/test";
 import { MockApi, type Scenario } from "../e2e/fixtures/api.ts";
-import { SHOWCASE } from "../e2e/fixtures/showcase.ts";
+import { SHOWCASE, SHOWCASE_PERSON } from "../e2e/fixtures/showcase.ts";
 import { base, withPreview } from "./preview.ts";
 
 const origin = "http://portal.example.org";
@@ -30,7 +30,8 @@ async function newKey(page: Page) {
     .getByLabel("Purpose")
     .fill("Classifies incoming tickets in the nightly data pipeline of the service desk.");
   await dialog.getByLabel("Kind of owner").selectOption("group");
-  await dialog.getByLabel("E-mail address of the owner").fill("service-desk@example.org");
+  await dialog.getByLabel("Group as the groups claim carries it").fill("/service-desk");
+  await dialog.getByLabel("Contact e-mail").fill("service-desk@example.org");
   await dialog.getByLabel("Owner shown as").fill("Service desk");
   await dialog.getByLabel("Cost centre").fill("CC-4200");
   await dialog.getByLabel("Monthly budget (EUR)").fill("15.00");
@@ -83,6 +84,7 @@ const SHOTS: Shot[] = [
   },
   { name: "usage", path: "/usage", fullPage: true },
   { name: "audit", path: "/audit", fullPage: true },
+  { name: "mine", path: "/mine", scenario: { me: SHOWCASE_PERSON }, fullPage: true },
   { name: "gateway-check", path: "/", scenario: { empty: true } },
   { name: "gateway-switch", path: "/", scenario: { gateways: true } },
 ];
