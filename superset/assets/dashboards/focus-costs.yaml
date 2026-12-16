@@ -181,3 +181,51 @@ metadata:
         rootPath:
           - ROOT_ID
         excluded: []
+    - id: NATIVE_FILTER-gateway
+      name: Gateway
+      type: NATIVE_FILTER
+      filterType: filter_select
+      description: ""
+      targets:
+        - column:
+            name: gateway
+          datasetUuid: 2ca1eba8-a557-49bf-ada7-60a58a75d207
+      controlValues:
+        multiSelect: true
+        enableEmptyFilter: false
+        defaultToFirstItem: false
+        inverseSelection: false
+        searchAllOptions: false
+      cascadeParentIds: []
+      defaultDataMask:
+        extraFormData: {}
+        filterState: {}
+        ownState: {}
+      scope:
+        rootPath:
+          - ROOT_ID
+        excluded: []
+    - id: NATIVE_FILTER-key-metadata
+      name: Key metadata
+      type: NATIVE_FILTER
+      filterType: filter_select
+      description: Each set of key metadata as JSON text, {} for calls without any; type a value to find every set that holds it
+      targets:
+        - column:
+            name: key_metadata
+          datasetUuid: 2ca1eba8-a557-49bf-ada7-60a58a75d207
+      controlValues:
+        multiSelect: true
+        enableEmptyFilter: false
+        defaultToFirstItem: false
+        inverseSelection: false
+        searchAllOptions: true
+      cascadeParentIds: []
+      defaultDataMask:
+        extraFormData: {}
+        filterState: {}
+        ownState: {}
+      scope:
+        rootPath:
+          - ROOT_ID
+        excluded: []

@@ -265,7 +265,11 @@ gets `permission denied` on `journal_event`; the import answers `OK`; admin1 sig
 code flow and has `Admin`; each chart of the dashboard answers `GET /api/v1/chart/<id>/data/`; the
 charts "Cost per key" and "Calls without a price" return exactly the cost and tokens per key, and
 per caller and model of the rows tagged `agentgateway/unpriced`, of `focus_v1_5`, this run's keys
-among them; employee1 signs in with `Public` only and gets 403 for a chart. The first run pulls about
+among them; the dashboard's filters Gateway and Key metadata list the second gateway (`default` with
+`--release`) and the main key's first set of metadata, and "Cost per key" with either applied, as
+`POST /api/v1/chart/data` with the chart's `query_context` and an `IN` filter on the filter's
+column, returns exactly the rows of `focus_v1_5` with that gateway or metadata; employee1 signs in
+with `Public` only and gets 403 for a chart. The first run pulls about
 700 MB of Superset image per architecture.
 
 `mise run demo -- [--release <version>] [--agentgateway-version 1.8.0|1.8.1] [--superset]` is not part of it:

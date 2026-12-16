@@ -71,7 +71,8 @@ the portal's OTLP port; the second cluster is created, reused and deleted like t
 Kubernetes Operator ${SUPERSET.operatorVersion} and Superset (${SUPERSET.tag.split("@")[0]}) with sign-in
 through the OpenID provider, creates the role focus_reader of superset/focus-reader.sql, imports the
 assets of superset/assets with a Job and checks that a chart of the dashboard returns the FOCUS rows of
-the keys and the calls without a price, read as admin1, and that employee1 may not read it. Prints
+the keys and the calls without a price, also filtered by the dashboard's filters Gateway and Key
+metadata, read as admin1, and that employee1 may not read it. Prints
 PASS or FAIL per check on stdout, writes the cluster's state and logs to <dir> (default under the
 system's temporary folder) when a check fails, and deletes the cluster at the end unless --keep.
 Needs Docker; kind, kubectl, helm and cosign come from mise.`;
@@ -932,7 +933,10 @@ async function main(): Promise<number> {
       if (error) throw error;
       await createReader(kind);
       const supersetURL = await kind.forward("superset", "superset-web-server", 8088, supersetPort);
-      await supersetChecks(kind, check, () => new Superset(supersetURL, issuer), prefix);
+      await supersetChecks(kind, check, () => new Superset(supersetURL, issuer), prefix, {
+        gateway: remoteValues ? REMOTE.GATEWAY : "default",
+        metadata: METADATA,
+      });
     }
     failed = results.some((r) => !r.ok);
   } catch (error) {

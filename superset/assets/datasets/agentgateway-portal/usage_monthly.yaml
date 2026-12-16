@@ -1,8 +1,9 @@
 table_name: usage_monthly
 schema: public
 description: >-
-  Monthly sums of the journal of Portal for agentgateway, one row per month, caller, cost centre, model,
-  upstream model and client, kept exact with every write. Read through the role focus_reader.
+  Monthly sums of the journal of Portal for agentgateway, one row per month, caller kind, caller, cost
+  centre, model, upstream model, client, gateway and set of key metadata, kept exact with every write.
+  Read through the role focus_reader.
 main_dttm_col: month
 default_endpoint: null
 offset: 0
@@ -248,5 +249,38 @@ columns:
     filterable: true
     expression: null
     description: Cost of the input tokens written to the prompt cache
+    python_date_format: null
+    extra: {}
+  - column_name: gateway
+    verbose_name: Gateway
+    type: TEXT
+    is_dttm: false
+    is_active: true
+    groupby: true
+    filterable: true
+    expression: null
+    description: The name of the gateway of the calls, default for the gateway of the chart's gateway values
+    python_date_format: null
+    extra: {}
+  - column_name: tags
+    verbose_name: Tags
+    type: JSONB
+    is_dttm: false
+    is_active: true
+    groupby: false
+    filterable: true
+    expression: null
+    description: "The key metadata of the calls, an object of names to values, {} without any; group and filter by key_metadata"
+    python_date_format: null
+    extra: {}
+  - column_name: key_metadata
+    verbose_name: Key metadata
+    type: TEXT
+    is_dttm: false
+    is_active: true
+    groupby: true
+    filterable: true
+    expression: tags::text
+    description: 'The key metadata of the calls as JSON text, such as {"project": "search"}, {} without any'
     python_date_format: null
     extra: {}
