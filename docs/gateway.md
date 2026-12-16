@@ -61,7 +61,7 @@ spec:
 | `gen_ai.usage.cache_creation.input_tokens` | cache write tokens | |
 | `http.response.status_code`, else `http.status` | HTTP status | |
 | `duration` | duration | the time from the request to the end of the response as `<n>ms` (`telemetry/log.rs`, line 2259 at v1.8.0 and v1.8.1, read; recorded on kind with 1.8.0 and 1.8.1); shown in the call log, a record without it or with another form is recorded without a duration |
-| `jwt.sub` | caller of a person or machine | the subject of the validated JWT |
+| `jwt.sub` | caller of a person or application | the subject of the validated JWT |
 
 The journal identifies a call by the trace and span id of its log record, which the call log shows
 as the trace id and links to the tracing UI of `tracing.urlTemplate`. On the kind test's stack,
@@ -74,7 +74,7 @@ and span id was not tried.
 
 | Attribute | CEL expression | Journal use |
 |---|---|---|
-| `caller_kind` | `default(apiKey.name, "") != "" ? "virtual_key" : "person"` | `person`, `machine` or `virtual_key`; a record without it counts as `person`. A gateway with machine callers sets `machine` from a claim of its identity provider. |
+| `caller_kind` | `default(apiKey.name, "") != "" ? "virtual_key" : "person"` | `person`, `machine` or `virtual_key`; a record without it counts as `person`. A gateway with application callers sets `machine` from a claim of its identity provider. |
 | `virtual_key` | `apiKey.name` | the caller of a call with `caller_kind` `virtual_key`: the key's name, which stays the same across rotations |
 | `cost_center` | `apiKey.cost_center` | the cost centre; a gateway whose tokens carry one reads it with `default(jwt.<claim>, apiKey.cost_center)` |
 | `user_agent` | `request.headers["user-agent"]` | the client, as the product token of the User-Agent |
@@ -151,7 +151,7 @@ spec:
 ```
 
 - A key without metadata, or without that name, has no such field; the expression fails, and
-  agentgateway leaves the attribute out. Calls of people, machines and agents have no `apiKey` and
+  agentgateway leaves the attribute out. Calls of people, applications and agents have no `apiKey` and
   carry none.
 - The journal reads only the names of its allow list and only values the portal itself would
   write (1 to 128 characters, no control characters, no space at either end); any other attribute
@@ -237,7 +237,7 @@ nothing.
 
 Set a price in the model catalog for every model that should cost something, and give a
 deliberately free model an explicit price of 0. Access to a model is controlled by model lists: a
-key calls only the models of its `models`, and people and machines with tokens only those their
+key calls only the models of its `models`, and people and applications with tokens only those their
 group's model list in the operator's own policies admits. A key with `*` calls every model of the
 listener, also one added later without a price, and the UI warns about it.
 

@@ -28,7 +28,7 @@ and chart are named `agentgateway-portal`.
   limit service; the portal shows each key's spend against its budget.
 - **A journal from the access log.** The portal receives the gateway's access log over OTLP/HTTP
   and records every priced model call in PostgreSQL with its exact cost per token direction
-  (input, output, cache read, cache write), for virtual keys, people, machines and agents.
+  (input, output, cache read, cache write), for virtual keys, people, applications and agents.
 - **A call log without content.** Admins page through every model call of the journal, newest
   first, filtered by time, caller, key, cost centre, model, client or missing price, with tokens,
   cost per direction, status and duration, and a link to the call's trace when a tracing UI is
@@ -38,7 +38,7 @@ and chart are named `agentgateway-portal`.
   before, the top model, the last call and a key's budget, a top-10 chart, search and a CSV of the
   table. A cost centre opens its people, a person their models and the keys they own (a group's
   keys show under Keys only), an
-  application (a machine caller) its models. People and applications show with the name claim the
+  application (a caller of kind `machine`) its models. People and applications show with the name claim the
   gateway logs (`preferred_username` by default), else by subject.
 - **FOCUS export.** The daily sums of the journal export as FOCUS 1.5 (the default) or FOCUS 1.4,
   as CSV or Parquet, in the UI with a preview of the first rows, or for tools with a bearer token.
@@ -172,7 +172,7 @@ calls a real model, and a test OpenID provider:
 
 ```bash
 mise trust && mise install
-mise run demo -- --release 0.1.0
+mise run demo -- --release 0.3.0
 ```
 
 `--release` installs the published chart and image of that version after verifying both with
@@ -227,7 +227,7 @@ The audit log of the seeded actions:
 
 The cost data of the synthetic November month with the FOCUS preview:
 
-![The cost data page of the demo in the dark theme for November 2026: 1,464 rows, 787 calls and €5.64 from virtual keys, people and machines, 20 calls without a price, filters for project and environment, and the first FOCUS rows by token direction and cache action](docs/images/demo/demo-costs.jpg)
+![The cost data page of the demo in the dark theme for November 2026: 1,464 rows, 787 calls and €5.64 from virtual keys, people and applications, 20 calls without a price, filters for project and environment, and the first FOCUS rows by token direction and cache action](docs/images/demo/demo-costs.jpg)
 
 The alert channels and the alerts sent to them; the demo's channels point at an address that does
 not exist:

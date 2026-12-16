@@ -7,9 +7,9 @@ migration 010 (issue #88).
 ## Setup
 
 - **Data**: 100,000 people, of whom 30,000 call models on a given day; 10,000 cost centres (one in
-  fifty people has none); 2,000 virtual keys, 500 machines and 50 agent namespaces; six models (one
+  fifty people has none); 2,000 virtual keys, 500 applications and 50 agent namespaces; six models (one
   without a price) and six clients. Each active person uses one to three model and client pairs a
-  day, each key and machine one or two, each agent namespace up to four. 13 months of daily sums
+  day, each key and application one or two, each agent namespace up to four. 13 months of daily sums
   before the pretended day 2026-12-15 (25.1 million rows of `journal_daily`) and the single calls of
   December 1 to 14 (6.9 million rows of `journal_event`), written in SQL that sums as the journal's
   write statement does; the live writes go through `journal.Store.Write` in batches of 512, the
@@ -455,8 +455,8 @@ Three sizes for the portal's Postgres, each with the default `journal.eventReten
 and, as an option, 13 months of single calls; the daily and monthly sums are kept 13 months in
 both (`journal.dailyRetentionMonths`).
 
-The calls a day follow the load test's ratio of about 17 calls per active person, keys, machines
-and agents included.
+The calls a day follow the load test's ratio of about 17 calls per active person, keys,
+applications and agents included.
 
 | Size | Active people a day | Calls a day |
 |---|--:|--:|

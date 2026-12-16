@@ -18,7 +18,7 @@ export const CALLER_KINDS: { value: CallerKind; label: string }[] = [
   { value: "person", label: "People" },
   { value: "agent", label: "Agents" },
   { value: "virtual_key", label: "Virtual keys" },
-  { value: "machine", label: "Machines" },
+  { value: "machine", label: "Applications" },
 ];
 
 export function callerKindLabel(kind: string): string {
