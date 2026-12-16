@@ -91,7 +91,7 @@ async function shoot(browser: Browser, shot: Shot): Promise<boolean> {
     baseURL: origin,
     viewport: { width: 1440, height: 900 },
     deviceScaleFactor: 1.5,
-    colorScheme: "light",
+    colorScheme: "dark",
     reducedMotion: "reduce",
     locale: "en-GB",
     timezoneId: "UTC",
