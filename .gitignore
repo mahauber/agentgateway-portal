@@ -252,3 +252,5 @@ mise.local.lock
 !/cmd/agentgateway-portal/dist/
 /cmd/agentgateway-portal/dist/*
 !/cmd/agentgateway-portal/dist/.gitkeep
+/website/stage/
+/website/build/

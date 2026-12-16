@@ -1,6 +1,6 @@
 # Portal for agentgateway
 
-[![Licence](https://img.shields.io/github/license/mahauber/agentgateway-portal)](LICENSE)
+[![Licence](https://img.shields.io/github/license/mahauber/agentgateway-portal)](https://github.com/mahauber/agentgateway-portal/blob/main/LICENSE)
 [![Latest release](https://img.shields.io/github/v/release/mahauber/agentgateway-portal)](https://github.com/mahauber/agentgateway-portal/releases/latest)
 [![ci](https://github.com/mahauber/agentgateway-portal/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mahauber/agentgateway-portal/actions/workflows/ci.yml)
 [![OpenSSF Scorecard](https://github.com/mahauber/agentgateway-portal/actions/workflows/scorecard.yml/badge.svg?branch=main)](https://github.com/mahauber/agentgateway-portal/actions/workflows/scorecard.yml)
@@ -8,7 +8,8 @@
 Portal for agentgateway: virtual keys and FOCUS cost data for
 [agentgateway](https://agentgateway.dev)™ in Kubernetes mode, a web portal for the admins who run
 the gateway, one Go binary with an embedded UI, installed with a Helm chart. The repository, image
-and chart are named `agentgateway-portal`.
+and chart are named `agentgateway-portal`. The documentation is also published as a site at
+<https://mahauber.github.io/agentgateway-portal/>.
 
 ![The key list: seven virtual keys with status, cost centre, models, budget used this month, expiry and last call, a notice for keys that need attention, and the gateway check below](docs/images/keys.webp)
 
@@ -95,7 +96,7 @@ reads.
 
 The screenshots show invented sample data. `mise run screenshots` renders them again.
 
-<details>
+<details markdown="1">
 <summary>New key, key detail, rotation, call log, cost data, audit log, My usage, gateway check</summary>
 
 ### New key
@@ -200,7 +201,7 @@ The screenshots below are taken from `mise run demo -- --release 0.3.0 --superse
 release against a real agentgateway, in the dark theme; the ones under [Screenshots](#screenshots)
 are rendered from fixtures by `mise run screenshots`.
 
-<details>
+<details markdown="1">
 <summary>Key list, key page, calls, usage, audit log, cost data, alerts and My usage of the demo</summary>
 
 The key list with owners, a rotation in progress, a due rotation, a budget at 89 % and the spend of
@@ -401,7 +402,7 @@ Details: the chart's [README](charts/agentgateway-portal/README.md) and
 The binary reads its settings from environment variables and its secrets from the files that
 `DATABASE_URL_FILE` and `OIDC_CLIENT_SECRET_FILE` name; it reports every problem at once and
 exits. The chart sets every variable from its values, each described in
-[values.schema.json](charts/agentgateway-portal/values.schema.json).
+[values.schema.json](https://github.com/mahauber/agentgateway-portal/blob/main/charts/agentgateway-portal/values.schema.json).
 
 | Variable | Chart value | Default | Meaning |
 |---|---|---|---|
@@ -477,6 +478,7 @@ curl -H "Authorization: Bearer $TOKEN" -o focus.parquet \
 | `superset/` | the read-only role `focus_reader` and the Superset dashboard as code |
 | `hack/` | scripts behind the tasks, hooks and workflows |
 | `docs/` | design, gateway configuration, compatibility, supported versions, decisions |
+| `website/` | the configuration, landing page and assets of the documentation site |
 
 ## Development
 
@@ -506,14 +508,17 @@ task:
 | `mise run superset:pack` | checks the Superset assets and packs them into a ZIP for Superset's asset import |
 | `mise run demo` | the demo on the kind cluster `agp-demo` (see "Try it locally"); `mise run demo:down` deletes it; needs Docker |
 | `mise run screenshots` | renders the screenshots in `docs/images/` from the built frontend with invented sample data; run it after a change to a screen they show |
+| `mise run docs:build` | builds the documentation site into `website/build/agentgateway-portal` and checks its links; `mise run docs:serve` serves it on `http://localhost:8000/agentgateway-portal/` |
 
 Every pull request closes an issue. A change to a contract of
 [docs/compatibility.md](docs/compatibility.md) or a new subsystem starts as an RFC (issue form
-"RFC", [`03-rfc.yml`](.github/ISSUE_TEMPLATE/03-rfc.yml)); bugs and small features use the other
+"RFC", [`03-rfc.yml`](https://github.com/mahauber/agentgateway-portal/blob/main/.github/ISSUE_TEMPLATE/03-rfc.yml)); bugs and small features use the other
 [issue forms](https://github.com/mahauber/agentgateway-portal/issues/new/choose). `main` takes changes through reviewed pull requests with signed commits only.
-[AGENTS.md](AGENTS.md) holds the conventions and known traps.
+[AGENTS.md](https://github.com/mahauber/agentgateway-portal/blob/main/AGENTS.md) holds the conventions and known traps.
 
 ## Documentation
+
+The site <https://mahauber.github.io/agentgateway-portal/> shows these pages, built from `main`:
 
 - [docs/design.md](docs/design.md): storage formats, API, screens and quality bar
 - [docs/gateway.md](docs/gateway.md): what the gateway's access log must carry for the journal
@@ -531,7 +536,7 @@ Every pull request closes an issue. A change to a contract of
 
 ## Licence
 
-Apache-2.0, see [LICENSE](LICENSE). Report vulnerabilities as described in
+Apache-2.0, see [LICENSE](https://github.com/mahauber/agentgateway-portal/blob/main/LICENSE). Report vulnerabilities as described in
 [SECURITY.md](SECURITY.md).
 
 Portal for agentgateway is not affiliated with or endorsed by the agentgateway or kagent projects.
