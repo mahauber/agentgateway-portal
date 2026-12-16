@@ -10,7 +10,7 @@ Portal for agentgateway: virtual keys and FOCUS cost data for
 the gateway, one Go binary with an embedded UI, installed with a Helm chart. The repository, image
 and chart are named `agentgateway-portal`.
 
-![The key list: seven virtual keys with status, cost centre, models, budget used this month, expiry and last call, a notice for keys that need attention, and the gateway check below](docs/images/keys.png)
+![The key list: seven virtual keys with status, cost centre, models, budget used this month, expiry and last call, a notice for keys that need attention, and the gateway check below](docs/images/keys.webp)
 
 ## What it does
 
@@ -100,45 +100,45 @@ The screenshots show invented sample data. `mise run screenshots` renders them a
 
 ### New key
 
-![The drawer for a new virtual key with name, purpose, cost centre, monthly budget, expiry, models and an optional limit of requests per minute](docs/images/new-key.png)
+![The drawer for a new virtual key with name, purpose, cost centre, monthly budget, expiry, models and an optional limit of requests per minute](docs/images/new-key.webp)
 
 ### The key value, shown once
 
-![The created key with its value, a warning that it is shown only once, and the environment variables for an OpenAI-compatible client](docs/images/key-created.png)
+![The created key with its value, a warning that it is shown only once, and the environment variables for an OpenAI-compatible client](docs/images/key-created.webp)
 
 ### Key detail with revisions
 
-![The detail of the key team-search: spend, calls and tokens this month, its details, spend by model, its newest calls, and its revisions with a rotation and a refused budget raise](docs/images/key-detail.png)
+![The detail of the key team-search: spend, calls and tokens this month, its details, spend by model, its newest calls, and its revisions with a rotation and a refused budget raise](docs/images/key-detail.webp)
 
 ### Rotation
 
-![The rotate dialog with the choice of how long the old key keeps working and a reason](docs/images/rotate-key.png)
+![The rotate dialog with the choice of how long the old key keeps working and a reason](docs/images/rotate-key.webp)
 
 ### Call log
 
-![The call log of the last 24 hours: the toolbar with caller, time range, kind of caller, cost centre, model, client and a filter for calls without a price, and a table of calls newest first with caller, model, client, tokens, cost, status, duration and a link to the trace](docs/images/calls.png)
+![The call log of the last 24 hours: the toolbar with caller, time range, kind of caller, cost centre, model, client and a filter for calls without a price, and a table of calls newest first with caller, model, client, tokens, cost, status, duration and a link to the trace](docs/images/calls.webp)
 
-![The drawer of one call with its time, caller, cost centre, client, model and the model that served it, status, duration, tokens by direction, cost by direction, request and trace id, and the note that prompts and answers are not recorded](docs/images/call-detail.png)
+![The drawer of one call with its time, caller, cost centre, client, model and the model that served it, status, duration, tokens by direction, cost by direction, request and trace id, and the note that prompts and answers are not recorded](docs/images/call-detail.webp)
 
 ### Usage
 
-![The usage page of December: tabs for people, applications, cost centres, keys, agents and models, the range and a search, a top-10 chart of the people by cost, and the table with each person's name and subject, cost, change against November, tokens, requests, top model and last call](docs/images/usage.png)
+![The usage page of December: tabs for people, applications, cost centres, keys, agents and models, the range and a search, a top-10 chart of the people by cost, and the table with each person's name and subject, cost, change against November, tokens, requests, top model and last call](docs/images/usage.webp)
 
 ### Cost data and FOCUS export
 
-![The cost data page with the range, caller and format filters, the total of the month by caller kind, a preview of the first FOCUS rows and the curl command for tools](docs/images/costs.png)
+![The cost data page with the range, caller and format filters, the total of the month by caller kind, a preview of the first FOCUS rows and the curl command for tools](docs/images/costs.webp)
 
 ### Audit log
 
-![The audit log of the month with created, updated, rotated, revoked, expired and refused revisions](docs/images/audit.png)
+![The audit log of the month with created, updated, rotated, revoked, expired and refused revisions](docs/images/audit.webp)
 
 ### Mine
 
-![The page Mine of a person who is not an admin: the month selector, spend, calls and tokens of December, the spend by model, the calls by day and model, and the key team-search that the person's group owns with its spend against its budget, expiry, rotation reminder and the owner's actions Rotate, Alerts and Revoke](docs/images/mine.png)
+![The page Mine of a person who is not an admin: the month selector, spend, calls and tokens of December, the spend by model, the calls by day and model, and the key team-search that the person's group owns with its spend against its budget, expiry, rotation reminder and the owner's actions Rotate, Alerts and Revoke](docs/images/mine.webp)
 
 ### Gateway check
 
-![The empty key list with the gateway check: the policy is accepted, the budget descriptor is found and three models are offered](docs/images/gateway-check.png)
+![The empty key list with the gateway check: the policy is accepted, the budget descriptor is found and three models are offered](docs/images/gateway-check.webp)
 
 </details>
 

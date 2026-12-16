@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { type Browser, chromium, type Page } from "@playwright/test";
 import { MockApi, type Scenario } from "../e2e/fixtures/api.ts";
@@ -110,7 +110,7 @@ async function shoot(browser: Browser, shot: Shot): Promise<boolean> {
   });
   await page.clock.setFixedTime(new Date(SHOWCASE.now));
   await new MockApi(shot.scenario, SHOWCASE).install(page);
-  const file = `${out}/${shot.name}.png`;
+  const file = `${out}/${shot.name}.webp`;
   try {
     await page.goto(shot.path);
     await page.getByRole("heading", { level: 1 }).first().waitFor({ state: "attached" });
@@ -120,7 +120,24 @@ async function shoot(browser: Browser, shot: Shot): Promise<boolean> {
     await page.getByText("Loading…").first().waitFor({ state: "detached" });
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await page.mouse.move(0, 0);
-    await page.screenshot({ path: file, fullPage: shot.fullPage, animations: "disabled", caret: "hide" });
+    const png = await page.screenshot({ fullPage: shot.fullPage, animations: "disabled", caret: "hide" });
+    const encoded = await page.evaluate(async (base64) => {
+      const binary = atob(base64);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("no 2d context");
+      ctx.drawImage(bitmap, 0, 0);
+      const blob = await canvas.convertToBlob({ type: "image/webp", quality: 0.9 });
+      return Array.from(new Uint8Array(await blob.arrayBuffer()));
+    }, png.toString("base64"));
+    const webp = Buffer.from(encoded);
+    if (webp.toString("ascii", 0, 4) !== "RIFF" || webp.toString("ascii", 8, 12) !== "WEBP") {
+      throw new Error("not a WebP file");
+    }
+    writeFileSync(file, webp);
   } catch (error) {
     problems.push(String(error));
   }
