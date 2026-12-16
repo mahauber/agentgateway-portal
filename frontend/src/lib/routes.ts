@@ -8,7 +8,7 @@ export type Route =
   | { page: "costs" }
   | { page: "usage" }
   | { page: "alerts" }
-  | { page: "mine" }
+  | { page: "myUsage" }
   | { page: "notFound" };
 
 export const TITLES: Record<Route["page"], string> = {
@@ -19,7 +19,7 @@ export const TITLES: Record<Route["page"], string> = {
   costs: "Cost data",
   usage: "Usage",
   alerts: "Alerts",
-  mine: "Mine",
+  myUsage: "My usage",
   notFound: "Not found",
 };
 
@@ -30,7 +30,7 @@ const SIMPLE: Record<string, Route> = {
   "/costs": { page: "costs" },
   "/usage": { page: "usage" },
   "/alerts": { page: "alerts" },
-  "/mine": { page: "mine" },
+  "/my-usage": { page: "myUsage" },
 };
 
 export function matchRoute(path: string): Route {
@@ -54,7 +54,7 @@ export function navSection(route: Route): string {
 
 export function visiblePage(route: Route, admin: boolean): Route["page"] | "notAllowed" {
   if (admin) return route.page;
-  if (route.page === "keys" || route.page === "mine") return "mine";
+  if (route.page === "keys" || route.page === "myUsage") return "myUsage";
   return "notAllowed";
 }
 

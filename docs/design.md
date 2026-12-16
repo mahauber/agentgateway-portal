@@ -13,21 +13,21 @@ GitHub `mahauber/agentgateway-portal`, public, licence Apache-2.0, UI and docs i
 Two jobs:
 
 1. **Virtual key management**: admins issue, edit, rotate, revoke and expire keys; a key is
-   shown once. A key's owners do its upkeep on the page Mine: rotate, revoke the previous key,
+   shown once. A key's owners do its upkeep on the page My usage: rotate, revoke the previous key,
    revoke and choose its alert channel (#96,
    [ADR-015](decisions/ADR-015-owners-keep-their-keys-on-mine.md)).
 2. **Cost data**: record every model call from the gateway's OTLP access log in Postgres
    (the "journal"), with its exact cost per token direction, and export it as **FOCUS 1.5** (the
    default) or **FOCUS 1.4** (CSV, Parquet) for other tools.
 
-Beside them, every signed-in person reads their own usage and keys on the page **Mine** (RFC #48,
+Beside them, every signed-in person reads their own usage and keys on the page **My usage** (RFC #48,
 [ADR-014](decisions/ADR-014-mine-a-read-only-page-for-every-signed-in-person.md)); besides the
 owner's actions on their keys it changes nothing.
 
 One portal serves several gateways, in its own cluster or in others (see "Several gateways"
 below).
 
-Not in v1: self-service beyond the page Mine (no keys created by their owners), approval flow, per-key routing or guardrails, own
+Not in v1: self-service beyond the page My usage (no keys created by their owners), approval flow, per-key routing or guardrails, own
 analytics beyond the screens listed under UI, OpenCost plugin (after v1), budget raises, models
 attached through a ListenerSet (later).
 
@@ -133,7 +133,7 @@ Name `vk-<name>-<generation>`, generation starting at 1.
   carries it; a rotation copies it. A key from before owners has none: the API shows the creator
   of its newest `created` revision with result `done`, by subject and issuer, and an edit or a
   rotation stores that; a key whose created revision is gone or names no subject shows none until
-  an edit names one. A signed-in person owns a key (the page Mine) when its owner is of the kind
+  an edit names one. A signed-in person owns a key (the page My usage) when its owner is of the kind
   `person` with the e-mail address of the sign-in, of the kind `group` whose `group` equals one of
   the values of the person's groups claim (a group owner without `group`: whose `email` does, as
   before), or of the kind `subject` with the subject and issuer
@@ -144,7 +144,7 @@ Name `vk-<name>-<generation>`, generation starting at 1.
   `/platform/search`; Entra ID, the group's object ID, or its name when the app registration emits
   `sAMAccountName` or cloud group names; AD FS, the value its group claim rule emits, such as
   `EXAMPLE\Search Team`. Whoever owns a key in this sense, a key without an owner by its creator,
-  may rotate it, revoke its previous key, revoke it and choose its alert channel on Mine, and
+  may rotate it, revoke its previous key, revoke it and choose its alert channel on My usage, and
   nothing else; the key service checks it on the key as it reads it for the action (see API,
   "Owner actions").
 
@@ -456,7 +456,7 @@ name of a gateway; without it the default gateway answers, and an unknown name a
 | `GET /focus` | see above | CSV or Parquet stream |
 | `GET /focus/preview` | the filters and `version` of `/focus`, `limit` (1 to 100, default 10) | `{version, rows[]}`, the first `limit` rows of that export in its order, each an object keyed by FOCUS column: decimals and text as strings, times in RFC 3339, `SkuPriceDetails`, `Tags` and `RequesterDetails` as JSON objects, empty columns null; not counted against the export limit |
 
-**Mine and the journal's caller.** `GET /me/usage` reads the journal's calls of the caller kind
+**My usage and the journal's caller.** `GET /me/usage` reads the journal's calls of the caller kind
 `person` whose caller is the subject (`sub`) of the portal's sign-in. The journal records a
 person's call under the `jwt.sub` of the token the gateway checked, so both must be the same
 subject of the same issuer: the gateway and the portal trust the same issuer, and the identity
@@ -554,7 +554,7 @@ first, and is never extended.
 the UI sends the browser there with the page it was on (path and query, URL-encoded, left out on
 `/`). The login keeps the target with state, nonce and PKCE verifier in the flow cookie (ten
 minutes), and a successful `/auth/callback` answers 302 to it. A target passes only with at most
-1024 characters, the path `/`, `/alerts`, `/audit`, `/calls`, `/costs`, `/mine`, `/usage` or `/keys/<name>` (`a-z`, `0-9` and `-`, 1 to
+1024 characters, the path `/`, `/alerts`, `/audit`, `/calls`, `/costs`, `/my-usage`, `/usage` or `/keys/<name>` (`a-z`, `0-9` and `-`, 1 to
 63 characters), and an optional query of URL characters that parses as one: no fragment, scheme
 or host. Anything else, a missing `return` included, returns to `/`. A failed callback answers
 with an error and sends the browser nowhere. A new route of the UI returns to `/` until that
@@ -580,7 +580,7 @@ to the call log filtered to the key, revisions), edit form, rotate dialog, "Revo
 dialog (shown while the key is rotating: "The previous key stops working now. The current key keeps
 working." and a reason), revoke dialog (type the name to confirm), call log, audit log, cost data
 (FOCUS export, summary, preview, curl example),
-phone list, and the page Mine for every signed-in person. Mine, last in the sidebar, shows a
+phone list, and the page My usage for every signed-in person. My usage, last in the sidebar under Personal, shows a
 month (selector of `months`, kept in the address as `month`, left out for the current month):
 stat tiles for spend, calls and tokens, a card with the spend by model, a card by day and model,
 newest day first, each day with its total, and the card "My keys", a table with each
@@ -592,8 +592,8 @@ still works), "Alerts:" with the key's channel or "none" (a dialog with None and
 reason; shown when a channel is offered or set) and Revoke (the admin's revoke dialog); a 409 to
 Revoke previous key or Alerts closes the dialog, reloads the table and says that the key was changed meanwhile,
 other refusals show in the dialog. Nothing of the
-admin's edit form shows there. An admin's key names link to the key page. A person who is not an admin sees the sidebar with Mine alone and Mine on `/`;
-any admin page says it is for admins and links to Mine, without calling an admin route. With more than one gateway, a
+admin's edit form shows there. An admin's key names link to the key page. A person who is not an admin sees the sidebar with My usage alone and My usage on `/`;
+any admin page says it is for admins and links to My usage, without calling an admin route. With more than one gateway, a
 gateway switch in kagent's look sits at the top of the sidebar; the key list, the key detail, the
 dialogs and the audit log follow it, and the address keeps it as `gateway=<name>` (left out for the
 default gateway). The call log and the cost data page filter by gateway, all gateways by default;
@@ -609,15 +609,15 @@ rotation is due beside its status and one beyond the maximum lifetime below its 
 page shows both as notices and the reminder in its details, and the attention box lists both.
 While `alert_channels` names any, the key forms offer the alert channel (none or one of them, by
 name) and, with a channel, the key's own thresholds in percent (empty takes
-`alert_budget_thresholds`); the key page shows both in its details. The page Usage, after Calls in the
-sidebar, has a tab each for people, applications (callers of kind `machine`), cost centres, keys, agents and
+`alert_budget_thresholds`); the key page shows both in its details. The page Usage, first under Usage and
+costs in the sidebar, has a tab each for people, applications (callers of kind `machine`), cost centres, keys, agents and
 models (`GET /usage`), the range
 as From and To among the last 13 months (the current month by default), a search, a top-10 chart
 of the first rows above the table, and "Download CSV" of the whole table in the page header; the
 columns Cost, Tokens and Requests sort on the server, "Load more" fetches the next page. A cost
 centre opens its people, a person, application, key or agent their models, and a breadcrumb leads back; the
-drill-down and the other filters stay in the address. The page Alerts, below Cost data in the
-sidebar, lists the channels by name and type with a button per channel that sends a test message
+drill-down and the other filters stay in the address. The page Alerts, first under Governance in
+the sidebar, lists the channels by name and type with a button per channel that sends a test message
 and says whether it was sent, and below them the alerts and tests the portal sent or failed to
 send, newest first, each linking to its key or to the cost data page.
 
@@ -629,9 +629,12 @@ system prefers until the person picks one with the theme toggle (the choice alon
 `localStorage` under `theme` and applied by the script `/theme.js` before the first paint), corner radii of 8, 10 and 12 px, the system font stack and lucide icons
 (`@lucide/svelte`). The shell is kagent's: a sticky full-width header of 56 px with the logo, the
 name, the person and sign-out; below it a sticky sidebar on the left with the pages and their icons
-(240 px, the current page highlighted, its background down to the end of the page) and in its
+(240 px, the current page highlighted, its background down to the end of the page) in sections
+with a heading each, as `frontend/src/lib/nav.ts` lists them: Access (Keys), Usage and costs
+(Usage, Calls, Cost data), Governance (Alerts, Audit log) and Personal (My usage), and in its
 footer a link to the documentation in a new tab, the theme toggle and the Collapse button; it
-collapses to a 68 px rail of icons below 992 px and by that button; the content uses the full width with 24 px padding. Every page starts with
+collapses to a 68 px rail of icons below 992 px and by that button, the headings hidden there and
+a line between the sections; the content uses the full width with 24 px padding. Every page starts with
 kagent's page header: title, description and the page's actions on the right. The key list and the
 audit log follow kagent's list pages (`ModelsPage`, `AgentsPage`): a toolbar with a search field,
 filters and a count, then the table, whose empty text sits in the table; the empty key list keeps
@@ -646,7 +649,7 @@ revoked keys"); the empty key list says so too when revoked keys spent in the mo
 header, then stat tiles, and titled cards for the details (a bordered description list), the spend
 by model and the revisions. The cost data page puts its filters in the toolbar, the download in the
 page header, then stat tiles and titled cards; a field per metadata name filters the summary, the
-preview and the export. The key list shows each key's owner below its name and searches it. The call log, between Keys and Audit log in the sidebar, follows the
+preview and the export. The key list shows each key's owner below its name and searches it. The call log, under Usage and costs in the sidebar, follows the
 list pages: a toolbar with the caller (an exact ID or key name), the time range (last hour, 24
 hours, 7, 30 or 90 days, any time), the kind of caller, cost centre, model and client, a field per
 metadata name, and "Without a price", all kept in the address (`caller`, `range`, `caller_kind`,

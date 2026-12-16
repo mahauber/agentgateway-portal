@@ -4,11 +4,13 @@ import { expect, nav, test } from "./helpers.ts";
 test.describe("for a person without the admin role", () => {
   test.use({ scenario: { me: EMPLOYEE } });
 
-  test("the start page is Mine with the month's usage and no admin navigation", async ({ page, api }) => {
+  test("the start page is My usage with the month's usage and no admin navigation", async ({ page, api }) => {
     await page.goto("/");
-    await expect(page.getByRole("heading", { level: 1, name: "Mine" })).toBeVisible();
-    await expect(nav(page).getByRole("link")).toHaveText(["Mine"]);
-    await expect(nav(page).getByRole("link", { name: "Mine" })).toHaveAttribute("aria-current", "page");
+    await expect(page.getByRole("heading", { level: 1, name: "My usage" })).toBeVisible();
+    await expect(nav(page).getByRole("link")).toHaveText(["My usage"]);
+    await expect(nav(page).getByRole("list")).toHaveCount(1);
+    await expect(nav(page).getByRole("list", { name: "Personal" }).getByRole("link")).toHaveText(["My usage"]);
+    await expect(nav(page).getByRole("link", { name: "My usage" })).toHaveAttribute("aria-current", "page");
 
     await expect(page.getByRole("region", { name: "Spend in December" })).toContainText("€0.66");
     const calls = page.getByRole("region", { name: "Calls in December" });
@@ -33,13 +35,13 @@ test.describe("for a person without the admin role", () => {
   });
 
   test("the month selector reads earlier months and keeps the month in the address", async ({ page, api }) => {
-    await page.goto("/mine");
+    await page.goto("/my-usage");
     const month = page.getByRole("combobox", { name: "Month" });
     await expect(month.locator("option")).toHaveCount(13);
     await expect(month.locator("option").last()).toHaveText("December 2025");
 
     await month.selectOption("2026-11");
-    await expect(page).toHaveURL("/mine?month=2026-11");
+    await expect(page).toHaveURL("/my-usage?month=2026-11");
     await expect(page.getByRole("region", { name: "Spend in November" })).toBeVisible();
     await expect(page.getByRole("region", { name: "By day and model" }).getByRole("rowheader").first()).toContainText(
       "30 Nov",
@@ -50,7 +52,7 @@ test.describe("for a person without the admin role", () => {
     await expect(page.getByRole("region", { name: "Spend in December" })).toContainText("€0.00");
 
     await month.selectOption("2026-12");
-    await expect(page).toHaveURL("/mine");
+    await expect(page).toHaveURL("/my-usage");
 
     for (const c of api.calls.filter((c) => c.path === "/me/usage")) {
       expect([...c.query.keys()].every((k) => k === "month")).toBe(true);
@@ -64,7 +66,7 @@ test.describe("for a person without the admin role", () => {
   });
 
   test("My keys lists the keys of the person's groups with the owner's actions only", async ({ page }) => {
-    await page.goto("/mine");
+    await page.goto("/my-usage");
     const keys = page.getByRole("region", { name: "My keys" });
     const rows = keys.locator("tbody tr");
     await expect(rows).toHaveCount(1);
@@ -81,7 +83,7 @@ test.describe("for a person without the admin role", () => {
     page,
     api,
   }) => {
-    await page.goto("/mine");
+    await page.goto("/my-usage");
     const keys = page.getByRole("region", { name: "My keys" });
     await keys.getByRole("button", { name: "Rotate" }).click();
     const dialog = page.getByRole("dialog", { name: "Rotate opencode-team-alpha" });
@@ -126,7 +128,7 @@ test.describe("for a person without the admin role", () => {
   });
 
   test("a member chooses the key's alert channel among those offered to keys", async ({ page, api }) => {
-    await page.goto("/mine");
+    await page.goto("/my-usage");
     const keys = page.getByRole("region", { name: "My keys" });
     await keys.getByRole("button", { name: "Alerts: none" }).click();
     const dialog = page.getByRole("dialog", { name: "Alerts of opencode-team-alpha" });
@@ -162,7 +164,7 @@ test.describe("for the person named as a key's owner", () => {
   test.use({ scenario: { me: OWNER } });
 
   test("an expired key offers no actions, and a revoked key leaves the list", async ({ page, api }) => {
-    await page.goto("/mine");
+    await page.goto("/my-usage");
     const keys = page.getByRole("region", { name: "My keys" });
     await expect(keys.locator("tbody tr")).toHaveCount(2);
     const expired = keys.getByRole("row", { name: /legacy-batch/ });
@@ -195,8 +197,8 @@ test.describe("for the person named as a key's owner", () => {
 test.describe("when someone else changed the key meanwhile", () => {
   test.use({ scenario: { me: OWNER, changedByOthers: true } });
 
-  test("Mine says so and shows the key as it is now", async ({ page }) => {
-    await page.goto("/mine");
+  test("My usage says so and shows the key as it is now", async ({ page }) => {
+    await page.goto("/my-usage");
     const keys = page.getByRole("region", { name: "My keys" });
     await keys.getByRole("button", { name: "Revoke previous key" }).click();
     const dialog = page.getByRole("dialog", { name: "Revoke the previous key of grafana-assistant?" });
@@ -210,8 +212,8 @@ test.describe("when someone else changed the key meanwhile", () => {
 test.describe("when the journal cannot be read", () => {
   test.use({ scenario: { me: EMPLOYEE, journalDown: true } });
 
-  test("Mine says so and still lists the keys", async ({ page }) => {
-    await page.goto("/mine");
+  test("My usage says so and still lists the keys", async ({ page }) => {
+    await page.goto("/my-usage");
     await expect(page.getByRole("alert")).toContainText("Your usage could not be loaded.");
     await expect(page.getByRole("region", { name: "My keys" })).toContainText("not available");
   });
@@ -221,7 +223,7 @@ test.describe("with several gateways", () => {
   test.use({ scenario: { me: EMPLOYEE, gateways: true } });
 
   test("My keys names the gateway of each key", async ({ page }) => {
-    await page.goto("/mine");
+    await page.goto("/my-usage");
     const keys = page.getByRole("region", { name: "My keys" });
     await expect(keys.getByRole("columnheader", { name: "Gateway" })).toBeVisible();
     await expect(keys.locator("tbody tr")).toHaveCount(2);
@@ -232,18 +234,22 @@ test.describe("with several gateways", () => {
   });
 });
 
-test("an admin finds Mine in the navigation, with links to the own keys", async ({ page }) => {
-  await page.goto("/mine");
+test("an admin finds My usage in the navigation, with links to the own keys", async ({ page }) => {
+  await page.goto("/my-usage");
   await expect(nav(page).getByRole("link")).toHaveText([
     "Keys",
-    "Calls",
     "Usage",
-    "Audit log",
+    "Calls",
     "Cost data",
     "Alerts",
-    "Mine",
+    "Audit log",
+    "My usage",
   ]);
-  await expect(page.getByRole("heading", { level: 1, name: "Mine" })).toBeVisible();
+  await expect(nav(page).getByRole("list", { name: "Personal" }).getByRole("link")).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await expect(page.getByRole("heading", { level: 1, name: "My usage" })).toBeVisible();
   const keys = page.getByRole("region", { name: "My keys" });
   await expect(keys.getByRole("link", { name: "ci-report-generator" })).toHaveAttribute(
     "href",
@@ -252,4 +258,10 @@ test("an admin finds Mine in the navigation, with links to the own keys", async 
   await expect(keys.getByText("opencode-team-alpha")).toHaveCount(0);
   await keys.getByRole("link", { name: "ci-report-generator" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "ci-report-generator" })).toBeVisible();
+});
+
+test("the old address /mine is gone", async ({ page }) => {
+  await page.goto("/mine");
+  await expect(page).toHaveURL("/mine");
+  await expect(page.getByRole("heading", { level: 1, name: "Not found" })).toBeVisible();
 });

@@ -13,9 +13,10 @@
   import Server from "@lucide/svelte/icons/server";
   import Sun from "@lucide/svelte/icons/sun";
   import UserRound from "@lucide/svelte/icons/user-round";
-  import { untrack } from "svelte";
+  import { type Component, untrack } from "svelte";
   import { switchTarget } from "../lib/gateways";
   import { gateways } from "../lib/gateways.svelte";
+  import { type NavKey, visibleNav } from "../lib/nav";
   import { router } from "../lib/router.svelte";
   import type { Theme } from "../lib/theme";
 
@@ -23,16 +24,16 @@
 
   const DOCS_URL = "https://github.com/mahauber/agentgateway-portal#readme";
 
-  const links = [
-    { key: "keys", label: "Keys", href: "/", icon: KeyRound },
-    { key: "calls", label: "Calls", href: "/calls", icon: Activity },
-    { key: "usage", label: "Usage", href: "/usage", icon: ChartBar },
-    { key: "audit", label: "Audit log", href: "/audit", icon: ScrollText },
-    { key: "costs", label: "Cost data", href: "/costs", icon: Coins },
-    { key: "alerts", label: "Alerts", href: "/alerts", icon: Bell },
-    { key: "mine", label: "Mine", href: "/mine", icon: UserRound, everyone: true },
-  ];
-  const shown = $derived(links.filter((link) => admin || link.everyone));
+  const icons: Record<NavKey, Component<{ size?: number }>> = {
+    keys: KeyRound,
+    usage: ChartBar,
+    calls: Activity,
+    costs: Coins,
+    alerts: Bell,
+    audit: ScrollText,
+    myUsage: UserRound,
+  };
+  const groups = $derived(visibleNav(admin));
 
   const narrow = matchMedia("(max-width: 991.98px)");
   let collapsed = $state(narrow.matches);
@@ -85,20 +86,26 @@
       </div>
     {/if}
     <nav aria-label="Main navigation">
-      <ul>
-        {#each shown as link (link.key)}
-          <li>
-            <a
-              href={link.everyone ? link.href : gateways.href(link.href)}
-              aria-current={section === link.key ? "page" : undefined}
-              title={collapsed ? link.label : undefined}
-            >
-              <link.icon size={16} />
-              <span class="label">{link.label}</span>
-            </a>
-          </li>
-        {/each}
-      </ul>
+      {#each groups as group, index (group.label)}
+        <div class="group">
+          <div class="heading" id="nav-group-{index}">{group.label}</div>
+          <ul aria-labelledby="nav-group-{index}">
+            {#each group.links as link (link.key)}
+              {@const Icon = icons[link.key]}
+              <li>
+                <a
+                  href={link.everyone ? link.href : gateways.href(link.href)}
+                  aria-current={section === link.key ? "page" : undefined}
+                  title={collapsed ? link.label : undefined}
+                >
+                  <Icon size={16} />
+                  <span class="label">{link.label}</span>
+                </a>
+              </li>
+            {/each}
+          </ul>
+        </div>
+      {/each}
     </nav>
     <div class="foot">
       <a class="row" href={DOCS_URL} target="_blank" rel="noopener noreferrer" title={collapsed ? "Documentation" : undefined}>
@@ -191,6 +198,30 @@
     list-style: none;
   }
 
+  .group + .group {
+    margin-top: 12px;
+  }
+
+  .heading {
+    padding: 4px 20px 2px;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+    user-select: none;
+  }
+
+  .collapsed .group + .group {
+    margin-top: 6px;
+  }
+
+  .collapsed .group + .group::before {
+    content: "";
+    display: block;
+    margin: 0 16px 6px;
+    border-top: 1px solid var(--line);
+  }
+
   nav a {
     display: flex;
     align-items: center;
@@ -219,11 +250,13 @@
     padding: 0;
   }
 
-  .collapsed .label {
+  .collapsed .label,
+  .collapsed .heading {
     position: absolute;
     width: 1px;
     height: 1px;
     margin: -1px;
+    padding: 0;
     overflow: hidden;
     clip: rect(0, 0, 0, 0);
     white-space: nowrap;

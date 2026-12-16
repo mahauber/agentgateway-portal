@@ -16,7 +16,7 @@
   import Costs from "./pages/Costs.svelte";
   import KeyDetail from "./pages/KeyDetail.svelte";
   import KeyList from "./pages/KeyList.svelte";
-  import Mine from "./pages/Mine.svelte";
+  import MyUsage from "./pages/MyUsage.svelte";
   import NotAllowed from "./pages/NotAllowed.svelte";
   import NotFound from "./pages/NotFound.svelte";
   import Usage from "./pages/Usage.svelte";
@@ -29,11 +29,11 @@
   const route = $derived(matchRoute(router.path));
   const page = $derived(visiblePage(route, me.data?.admin ?? false));
   const view = $derived(
-    page === "costs" || page === "calls" || page === "alerts" || page === "mine" || page === "usage"
+    page === "costs" || page === "calls" || page === "alerts" || page === "myUsage" || page === "usage"
       ? router.path
       : `${router.path}?${gateways.selected}`,
   );
-  const section = $derived(page === "mine" ? "mine" : navSection(route));
+  const section = $derived(page === "myUsage" ? "myUsage" : navSection(route));
   const title = $derived(page === "notAllowed" ? "Admins only" : TITLES[page]);
   let main: HTMLElement | undefined = $state();
   let firstPath = true;
@@ -74,8 +74,8 @@
         <NotAllowed name={me.data.name} />
       {:else}
         {#key view}
-          {#if page === "mine"}
-            <Mine me={me.data} />
+          {#if page === "myUsage"}
+            <MyUsage me={me.data} />
           {:else if route.page === "keys"}
             <KeyList />
           {:else if route.page === "key"}

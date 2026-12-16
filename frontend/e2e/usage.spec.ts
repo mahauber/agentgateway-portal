@@ -10,7 +10,7 @@ function bodyRows(page: import("@playwright/test").Page) {
 
 test("ranks the people of the month with totals, change, top model and a top 10", async ({ page, api }) => {
   await page.goto("/");
-  await nav(page).getByRole("link", { name: "Usage" }).click();
+  await nav(page).getByRole("link", { name: "Usage", exact: true }).click();
   await expect(page).toHaveURL(/\/usage$/);
   await expect(page.getByRole("heading", { level: 1, name: "Usage" })).toBeVisible();
   await expect(page).toHaveTitle("Usage · Portal for agentgateway");

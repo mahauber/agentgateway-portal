@@ -13,10 +13,15 @@ without it.
 
 ### Changed
 
+- The sidebar groups its pages into sections with headings (#169): Access (Keys), Usage and costs
+  (Usage, Calls, Cost data), Governance (Alerts, Audit log) and Personal (My usage). People who
+  are not admins still see My usage alone; the collapsed sidebar shows a line between the sections.
+- The page Mine is called My usage, and its address is `/my-usage` (#169). `/mine` answers 404,
+  without a redirect; the routes under `/api/v1/me` are unchanged.
 - `mise run demo` shows the features of 0.3.0: its keys carry owners (a person and a group),
   metadata and alert channels, one key's rotation is due, two webhook channels point at an address
   that does not exist so that the page Alerts lists failed alerts, and calls of people and
-  applications go straight to the journal for the pages Usage and Mine.
+  applications go straight to the journal for the pages Usage and My usage.
 - The README's demo screenshots are of release 0.3.0 and add the pages Usage, Alerts and Mine.
 - The cost data page and the call log call machine callers applications, as the page Usage does.
 

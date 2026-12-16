@@ -443,11 +443,35 @@ test("the navigation sits in a sidebar on the left that collapses to icons", asy
   const expand = page.getByRole("button", { name: "Expand sidebar" });
   await expect(expand).toHaveAttribute("aria-expanded", "false");
   expect((await sidebar.boundingBox())?.width).toBeLessThan(68);
+  expect((await sidebar.getByText("Governance").boundingBox())?.width).toBeLessThanOrEqual(1);
+  await expect(sidebar.getByRole("list", { name: "Governance" })).toBeVisible();
   await expect(sidebar.getByRole("link", { name: "Audit log" })).toHaveAttribute("title", "Audit log");
   await sidebar.getByRole("link", { name: "Audit log" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Audit log" })).toBeVisible();
   await expand.click();
   await expect(sidebar.getByText("Audit log")).toBeVisible();
+  expect((await sidebar.getByText("Governance").boundingBox())?.width).toBeGreaterThan(40);
+});
+
+test("the sidebar groups the pages into sections with headings", async ({ page }) => {
+  await openKeys(page);
+  const sidebar = nav(page);
+  const sections = {
+    Access: ["Keys"],
+    "Usage and costs": ["Usage", "Calls", "Cost data"],
+    Governance: ["Alerts", "Audit log"],
+    Personal: ["My usage"],
+  };
+  await expect(sidebar.getByRole("list")).toHaveCount(4);
+  for (const [name, links] of Object.entries(sections)) {
+    await expect(sidebar.getByText(name, { exact: true })).toBeVisible();
+    await expect(sidebar.getByRole("list", { name }).getByRole("link")).toHaveText(links);
+  }
+  await sidebar.getByRole("link", { name: "Cost data" }).click();
+  await expect(page).toHaveURL("/costs");
+  await expect(
+    sidebar.getByRole("list", { name: "Usage and costs" }).getByRole("link", { name: "Cost data" }),
+  ).toHaveAttribute("aria-current", "page");
 });
 
 test.describe("on a window narrower than 992 pixels", () => {

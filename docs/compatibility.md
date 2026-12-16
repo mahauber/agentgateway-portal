@@ -286,7 +286,7 @@ one hour by default; before, they shared the one-minute start timeout, so every 
 finished then finishes now.
 
 `oidc.groupsClaim` (0.3.0) defaults to `groups`; it only adds keys of a person's groups to the
-page Mine and changes nothing an admin sees.
+page My usage and changes nothing an admin sees.
 
 ### Configuration
 

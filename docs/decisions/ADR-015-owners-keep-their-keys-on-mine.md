@@ -4,6 +4,10 @@
 
 Accepted
 
+Note of 2026-12-16 (issue [#169](https://github.com/mahauber/agentgateway-portal/issues/169)): the
+page Mine is now called My usage, at `/my-usage`; the owner routes stay under `/api/v1/me/keys`.
+The decision below is unchanged.
+
 ## Date
 
 2026-12-16

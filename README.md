@@ -54,12 +54,12 @@ and chart are named `agentgateway-portal`.
 - **Gateway check.** The UI shows whether the AgentgatewayPolicy that reads the keys is accepted
   and attached, which models the configured listener offers, and policies on the listener's
   HTTPRoutes that override the key check or the limits.
-- **Mine, for everyone who signs in.** Every signed-in person, admin or not, sees their own model
+- **My usage, for everyone who signs in.** Every signed-in person, admin or not, sees their own model
   calls of a month, up to 12 months back, by model and by day and model, and the keys they own,
   by e-mail address, sign-in or a group of theirs, with each key's spend against its budget,
   expiry and due rotation. The portal takes the person from the sign-in alone, never from the
   request ([ADR-014](docs/decisions/ADR-014-mine-a-read-only-page-for-every-signed-in-person.md)).
-- **Owners keep their keys.** On Mine, a key's owner, or every member of the owning group, rotates
+- **Owners keep their keys.** On My usage, a key's owner, or every member of the owning group, rotates
   it and sees the new value once, revokes the previous key, revokes the key and chooses its alert
   channel, without an admin. Budget, models, expiry and everything else stay with admins; the
   audit log names the owner
@@ -70,7 +70,7 @@ and chart are named `agentgateway-portal`.
   [ADR-003](docs/decisions/ADR-003-one-portal-for-several-gateways-and-clusters.md)).
 
 Sign-in is OpenID Connect; people with the configured admin claim manage keys and read every cost,
-everyone else who signs in sees the page Mine only and does the upkeep of the keys they own there. The design is in [docs/design.md](docs/design.md).
+everyone else who signs in sees the page My usage only and does the upkeep of the keys they own there. The design is in [docs/design.md](docs/design.md).
 
 ## How it fits next to agentgateway
 
@@ -96,7 +96,7 @@ reads.
 The screenshots show invented sample data. `mise run screenshots` renders them again.
 
 <details>
-<summary>New key, key detail, rotation, call log, cost data, audit log, Mine, gateway check</summary>
+<summary>New key, key detail, rotation, call log, cost data, audit log, My usage, gateway check</summary>
 
 ### New key
 
@@ -132,9 +132,9 @@ The screenshots show invented sample data. `mise run screenshots` renders them a
 
 ![The audit log of the month with created, updated, rotated, revoked, expired and refused revisions](docs/images/audit.webp)
 
-### Mine
+### My usage
 
-![The page Mine of a person who is not an admin: the month selector, spend, calls and tokens of December, the spend by model, the calls by day and model, and the key team-search that the person's group owns with its spend against its budget, expiry, rotation reminder and the owner's actions Rotate, Alerts and Revoke](docs/images/mine.webp)
+![The page My usage of a person who is not an admin: the month selector, spend, calls and tokens of December, the spend by model, the calls by day and model, and the key team-search that the person's group owns with its spend against its budget, expiry, rotation reminder and the owner's actions Rotate, Alerts and Revoke](docs/images/my-usage.webp)
 
 ### Gateway check
 
@@ -180,7 +180,7 @@ cosign; without it the portal is built from the working tree. The task seeds a f
 rotated, one revoked, one near its budget, one owned by a group and due for rotation, all with
 metadata) and model calls through the gateway, defines two alert channels that point at an address
 that does not exist, so that their alerts show as failed, adds calls of the previous month for the
-cost page and calls of people and applications for the pages Usage and Mine straight to the
+cost page and calls of people and applications for the pages Usage and My usage straight to the
 journal, then prints the URLs: the portal at
 `http://localhost:31080`, where you sign in as `admin1` on the test provider's page without a
 password, and the gateway at `http://localhost:31082/v1`. The provider runs at
@@ -201,7 +201,7 @@ release against a real agentgateway, in the dark theme; the ones under [Screensh
 are rendered from fixtures by `mise run screenshots`.
 
 <details>
-<summary>Key list, key page, calls, usage, audit log, cost data, alerts and Mine of the demo</summary>
+<summary>Key list, key page, calls, usage, audit log, cost data, alerts and My usage of the demo</summary>
 
 The key list with owners, a rotation in progress, a due rotation, a budget at 89 % and the spend of
 a revoked key:
@@ -234,7 +234,7 @@ not exist:
 
 ![The Alerts page of the demo in the dark theme: the signed webhook channels search-team and service-desk with a test button each, and two failed alerts, the due rotation of team-search and the 80 % budget threshold of support-triage, with their messages and the lookup error](docs/images/demo/demo-alerts.jpg)
 
-Mine as employee1, who is not an admin, with the keys they own:
+My usage, called Mine in 0.3.0, as employee1, who is not an admin, with the keys they own:
 
 ![The page Mine of the demo in the dark theme signed in as employee1: the last days of their own calls by day and model, and My keys with support-triage owned by employee1 at 89 % and team-search owned by the group Search team with its rotation due, each with Rotate, Alerts and Revoke](docs/images/demo/demo-mine.jpg)
 
@@ -416,7 +416,7 @@ exits. The chart sets every variable from its values, each described in
 | `OIDC_ADMIN_CLAIM` | `oidc.adminClaim` | required (chart: `realm_access.roles`) | dotted path into the claims whose string or list must hold the admin value |
 | `OIDC_ADMIN_VALUE` | `oidc.adminValue` | required (chart: `platform-admin`) | value that makes an admin |
 | `OIDC_NAME_CLAIM` | `oidc.nameClaim` | `preferred_username` | claim recorded as the actor; the subject when missing |
-| `OIDC_GROUPS_CLAIM` | `oidc.groupsClaim` | `groups` | dotted path into the claims whose string or list names the person's groups; a key whose owner is a group with one of these values, compared without regard to case and to one leading `/`, shows on the person's page Mine |
+| `OIDC_GROUPS_CLAIM` | `oidc.groupsClaim` | `groups` | dotted path into the claims whose string or list names the person's groups; a key whose owner is a group with one of these values, compared without regard to case and to one leading `/`, shows on the person's page My usage |
 | `OIDC_BEARER_AUDIENCE` | `oidc.bearerAudience` | empty, refuses bearer tokens | audience of bearer tokens, accepted on GET and HEAD |
 | `SESSION_MAX_AGE` | `sessionMaxAge` | `10h` | longest session; it also ends with the provider's session |
 | `SESSION_COOKIE_SECURE` | none | `true` when `PORTAL_URL` is https | `Secure` on the cookies |
