@@ -103,6 +103,10 @@ type OIDC struct {
 	// GroupsClaim is a dotted path into the token's claims whose value, a string or a list of
 	// strings, names the groups of the person.
 	GroupsClaim string
+	// EmailVerifiedClaim is a dotted path into the token's claims that says whether the e-mail
+	// address is verified; TrustUnverifiedEmail takes the address also when that claim is missing.
+	EmailVerifiedClaim   string
+	TrustUnverifiedEmail bool
 	// BearerAudience is the audience a bearer token must carry; empty refuses bearer tokens. It
 	// must differ from ClientID.
 	BearerAudience string
@@ -202,6 +206,9 @@ func (r *reader) oidc(public *url.URL) OIDC {
 		NameClaim:      r.text("OIDC_NAME_CLAIM", "preferred_username"),
 		GroupsClaim:    r.text("OIDC_GROUPS_CLAIM", "groups"),
 		BearerAudience: r.getenv("OIDC_BEARER_AUDIENCE"),
+
+		EmailVerifiedClaim:   r.text("OIDC_EMAIL_VERIFIED_CLAIM", "email_verified"),
+		TrustUnverifiedEmail: r.boolean("OIDC_TRUST_UNVERIFIED_EMAIL", false),
 	}
 
 	redirect := ""
@@ -221,6 +228,10 @@ func (r *reader) oidc(public *url.URL) OIDC {
 
 	if slices.Contains(strings.Split(o.GroupsClaim, "."), "") {
 		r.fail("OIDC_GROUPS_CLAIM", errors.New("must be a dotted path such as groups"))
+	}
+
+	if slices.Contains(strings.Split(o.EmailVerifiedClaim, "."), "") {
+		r.fail("OIDC_EMAIL_VERIFIED_CLAIM", errors.New("must be a dotted path such as email_verified"))
 	}
 
 	if o.BearerAudience != "" && o.BearerAudience == o.ClientID {

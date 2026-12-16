@@ -47,6 +47,15 @@ without it.
   group exactly as the claim carries it (with Keycloak's full group path its leading `/`); a member
   of a group whose owner value differs no longer sees the key on My usage or acts on it as its
   owner until it is corrected.
+- **Breaking**: the e-mail address of a sign-in or bearer token counts only when the token says it
+  is verified: the claim of the new value `oidc.emailVerifiedClaim` (`OIDC_EMAIL_VERIFIED_CLAIM`,
+  default `email_verified`) is `true` or `"true"`. Before, a missing claim or the string `"false"`
+  passed. The new value `oidc.trustUnverifiedEmail` (`OIDC_TRUST_UNVERIFIED_EMAIL`, default
+  `false`) takes the address when the claim is missing. Stored key owners do not change. Step for
+  Entra ID: add the optional claim `xms_edov` to the app registration and set
+  `oidc.emailVerifiedClaim: xms_edov`; for AD FS: emit a verification claim with a claim rule, or
+  set `oidc.trustUnverifiedEmail: true` where only admins set the `mail` attribute. Without either,
+  people of such providers no longer match key owners of the kind `person` by e-mail address.
 
 ## [0.3.0] - 2026-12-16
 

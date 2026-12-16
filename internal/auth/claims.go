@@ -46,9 +46,10 @@ func text(claims map[string]any, path string) string {
 	return s
 }
 
-func email(claims map[string]any) string {
+func email(claims map[string]any, verifiedClaim string, trustUnverified bool) string {
 	addr := text(claims, "email")
-	if verified, ok := claims["email_verified"].(bool); ok && !verified {
+
+	if state := verification(claims, verifiedClaim); state == refused || state == unstated && !trustUnverified {
 		return ""
 	}
 
@@ -57,6 +58,28 @@ func email(claims map[string]any) string {
 	}
 
 	return addr
+}
+
+type verificationState int
+
+const (
+	unstated verificationState = iota
+	verified
+	refused
+)
+
+func verification(claims map[string]any, path string) verificationState {
+	v, ok := lookup(claims, path)
+	if !ok || v == nil {
+		return unstated
+	}
+
+	switch v {
+	case true, "true":
+		return verified
+	default:
+		return refused
+	}
 }
 
 func texts(claims map[string]any, path string) []string {

@@ -4,6 +4,7 @@
 package auth
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -52,6 +53,11 @@ type Options struct {
 	// GroupsClaim is a dotted path into the claims whose value, a string or a list of strings,
 	// names the groups of the person; the groups are empty when it is missing.
 	GroupsClaim string
+	// EmailVerifiedClaim is a dotted path into the claims that says whether the e-mail address is
+	// verified, email_verified when empty. The address counts only when its value is true or
+	// "true"; when the claim is missing or null, only with TrustUnverifiedEmail.
+	EmailVerifiedClaim   string
+	TrustUnverifiedEmail bool
 	// BearerAudience is the audience a bearer token must carry; empty refuses bearer tokens. A
 	// bearer token whose audience holds ClientID is refused.
 	BearerAudience string
@@ -329,8 +335,10 @@ func (a *Auth) actorOf(subject, issuer string, claims map[string]any) identity.A
 	}
 
 	return identity.Actor{
-		Name: name, Subject: subject, Issuer: issuer, Email: email(claims), Groups: texts(claims, a.opts.GroupsClaim),
-		Admin: holds(claims, a.opts.AdminClaim, a.opts.AdminValue),
+		Name: name, Subject: subject, Issuer: issuer,
+		Email:  email(claims, cmp.Or(a.opts.EmailVerifiedClaim, "email_verified"), a.opts.TrustUnverifiedEmail),
+		Groups: texts(claims, a.opts.GroupsClaim),
+		Admin:  holds(claims, a.opts.AdminClaim, a.opts.AdminValue),
 	}
 }
 

@@ -128,7 +128,8 @@ Name `vk-<name>-<generation>`, generation starting at 1.
   `issuer` of the OIDC provider for a person known only by subject, `name` the optional name
   shown. A group owner from before `group` (RFC #48) has an `email` only; it stays valid until an
   edit names the owner again. A new key's owner defaults to its creator: the
-  e-mail address of the sign-in (the ID token's `email`, unless `email_verified` is false), else
+  e-mail address of the sign-in (the ID token's `email` when `oidc.emailVerifiedClaim`, default
+  `email_verified`, is `true` or `"true"`, or, with `oidc.trustUnverifiedEmail`, missing), else
   the subject and issuer; a subject owner without an issuer gets the editor's. Every generation
   carries it; a rotation copies it. A key from before owners has none: the API shows the creator
   of its newest `created` revision with result `done`, by subject and issuer, and an edit or a

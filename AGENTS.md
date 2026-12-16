@@ -881,8 +881,14 @@ package cannot be made private again.
   segment, no domain stripped, so `search-team` matches neither Keycloak's `/platform/search-team`
   nor `/search-team`, and `Search Team` does not match AD FS's `EXAMPLE\Search Team`. The group is
   the owner field `group`; `email` stays an e-mail address, a group's optional contact. A group
-  owner without `group` (written before RFC #48) matches by its `email`, exactly as well, and stays valid on edits that leave the owner
-  alone; an edit or create that names a group owner needs `group` (`keys.checkNamedOwner`).
+  owner without `group` (written before RFC #48) matches by its `email`, exactly as well, and stays
+  valid on edits that leave the owner alone; an edit or create that names a group owner needs
+  `group` (`keys.checkNamedOwner`).
+- The actor's e-mail address, which person owners match, is the `email` claim only when the claim
+  `OIDC_EMAIL_VERIFIED_CLAIM` is `true` or `"true"`, or, with `OIDC_TRUST_UNVERIFIED_EMAIL`,
+  missing or null (`email` in `internal/auth/claims.go`). The test provider of `internal/oidctest`
+  sends `email_verified: true` with every address; a fixture provider without it leaves every
+  actor without an e-mail address.
 - An AgentgatewayPolicy targets a Gateway of its own namespace and reads key Secrets of that
   namespace only, so the chart's policy template needs `gateway.namespace` equal to the keys
   namespace. The config does not check that, since the portal only reads the policy.

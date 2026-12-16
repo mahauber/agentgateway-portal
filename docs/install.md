@@ -53,6 +53,16 @@ another namespace and reference it through a ReferenceGrant (see the chart's
    `oidc.adminValue`, default `platform-admin`) is read from the ID token at sign-in. Keycloak
    puts realm roles into the access token only; add a mapper that puts them into the ID token.
 
+   The e-mail address of a sign-in names the person for key owners of the kind `person`
+   and becomes a new key's default owner only when the token says it is verified:
+   `oidc.emailVerifiedClaim` (default `email_verified`) must be `true` or `"true"`. Keycloak sends
+   `email_verified` (`true` once the address is verified or an admin marks it so). Entra ID sends
+   no such claim: add the optional claim `xms_edov` (and `email`) to the app registration and set
+   `oidc.emailVerifiedClaim: xms_edov`. AD FS sends none either: emit one with a claim rule, or,
+   where only admins set the `mail` attribute, set `oidc.trustUnverifiedEmail: true`, which takes
+   the address when the claim is missing. Without a verified address the person is known by
+   subject and issuer.
+
 3. Write the values; the ones that matter:
 
    ```yaml
