@@ -5,7 +5,7 @@ leader Lease for the cleanup loop), three Services, RBAC, a NetworkPolicy, a Pod
 optionally a ServiceMonitor and a PrometheusRule, a ValidatingAdmissionPolicy for the portal's own
 writes, and optionally the AgentgatewayPolicies of a Gateway listener.
 
-![The portal's key list with invented sample data: virtual keys with status, cost centre, models, budget used this month, expiry and last call](https://raw.githubusercontent.com/mahauber/agentgateway-portal/v0.2.0/docs/images/keys.png)
+![The portal's key list with invented sample data: virtual keys with status, cost centre, models, budget used this month, expiry and last call](https://raw.githubusercontent.com/mahauber/agentgateway-portal/v0.3.0/docs/images/keys.png)
 
 ## Before installing
 
@@ -50,7 +50,7 @@ Install from the registry with one of them as the start of your values:
 
 ```bash
 helm install agentgateway-portal oci://ghcr.io/mahauber/charts/agentgateway-portal \
-  --version 0.2.0 -n agentgateway-portal -f values.yaml
+  --version 0.3.0 -n agentgateway-portal -f values.yaml
 ```
 
 The chart runs the image `ghcr.io/mahauber/agentgateway-portal` of its own version, pinned by
