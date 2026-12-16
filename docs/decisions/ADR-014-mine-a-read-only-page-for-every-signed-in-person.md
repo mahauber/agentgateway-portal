@@ -48,7 +48,8 @@ RFC on 2026-12-16 with the decisions below.
   kind `subject` with the subject and issuer of the sign-in. Each key
   shows its spend and calls of the month, its own budget from its metadata, expiry and a due
   rotation. The matching lives in one function, `identity.Contact.Includes`, which #96 reuses when
-  people create, rotate and revoke their own keys on the same page.
+  owners rotate and revoke their keys and choose their alert channel on the same page; creating keys
+  stays with admins ([ADR-015](ADR-015-owners-keep-their-keys-on-mine.md)).
 - **The UI** shows a person who is not an admin the sidebar with Mine alone and Mine as the start
   page; admin pages say they are for admins. Admins find Mine last in their sidebar.
 
