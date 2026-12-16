@@ -113,6 +113,7 @@ func TestLoad_defaults(t *testing.T) {
 		{"listen", []string{cfg.HTTPAddr, cfg.OTLPAddr, cfg.MetricsAddr}, []string{":8080", ":4318", ":9090"}},
 		{"log format", cfg.LogFormat, "json"},
 		{"database url", cfg.DatabaseURL, "postgres://portal@db/portal"},
+		{"migration timeout", cfg.MigrationTimeout, time.Hour},
 		{"public url", cfg.PublicURL.String(), "https://portal.example.org"},
 		{"secure cookie", cfg.CookieSecure, true},
 		{"hsts", cfg.HSTSMaxAge, 8760 * time.Hour},
@@ -208,6 +209,7 @@ func TestLoad_values(t *testing.T) {
 	cfg, err := load(t, with(map[string]string{
 		"PORTAL_URL":                                "http://127.0.0.1:8080/",
 		"LOG_FORMAT":                                "text",
+		"DATABASE_MIGRATION_TIMEOUT":                "3h30m",
 		"HSTS_MAX_AGE":                              "8760h",
 		"OIDC_REDIRECT_URL":                         "http://localhost:8080/auth/callback",
 		"OIDC_SCOPES":                               "openid groups",
@@ -240,6 +242,7 @@ func TestLoad_values(t *testing.T) {
 		{"public url", cfg.PublicURL.String(), "http://127.0.0.1:8080"},
 		{"secure cookie", cfg.CookieSecure, false},
 		{"log format", cfg.LogFormat, "text"},
+		{"migration timeout", cfg.MigrationTimeout, 210 * time.Minute},
 		{"hsts", cfg.HSTSMaxAge, 8760 * time.Hour},
 		{"redirect", cfg.OIDC.RedirectURL, "http://localhost:8080/auth/callback"},
 		{"scopes", cfg.OIDC.Scopes, []string{"openid", "groups"}},
@@ -402,6 +405,8 @@ func TestLoad_rejects(t *testing.T) {
 	}{
 		{"no database", map[string]string{"DATABASE_URL_FILE": ""}, "DATABASE_URL_FILE: must be set"},
 		{"database file missing", map[string]string{"DATABASE_URL_FILE": "/nope"}, "DATABASE_URL_FILE: cannot read"},
+		{"migration timeout zero", map[string]string{"DATABASE_MIGRATION_TIMEOUT": "0s"}, "DATABASE_MIGRATION_TIMEOUT: must be at least 1m"},
+		{"migration timeout unit", map[string]string{"DATABASE_MIGRATION_TIMEOUT": "1d"}, "DATABASE_MIGRATION_TIMEOUT: must be a duration"},
 		{"empty secret", map[string]string{"OIDC_CLIENT_SECRET_FILE": "/run/empty"}, "OIDC_CLIENT_SECRET_FILE: the file it names is empty"},
 		{"bearer audience is the client", map[string]string{"OIDC_BEARER_AUDIENCE": "portal"}, "OIDC_BEARER_AUDIENCE: must differ from OIDC_CLIENT_ID"},
 		{"address", map[string]string{"LISTEN_ADDR": "localhost"}, "LISTEN_ADDR: must be host:port"},

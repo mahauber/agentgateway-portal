@@ -11,6 +11,7 @@ data:
   METRICS_LISTEN_ADDR: {{ printf ":%d" (int .Values.service.metricsPort) | quote }}
   LOG_FORMAT: {{ .Values.logFormat | quote }}
   DATABASE_URL_FILE: /etc/agentgateway-portal/database/url
+  DATABASE_MIGRATION_TIMEOUT: {{ .Values.database.migrationTimeout | quote }}
   PORTAL_URL: {{ required "publicURL is required" .Values.publicURL | quote }}
   {{- with .Values.hstsMaxAge }}
   HSTS_MAX_AGE: {{ . | quote }}

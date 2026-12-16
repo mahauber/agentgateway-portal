@@ -65,7 +65,7 @@ func seededStore(t *testing.T) (*journal.Store, *pgxpool.Pool) {
 
 	t.Cleanup(pool.Close)
 
-	if err := journal.Migrate(t.Context(), pool, focus.Migrations()); err != nil {
+	if err := journal.Migrate(t.Context(), pool, slog.New(slog.DiscardHandler), focus.Migrations()); err != nil {
 		t.Fatal(err)
 	}
 

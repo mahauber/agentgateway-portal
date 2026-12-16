@@ -77,7 +77,11 @@
           "minLength": 1,
           "description": "Secret in the release namespace that holds the connection string."
         },
-        "key": { "type": "string", "minLength": 1, "description": "Key of the connection string in that Secret." }
+        "key": { "type": "string", "minLength": 1, "description": "Key of the connection string in that Secret." },
+        "migrationTimeout": {
+          "$ref": "#/definitions/duration",
+          "description": "Longest time the database migrations at start may take, the wait for another pod's migration included, as a duration of at least 1m; a pod whose migrations take longer exits and starts again (DATABASE_MIGRATION_TIMEOUT)."
+        }
       }
     },
     "oidc": {

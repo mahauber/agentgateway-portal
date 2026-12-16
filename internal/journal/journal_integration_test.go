@@ -79,7 +79,7 @@ func openJournal(t *testing.T, retention Retention, now time.Time) (*Store, *pgx
 
 	t.Cleanup(pool.Close)
 
-	if err := Migrate(ctx, pool, focus.Migrations()); err != nil {
+	if err := Migrate(ctx, pool, slog.New(slog.DiscardHandler), focus.Migrations()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -148,7 +148,7 @@ func TestMigrate_concurrent(t *testing.T) {
 
 	errs := make([]error, 4)
 	for i := range errs {
-		wg.Go(func() { errs[i] = Migrate(ctx, pool, focus.Migrations()) })
+		wg.Go(func() { errs[i] = Migrate(ctx, pool, slog.New(slog.DiscardHandler), focus.Migrations()) })
 	}
 
 	wg.Wait()
@@ -200,7 +200,7 @@ func TestMigrate_clientKeepsExistingRows(t *testing.T) {
 		}
 	}
 
-	if err := Migrate(ctx, pool, focus.Migrations()); err != nil {
+	if err := Migrate(ctx, pool, slog.New(slog.DiscardHandler), focus.Migrations()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -262,7 +262,7 @@ func poolBefore003(t *testing.T) *pgxpool.Pool {
 		}
 	}
 
-	if err := Migrate(ctx, pool, focus.Migrations()); err != nil {
+	if err := Migrate(ctx, pool, slog.New(slog.DiscardHandler), focus.Migrations()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -706,7 +706,7 @@ func migrateOnly(t *testing.T, pool *pgxpool.Pool, files fs.FS) {
 	}
 	defer conn.Release()
 
-	if err := apply(t.Context(), conn.Conn(), list); err != nil {
+	if err := apply(t.Context(), conn.Conn(), list, slog.New(slog.DiscardHandler)); err != nil {
 		t.Fatal(err)
 	}
 }

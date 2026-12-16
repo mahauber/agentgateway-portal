@@ -414,6 +414,18 @@ runs it on every pull request that touches Go or Superset, and the full size, wi
 Monday (28 minutes in its first run, see "Weekly full-size run"); its report is in the job's
 summary.
 
+## Upgrades
+
+A new pod runs the migrations of a release at start, within `database.migrationTimeout` (one hour by
+default, `DATABASE_MIGRATION_TIMEOUT`), and logs each one's start and end with its duration in
+seconds. Meanwhile `/healthz` passes, so neither the startup nor the liveness probe ends it, and
+`/readyz` fails, so the old pods keep serving. A second new pod waits for that migration within the
+same time and logs `waiting for the migration of another instance`. At the full size above,
+migrations 010 to 019 took 393 s; raise the timeout for a database far beyond it. `helm upgrade
+--wait` gives up after five minutes unless `--timeout` is longer than the release's migrations, and
+with `--atomic` it then rolls back and ends the migrating pod; the Deployment reports
+`ProgressDeadlineExceeded` after ten minutes without stopping it.
+
 ## Sizing
 
 Three sizes for the portal's Postgres, each with the default `journal.eventRetentionMonths` of 1
