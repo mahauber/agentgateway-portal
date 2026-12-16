@@ -69,6 +69,18 @@ spec:
         {{- end }}
       to:
         {{- include "agp.peers" $np.egress.oidc.to | nindent 8 }}
+    {{- if include "agp.budgetGateways" . | fromJsonArray }}
+    - ports:
+        {{- range $np.egress.rateLimit.ports }}
+        - port: {{ . }}
+          protocol: TCP
+        {{- end }}
+      to:
+        {{- if not $np.egress.rateLimit.to }}
+        {{- fail "networkPolicy.egress.rateLimit.to must name the rate limit service while budgets are enabled" }}
+        {{- end }}
+        {{- include "agp.peers" $np.egress.rateLimit.to | nindent 8 }}
+    {{- end }}
     {{- if and .Values.alerts.channels $np.egress.alerts.to }}
     {{- $ports := list }}
     {{- range $np.egress.alerts.ports }}

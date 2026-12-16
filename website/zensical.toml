@@ -29,7 +29,7 @@ nav = [
     { "Access log for the journal" = "docs/gateway.md" },
     { "Several gateways and clusters" = "docs/remote-gateways.md" },
   ] },
-  { "Budgets" = "docs/gateway/#budget-modes" },
+  { "Budgets" = "docs/budgets.md" },
   { "Alerts" = "docs/alerts.md" },
   { "Superset" = "docs/superset.md" },
   { "Scale and sizing" = "docs/scale.md" },

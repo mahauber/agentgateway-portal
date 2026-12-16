@@ -122,7 +122,11 @@ by the portal's service account only (`matchConditions` on
 
 - Secrets named `vk-<name>-<generation>` (`^vk-[a-z0-9-]+-[0-9]+$`) of type `Opaque` with the
   label `app.kubernetes.io/managed-by: agentgateway-portal`;
-- ConfigMaps named `vk-<name>.v<revision>` (`^vk-[a-z0-9-]+[.]v[0-9]+$`).
+- ConfigMaps named `vk-<name>.v<revision>` (`^vk-[a-z0-9-]+[.]v[0-9]+$`);
+- with `budgets.enabled`, the ConfigMaps `budget-amounts-<gateway>` and
+  `budget-ratelimit-<gateway>` in their namespaces, created or updated with the label
+  `app.kubernetes.io/managed-by: agentgateway-portal` and never deleted; on update only the new
+  object must pass, so that the portal takes over one made by hand or by Helm.
 
 On update both the old and the new object must pass, on delete the old one. A compromised portal
 can therefore not overwrite or delete the Gateway's TLS Secret or another Secret of the
@@ -131,7 +135,10 @@ for a ServiceAccount of the namespace. It still reads them (`list`) and still wr
 its own names. The policy needs Kubernetes 1.30 or later (`admissionregistration.k8s.io/v1`) and
 an installer that may create cluster-scoped admission objects; switch it off only where neither
 holds. `failurePolicy` is `Fail`: an expression that cannot be evaluated refuses the write.
-`test/chart` checks the refusals and runs the keys service against the rendered RBAC and policy in
+Switched off, only RBAC limits the portal: Kubernetes cannot limit `create` by name, so it may then
+create any Secret in the keys namespace and any ConfigMap there and in the namespaces of
+`budgets.namespace` and `budgets.rateLimit.namespace`, and update the budget ConfigMaps without the
+label; the budgets work as before. `test/chart` checks the refusals and runs the keys service against the rendered RBAC and policy in
 envtest.
 
 ### TLS certificates in another namespace
@@ -191,6 +198,10 @@ target `gateway.name`, listener `gateway.listener`, and a third while `throttle`
   `keys.budgetModes` offers `throttle`, two more descriptors of unit `Requests` throttle a key in
   that mode once its budget is used up: `gatewayPolicy.rateLimit.throttleDescriptor` per minute
   with the key's `throttle_requests_per_minute`, and the budget descriptor again with a cost of 0.
+  With `gatewayPolicy.rateLimit.organisationBudget.enabled`, a descriptor with one fixed value
+  (`<organisationBudget.descriptor> = "all"`, unit `Tokens`, the same cost, no override) counts
+  every call on the organisation-wide budget, whose amount the portal renders
+  (`budgets`, `docs/budgets.md`); the template then adds the policy to `budgets.policies`.
 - `<gateway.policyName>-retry-after`: in the phase `PreRouting`, a response transformation that
   sets `Retry-After` of a throttled key's 429 to `x-ratelimit-reset`, the end of the minute;
   agentgateway 1.8 would say the end of the month. Every other answer keeps its header. It owns
@@ -233,6 +244,12 @@ Rules that come with them:
   model added to the listener later, priced or not.
 - The rate limit service must know the domain and the descriptors; the per-key limits come from
   `limitOverride`.
+- With `budgets.enabled`, the portal writes the ConfigMaps `budget-amounts-<gateway>` and
+  `budget-ratelimit-<gateway>`, which the chart grants it by name and its admission policy admits
+  with the portal's managed-by label only; the chart renders `budget-defaults-<gateway>` from
+  `budgets.defaults`. Neither of the portal's ConfigMaps belongs in Git: an Argo CD or Flux
+  application of this chart must not prune them. The rate limit service mounts
+  `budget-ratelimit-<gateway>` as `docs/budgets.md` describes.
 - Budget modes (`keys.budgetModes`, by default all three while this template is on): `soft` works
   with any rate limit service. `throttle` needs
   envoyproxy/ratelimit from commit `e91c104` (2026-11-21) on, with `quota_mode: true` on the

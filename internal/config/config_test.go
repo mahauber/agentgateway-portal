@@ -4,12 +4,14 @@ import (
 	"errors"
 	"io/fs"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/mahauber/agentgateway-portal/internal/budget"
+	"github.com/mahauber/agentgateway-portal/internal/budgets"
 	"github.com/mahauber/agentgateway-portal/internal/money"
 )
 
@@ -46,12 +48,25 @@ var files = map[string]string{
 		{"name": "twice", "keysNamespace": "b", "gatewayNamespace": "b", "gatewayName": "b"}
 	]`,
 	"/run/gateways-unknown.json": `[{"name": "x", "cluster": "elsewhere"}]`,
-	"/run/alerts/team/url":       "https://hooks.example.org/services/team\n",
-	"/run/alerts/hook/url":       "http://receiver.example.svc:8080/alerts",
-	"/run/alerts/hook/key":       "signing-key",
-	"/run/alerts/bad/url":        "not a url",
-	"/run/alerts/mail/user":      "mailer\n",
-	"/run/alerts/mail/code":      "mail" + "-value\n",
+	"/run/budgets.json": `[
+		{"gateway": "default", "namespace": "ai-keys", "policies": [{"namespace": "ai-gateway", "name": "people"}],
+		 "entries": {"tier": {"journal": "tier", "label": "Tier"}, "user": {"journal": "caller"}, "project": {}},
+		 "rateLimit": {"namespace": "ai-gateway", "configMap": "budget-ratelimit-default"}},
+		{"gateway": "lab", "namespace": "lab", "portalManaged": false, "policies": [{"namespace": "lab", "name": "budgets"}],
+		 "rateLimit": {"namespace": "lab", "configMap": "rl", "address": "ratelimit.lab.svc:8081"}}
+	]`,
+	"/run/budgets-bad.json": `[
+		{"gateway": "staging", "namespace": "a", "policies": [{"namespace": "a", "name": "b"}], "rateLimit": {"namespace": "a", "configMap": "b"}},
+		{"gateway": "nowhere", "policies": [{"name": "b"}], "entries": {"x": {"journal": "salary", "label": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}}, "rateLimit": {"address": "no-port"}},
+		{"gateway": "lab", "namespace": "a", "rateLimit": {"namespace": "a", "configMap": "b"}},
+		{"gateway": "lab", "namespace": "a", "policies": [{"namespace": "a", "name": "b"}], "rateLimit": {"namespace": "a", "configMap": "b"}}
+	]`,
+	"/run/alerts/team/url":  "https://hooks.example.org/services/team\n",
+	"/run/alerts/hook/url":  "http://receiver.example.svc:8080/alerts",
+	"/run/alerts/hook/key":  "signing-key",
+	"/run/alerts/bad/url":   "not a url",
+	"/run/alerts/mail/user": "mailer\n",
+	"/run/alerts/mail/code": "mail" + "-value\n",
 	"/run/channels.json": `[
 		{"name": "team", "type": "slack", "urlFile": "/run/alerts/team/url"},
 		{"name": "ops", "type": "teams", "urlFile": "/run/alerts/team/url"},
@@ -489,5 +504,66 @@ func TestLoad_reportsEveryProblem(t *testing.T) {
 	var joined interface{ Unwrap() []error }
 	if !errors.As(err, &joined) || len(joined.Unwrap()) < 6 {
 		t.Errorf("error is not a joined list: %v", err)
+	}
+}
+
+func TestLoad_budgets(t *testing.T) {
+	t.Parallel()
+
+	cfg, err := load(t, with(map[string]string{"GATEWAYS_FILE": "/run/gateways.json", "BUDGETS_FILE": "/run/budgets.json", "BUDGET_UNITS_PER_EURO": "10000"}))
+	if err != nil {
+		t.Fatalf("Load() = %v", err)
+	}
+
+	if len(cfg.Budgets) != 2 {
+		t.Fatalf("Budgets = %+v", cfg.Budgets)
+	}
+
+	def, lab := cfg.Budgets[0], cfg.Budgets[1]
+
+	tests := []struct {
+		name     string
+		actual   any
+		expected any
+	}{
+		{"gateways", []string{def.Gateway, lab.Gateway}, []string{"default", "lab"}},
+		{"portal managed", []bool{def.PortalManaged, lab.PortalManaged}, []bool{true, false}},
+		{"units", def.UnitsPerEuro, int64(10000)},
+		{"policy", def.Policies, []budgets.PolicyRef{{Namespace: "ai-gateway", Name: "people"}}},
+		{"entries", def.Entries, map[string]budgets.Mapping{"tier": {Field: budgets.Tier, Label: "Tier"}, "user": {Field: budgets.Caller}, "project": {}}},
+		{"rate limit", def.RateLimit, budgets.RateLimit{Namespace: "ai-gateway", Name: "budget-ratelimit-default"}},
+		{"address", lab.RateLimit.Address, "ratelimit.lab.svc:8081"},
+	}
+
+	for _, tt := range tests {
+		if !reflect.DeepEqual(tt.actual, tt.expected) {
+			t.Errorf("%s = %v, want %v", tt.name, tt.actual, tt.expected)
+		}
+	}
+}
+
+func TestLoad_rejectsBudgets(t *testing.T) {
+	t.Parallel()
+
+	_, err := load(t, with(map[string]string{"GATEWAYS_FILE": "/run/gateways.json", "BUDGETS_FILE": "/run/budgets-bad.json"}))
+	if err == nil {
+		t.Fatal("Load() accepted bad budgets")
+	}
+
+	for _, want := range []string{
+		`BUDGETS_FILE: entry 1: gateway "staging" runs in another cluster`,
+		`BUDGETS_FILE: entry 2: gateway "nowhere" is not a gateway of the portal`,
+		"BUDGETS_FILE: entry 2: namespace must be set",
+		"BUDGETS_FILE: entry 2: each policy needs a namespace and a name",
+		`BUDGETS_FILE: entry 2: entry "x": journal must be one of`,
+		`BUDGETS_FILE: entry 2: entry "x": label must have at most 64 bytes`,
+		"BUDGETS_FILE: entry 2: rateLimit.address must be host:port",
+		"BUDGETS_FILE: entry 2: rateLimit.configMap must be set",
+		"BUDGETS_FILE: entry 3: policies must name at least one AgentgatewayPolicy",
+		`BUDGETS_FILE: entry 4: gateway "lab" is listed twice`,
+	} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("Load() = %v, want %q", err, want)
+		}
 	}
 }

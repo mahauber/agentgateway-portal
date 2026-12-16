@@ -1,0 +1,267 @@
+package usageapi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/mahauber/agentgateway-portal/internal/budgets"
+	"github.com/mahauber/agentgateway-portal/internal/journal"
+	"github.com/mahauber/agentgateway-portal/internal/ratelimit"
+)
+
+type budgetCluster struct {
+	client.Reader
+
+	rendered []byte
+}
+
+func (c budgetCluster) Get(_ context.Context, _ client.ObjectKey, obj client.Object, _ ...client.GetOption) error {
+	switch o := obj.(type) {
+	case *unstructured.Unstructured:
+		entries := func(expression string, names ...string) any {
+			out := []any{}
+			for _, n := range names {
+				out = append(out, map[string]any{"name": n, "expression": expression})
+			}
+
+			return map[string]any{"entries": out, "unit": "Tokens", "cost": "c"}
+		}
+		o.Object = map[string]any{"spec": map[string]any{"traffic": map[string]any{"rateLimit": map[string]any{"global": map[string]any{
+			"backendRef": map[string]any{"name": "ratelimit", "port": int64(8081)}, "domain": "budgets",
+			"descriptors": []any{entries("x", "tier", "user"), entries("x", "cost_center"), entries("x", "model"), entries(`"all"`, "org")},
+		}}}}}
+	case *corev1.ConfigMap:
+		o.Data = map[string]string{budgets.ConfigFile: string(c.rendered)}
+	}
+
+	return nil
+}
+
+type budgetJournal struct{}
+
+func (budgetJournal) CallerFacts(_ context.Context, _ string, _ time.Time, callers []string) (map[string]journal.CallerFacts, error) {
+	out := map[string]journal.CallerFacts{}
+	for _, c := range callers {
+		out[c] = journal.CallerFacts{CostCenter: "CC-1"}
+	}
+
+	return out, nil
+}
+
+type rateLimitService struct {
+	mu    sync.Mutex
+	cfg   *ratelimit.Config
+	used  map[string]uint32
+	down  bool
+	asked []string
+}
+
+func (s *rateLimitService) Addresses(context.Context) ([]string, error) {
+	return []string{"10.0.0.1:8081"}, nil
+}
+
+func (s *rateLimitService) Check(_ context.Context, _, _ string, entries []ratelimit.Entry) (ratelimit.Answer, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.down {
+		return ratelimit.Answer{}, errors.New("connection refused")
+	}
+
+	parts := make([]string, 0, len(entries))
+	for _, e := range entries {
+		parts = append(parts, e.Key+"="+e.Value)
+	}
+
+	key := strings.Join(parts, ",")
+	s.asked = append(s.asked, key)
+
+	limit, ok := s.cfg.Lookup(entries)
+	if !ok {
+		return ratelimit.Answer{}, nil
+	}
+
+	used := s.used[key]
+
+	return ratelimit.Answer{Limit: &limit, Monthly: true, Remaining: limit - min(used, limit), OverLimit: used > limit}, nil
+}
+
+func budgetUsage(t *testing.T, service *rateLimitService) *budgets.Usage {
+	t.Helper()
+
+	dims := []budgets.Dimension{
+		{Entries: []budgets.Entry{{Name: "tier", Field: budgets.Tier}, {Name: "user", Field: budgets.Caller}}},
+		{Entries: []budgets.Entry{{Name: "cost_center", Field: budgets.CostCenter}}},
+		{Entries: []budgets.Entry{{Name: "model", Field: budgets.Model}}},
+		{Entries: []budgets.Entry{{Name: "org", Field: budgets.Organisation}}},
+	}
+	cfg, _ := budgets.Render("budgets", dims, nil, []budgets.Amount{
+		{Descriptor: []string{"tier", "user"}, Values: []string{"large"}, Units: 2_000_000},
+		{Descriptor: []string{"cost_center"}, Values: []string{"CC-1"}, Units: 50_000_000},
+		{Descriptor: []string{"model"}, Values: []string{"high"}, Units: 100_000},
+		{Descriptor: []string{"org"}, Values: []string{}, Units: 1_000_000_000},
+	})
+
+	file, err := cfg.File()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if service.cfg, err = ratelimit.Parse(file); err != nil {
+		t.Fatal(err)
+	}
+
+	c := budgetCluster{rendered: file}
+	s := budgets.Settings{
+		Gateway: "default", Policies: []budgets.PolicyRef{{Namespace: "ns", Name: "people"}}, UnitsPerEuro: 100_000,
+		Entries: map[string]budgets.Mapping{
+			"tier": {Field: budgets.Tier, Label: "Tier"}, "user": {Field: budgets.Caller, Label: "Person"},
+			"cost_center": {Field: budgets.CostCenter, Label: "Cost centre"}, "model": {Field: budgets.Model},
+			"org": {Field: budgets.Organisation, Label: "Organisation"},
+		},
+		RateLimit: budgets.RateLimit{Namespace: "ns", Name: "budget-ratelimit-default"},
+	}
+
+	return budgets.NewUsage(s, c, c, budgetJournal{}, service).WithClock(func() time.Time { return testNow })
+}
+
+type budgetOf struct {
+	Dimension string `json:"dimension"`
+	Amount    string `json:"amount"`
+	Used      string `json:"used"`
+	Remaining string `json:"remaining"`
+	Percent   int    `json:"percent"`
+	UsedUp    bool   `json:"used_up"`
+}
+
+type budgetPage struct {
+	Rows []struct {
+		ID      string     `json:"id"`
+		Budgets []budgetOf `json:"budgets"`
+	} `json:"rows"`
+	Budgets            []budgetOf `json:"budgets"`
+	BudgetsUnavailable bool       `json:"budgets_unavailable"`
+	Organisation       []budgetOf `json:"organisation"`
+}
+
+func budgetMux(t *testing.T, service *rateLimitService, ranking journal.Ranking) *http.ServeMux {
+	t.Helper()
+
+	a := New(&fakeJournal{ranking: ranking}, nil, []*budgets.Usage{budgetUsage(t, service)}, slog.New(slog.DiscardHandler))
+	a.now = func() time.Time { return testNow }
+
+	mux := http.NewServeMux()
+	a.Register(mux)
+
+	return mux
+}
+
+func TestUsage_budgetsOfTheListAreNotAsked(t *testing.T) {
+	t.Parallel()
+
+	service := &rateLimitService{}
+	w := get(t, budgetMux(t, service, people()), "/api/v1/usage?by=person&from=2026-12&to=2026-12", admin)
+	p := decodeAs[budgetPage](t, w)
+
+	if len(p.Rows) == 0 || len(p.Rows[0].Budgets) != 0 || len(p.Budgets) != 0 || p.BudgetsUnavailable {
+		t.Fatalf("page = %s", w.Body)
+	}
+
+	if len(p.Organisation) != 1 || p.Organisation[0].Amount != "10000.00" {
+		t.Fatalf("organisation = %+v", p.Organisation)
+	}
+
+	if !slices.Equal(service.asked, []string{"org=all"}) {
+		t.Fatalf("asked %v, want only the organisation", service.asked)
+	}
+}
+
+func TestUsage_budgetsOfAnOpenedPerson(t *testing.T) {
+	t.Parallel()
+
+	service := &rateLimitService{used: map[string]uint32{"tier=large,user=sub-ada": 3_000_000}}
+	w := get(t, budgetMux(t, service, people()), "/api/v1/usage?by=model&from=2026-12&to=2026-12&caller_kind=person&caller=sub-ada", admin)
+	p := decodeAs[budgetPage](t, w)
+
+	if len(p.Budgets) != 1 {
+		t.Fatalf("page = %s", w.Body)
+	}
+
+	b := p.Budgets[0]
+	if b.Dimension != "tier/user" || b.Amount != "20.00" || b.Used != "20.00" || b.Remaining != "0.00" || b.Percent != 100 || !b.UsedUp {
+		t.Fatalf("budget = %+v", b)
+	}
+}
+
+func TestUsage_budgetsOfAnOpenedCostCentre(t *testing.T) {
+	t.Parallel()
+
+	service := &rateLimitService{used: map[string]uint32{"cost_center=CC-1": 10_000_000}}
+	w := get(t, budgetMux(t, service, people()), "/api/v1/usage?by=person&from=2026-12&to=2026-12&cost_center=CC-1", admin)
+	p := decodeAs[budgetPage](t, w)
+
+	if len(p.Budgets) != 1 || p.Budgets[0].Dimension != "cost_center" || p.Budgets[0].Used != "100.00" || p.Budgets[0].Percent != 20 {
+		t.Fatalf("page = %s", w.Body)
+	}
+}
+
+func TestUsage_budgetsOfModels(t *testing.T) {
+	t.Parallel()
+
+	ranking := journal.Ranking{Count: 1, Rows: []journal.RankRow{{ID: "high", Cost: "0.5", PreviousCost: "0"}}}
+	service := &rateLimitService{used: map[string]uint32{"model=high": 50_000}}
+	w := get(t, budgetMux(t, service, ranking), "/api/v1/usage?by=model&from=2026-12&to=2026-12", admin)
+	p := decodeAs[budgetPage](t, w)
+
+	if len(p.Rows) != 1 || len(p.Rows[0].Budgets) != 1 || p.Rows[0].Budgets[0].Percent != 50 {
+		t.Fatalf("page = %s", w.Body)
+	}
+}
+
+func TestUsage_budgetsWithTheServiceDown(t *testing.T) {
+	t.Parallel()
+
+	service := &rateLimitService{down: true}
+	w := get(t, budgetMux(t, service, people()), "/api/v1/usage?by=model&from=2026-12&to=2026-12&caller_kind=person&caller=sub-ada", admin)
+	p := decodeAs[budgetPage](t, w)
+
+	if w.Code != http.StatusOK || !p.BudgetsUnavailable || len(p.Budgets) != 0 || len(p.Rows) == 0 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+}
+
+func TestUsage_budgetsOfAPastMonth(t *testing.T) {
+	t.Parallel()
+
+	service := &rateLimitService{}
+	w := get(t, budgetMux(t, service, people()), "/api/v1/usage?by=model&from=2026-11&to=2026-11&caller_kind=person&caller=sub-ada", admin)
+	p := decodeAs[budgetPage](t, w)
+
+	if len(p.Budgets) != 0 || len(p.Organisation) != 0 || p.BudgetsUnavailable || len(service.asked) != 0 {
+		t.Fatalf("a past month shows budgets: %s, asked %v", w.Body, service.asked)
+	}
+}
+
+func decodeAs[T any](t *testing.T, w *httptest.ResponseRecorder) T {
+	t.Helper()
+
+	var v T
+	if err := json.Unmarshal(w.Body.Bytes(), &v); err != nil {
+		t.Fatalf("%d %s: %v", w.Code, w.Body, err)
+	}
+
+	return v
+}

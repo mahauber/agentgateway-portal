@@ -1,0 +1,35 @@
+<script lang="ts">
+  import { budgetKey, budgetLabel } from "../lib/budgets";
+  import { formatEuro } from "../lib/money";
+  import type { Budget } from "../lib/types";
+  import Bar from "./Bar.svelte";
+
+  let { budgets }: { budgets: Budget[] } = $props();
+</script>
+
+<div class="scroll">
+  <table class="small">
+    <thead>
+      <tr>
+        <th scope="col">Budget</th>
+        <th scope="col">Used</th>
+        <th scope="col" class="num">Amount</th>
+        <th scope="col" class="num">Left</th>
+      </tr>
+    </thead>
+    <tbody>
+      {#each budgets as b (budgetKey(b))}
+        <tr>
+          <td>{budgetLabel(b)}</td>
+          <td>
+            <Bar percent={b.percent} />
+            <span class="small muted">{formatEuro(b.used)}</span>
+            {#if b.used_up}<br /><span class="small tone-bad">Used up</span>{/if}
+          </td>
+          <td class="num">{formatEuro(b.amount)}</td>
+          <td class="num">{formatEuro(b.remaining)}</td>
+        </tr>
+      {/each}
+    </tbody>
+  </table>
+</div>

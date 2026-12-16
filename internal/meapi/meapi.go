@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/mahauber/agentgateway-portal/internal/budget"
+	"github.com/mahauber/agentgateway-portal/internal/budgets"
 	"github.com/mahauber/agentgateway-portal/internal/identity"
 	"github.com/mahauber/agentgateway-portal/internal/keys"
 	"github.com/mahauber/agentgateway-portal/internal/money"
@@ -55,13 +56,15 @@ type Gateway struct {
 type API struct {
 	journal  Journal
 	gateways []Gateway
+	budgets  []*budgets.Usage
 	log      *slog.Logger
 	now      func() time.Time
 }
 
-// New returns the routes on j and the keys of gateways, the default gateway first, logging to log.
-func New(j Journal, gateways []Gateway, log *slog.Logger) *API {
-	return &API{journal: j, gateways: gateways, log: log, now: time.Now}
+// New returns the routes on j, the keys of gateways, the default gateway first, and the budgets of
+// the gateways that control them, logging to log.
+func New(j Journal, gateways []Gateway, b []*budgets.Usage, log *slog.Logger) *API {
+	return &API{journal: j, gateways: gateways, budgets: b, log: log, now: time.Now}
 }
 
 // Register adds GET /api/v1/me/usage, GET /api/v1/me/keys and the owner's actions on a key to mux.
@@ -135,6 +138,11 @@ type usageJSON struct {
 	CacheWrite    int64       `json:"cache_write"`
 	ByModel       []modelJSON `json:"by_model"`
 	ByDay         []dayJSON   `json:"by_day"`
+	// Budgets are the person's budgets of the current month as the rate limit service counts them,
+	// empty for a past month.
+	Budgets []budgets.JSON `json:"budgets"`
+	// BudgetsUnavailable reports that the rate limit service did not answer for the budgets.
+	BudgetsUnavailable bool `json:"budgets_unavailable"`
 }
 
 func modelsJSON(in []usage.ModelSpend) []modelJSON {
@@ -174,10 +182,19 @@ func (a *API) usage(w http.ResponseWriter, r *http.Request, actor identity.Actor
 		Month: month.Format(monthLayout), Months: make([]string, 0, len(months)), Spend: m.Spend, Calls: m.Calls,
 		UnpricedCalls: m.Unpriced, TokensIn: m.Tokens.Input, TokensOut: m.Tokens.Output, CacheRead: m.Tokens.CacheRead,
 		CacheWrite: m.Tokens.CacheWrite, ByModel: modelsJSON(m.ByModel), ByDay: make([]dayJSON, 0, len(m.Days)),
+		Budgets: []budgets.JSON{},
 	}
 
 	for _, mo := range months {
 		out.Months = append(out.Months, mo.Format(monthLayout))
+	}
+
+	if found, err := budgets.OfPerson(r.Context(), a.budgets, month, actor.Subject); err != nil {
+		a.log.WarnContext(r.Context(), "own budgets unavailable", "subject", actor.Subject, "error", err)
+
+		out.BudgetsUnavailable = true
+	} else {
+		out.Budgets = found
 	}
 
 	for _, d := range m.Days {

@@ -1,0 +1,99 @@
+import type { Tone } from "./keys";
+import { compareAmounts, formatEuro } from "./money";
+import type { AmountRevision, AmountState, Budget, BudgetAmount, BudgetDimension } from "./types";
+
+export const AMOUNT_ACTIONS = ["amount_set", "amount_removed"];
+
+export function dimensionLabel(dim: BudgetDimension): string {
+  if (dim.organisation) return "Organisation";
+  const shown = dim.entries.filter((e) => e.field !== "caller").map((e) => e.label || e.name);
+  return dim.per_person ? `${shown.join(" · ") || "Everyone"}, per person` : shown.join(" · ");
+}
+
+export function valuesLabel(dim: BudgetDimension | undefined, values: string[]): string {
+  if (dim?.organisation) return "Every call";
+  if (values.length === 0) {
+    const first = dim?.entries[0];
+    return dim && dim.max_values > 0 && first ? `Every other ${(first.label || first.name).toLowerCase()}` : "Everyone";
+  }
+  return values.join(" · ");
+}
+
+const STATES: Record<AmountState, { label: string; tone: Tone }> = {
+  active: { label: "Active", tone: "ok" },
+  saved: { label: "Saved", tone: "warn" },
+  not_confirmed: { label: "Not confirmed", tone: "bad" },
+  not_applied: { label: "Not applied", tone: "bad" },
+};
+
+export function stateLabel(state: AmountState): string {
+  return STATES[state].label;
+}
+
+export function stateTone(state: AmountState): Tone {
+  return STATES[state].tone;
+}
+
+export function stateHint(amount: BudgetAmount): string {
+  switch (amount.state) {
+    case "saved":
+      return amount.message || "Waiting for the rate limit service to load it.";
+    case "not_confirmed":
+      return amount.message || "The rate limit service has not answered with it for more than two minutes.";
+    case "not_applied":
+      return amount.message || "The portal does not render it.";
+    default:
+      return "";
+  }
+}
+
+export function amountsOf(amounts: BudgetAmount[], dim: BudgetDimension): BudgetAmount[] {
+  return amounts
+    .filter((a) => a.dimension === dim.id)
+    .sort(
+      (a, b) => a.values.length - b.values.length || a.values.join("\u0000").localeCompare(b.values.join("\u0000")),
+    );
+}
+
+export function parseAmount(input: string): string | null {
+  const text = input.trim().replace(/^€\s*/, "").replace(",", ".");
+  const match = /^(\d+)(?:\.(\d{1,5}))?$/.exec(text);
+  if (!match) return null;
+  const whole = match[1].replace(/^0+(?=\d)/, "");
+  return `${whole}.${(match[2] ?? "").padEnd(2, "0")}`;
+}
+
+export function amountError(input: string, max: string): string {
+  const amount = parseAmount(input);
+  if (amount === null) return "Enter an amount in euro with at most five decimals.";
+  if (compareAmounts(amount, max) > 0)
+    return `The amount may be at most ${formatEuro(max)}, the largest counter of the rate limit service.`;
+  return "";
+}
+
+export function budgetLabel(b: Budget): string {
+  if (b.entries.some((e) => e.field === "organisation")) return "Organisation";
+  const parts = b.entries.filter((e) => e.field !== "caller").map((e) => `${e.label || e.name} ${e.value}`);
+  const each = b.entries.some((e) => e.field === "caller");
+  return `${parts.join(" · ") || "Everyone"}${each ? ", per person" : ""}`;
+}
+
+export function budgetKey(b: Budget): string {
+  return [b.gateway, b.dimension, ...b.entries.map((e) => e.value)].join("/");
+}
+
+export function tightest(list: Budget[]): Budget | null {
+  return list.length ? list.reduce((a, b) => (b.percent > a.percent ? b : a)) : null;
+}
+
+export function amountChange(r: AmountRevision): string {
+  const from = r.budget.previous_amount === null ? "none" : `€${r.budget.previous_amount}`;
+  const to = r.budget.amount === null ? "none" : `€${r.budget.amount}`;
+  return `${from} → ${to}`;
+}
+
+export function amountTarget(r: AmountRevision): string {
+  return r.budget.values.length
+    ? `${r.budget.dimension}: ${r.budget.values.join(" · ")}`
+    : `${r.budget.dimension}: every value`;
+}

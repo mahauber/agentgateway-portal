@@ -1,0 +1,28 @@
+networkPolicy:
+  egress:
+    rateLimit:
+      to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ai-gateway
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: ratelimit
+gatewayPolicy:
+  rateLimit:
+    organisationBudget:
+      enabled: true
+budgets:
+  enabled: true
+  policies:
+    - namespace: ai-gateway
+      name: people-budgets
+  entries:
+    tier: {journal: tier, label: Tier}
+    user: {journal: caller, label: Person}
+    cost_center: {journal: cost_center, label: Cost centre}
+  defaults:
+    - {descriptor: [tier, user], values: [small], amount: "0.02"}
+    - {descriptor: [tier, user], values: [large], amount: "1.00"}
+  rateLimit:
+    address: ratelimit-headless.ai-gateway.svc.cluster.local:8081

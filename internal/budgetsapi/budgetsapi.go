@@ -1,0 +1,520 @@
+// Package budgetsapi serves the admin-only budget amounts of each gateway under /api/v1/budgets:
+// the budget dimensions its policies name, the amounts from Git and from the portal with whether
+// the rate limit service applies them, and the change of an amount with its audit row.
+package budgetsapi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"math/big"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/mahauber/agentgateway-portal/internal/budgets"
+	"github.com/mahauber/agentgateway-portal/internal/identity"
+	"github.com/mahauber/agentgateway-portal/internal/money"
+	"github.com/mahauber/agentgateway-portal/internal/ratelimit"
+)
+
+// CSRFHeader must be "1" on every write.
+const CSRFHeader = "X-Portal-Request"
+
+// ConfirmWithin is how long an amount may wait for the rate limit service before it counts as not
+// confirmed.
+const ConfirmWithin = 2 * time.Minute
+
+const (
+	maxBody   = 16 << 10
+	maxReason = 500
+)
+
+// Audit records changes of amounts; *budgets.AuditLog is one.
+type Audit interface {
+	Record(ctx context.Context, r budgets.AuditRow) (budgets.AuditRow, error)
+}
+
+// Gateway is one gateway whose budgets the portal controls.
+type Gateway struct {
+	Name  string
+	Store *budgets.Store
+	Usage *budgets.Usage
+}
+
+// API holds the handlers.
+type API struct {
+	gateways []Gateway
+	all      []string
+	audit    Audit
+	log      *slog.Logger
+	now      func() time.Time
+}
+
+// New returns the routes of the budgets of gateways; all names every gateway of the portal, the
+// default first, so that a gateway without budgets answers as such.
+func New(gateways []Gateway, all []string, audit Audit, log *slog.Logger) *API {
+	return &API{gateways: gateways, all: all, audit: audit, log: log, now: time.Now}
+}
+
+// Register adds GET /api/v1/budgets and PUT /api/v1/budgets/amounts to mux. Both answer 401
+// without an actor, 403 for one who is not an admin, and take the gateway from the query parameter
+// gateway, the default without one.
+func (a *API) Register(mux *http.ServeMux) {
+	mux.Handle("GET /api/v1/budgets", a.admin(a.get))
+	mux.Handle("PUT /api/v1/budgets/amounts", a.admin(a.put))
+}
+
+func (a *API) admin(next func(http.ResponseWriter, *http.Request, identity.Actor, *Gateway)) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		actor, ok := identity.ActorFrom(r.Context())
+
+		switch {
+		case !ok || actor.Name == "":
+			writeError(w, http.StatusUnauthorized, "unauthenticated", "sign in first")
+
+			return
+		case !actor.Admin:
+			writeError(w, http.StatusForbidden, "forbidden", "admins only")
+
+			return
+		case r.Method != http.MethodGet && r.Header.Get(CSRFHeader) != "1":
+			writeError(w, http.StatusForbidden, "csrf", "writes need the header "+CSRFHeader+": 1")
+
+			return
+		}
+
+		name := r.URL.Query().Get("gateway")
+		if name == "" && len(a.all) > 0 {
+			name = a.all[0]
+		}
+
+		if !slices.Contains(a.all, name) {
+			writeError(w, http.StatusNotFound, "unknown_gateway", "no such gateway")
+
+			return
+		}
+
+		i := slices.IndexFunc(a.gateways, func(g Gateway) bool { return g.Name == name })
+		if i < 0 {
+			writeError(w, http.StatusNotFound, "budgets_off", "the portal does not control the budgets of this gateway")
+
+			return
+		}
+
+		r.Body = http.MaxBytesReader(w, r.Body, maxBody)
+		next(w, r, actor, &a.gateways[i])
+	})
+}
+
+type entryJSON struct {
+	Name  string        `json:"name"`
+	Label string        `json:"label"`
+	Field budgets.Field `json:"field"`
+}
+
+type dimensionJSON struct {
+	ID           string      `json:"id"`
+	Entries      []entryJSON `json:"entries"`
+	Policies     []string    `json:"policies"`
+	MaxValues    int         `json:"max_values"`
+	PerPerson    bool        `json:"per_person"`
+	Organisation bool        `json:"organisation"`
+}
+
+type amountJSON struct {
+	Dimension   string         `json:"dimension"`
+	Values      []string       `json:"values"`
+	Amount      money.Units    `json:"amount"`
+	Source      budgets.Source `json:"source"`
+	GitAmount   *money.Units   `json:"git_amount"`
+	State       string         `json:"state"`
+	Message     string         `json:"message,omitempty"`
+	Detail      string         `json:"detail,omitempty"`
+	ConfirmedAt *time.Time     `json:"confirmed_at"`
+	Used        *money.Units   `json:"used"`
+}
+
+type pageJSON struct {
+	Gateway       string          `json:"gateway"`
+	PortalManaged bool            `json:"portal_managed"`
+	UnitsPerEuro  int64           `json:"units_per_euro"`
+	MaxAmount     money.Units     `json:"max_amount"`
+	Domain        string          `json:"domain"`
+	Writable      bool            `json:"writable"`
+	Warnings      []string        `json:"warnings"`
+	Error         string          `json:"error,omitempty"`
+	RenderedAt    *time.Time      `json:"rendered_at"`
+	Dimensions    []dimensionJSON `json:"dimensions"`
+	Amounts       []amountJSON    `json:"amounts"`
+}
+
+// The states of an amount.
+const (
+	StateSaved        = "saved"
+	StateActive       = "active"
+	StateNotConfirmed = "not_confirmed"
+	StateNotApplied   = "not_applied"
+)
+
+func (a *API) get(w http.ResponseWriter, r *http.Request, _ identity.Actor, g *Gateway) {
+	ctx := r.Context()
+	settings := g.Usage.Settings()
+
+	d, err := g.Usage.Discovery(ctx)
+	if err != nil {
+		a.unavailable(w, r, err)
+
+		return
+	}
+
+	st, err := g.Store.Load(ctx)
+	if err != nil {
+		a.unavailable(w, r, err)
+
+		return
+	}
+
+	_, status, err := budgets.ReadRendered(ctx, g.Store.Reader(), settings.RateLimit)
+	if err != nil {
+		a.unavailable(w, r, err)
+
+		return
+	}
+
+	out := pageJSON{
+		Gateway: g.Name, PortalManaged: settings.PortalManaged, UnitsPerEuro: settings.UnitsPerEuro,
+		MaxAmount: euro(ratelimit.MaxUnits, settings.UnitsPerEuro), Domain: d.Domain, Writable: d.Writable,
+		Warnings: d.Warnings, Error: status.Error, Dimensions: []dimensionJSON{}, Amounts: []amountJSON{},
+	}
+
+	if !status.RenderedAt.IsZero() {
+		out.RenderedAt = new(status.RenderedAt.UTC())
+	}
+
+	for _, dim := range d.Dimensions {
+		out.Dimensions = append(out.Dimensions, dimensionOf(dim))
+	}
+
+	out.Amounts = a.amounts(d, st, status, settings)
+	a.addUsed(ctx, g, d, out.Amounts)
+
+	writeJSON(w, http.StatusOK, out)
+}
+
+func dimensionOf(dim budgets.Dimension) dimensionJSON {
+	out := dimensionJSON{
+		ID: dim.ID(), Policies: dim.Policies, MaxValues: dim.MaxValues(), PerPerson: dim.Person() >= 0,
+		Organisation: dim.Organisation(), Entries: []entryJSON{},
+	}
+
+	for _, e := range dim.Entries {
+		out.Entries = append(out.Entries, entryJSON{Name: e.Name, Label: e.Label, Field: e.Field})
+	}
+
+	return out
+}
+
+func (a *API) amounts(d budgets.Discovery, st budgets.State, status budgets.Status, settings budgets.Settings) []amountJSON {
+	portal := st.Portal
+	if !settings.PortalManaged {
+		portal = nil
+	}
+
+	_, outcomes := budgets.Render(d.Domain, d.Dimensions, st.Defaults, portal)
+	git := map[string]money.Units{}
+
+	for _, o := range outcomes {
+		if o.Source == budgets.SourceDefault {
+			git[o.Amount.Key()] = euro(o.Amount.Units, settings.UnitsPerEuro)
+		}
+	}
+
+	out := make([]amountJSON, 0, len(outcomes))
+
+	for _, o := range outcomes {
+		if o.Reason == budgets.ReasonOverridden {
+			continue
+		}
+
+		row := amountJSON{
+			Dimension: budgets.DimensionID(o.Amount.Descriptor), Values: o.Amount.Values,
+			Amount: euro(o.Amount.Units, settings.UnitsPerEuro), Source: o.Source, Message: o.Message,
+		}
+
+		if v, ok := git[o.Amount.Key()]; ok && o.Source == budgets.SourcePortal {
+			row.GitAmount = &v
+		}
+
+		row.State, row.ConfirmedAt = a.state(o, status)
+		if row.State == StateNotConfirmed || row.State == StateSaved {
+			e := status.Entries[o.Amount.Key()]
+			row.Message, row.Detail = e.Message, e.Detail
+		}
+
+		out = append(out, row)
+	}
+
+	return out
+}
+
+func (a *API) state(o budgets.Outcome, status budgets.Status) (string, *time.Time) {
+	if !o.Rendered() {
+		return StateNotApplied, nil
+	}
+
+	e, ok := status.Entries[o.Amount.Key()]
+
+	switch {
+	case !ok || e.Units != o.Amount.Units:
+		return StateSaved, nil
+	case !e.ConfirmedAt.IsZero():
+		return StateActive, new(e.ConfirmedAt.UTC())
+	case a.now().Sub(e.Since) > ConfirmWithin:
+		return StateNotConfirmed, nil
+	default:
+		return StateSaved, nil
+	}
+}
+
+func (a *API) addUsed(ctx context.Context, g *Gateway, d budgets.Discovery, rows []amountJSON) {
+	month := a.currentMonth()
+
+	for _, dim := range d.Dimensions {
+		if len(dim.Entries) != 1 || (dim.Entries[0].Field != budgets.CostCenter && dim.Entries[0].Field != budgets.Model) {
+			continue
+		}
+
+		found, err := g.Usage.SingleBudgets(ctx, month, dim.Entries[0].Field, valuesOf(rows, dim.ID()))
+		if err != nil {
+			a.log.WarnContext(ctx, "budgets: use unavailable", "gateway", g.Name, "error", err)
+
+			return
+		}
+
+		setUsed(rows, dim.ID(), found)
+	}
+
+	org, ok, err := g.Usage.OrganisationBudget(ctx, month)
+	if err != nil || !ok {
+		return
+	}
+
+	for i := range rows {
+		if rows[i].Dimension == org.Dimension && len(rows[i].Values) == 0 {
+			rows[i].Used = new(org.Used)
+		}
+	}
+}
+
+func setUsed(rows []amountJSON, dimension string, found map[string][]budgets.Budget) {
+	for i := range rows {
+		if rows[i].Dimension != dimension || len(rows[i].Values) != 1 {
+			continue
+		}
+
+		for _, b := range found[rows[i].Values[0]] {
+			if b.Dimension == dimension {
+				rows[i].Used = new(b.Used)
+			}
+		}
+	}
+}
+
+func valuesOf(rows []amountJSON, dimension string) []string {
+	var out []string
+
+	for _, row := range rows {
+		if row.Dimension == dimension && len(row.Values) == 1 {
+			out = append(out, row.Values[0])
+		}
+	}
+
+	return out
+}
+
+func (a *API) currentMonth() time.Time {
+	now := a.now().UTC()
+
+	return time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+}
+
+type putJSON struct {
+	Dimension string       `json:"dimension"`
+	Values    []string     `json:"values"`
+	Amount    *money.Units `json:"amount"`
+	Seen      *money.Units `json:"seen"`
+	Reason    string       `json:"reason"`
+}
+
+func (a *API) put(w http.ResponseWriter, r *http.Request, actor identity.Actor, g *Gateway) {
+	ctx := r.Context()
+	settings := g.Usage.Settings()
+
+	var in putJSON
+
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+
+	if err := dec.Decode(&in); err != nil || dec.More() {
+		writeError(w, http.StatusBadRequest, "invalid", "the body is not the expected JSON object")
+
+		return
+	}
+
+	d, err := g.Usage.Discovery(ctx)
+	if err != nil {
+		a.unavailable(w, r, err)
+
+		return
+	}
+
+	change, problem := a.change(in, d, settings)
+	if problem != "" {
+		writeError(w, http.StatusBadRequest, "invalid", problem)
+
+		return
+	}
+
+	prev, err := g.Store.Set(ctx, change)
+	if err != nil {
+		a.refused(w, r, err)
+
+		return
+	}
+
+	row := budgets.AuditRow{
+		Gateway: g.Name, Kind: budgets.KindAmount, Actor: actor, Descriptor: change.Descriptor, Values: change.Values,
+		Month: a.now().UTC().Format("2006-01"), Units: change.Units, PreviousUnits: prev, Reason: in.Reason,
+	}
+
+	if _, err := a.audit.Record(ctx, row); err != nil {
+		undo := budgets.Change{Descriptor: change.Descriptor, Values: change.Values, Units: prev, Seen: change.Units}
+		if _, uerr := g.Store.Set(ctx, undo); uerr != nil {
+			a.log.ErrorContext(ctx, "budgets: amount saved without its audit row", "gateway", g.Name, "dimension", in.Dimension, "error", err, "undo", uerr)
+			writeError(w, http.StatusInternalServerError, "internal", "the amount was saved, but its audit row was not written; it will show as changed outside the portal")
+
+			return
+		}
+
+		a.log.ErrorContext(ctx, "budgets: amount set back, its audit row was not written", "gateway", g.Name, "dimension", in.Dimension, "error", err)
+		writeError(w, http.StatusServiceUnavailable, "unavailable", "The amount was not saved: the audit log cannot be written right now.")
+
+		return
+	}
+
+	a.log.InfoContext(ctx, "budget amount set", "gateway", g.Name, "dimension", in.Dimension, "actor", actor.Name)
+	writeJSON(w, http.StatusOK, map[string]any{"dimension": in.Dimension, "values": change.Values, "amount": in.Amount, "state": StateSaved})
+}
+
+func (a *API) change(in putJSON, d budgets.Discovery, settings budgets.Settings) (budgets.Change, string) {
+	switch {
+	case strings.TrimSpace(in.Reason) == "":
+		return budgets.Change{}, "reason is required"
+	case utf8.RuneCountInString(in.Reason) > maxReason || strings.ContainsFunc(in.Reason, unicode.IsControl):
+		return budgets.Change{}, "reason must have at most 500 characters and no control characters"
+	}
+
+	dim, ok := d.Dimension(strings.Split(in.Dimension, "/"))
+	if !ok {
+		return budgets.Change{}, "no budget descriptor of the gateway's policies is " + in.Dimension
+	}
+
+	values := in.Values
+	if values == nil {
+		values = []string{}
+	}
+
+	if err := budgets.CheckValues(dim, values); err != nil {
+		return budgets.Change{}, err.Error()
+	}
+
+	c := budgets.Change{Descriptor: dim.Names(), Values: values}
+
+	var problem string
+
+	c.Units, problem = units(in.Amount, settings.UnitsPerEuro)
+	if problem != "" {
+		return budgets.Change{}, problem
+	}
+
+	c.Seen, problem = units(in.Seen, settings.UnitsPerEuro)
+	if problem != "" {
+		return budgets.Change{}, "seen: " + problem
+	}
+
+	return c, ""
+}
+
+func units(amount *money.Units, perEuro int64) (*int64, string) {
+	if amount == nil {
+		return nil, ""
+	}
+
+	r := new(big.Rat).Mul(big.NewRat(int64(*amount), int64(money.PerEuro)), big.NewRat(perEuro, 1))
+	largest := euro(ratelimit.MaxUnits, perEuro)
+
+	switch {
+	case !r.IsInt():
+		return nil, "the amount must be a whole number of budget units (" + euro(1, perEuro).String() + " € each)"
+	case *amount > largest:
+		return nil, "the amount may be at most " + largest.String() + " €, the largest counter the rate limit service takes at " + euro(1, perEuro).String() + " € a unit"
+	}
+
+	return new(r.Num().Int64()), ""
+}
+
+func euro(units, perEuro int64) money.Units {
+	m, err := money.FromRat(big.NewRat(units, perEuro))
+	if err != nil {
+		return 0
+	}
+
+	return m
+}
+
+func (a *API) refused(w http.ResponseWriter, r *http.Request, err error) {
+	var invalid *budgets.InvalidError
+
+	switch {
+	case errors.As(err, &invalid):
+		writeError(w, http.StatusBadRequest, "invalid", invalid.Error())
+	case errors.Is(err, budgets.ErrChanged):
+		writeError(w, http.StatusConflict, "conflict", "the amount was changed by someone else; reload it")
+	case errors.Is(err, budgets.ErrHandEdited):
+		writeError(w, http.StatusConflict, "conflict", budgets.ErrHandEdited.Error())
+	case errors.Is(err, budgets.ErrReadOnly):
+		writeError(w, http.StatusConflict, "read_only", budgets.ErrReadOnly.Error())
+	default:
+		a.unavailable(w, r, err)
+	}
+}
+
+func (a *API) unavailable(w http.ResponseWriter, r *http.Request, err error) {
+	a.log.ErrorContext(r.Context(), "budgets unavailable", "error", err)
+	writeError(w, http.StatusServiceUnavailable, "unavailable", "The budgets cannot be read right now.")
+}
+
+func writeError(w http.ResponseWriter, status int, code, message string) {
+	var b struct {
+		Error struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+
+	b.Error.Code, b.Error.Message = code, message
+	writeJSON(w, status, b)
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}

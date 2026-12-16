@@ -7,6 +7,7 @@
   import Status from "../components/Status.svelte";
   import Tone from "../components/Tone.svelte";
   import { api } from "../lib/api";
+  import { AMOUNT_ACTIONS, amountChange, amountTarget } from "../lib/budgets";
   import { formatRecent, monthLabel, monthOf, recentMonths } from "../lib/format";
   import { AUDIT_ACTIONS, actionLabel, describe, distinct, repeats, resultLabel, resultTone } from "../lib/keys";
   import { gateways } from "../lib/gateways.svelte";
@@ -14,24 +15,25 @@
   import { Resource } from "../lib/resource.svelte";
   import { router } from "../lib/router.svelte";
   import { nextSort, parseSort, type SortKeys, sortParams, sortRows } from "../lib/sort";
-  import type { Revision } from "../lib/types";
+  import type { AuditRow } from "../lib/types";
 
   const now = new Date();
   const months = recentMonths(now, 13);
-  const rows = new Resource<Revision[]>();
+  const rows = new Resource<AuditRow[]>();
   let actors: string[] = $state([]);
 
   const month = $derived(router.param("month") || monthOf(now));
   const action = $derived(router.param("action"));
   const actor = $derived(router.param("actor"));
   const key = $derived(router.param("key"));
+  const kind = $derived(router.param("kind"));
   const gateway = gateways.selected;
-  const filter = $derived({ month, action, actor, key, gateway });
+  const filter = $derived({ kind, month, action, actor, key, gateway });
 
-  const sortKeys: SortKeys<Revision> = {
+  const sortKeys: SortKeys<AuditRow> = {
     time: (r) => r.time,
-    key: (r) => r.name,
-    action: (r) => describe(r).title,
+    key: (r) => (r.kind === "amount" ? amountTarget(r) : r.name),
+    action: (r) => (r.kind === "amount" ? actionLabel(r.action) : describe(r).title),
     actor: (r) => r.actor,
     result: (r) => resultLabel(r.result),
   };
@@ -39,7 +41,7 @@
   const shown = $derived(sortRows(rows.data ?? [], sort, sortKeys));
 
   $effect(() => {
-    const f = { month, action, actor, key, gateway };
+    const f = { kind, month, action, actor, key, gateway };
     rows.load(() => api.audit(f));
   });
 
@@ -63,7 +65,8 @@
   <div>
     <h1>Audit log</h1>
     <div class="sub">
-      {#if gateways.several}<strong>{gateways.label}</strong>{" · "}{/if}Every write to a key, done or refused · kept 13 months
+      {#if gateways.several}<strong>{gateways.label}</strong>{" · "}{/if}Every write to a key, done or refused, kept 13
+      months, and every change of a budget amount in the portal · amounts from Git are in Git's history
     </div>
   </div>
   <a class="btn" href={api.auditCsvUrl(filter)} download><Download size={16} />Download CSV</a>
@@ -82,6 +85,11 @@
       onchange={(e) => set("key", e.currentTarget.value.trim())}
     />
   </div>
+  <select id="a-kind" class="input w190" aria-label="Kind" value={filter.kind} onchange={(e) => set("kind", e.currentTarget.value)}>
+    <option value="">Keys and budgets</option>
+    <option value="key">Keys</option>
+    <option value="amount">Budget amounts</option>
+  </select>
   <select
     id="a-month"
     class="input w190"
@@ -99,7 +107,7 @@
     onchange={(e) => set("action", e.currentTarget.value)}
   >
     <option value="">All actions</option>
-    {#each AUDIT_ACTIONS as a (a)}<option value={a}>{actionLabel(a)}</option>{/each}
+    {#each [...AUDIT_ACTIONS, ...AMOUNT_ACTIONS] as a (a)}<option value={a}>{actionLabel(a)}</option>{/each}
   </select>
   <select
     id="a-actor"
@@ -125,7 +133,7 @@
         <thead>
           <tr>
             <SortHeader label="Time" column="time" {sort} onsort={sortBy} />
-            <SortHeader label="Key" column="key" {sort} onsort={sortBy} />
+            <SortHeader label="Key or budget" column="key" {sort} onsort={sortBy} />
             <SortHeader label="Action" column="action" {sort} onsort={sortBy} />
             <SortHeader label="By" column="actor" {sort} onsort={sortBy} />
             <th>Change</th>
@@ -133,23 +141,34 @@
           </tr>
         </thead>
         <tbody>
-          {#each shown as rev (`${rev.name}/${rev.revision}`)}
-            {@const d = describe(rev)}
-            {@const n = repeats(rev)}
-            <tr>
-              <td class="nowrap">{formatRecent(rev.time, now)}</td>
-              <td><a href={gateways.href(keyPath(rev.name))}>{rev.name}</a></td>
-              <td>{d.title}</td>
-              <td>{rev.actor}</td>
-              <td>
-                {#if d.detail.length}<Segments parts={d.detail} />{:else if rev.reason}“{rev.reason}”{/if}
-              </td>
-              <td>
-                <Tone tone={resultTone(rev.result)} label={resultLabel(rev.result)} />
-                {#if rev.message}<span class="small">{rev.message}</span>{/if}
-                {#if n > 1}<span class="small">· {n} times, last {formatRecent(rev.last_time, now)}</span>{/if}
-              </td>
-            </tr>
+          {#each shown as rev (rev.kind === "amount" ? `amount/${rev.time}/${amountTarget(rev)}` : `${rev.name}/${rev.revision}`)}
+            {#if rev.kind === "amount"}
+              <tr>
+                <td class="nowrap">{formatRecent(rev.time, now)}</td>
+                <td><a href={gateways.href("/budgets")} class="mono">{amountTarget(rev)}</a></td>
+                <td>{actionLabel(rev.action)}</td>
+                <td>{rev.actor}</td>
+                <td>{amountChange(rev)}{#if rev.reason}{" · "}“{rev.reason}”{/if}</td>
+                <td><Tone tone={resultTone(rev.result)} label={resultLabel(rev.result)} /></td>
+              </tr>
+            {:else}
+              {@const d = describe(rev)}
+              {@const n = repeats(rev)}
+              <tr>
+                <td class="nowrap">{formatRecent(rev.time, now)}</td>
+                <td><a href={gateways.href(keyPath(rev.name))}>{rev.name}</a></td>
+                <td>{d.title}</td>
+                <td>{rev.actor}</td>
+                <td>
+                  {#if d.detail.length}<Segments parts={d.detail} />{:else if rev.reason}“{rev.reason}”{/if}
+                </td>
+                <td>
+                  <Tone tone={resultTone(rev.result)} label={resultLabel(rev.result)} />
+                  {#if rev.message}<span class="small">{rev.message}</span>{/if}
+                  {#if n > 1}<span class="small">· {n} times, last {formatRecent(rev.last_time, now)}</span>{/if}
+                </td>
+              </tr>
+            {/if}
           {:else}
             <tr><td colspan="6" class="empty-cell">No writes in {monthLabel(filter.month)} match the filters.</td></tr>
           {/each}
