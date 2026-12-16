@@ -63,6 +63,7 @@ networkPolicy:
         - ipBlock:
             cidr: 0.0.0.0/0
             except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16]
+      ports: [443, 587]
 alerts:
   channels:
     - name: search-team
@@ -87,6 +88,21 @@ alerts:
         secretKeyRef:
           name: agentgateway-portal-alerts-signing
           key: admins
+    - name: ops-mail
+      type: email
+      host: smtp.example.org
+      port: 587
+      from: portal@example.org
+      to: [ops@example.org, oncall@example.org]
+      tls: starttls
+      username:
+        secretKeyRef:
+          name: agentgateway-portal-mail
+          key: username
+      password:
+        secretKeyRef:
+          name: agentgateway-portal-mail
+          key: password
   adminChannel: platform-admins
   budgetThresholds: [50, 90, 100]
   rotationDue: false
