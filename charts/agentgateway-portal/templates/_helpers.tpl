@@ -61,6 +61,16 @@ helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version }}
 {{- toPrettyJson $out }}
 {{- end }}
 
+{{- define "agp.alertChannelsJSON" -}}
+{{- $out := list }}
+{{- range .Values.alerts.channels }}
+{{- $c := dict "name" .name "type" .type "urlFile" (printf "/etc/agentgateway-portal/alerts/%s/url/url" .name) }}
+{{- if .signingKey }}{{ $_ := set $c "signingKeyFile" (printf "/etc/agentgateway-portal/alerts/%s/signing-key/signing-key" .name) }}{{ end }}
+{{- $out = append $out $c }}
+{{- end }}
+{{- toPrettyJson $out }}
+{{- end }}
+
 {{- define "agp.localKeysNamespaces" -}}
 {{- $default := include "agp.keysNamespace" . }}
 {{- $seen := dict $default true }}

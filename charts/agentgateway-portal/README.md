@@ -294,7 +294,51 @@ counted comes from a model without a price, either one that never had one or one
 for example because agentgateway fell back to its built-in catalog
 ([docs/gateway.md](https://github.com/mahauber/agentgateway-portal/blob/main/docs/gateway.md#a-price-catalog-that-fails-to-parse)).
 The counter has no model label; the portal's cost page names the models that lost their price,
-and the key pages show which models of a key had calls without one.
+and the key pages show which models of a key had calls without one; with `alerts.adminChannel`
+the portal also sends each such model to that channel once a month.
+
+## Alerts (`alerts`)
+
+`alerts.channels` defines channels by name: a signed webhook, a Slack incoming webhook or a Teams
+webhook of the Workflows app, each with its URL, and a webhook with its signing key, from a Secret
+in the release namespace. The chart mounts each as a file of its own and lists the channels in the
+ConfigMap `<fullname>-alert-channels`; the UI and the API show names only. A key chooses one
+channel or none and gets its budget thresholds, its expiry and the end of a rotation's overlap
+there; `alerts.adminChannel` gets the models that lost their price and is not offered to keys.
+The pods reach the channels only through `networkPolicy.egress.alerts`.
+
+```yaml
+alerts:
+  channels:
+    - name: search-team
+      type: slack
+      url:
+        secretKeyRef:
+          name: agentgateway-portal-alerts
+          key: search-team-url
+    - name: platform-admins
+      type: webhook
+      url:
+        secretKeyRef:
+          name: agentgateway-portal-alerts
+          key: admins-url
+      signingKey:
+        secretKeyRef:
+          name: agentgateway-portal-alerts
+          key: admins-signing-key
+  adminChannel: platform-admins
+networkPolicy:
+  egress:
+    alerts:
+      to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16]
+```
+
+The rules, the webhook's body and its signature check, and the Slack and Teams setup are in
+[docs/alerts.md](https://github.com/mahauber/agentgateway-portal/blob/main/docs/alerts.md).
+Operations alerts on the metrics stay in Alertmanager, such as the PrometheusRule above.
 
 ## Checks
 
@@ -375,6 +419,12 @@ and runs `promtool test rules` against series that rise, stay flat or belong to 
 | focus.providerName | string | `"agentgateway"` | Provider and invoice issuer names (`FOCUS_PROVIDER_NAME`). |
 | focus.maxRangeDays | int | `92` | Longest range of days of one export (`FOCUS_MAX_RANGE_DAYS`). |
 | focus.maxConcurrentExports | int | `2` | Most exports running at once per pod, not counting previews, each holding a database connection; more get 429 (`FOCUS_MAX_CONCURRENT_EXPORTS`). Keep it below the pool size of the database URL (`pool_max_conns`). |
+| alerts | object | see below | Alerts about keys and lost prices (docs/alerts.md): the leader sends each at most once per key or model, rule, threshold and month. Operations alerts on the metrics belong in Alertmanager. |
+| alerts.channels | list | `[]` | Channels by name. Each has a `name` (1 to 32 characters of a-z, 0-9 and `-`), a `type` (`webhook`, a JSON body signed with HMAC-SHA256; `slack`, an incoming webhook; `teams`, a webhook of the Teams Workflows app), its `url` as `secretKeyRef` (`name` and `key` of a Secret in the release namespace) and, for `webhook` only, its `signingKey` the same way. The key forms offer every channel but `adminChannel` by name; URLs and keys never leave the pod (`ALERT_CHANNELS_FILE`). The pods need egress to them: `networkPolicy.egress.alerts`. |
+| alerts.adminChannel | string | `""` | Name of the channel that receives a model that lost its price; empty sends none. Keys cannot choose it (`ALERT_ADMIN_CHANNEL`). |
+| alerts.budgetThresholds | list | `[80,100]` | Shares of a key's monthly budget in percent, ascending, at most 10, at which a key with a channel alerts, unless the key names its own (`ALERT_BUDGET_THRESHOLDS`). |
+| alerts.expiryDays | int | `7` | Days before its expiry a key with a channel alerts; 0 sends none (`ALERT_EXPIRY_DAYS`). |
+| alerts.rotationOverlapEndingDays | int | `1` | Days before the previous value of a rotated key stops working that a key with a channel alerts; 0 sends none (`ALERT_ROTATION_OVERLAP_ENDING_DAYS`). |
 | tracing | object | see below | Links from the call log to a tracing UI. |
 | tracing.urlTemplate | string | `""` | URL of one trace in the tracing UI, with `{traceId}` where the call's trace id goes, such as Tempo's or Grafana's trace view; empty shows the trace id without a link (`TRACE_URL_TEMPLATE`). |
 | leaderElectionId | string | `"agentgateway-portal"` | Name of the Lease in the keys namespace (`LEADER_ELECTION_ID`). |
@@ -417,7 +467,7 @@ and runs `promtool test rules` against series that rise, stay flat or belong to 
 | networkPolicy.ingress.http | list | `[]` | Who reaches the UI and API port, such as the ingress or gateway proxy; empty admits everyone. |
 | networkPolicy.ingress.otlp | list | `[]` | Who reaches the OTLP port: the agentgateway proxy or the collector; empty admits no one. |
 | networkPolicy.ingress.metrics | list | `[]` | Who reaches the metrics port, such as Prometheus; empty admits no one. The kubelet's probes are not affected. |
-| networkPolicy.egress | object | see below | Where the pods may connect: DNS, the API server, Postgres and the identity provider. |
+| networkPolicy.egress | object | see below | Where the pods may connect: DNS, the API server, Postgres, the identity provider and the alert channels. |
 | networkPolicy.egress.dns | object | see below | The cluster DNS on port 53. |
 | networkPolicy.egress.dns.namespace | string | `"kube-system"` | Namespace of the DNS pods. |
 | networkPolicy.egress.dns.podLabels | object | `{"k8s-app":"kube-dns"}` | Labels of the DNS pods. |
@@ -430,6 +480,9 @@ and runs `promtool test rules` against series that rise, stay flat or belong to 
 | networkPolicy.egress.oidc | object | see below | The identity provider: discovery, keys and the token endpoint. |
 | networkPolicy.egress.oidc.to | list | `[]` | Peers of the identity provider as NetworkPolicyPeer objects, at least one while the NetworkPolicy is enabled; `0.0.0.0/0` only if given here. |
 | networkPolicy.egress.oidc.ports | list | `[443]` | Ports of the identity provider. |
+| networkPolicy.egress.alerts | object | see below | The endpoints of `alerts.channels`, such as Slack or Teams on the internet; rendered while `alerts.channels` and `to` are not empty. Without it every send fails and shows on the alerts page. |
+| networkPolicy.egress.alerts.to | list | `[]` | Peers of the channels' endpoints as NetworkPolicyPeer objects. |
+| networkPolicy.egress.alerts.ports | list | `[443]` | Ports of the channels' endpoints. |
 | gatewayPolicy | object | see below | Optional AgentgatewayPolicies for the listener: one with `apiKeyAuthentication`, authorization and the global rate limit, one with the OTLP access log to the portal. They own `traffic.apiKeyAuthentication`, `traffic.rateLimit` and `frontend.accessLog` of that listener; see the chart README. |
 | gatewayPolicy.enabled | bool | `false` | Render the policies; needs `gateway.namespace` to be the keys namespace. |
 | gatewayPolicy.apiKeyMode | string | `"Strict"` | Mode of `apiKeyAuthentication`: `Strict`, `Optional` or `Permissive`. |

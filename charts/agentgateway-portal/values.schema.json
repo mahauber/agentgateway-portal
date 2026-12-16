@@ -5,6 +5,19 @@
   "definitions": {
     "duration": { "type": "string", "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$" },
     "euro": { "type": "string", "pattern": "^[0-9]{1,12}(\\.[0-9]{1,5})?$" },
+    "secretKeyRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["secretKeyRef"],
+      "properties": {
+        "secretKeyRef": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name", "key"],
+          "properties": { "name": { "type": "string", "minLength": 1 }, "key": { "type": "string", "minLength": 1 } }
+        }
+      }
+    },
     "peers": {
       "type": "array",
       "description": "NetworkPolicyPeer objects (podSelector, namespaceSelector, ipBlock).",
@@ -353,6 +366,59 @@
         }
       }
     },
+    "alerts": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Alerts about keys and lost prices (docs/alerts.md): the leader sends each at most once per key or model, rule, threshold and month. Operations alerts on the metrics belong in Alertmanager.",
+      "properties": {
+        "channels": {
+          "type": "array",
+          "description": "Channels by name. Each has a name (1 to 32 characters of a-z, 0-9 and -), a type (webhook, a JSON body signed with HMAC-SHA256; slack, an incoming webhook; teams, a webhook of the Teams Workflows app), its url as secretKeyRef (name and key of a Secret in the release namespace) and, for webhook only, its signingKey the same way. The key forms offer every channel but adminChannel by name; URLs and keys never leave the pod (ALERT_CHANNELS_FILE). The pods need egress to them: networkPolicy.egress.alerts.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "type", "url"],
+            "properties": {
+              "name": { "type": "string", "pattern": "^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$" },
+              "type": { "type": "string", "enum": ["webhook", "slack", "teams"] },
+              "url": { "$ref": "#/definitions/secretKeyRef" },
+              "signingKey": { "$ref": "#/definitions/secretKeyRef" }
+            },
+            "allOf": [
+              {
+                "if": { "properties": { "type": { "const": "webhook" } } },
+                "then": { "required": ["signingKey"] },
+                "else": { "not": { "required": ["signingKey"] } }
+              }
+            ]
+          }
+        },
+        "adminChannel": {
+          "type": "string",
+          "description": "Name of the channel that receives a model that lost its price; empty sends none. Keys cannot choose it (ALERT_ADMIN_CHANNEL)."
+        },
+        "budgetThresholds": {
+          "type": "array",
+          "items": { "type": "integer", "minimum": 1, "maximum": 1000 },
+          "uniqueItems": true,
+          "minItems": 1,
+          "maxItems": 10,
+          "description": "Shares of a key's monthly budget in percent, ascending, at most 10, at which a key with a channel alerts, unless the key names its own (ALERT_BUDGET_THRESHOLDS)."
+        },
+        "expiryDays": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3650,
+          "description": "Days before its expiry a key with a channel alerts; 0 sends none (ALERT_EXPIRY_DAYS)."
+        },
+        "rotationOverlapEndingDays": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3650,
+          "description": "Days before the previous value of a rotated key stops working that a key with a channel alerts; 0 sends none (ALERT_ROTATION_OVERLAP_ENDING_DAYS)."
+        }
+      }
+    },
     "tracing": {
       "type": "object",
       "additionalProperties": false,
@@ -511,7 +577,7 @@
         "egress": {
           "type": "object",
           "additionalProperties": false,
-          "description": "Where the pods may connect: DNS, the API server, Postgres and the identity provider.",
+          "description": "Where the pods may connect: DNS, the API server, Postgres, the identity provider and the alert channels.",
           "properties": {
             "dns": {
               "type": "object",
@@ -557,6 +623,15 @@
                   "description": "Peers of the identity provider as NetworkPolicyPeer objects, at least one while the NetworkPolicy is enabled; 0.0.0.0/0 only if given here."
                 },
                 "ports": { "$ref": "#/definitions/ports", "description": "Ports of the identity provider." }
+              }
+            },
+            "alerts": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "The endpoints of alerts.channels, such as Slack or Teams on the internet; rendered while alerts.channels and to are not empty. Without it every send fails and shows on the alerts page.",
+              "properties": {
+                "to": { "$ref": "#/definitions/peers", "description": "Peers of the channels' endpoints as NetworkPolicyPeer objects." },
+                "ports": { "$ref": "#/definitions/ports", "description": "Ports of the channels' endpoints." }
               }
             }
           }

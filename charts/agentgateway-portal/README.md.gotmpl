@@ -294,7 +294,51 @@ counted comes from a model without a price, either one that never had one or one
 for example because agentgateway fell back to its built-in catalog
 ([docs/gateway.md](https://github.com/mahauber/agentgateway-portal/blob/main/docs/gateway.md#a-price-catalog-that-fails-to-parse)).
 The counter has no model label; the portal's cost page names the models that lost their price,
-and the key pages show which models of a key had calls without one.
+and the key pages show which models of a key had calls without one; with `alerts.adminChannel`
+the portal also sends each such model to that channel once a month.
+
+## Alerts (`alerts`)
+
+`alerts.channels` defines channels by name: a signed webhook, a Slack incoming webhook or a Teams
+webhook of the Workflows app, each with its URL, and a webhook with its signing key, from a Secret
+in the release namespace. The chart mounts each as a file of its own and lists the channels in the
+ConfigMap `<fullname>-alert-channels`; the UI and the API show names only. A key chooses one
+channel or none and gets its budget thresholds, its expiry and the end of a rotation's overlap
+there; `alerts.adminChannel` gets the models that lost their price and is not offered to keys.
+The pods reach the channels only through `networkPolicy.egress.alerts`.
+
+```yaml
+alerts:
+  channels:
+    - name: search-team
+      type: slack
+      url:
+        secretKeyRef:
+          name: agentgateway-portal-alerts
+          key: search-team-url
+    - name: platform-admins
+      type: webhook
+      url:
+        secretKeyRef:
+          name: agentgateway-portal-alerts
+          key: admins-url
+      signingKey:
+        secretKeyRef:
+          name: agentgateway-portal-alerts
+          key: admins-signing-key
+  adminChannel: platform-admins
+networkPolicy:
+  egress:
+    alerts:
+      to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16]
+```
+
+The rules, the webhook's body and its signature check, and the Slack and Teams setup are in
+[docs/alerts.md](https://github.com/mahauber/agentgateway-portal/blob/main/docs/alerts.md).
+Operations alerts on the metrics stay in Alertmanager, such as the PrometheusRule above.
 
 ## Checks
 

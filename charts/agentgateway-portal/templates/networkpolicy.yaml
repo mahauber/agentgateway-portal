@@ -69,4 +69,13 @@ spec:
         {{- end }}
       to:
         {{- include "agp.peers" $np.egress.oidc.to | nindent 8 }}
+    {{- if and .Values.alerts.channels $np.egress.alerts.to }}
+    - ports:
+        {{- range $np.egress.alerts.ports }}
+        - port: {{ . }}
+          protocol: TCP
+        {{- end }}
+      to:
+        {{- include "agp.peers" $np.egress.alerts.to | nindent 8 }}
+    {{- end }}
 {{- end }}
