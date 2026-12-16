@@ -337,7 +337,7 @@ JSON file `GATEWAYS_FILE`.
   `journal_event.unpriced` set and counted in `journal_daily.unpriced_requests`. Metrics:
   `journal_records_unpriced_total` counts these calls, `journal_records_ignored_total` the records
   not written by reason: `no_cost` (no model, or a failed call without a cost), `no_caller`,
-  `invalid` and `out_of_range`.
+  `invalid`, `out_of_range` and `too_many_tokens` (more than 10^12 tokens in one direction).
 - **Exact cost per token direction**: the journal reads the cost of each direction from
   agentgateway's `llm.cost.*` through access log attributes and adds the parts up in exact
   decimals: output (with reasoning and output audio), cache read, cache write (with its one- and

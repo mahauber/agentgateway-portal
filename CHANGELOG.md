@@ -36,6 +36,9 @@ without it.
   variables moved from the README to `docs/quick-start.md`, `docs/try-locally.md`,
   `docs/install.md` and `docs/configuration.md`, and the chart README is one entry, Helm chart,
   under Configuration reference. The site shows the portal's logo as its logo and favicon.
+- The journal takes at most 10^12 tokens per direction (input, output, cache read, cache write) in
+  one record; a record above that is not written and counts under the new reason
+  `too_many_tokens` of `journal_records_ignored_total`.
 
 ## [0.3.0] - 2026-12-16
 

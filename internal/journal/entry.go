@@ -26,21 +26,24 @@ const (
 	maxText   = 255
 	minStatus = 100
 	maxStatus = 999
+	maxTokens = 1_000_000_000_000
 )
 
 // Reason tells why a log record was not written to the journal.
 type Reason string
 
 // The reasons for ignoring a record. ReasonNoCost covers records without a model, such as tool
-// calls, and model calls without a cost that did not succeed.
+// calls, and model calls without a cost that did not succeed. ReasonTooManyTokens covers records
+// with a token count above 10^12 in any direction.
 const (
-	ReasonNoCost     Reason = "no_cost"
-	ReasonNoCaller   Reason = "no_caller"
-	ReasonInvalid    Reason = "invalid"
-	ReasonOutOfRange Reason = "out_of_range"
+	ReasonNoCost        Reason = "no_cost"
+	ReasonNoCaller      Reason = "no_caller"
+	ReasonInvalid       Reason = "invalid"
+	ReasonOutOfRange    Reason = "out_of_range"
+	ReasonTooManyTokens Reason = "too_many_tokens"
 )
 
-var reasons = [...]Reason{ReasonNoCost, ReasonNoCaller, ReasonInvalid, ReasonOutOfRange}
+var reasons = [...]Reason{ReasonNoCost, ReasonNoCaller, ReasonInvalid, ReasonOutOfRange, ReasonTooManyTokens}
 
 // Reasons lists every Reason.
 func Reasons() []Reason {
@@ -157,8 +160,8 @@ func (m Mapping) Decide(rec *logspb.LogRecord, res *resourcepb.Resource, window 
 	}
 
 	e, err := m.entry(rec, res, attrs)
-	if errors.Join(modelErr, costErr, callerErr, err) != nil {
-		return Decision{Reason: ReasonInvalid}
+	if reason := refusal(e, modelErr, costErr, callerErr, err); reason != "" {
+		return Decision{Reason: reason}
 	}
 
 	e.Model, e.CostEUR, e.CallerKind, e.CallerID, e.Unpriced = model, cost, kind, caller, unpriced
@@ -185,6 +188,17 @@ func (m Mapping) Decide(rec *logspb.LogRecord, res *resourcepb.Resource, window 
 	e.Split = split
 
 	return Decision{Entry: e, Unsplit: !ok}
+}
+
+func refusal(e Entry, errs ...error) Reason {
+	switch {
+	case errors.Join(errs...) != nil:
+		return ReasonInvalid
+	case max(e.InputTokens, e.OutputTokens, e.CacheRead, e.CacheWrite) > maxTokens:
+		return ReasonTooManyTokens
+	default:
+		return ""
+	}
 }
 
 func (m Mapping) succeeded(attrs map[string]*commonpb.AnyValue) bool {
