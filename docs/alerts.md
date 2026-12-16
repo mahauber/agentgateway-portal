@@ -18,11 +18,16 @@ go to the people who own them.
 | `budget` | a key's spend of the month (UTC), as the journal records it, reaches a share of its monthly budget: `alerts.budgetThresholds` (default 80 and 100 percent), or the key's own thresholds | the key's channel |
 | `expiry` | a key expires within `alerts.expiryDays` (default 7) | the key's channel |
 | `rotation_overlap` | after a rotation with overlap, the previous value stops working within `alerts.rotationOverlapEndingDays` (default 1) | the key's channel |
+| `rotation_due` | the key's rotation reminder falls due: its current generation is as old as its rotation interval and the key has not expired, as the key list shows "rotation due" (`alerts.rotationDue`, default on) | the key's channel |
 | `price_loss` | a model whose calls had a price has calls without one, as the cost page warns (`price_losses`, the last 7 days) | `alerts.adminChannel` |
 
 Each alert is sent at most once per key or model, rule, threshold and month: the month of the spend
 for `budget`, the month of the expiry for `expiry` and `rotation_overlap` (one per generation whose
-overlap ends), and the month of the first call without a price for `price_loss`. A budget that
+overlap ends), the month of the due date for `rotation_due` (one per due date, so the date the next
+rotation falls due alerts again; the history stores the due date as the threshold `YYYYMMDD`), and
+the month of the first call without a price for `price_loss`. The portal does not rotate on its
+own ([ADR-010](decisions/ADR-010-rotation-reminders-not-automatic-rotation.md)); the alert reminds
+the key's channel to rotate and hand the new value to its users. A budget that
 crosses 80 and 100 percent between two evaluations sends both. A key whose channel changes keeps
 what was sent; a key without a channel gets no alerts. Key alerts never go to the admin channel,
 and there is no channel per cost centre.
@@ -31,6 +36,10 @@ The leader evaluates the rules once a minute, the replica that holds the Lease, 
 send twice. A send that fails (an answer other than 2xx, a redirect, a timeout of 15 seconds, a
 URL or key that cannot be read) is recorded with its reason and tried again at every evaluation
 until it is sent. A leader that stops between a send and its record sends that alert again.
+
+At every evaluation the leader also deletes the alerts and test messages whose latest try is older
+than `alerts.retentionMonths` (default 13). Since every rule counts for the month of its event, a
+deleted alert is not sent again.
 
 ## Configuration
 
@@ -63,6 +72,8 @@ alerts:
   budgetThresholds: [80, 100]
   expiryDays: 7
   rotationOverlapEndingDays: 1
+  rotationDue: true
+  retentionMonths: 13
 networkPolicy:
   egress:
     alerts:
@@ -150,9 +161,9 @@ exact body with the channel's signing key. Any 2xx answer counts as delivered.
 
 | Field | Rules | Content |
 |---|---|---|
-| `rule` | all | `budget`, `expiry`, `rotation_overlap`, `price_loss` or `test` |
+| `rule` | all | `budget`, `expiry`, `rotation_overlap`, `rotation_due`, `price_loss` or `test` |
 | `gateway` | all but `test` | the gateway's name, `default` for the portal's own cluster |
-| `key` | `budget`, `expiry`, `rotation_overlap` | the key's name |
+| `key` | `budget`, `expiry`, `rotation_overlap`, `rotation_due` | the key's name |
 | `model`, `real_model` | `price_loss` | the model as callers named it and the model that served it |
 | `channel` | all | the channel's name |
 | `threshold` | `budget` | the share of the budget in percent |
@@ -162,13 +173,14 @@ exact body with the channel's signing key. Any 2xx answer counts as delivered.
 | `url` | all | the page of the portal it is about |
 | `spend`, `monthly_budget` | `budget` | euro as decimal strings |
 | `expires` | `expiry`, `rotation_overlap` | when the key or the previous value stops working, RFC 3339 |
+| `due_at`, `rotation_interval_days` | `rotation_due` | when the rotation fell due, RFC 3339, and the key's rotation interval |
 | `last_priced`, `first_unpriced`, `unpriced_calls` | `price_loss` | the last call with a price, the first without, and how many followed |
 | `sent_at` | all | when the portal sent it, RFC 3339 |
 
 A field that does not apply is left out. New fields may come in a minor release; a receiver
 ignores fields it does not know. A failed alert is sent again with the same content and a new
 `sent_at`, so a receiver that must not act twice keys on `rule`, `gateway`, `key` or `model`,
-`threshold` and `month`.
+`threshold`, `generation` or `due_at`, and `month`.
 
 Check the signature over the raw body, before parsing it, with a comparison in constant time, and
 refuse a body whose `sent_at` is older than a few minutes:
@@ -191,4 +203,5 @@ printf '%s' "$BODY" | openssl dgst -sha256 -hmac "$SIGNING_KEY" | sed 's/^.* /sh
 Sent and failed alerts are rows of the table `alert` in the portal's Postgres (migration 017): one
 row per rule, gateway, key or model, upstream model, threshold and month, which holds the status,
 the number of tries, the last error, the message and the times of the first and the latest try, and
-one row per test message. The rows are kept; nothing deletes them.
+one row per test message. The leader deletes rows whose latest try is older than
+`alerts.retentionMonths` (`ALERT_RETENTION_MONTHS`, default 13).

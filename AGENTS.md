@@ -39,7 +39,7 @@ FOCUS 1.5 or 1.4. One Go binary with an embedded Svelte 5 frontend.
 | `internal/kubetest/` | starts envtest for the tests of the packages above; `ClientAs` impersonates a ServiceAccount, so RBAC and admission policies apply |
 | `internal/journal/` | the journal, ported from the platform this portal was extracted from: OTLP/HTTP intake `Ingest` for `/v1/logs` with its `Limits`, the mapping of access log attributes (`DefaultMapping`), `Store` with the write statement, partitions, retention, migrations in `migrations/` (010: the monthly sums `journal_monthly`, kept by triggers on `journal_daily`, and the view `usage_monthly`; 011: `journal_event.duration_ms` and the call log's indexes; 014: the key metadata in `journal_event.tags` and `journal_daily.tags`; 016: the metadata in the keys of `journal_daily` and `journal_monthly` and in `usage_monthly`; 017: the table `alert` of `internal/alerts`), `usage.Source` (`Totals`, `Detail`, `PriceLosses`), the single calls of the call log (`Calls`), and the counters `Metrics` |
 | `internal/focus/` | FOCUS 1.4 and 1.5: the views `focus_v1_4` and `focus_v1_5` on `focus_token_charge` over `journal_daily` (migrations 004, 006, 007, 009, 013 and 015 in `migrations/`, and 016 of the journal), and the `Exporter` that streams a range of either as CSV or Parquet, `Options.MaxConcurrent` exports at once, and returns its first rows for the preview (`Preview`, `Record`); `testdata/` holds the golden view rows and CSV of each version |
-| `internal/alerts/` | the alerts ([docs/alerts.md](docs/alerts.md)): the rules (`KeyAlerts`, `PriceLossAlerts`), the `Sender` of webhook (HMAC-SHA256, `Sign`), Slack and Teams bodies, the `Store` of sent and failed alerts in the table `alert` (journal migration 017), and the leader-only `Notifier` that evaluates once a minute and sends test messages |
+| `internal/alerts/` | the alerts ([docs/alerts.md](docs/alerts.md)): the rules (`KeyAlerts`, `PriceLossAlerts`), the `Sender` of webhook (HMAC-SHA256, `Sign`), Slack and Teams bodies, the `Store` of sent and failed alerts in the table `alert` (journal migration 017), and the leader-only `Notifier` that evaluates once a minute, trims the history to `RetentionMonths` and sends test messages |
 | `internal/alertsapi/` | the admin-only routes `GET /api/v1/alerts` and `POST /api/v1/alerts/channels/{name}/test`; `New(notifier, log).Register(mux)` |
 | `internal/callsapi/` | the admin-only call log `GET /api/v1/calls` on `journal.Store.Calls` (filters, cursor paging, the trace link of `TRACE_URL_TEMPLATE`); `New(journal, options, log).Register(mux)` |
 | `internal/costsapi/` | the admin-only routes `GET /api/v1/focus` (`version` 1.4 or 1.5, default 1.5), `GET /api/v1/focus/preview` (the same filters, the first `limit` rows as JSON) and `GET /api/v1/costs/summary`; `New(journal, exporter, metrics, log).Register(mux)` |
@@ -932,7 +932,10 @@ package cannot be made private again.
   `TestSend_failures` checks that no error shows the URL's path.
 - The notifier records a send after it, under `context.WithoutCancel`; a leader that stops between
   the two sends that alert again on the next leader. Dedup is by the row of `alert`, never by the
-  log, and only rows with status `sent` count; failed rows are tried again every minute.
+  log, and only rows with status `sent` count; failed rows are tried again every minute. The
+  retention (`alerts.retentionMonths`) deletes rows by their latest try, so a rule whose event month
+  could lie beyond the retention would alert again; every rule counts for the month of its event,
+  and `rotation_due` dedups on its due date, stored as the threshold `YYYYMMDD`.
 - Alerts of a key read its channel from the annotation at every evaluation, so the admin channel is
   kept out of `keys.Options.AlertChannels` (`alerts.Options.KeyChannels`), and a key whose channel
   left the values fails every minute with "not configured" until an edit changes it.

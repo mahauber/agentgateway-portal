@@ -142,8 +142,8 @@ Life cycle:
   rotate on its own: a rotation makes a value that must reach the key's users, and the value is
   shown once and stored nowhere. It reminds instead: the key list, the key page and the attention
   box mark the key, the background loop records it once per generation, and the gauge
-  `keys_rotation_due` counts such keys per gateway. The alerts ([alerts.md](alerts.md)) send a
-  key's expiry and the end of a rotation's overlap to its channel, not a due rotation.
+  `keys_rotation_due` counts such keys per gateway. With an alert channel, the alerts
+  ([alerts.md](alerts.md)) also send it there once per due date (`alerts.rotationDue`).
 - **Alerts**: optional, one channel of `alerts.channels` other than `alerts.adminChannel`, by
   name, and optional budget thresholds of the key's own, chosen at create or edit and kept by a
   rotation; a key keeps a channel that is no longer offered until an edit changes it. Stored as
@@ -215,7 +215,8 @@ also when the leader shuts down or loses its lease in between.
 
 The leader also evaluates the alert rules once a minute and sends each alert at most once per key
 or model, rule, threshold and month, recording sent and failed alerts in the table `alert`
-(migration 017); see [alerts.md](alerts.md).
+(migration 017), and deletes the rows whose latest try is older than `alerts.retentionMonths`
+(default 13); see [alerts.md](alerts.md).
 
 Limits configured in the values: `keys.maxLifetime` (default 8760h), `keys.maxMonthlyBudget`
 (euro; empty, the default, sets no upper limit), `keys.defaultMonthlyBudget` (euro, default 500,

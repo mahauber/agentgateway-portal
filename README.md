@@ -38,8 +38,8 @@ and chart are named `agentgateway-portal`.
   BI tools read the FOCUS views through a read-only role; a cost dashboard for Apache Superset
   comes as code ([docs/superset.md](docs/superset.md)).
 - **Alerts.** A key can name a channel, a signed webhook, Slack or Microsoft Teams, that hears
-  once a month when its spend crosses a share of its budget, when it is about to expire, and when
-  the previous value of a rotation stops working; a model that lost its price goes to an admin
+  once a month when its spend crosses a share of its budget, when it is about to expire, when its
+  rotation falls due, and when the previous value of a rotation stops working; a model that lost its price goes to an admin
   channel. Channels come from the chart values with their URLs in Secrets; the alerts page lists
   what was sent and tests each channel ([docs/alerts.md](docs/alerts.md)).
 - **Audit log.** Every write to a key, refused and failed ones included, leaves a revision; the

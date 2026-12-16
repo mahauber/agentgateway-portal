@@ -113,7 +113,7 @@ values, and a due rotation does not change it.
 The routes `GET /alerts` and `POST /alerts/channels/{name}/test`, the key field `alerts`, the
 limits `alert_channels` and `alert_budget_thresholds` and the optional request field `alerts` of
 create and edit were added in 0.3.0. The values of an alert's `rule` (`budget`, `expiry`,
-`rotation_overlap`, `price_loss`, `test`) and `status` (`sent`, `failed`) are documented
+`rotation_overlap`, `rotation_due`, `price_loss`, `test`) and `status` (`sent`, `failed`) are documented
 enumerations. The body of a signed webhook ([alerts.md](alerts.md#signed-webhook)), its signature
 header `X-Portal-Signature-256` and the HMAC-SHA256 over the exact body follow the same rules as
 `/api/v1`: fields are only added, and a receiver ignores fields it does not know. The texts of the
