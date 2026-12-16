@@ -15,6 +15,7 @@ const TYPES: Record<ChannelType, string> = {
   webhook: "Signed webhook",
   slack: "Slack",
   teams: "Microsoft Teams",
+  email: "E-mail",
 };
 
 export const MAX_THRESHOLDS = 10;
