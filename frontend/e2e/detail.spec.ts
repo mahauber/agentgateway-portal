@@ -227,6 +227,7 @@ test("an edit hands a key to another owner and changes its metadata", async ({ p
   const dialog = page.getByRole("dialog", { name: "Edit opencode-team-alpha" });
   await expect(dialog.getByLabel("Kind of owner")).toHaveValue("group");
   await expect(dialog.getByLabel("Group as the groups claim carries it")).toHaveValue("team-alpha@example.org");
+  await expect(dialog.getByLabel("Contact e-mail")).toHaveValue("team-alpha@example.org");
   await expect(dialog.getByLabel("project")).toHaveValue("checkout");
   await dialog.getByLabel("Kind of owner").selectOption("person");
   await dialog.getByLabel("E-mail address of the owner").fill("ada@example.org");
@@ -245,6 +246,21 @@ test("an edit hands a key to another owner and changes its metadata", async ({ p
   const details = page.getByRole("region", { name: "Details" });
   await expect(details).toHaveText(/Owner\s*Ada\s·\sperson\s·\sada@example.org/);
   await expect(details.getByRole("link", { name: "environment: production" })).toHaveCount(0);
+});
+
+test("an edit of a key whose group owner predates the field group saves the group", async ({ page, api }) => {
+  await page.goto("/keys/opencode-team-alpha");
+  await page.getByRole("button", { name: "Edit" }).click();
+  const dialog = page.getByRole("dialog", { name: "Edit opencode-team-alpha" });
+  await dialog.getByLabel("Group as the groups claim carries it").fill("/teams/alpha");
+  await dialog.getByLabel("Reason").fill("group from the groups claim");
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  expect(api.writes()[0].body).toEqual({
+    owner: { kind: "group", group: "/teams/alpha", email: "team-alpha@example.org", name: "Team Alpha" },
+    reason: "group from the groups claim",
+  });
 });
 
 test("an edit switches the budget mode and the revision says so", async ({ page, api }) => {

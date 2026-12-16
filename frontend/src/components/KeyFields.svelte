@@ -74,7 +74,7 @@
 </div>
 <fieldset class="field" aria-describedby={id("owner-hint")}>
   <legend class="label strong">Owner</legend>
-  <div class="owner">
+  <div class="owner" class:group={form.ownerKind === "group"}>
     <select id={id("owner-kind")} class="input" aria-label="Kind of owner" bind:value={form.ownerKind}>
       {#each CONTACT_KINDS as k (k.value)}<option value={k.value}>{k.label}</option>{/each}
     </select>
@@ -88,6 +88,19 @@
       bind:value={form.ownerAddress}
       aria-invalid={errors.ownerAddress ? "true" : undefined}
     />
+    {#if form.ownerKind === "group"}
+      <input
+        id={id("owner-contact")}
+        class="input"
+        type="email"
+        aria-label="Contact e-mail"
+        placeholder="Contact e-mail (optional)"
+        autocomplete="off"
+        spellcheck="false"
+        bind:value={form.ownerContact}
+        aria-invalid={errors.ownerContact ? "true" : undefined}
+      />
+    {/if}
     <input
       id={id("owner-name")}
       class="input"
@@ -99,8 +112,10 @@
   </div>
   <span id={id("owner-hint")} class="hint">
     {#if errors.ownerAddress}<span class="error-text">{errors.ownerAddress}</span>{/if}
+    {#if errors.ownerContact}<span class="error-text">{errors.ownerContact}</span>{/if}
     Answers for the key: a person's e-mail address or subject at the identity provider, or a group exactly as the
-    groups claim carries it (an e-mail address, a name, a path such as /platform/search, an object ID, or DOMAIN\group)
+    groups claim carries it (a name, a path such as /platform/search, an object ID, DOMAIN\group or an e-mail address)
+    with an optional contact e-mail
   </span>
 </fieldset>
 <div class="three">
@@ -312,6 +327,10 @@
     display: grid;
     grid-template-columns: 150px 1fr 1fr;
     gap: 8px;
+  }
+
+  .owner.group {
+    grid-template-columns: 150px 1fr 1fr 1fr;
   }
 
   .two {

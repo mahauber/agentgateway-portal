@@ -18,8 +18,8 @@ writes, and optionally the AgentgatewayPolicies of a Gateway listener.
   must trust the same issuer and the provider must give a person the same subject in the portal's
   ID token and in the token the gateway checks (Keycloak's default; not with pairwise subjects). A
   key owned by a group shows for a person whose groups claim (`oidc.groupsClaim`, default `groups`)
-  carries the owner's value, compared without regard to case and to one leading `/`; enter it as the
-  claim carries it. With Keycloak, the group name or, with `Full group path` on the groups mapper, the path such as
+  carries the owner's group, compared without regard to case and to one leading `/`; enter it in the
+  key form's "Group as the groups claim carries it" as the claim carries it. With Keycloak, the group name or, with `Full group path` on the groups mapper, the path such as
   `/platform/search`; Entra ID, the group's object ID, or its name when the app registration emits
   `sAMAccountName` or cloud group names; AD FS, the value its group claim rule emits, such as
   `EXAMPLE\Search Team`.

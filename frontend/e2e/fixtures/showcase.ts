@@ -30,11 +30,16 @@ const PERSON_MODELS: MyModelSeed[] = [
 ];
 
 const OWNERS: Record<string, Contact> = {
-  "ci-nightly": { kind: "group", email: "platform@example.org", name: "Platform team" },
-  "docs-assistant": { kind: "group", email: "docs@example.org", name: "Docs team" },
-  "release-notes-bot": { kind: "group", email: "platform@example.org", name: "Platform team" },
-  "support-triage": { kind: "group", email: "support-leads@example.org", name: "Support leads" },
-  "team-search": { kind: "group", email: "search@example.org", name: "Search team" },
+  "ci-nightly": { kind: "group", group: "/platform", email: "platform@example.org", name: "Platform team" },
+  "docs-assistant": { kind: "group", group: "/docs", email: "docs@example.org", name: "Docs team" },
+  "release-notes-bot": { kind: "group", group: "/platform", email: "platform@example.org", name: "Platform team" },
+  "support-triage": {
+    kind: "group",
+    group: "/support/leads",
+    email: "support-leads@example.org",
+    name: "Support leads",
+  },
+  "team-search": { kind: "group", group: "/search", email: "search@example.org", name: "Search team" },
 };
 
 const METADATA: Record<string, Metadata> = {
@@ -560,6 +565,6 @@ export const SHOWCASE: Fixtures = {
   calls: showcaseCalls,
   newKey: ["vk-example", "_only_not_a_real_key", "_shown_once_0000"].join(""),
   rotatedKey: ["vk-example", "_only_not_a_real_key", "_rotated_0000000"].join(""),
-  memberships: { employee1: ["search@example.org"] },
+  memberships: { employee1: ["/search", "/employees"] },
   myUsage: (month) => monthUsage(NOW, PERSON_MODELS, month),
 };

@@ -32,12 +32,15 @@ const (
 )
 
 // Contact is a person or group the portal can name and reach, such as the owner of a key. Email is
-// a person's e-mail address for the kind person and the group as the groups claim carries it (an
-// e-mail address, a name, a path or an ID) for the kind group; Subject and Issuer are set for the
-// kind subject. Name is shown for it and may be empty.
+// an e-mail address: a person's for the kind person, the group's optional contact address for the
+// kind group. Group is the group as the identity provider's groups claim carries it (a name, a
+// path, an ID, DOMAIN\group or an e-mail address), for the kind group; groups from before it have
+// an Email only. Subject and Issuer are set for the kind subject. Name is shown for it and may be
+// empty.
 type Contact struct {
 	Kind    ContactKind `json:"kind"`
 	Email   string      `json:"email,omitempty"`
+	Group   string      `json:"group,omitempty"`
 	Subject string      `json:"subject,omitempty"`
 	Issuer  string      `json:"issuer,omitempty"`
 	Name    string      `json:"name,omitempty"`
@@ -62,15 +65,21 @@ func (a Actor) Contact() Contact {
 }
 
 // Includes reports whether the actor is c or belongs to it: a person by the e-mail address of the
-// sign-in, a group by a value among the actor's groups, a subject by subject and issuer. E-mail
-// addresses and groups compare without regard to case, groups also without one leading "/" on
-// either side; an empty address, group, subject or issuer matches nothing.
+// sign-in, a group by its Group among the actor's groups, or by its Email when it has no Group, a
+// subject by subject and issuer. E-mail addresses and groups compare without regard to case,
+// groups also without one leading "/" on either side; an empty address, group, subject or issuer
+// matches nothing.
 func (c Contact) Includes(a Actor) bool {
 	switch c.Kind {
 	case ContactPerson:
 		return c.Email != "" && strings.EqualFold(c.Email, a.Email)
 	case ContactGroup:
-		group := strings.TrimPrefix(c.Email, "/")
+		group := c.Group
+		if group == "" {
+			group = c.Email
+		}
+
+		group = strings.TrimPrefix(group, "/")
 
 		return group != "" && slices.ContainsFunc(a.Groups, func(g string) bool {
 			return strings.EqualFold(group, strings.TrimPrefix(g, "/"))

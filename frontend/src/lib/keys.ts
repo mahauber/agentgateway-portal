@@ -254,7 +254,9 @@ export function filterKeys(keys: Key[], f: KeyFilter): Key[] {
         k.name.includes(search) ||
         (k.purpose ?? "").toLowerCase().includes(search) ||
         (k.created_by ?? "").toLowerCase().includes(search) ||
-        [k.owner?.name, k.owner?.email, k.owner?.subject].some((v) => (v ?? "").toLowerCase().includes(search))),
+        [k.owner?.name, k.owner?.email, k.owner?.group, k.owner?.subject].some((v) =>
+          (v ?? "").toLowerCase().includes(search),
+        )),
   );
 }
 

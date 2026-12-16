@@ -8,6 +8,7 @@ import type { BudgetMode, Contact, ContactKind, Key, KeyAlerts, KeyLimits, KeyPa
 export interface KeyForm {
   ownerKind: ContactKind;
   ownerAddress: string;
+  ownerContact: string;
   ownerName: string;
   ownerIssuer: string;
   metadata: Metadata;
@@ -34,6 +35,7 @@ export function ownerForm(owner: Contact | null | undefined) {
   return {
     ownerKind: owner?.kind ?? "person",
     ownerAddress: contactAddress(owner),
+    ownerContact: owner?.kind === "group" ? (owner.email ?? "") : "",
     ownerName: owner?.name ?? "",
     ownerIssuer: owner?.kind === "subject" ? (owner.issuer ?? "") : "",
   };
@@ -171,6 +173,9 @@ export function validate(form: KeyForm, now: Date, limits: KeyLimits, isNew: boo
     errors.throttle = "A whole number above zero.";
   const ownerError = ownerAddressError(form.ownerKind, form.ownerAddress.trim());
   if (ownerError) errors.ownerAddress = ownerError;
+  const contact = form.ownerContact.trim();
+  if (form.ownerKind === "group" && contact && !EMAIL.test(contact))
+    errors.ownerContact = "An e-mail address such as team@example.org, or nothing.";
   const metadata: Record<string, string> = {};
   for (const [name, value] of Object.entries(form.metadata)) {
     const error = metadataValueError(value.trim());
@@ -190,8 +195,10 @@ function ownerAddressError(kind: ContactKind, address: string): string {
     return /\p{Cc}/u.test(address) ? "No control characters." : "";
   }
   if (!address) return "An e-mail address is required.";
-  return /^[^\s@<>]+@[^\s@<>]+$/.test(address) ? "" : "An e-mail address such as team@example.org.";
+  return EMAIL.test(address) ? "" : "An e-mail address such as team@example.org.";
 }
+
+const EMAIL = /^[^\s@<>]+@[^\s@<>]+$/;
 
 export function alertsOf(form: KeyForm): KeyAlerts {
   if (!form.alertChannel) return { channel: "" };
@@ -208,10 +215,16 @@ function sameAlerts(a: KeyAlerts, b: KeyAlerts | null | undefined): boolean {
 
 export function contactOf(form: KeyForm): Contact {
   const address = form.ownerAddress.trim();
+  const contact = form.ownerContact.trim();
   const name = form.ownerName.trim();
   return {
     kind: form.ownerKind,
-    ...(form.ownerKind === "subject" ? { subject: address } : { email: address }),
+    ...(form.ownerKind === "subject"
+      ? { subject: address }
+      : form.ownerKind === "group"
+        ? { group: address }
+        : { email: address }),
+    ...(form.ownerKind === "group" && contact ? { email: contact } : {}),
     ...(form.ownerKind === "subject" && form.ownerIssuer ? { issuer: form.ownerIssuer } : {}),
     ...(name ? { name } : {}),
   };

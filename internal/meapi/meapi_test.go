@@ -326,6 +326,7 @@ func ownedGateways() (*fakeJournal, []Gateway) {
 		list: []keys.Key{
 			key("by-email", person),
 			key("by-group", group),
+			key("by-group-name", identity.Contact{Kind: identity.ContactGroup, Group: "/Employee", Email: "staff@example.org"}),
 			due,
 			key("other-person", identity.Contact{Kind: identity.ContactPerson, Email: "employee2@example.org"}),
 			key("other-group", identity.Contact{Kind: identity.ContactGroup, Email: "team-billing@example.org"}),
@@ -377,7 +378,7 @@ func TestKeys_ownedOnly(t *testing.T) {
 		"/api/v1/me/keys?gateway=remote&key=other-person&name=theirs",
 	}
 
-	want := []string{"default/by-email", "default/by-group", "default/due-by-subject", "default/created-by-me", "remote/by-email"}
+	want := []string{"default/by-email", "default/by-group", "default/by-group-name", "default/due-by-subject", "default/created-by-me", "remote/by-email"}
 
 	for _, target := range targets {
 		w := get(t, mux, target, &employee1)
@@ -392,7 +393,7 @@ func TestKeys_ownedOnly(t *testing.T) {
 
 	for _, c := range j.totals {
 		for _, name := range c.callers {
-			if name != "by-email" && name != "by-group" && name != "due-by-subject" && name != "created-by-me" {
+			if !slices.Contains([]string{"by-email", "by-group", "by-group-name", "due-by-subject", "created-by-me"}, name) {
 				t.Errorf("the journal was asked for the key %s/%s", c.gateway, name)
 			}
 		}
@@ -463,8 +464,8 @@ func TestKeys_journalUnavailable(t *testing.T) {
 	w := get(t, newAPI(j, gateways...), "/api/v1/me/keys", &employee1)
 	list := decode[map[string][]keyJSON](t, w)["keys"]
 
-	if w.Code != http.StatusOK || len(list) != 5 {
-		t.Fatalf("= %d %s, want the five keys", w.Code, w.Body)
+	if w.Code != http.StatusOK || len(list) != 6 {
+		t.Fatalf("= %d %s, want the six keys", w.Code, w.Body)
 	}
 
 	for _, k := range list {

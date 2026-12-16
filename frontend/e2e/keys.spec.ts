@@ -545,12 +545,17 @@ test("a key's owner can be a group or a subject, and the address is checked", as
 
   await dialog.getByLabel("Kind of owner").selectOption("group");
   await dialog.getByLabel("Group as the groups claim carries it").fill("/platform/search");
+  await dialog.getByLabel("Contact e-mail").fill("Search team");
+  await dialog.getByRole("button", { name: "Create key" }).click();
+  await expect(dialog.getByText("An e-mail address such as team@example.org, or nothing.")).toBeVisible();
+  expect(api.writes()).toEqual([]);
+  await dialog.getByLabel("Contact e-mail").fill("search@example.org");
   await dialog.getByLabel("Owner shown as").fill("Search team");
   await dialog.getByLabel("environment").fill("staging");
   await dialog.getByRole("button", { name: "Create key" }).click();
   await expect(page.getByRole("dialog", { name: "Key created: search-indexer" })).toBeVisible();
   expect(api.writes()[0].body).toMatchObject({
-    owner: { kind: "group", email: "/platform/search", name: "Search team" },
+    owner: { kind: "group", group: "/platform/search", email: "search@example.org", name: "Search team" },
     metadata: { environment: "staging" },
   });
 });

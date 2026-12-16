@@ -103,7 +103,10 @@ function createKey(
   name: string,
   models: string[],
   budget: string,
-  mode: Pick<Parameters<Portal["createKey"]>[0], "budget_mode" | "throttle_requests_per_minute" | "owner" | "metadata"> = {},
+  mode: Pick<
+    Parameters<Portal["createKey"]>[0],
+    "budget_mode" | "throttle_requests_per_minute" | "owner" | "metadata"
+  > = {},
 ): Promise<string> {
   return portal.createKey({
     name,
@@ -226,7 +229,7 @@ async function checks(portal: Portal, gateway: string): Promise<string> {
 
   await portal.signIn("admin1");
   const mainKey = await createKey(portal, main, ["stub-priced"], "1", {
-    owner: { kind: "group", email: "e2e-team@example.org", name: "E2E team" },
+    owner: { kind: "group", group: "/e2e-team", email: "e2e-team@example.org", name: "E2E team" },
     metadata: METADATA,
   });
 
@@ -512,18 +515,26 @@ async function checks(portal: Portal, gateway: string): Promise<string> {
     const own = await portal.call("GET", `/keys/${main}`);
     const list = await portal.call("GET", "/keys");
     if (own.status !== 200 || list.status !== 200) return [false, `GET /keys: HTTP ${own.status}, ${list.status}`];
-    type Owned = { name: string; owner: { kind: string; email?: string } | null; metadata: Record<string, string> };
+    type Owned = {
+      name: string;
+      owner: { kind: string; email?: string; group?: string } | null;
+      metadata: Record<string, string>;
+    };
     const key = (JSON.parse(own.text) as { key: Owned }).key;
     const listed = (JSON.parse(list.text) as { keys: Owned[] }).keys;
     const others = listed.filter((k) => k.name.startsWith(`e2e-${run}-`) && k.name !== main);
     const ok =
       key.owner?.kind === "group" &&
+      key.owner.group === "/e2e-team" &&
       key.owner.email === "e2e-team@example.org" &&
       canonical(key.metadata) === canonical(METADATA) &&
       listed.some((k) => k.name === main && k.owner?.email === "e2e-team@example.org") &&
       others.length > 0 &&
       others.every((k) => k.owner?.kind === "person" && k.owner.email === "admin1@example.org");
-    return [ok, `owner ${JSON.stringify(key.owner)}, metadata ${JSON.stringify(key.metadata)}, ${others.length} other key(s) of the run`];
+    return [
+      ok,
+      `owner ${JSON.stringify(key.owner)}, metadata ${JSON.stringify(key.metadata)}, ${others.length} other key(s) of the run`,
+    ];
   });
 
   await check("call log lists the key's calls with status and duration", async () => {
@@ -550,7 +561,10 @@ async function checks(portal: Portal, gateway: string): Promise<string> {
       `SELECT DISTINCT tags::text FROM journal_daily WHERE caller_kind = 'virtual_key' AND caller_id = '${main}'`,
     );
     const same = (rows: string[][]) => rows.length === 1 && canonical(JSON.parse(rows[0][0])) === want;
-    return [same(events) && same(daily), `journal_event ${JSON.stringify(events)}, journal_daily ${JSON.stringify(daily)}`];
+    return [
+      same(events) && same(daily),
+      `journal_event ${JSON.stringify(events)}, journal_daily ${JSON.stringify(daily)}`,
+    ];
   });
 
   await check("call log and FOCUS export filter by metadata and tag the rows", async () => {
@@ -575,7 +589,10 @@ async function checks(portal: Portal, gateway: string): Promise<string> {
       );
     });
     return [
-      callers.size === 1 && [...callers][0] === `${main} ${canonical(METADATA)}` && rows.length === 4 && tagged.length === 4,
+      callers.size === 1 &&
+        [...callers][0] === `${main} ${canonical(METADATA)}` &&
+        rows.length === 4 &&
+        tagged.length === 4,
       `calls of ${[...callers].join(", ")}; ${rows.length} FOCUS row(s), ${tagged.length} of ${main} with the tags`,
     ];
   });

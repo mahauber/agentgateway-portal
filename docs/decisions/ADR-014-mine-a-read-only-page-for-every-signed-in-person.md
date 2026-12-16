@@ -40,11 +40,12 @@ RFC on 2026-12-16 with the decisions below.
 - **Budgets**: usage only until #62 is built. Mine shows no amount and no remainder of a person's
   or cost centre's budget, and the rate limit service is not asked.
 - **My keys** lists, read-only, the keys whose owner is the person: an owner of the kind `person`
-  with the e-mail address of the sign-in, of the kind `group` with a value equal to one of the
-  values of the person's groups claim (`oidc.groupsClaim`, default `groups`, read at sign-in and kept
+  with the e-mail address of the sign-in, of the kind `group` whose new field `group` equals one of
+  the values of the person's groups claim (`oidc.groupsClaim`, default `groups`, read at sign-in and kept
   with the session), without regard to case and to one leading `/` on either side, so that
   Keycloak (names, paths), Entra ID (object IDs, names) and AD FS (`DOMAIN\group`) all work (owner
-  decision on #161, 2026-12-16), or of the kind `subject` with the subject and issuer of the sign-in. Each key
+  decision on #161, 2026-12-16; a group owner without `group`, from before, by its `email`), or of the
+  kind `subject` with the subject and issuer of the sign-in. Each key
   shows its spend and calls of the month, its own budget from its metadata, expiry and a due
   rotation. The matching lives in one function, `identity.Contact.Includes`, which #96 reuses when
   people create, rotate and revoke their own keys on the same page.
@@ -61,7 +62,8 @@ RFC on 2026-12-16 with the decisions below.
   [scale.md](../scale.md#mine-rfc-48)).
 - Matching a group by the value the identity provider puts into its groups claim works without a
   lookup at view time and without knowing the provider: the admin enters the value as the claim
-  carries it. A group owner of #92 therefore takes any value, not only an e-mail address.
+  carries it. It goes into a field of its own, `group`, so that `email` stays an e-mail address,
+  the group's contact (owner decision on #161).
 
 ## Alternatives considered
 
@@ -70,6 +72,8 @@ RFC on 2026-12-16 with the decisions below.
 - **Asking the rate limit service for the budget state with zero hits.** Decided against for now
   (2026-12-16): until #62 the portal knows no amount for people and cost centres.
 - **A CSV of the own usage.** Dropped by the owner; the FOCUS export is the download.
+- **The group value in `email`**, tried first on #161: it left a field named `email` holding
+  names and IDs. Rejected by the owner for the field `group`.
 - **Matching groups by e-mail address only**, as the owner of #92 first named groups. Rejected on
   #161: Keycloak sends names or paths, Entra ID object IDs. **Parsing values** (the last segment
   of a path, a name without its `DOMAIN\`) was rejected too: it makes groups of the same name in

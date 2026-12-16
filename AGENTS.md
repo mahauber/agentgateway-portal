@@ -813,8 +813,10 @@ package cannot be made private again.
   read at sign-in and kept with the session like the admin claim. A group owner matches a value of
   the claim exactly, but for case and one leading `/` on either side: no last path segment, no
   domain stripped, so `search-team` does not match Keycloak's `/platform/search-team` and
-  `Search Team` does not match AD FS's `EXAMPLE\Search Team`. A group owner's value stays in the
-  owner field `email`, which for the kind `group` takes any value of up to 256 characters.
+  `Search Team` does not match AD FS's `EXAMPLE\Search Team`. The group is the owner field `group`;
+  `email` stays an e-mail address, a group's optional contact. A group owner without `group`
+  (written before RFC #48) matches by its `email` and stays valid on edits that leave the owner
+  alone; an edit or create that names a group owner needs `group` (`keys.checkNamedOwner`).
 - An AgentgatewayPolicy targets a Gateway of its own namespace and reads key Secrets of that
   namespace only, so the chart's policy template needs `gateway.namespace` equal to the keys
   namespace. The config does not check that, since the portal only reads the policy.

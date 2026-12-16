@@ -43,13 +43,17 @@ AgentgatewayPolicy; operators write those expressions against the names below (A
   `app.kubernetes.io/managed-by: agentgateway-portal`;
 - the annotations `agentgateway-portal.dev/purpose`, `/created-by`, `/created-at`, `/reason` and
   `/rotation-interval-days` (since 0.3.0, the key's rotation interval in whole days);
-  `/owner` (the key's owner as the JSON object `{"kind","email","subject","issuer","name"}` of
-  [design.md](design.md#key-secret), since 0.3.0); `/alerts` (the key's alert channel and
+  `/owner` (the key's owner as the JSON object `{"kind","email","group","subject","issuer","name"}`
+  of [design.md](design.md#key-secret), since 0.3.0; `group`, the group as the groups claim
+  carries it, since RFC #48); `/alerts` (the key's alert channel and
   thresholds as the JSON object `{"channel","budget_thresholds"}`, absent without a channel, since
   0.3.0);
-- for an owner of the kind `group`, `email` holds the group as the groups claim carries it, an
-  e-mail address or any other value of up to 256 characters (RFC #48); a release before that refuses
-  to edit a key whose group owner is not an e-mail address until the owner is changed;
+- for an owner of the kind `group`, `email` stays an e-mail address, now optional as the group's
+  contact address, and `group` names the group. The portal reads group owners with `email` only,
+  as releases before `group` wrote them, and matches them by that address; it does not rewrite
+  them. A release before `group` ignores the field: it shows such a key's owner by its `email`
+  or name, or nothing, and refuses an edit of a key whose group owner has no `email` until the
+  owner is changed;
 - one data entry, key `<name>`, whose value is the JSON
   `{"keyHash":"sha256:<hex>","metadata":{…}}`, with the metadata keys `name`, `models`, `issued`,
   `expires`, `cost_center`, `monthly_budget_units`, `requests_per_minute`, `tokens_per_minute`,
@@ -96,7 +100,9 @@ cursor from an older release may answer 400. Since 0.3.0 keys answer with `owner
 `POST` and `PATCH /keys` take both as optional fields (a new key without `owner` belongs to its
 creator), `GET /me` answers with `contact`, calls answer with `metadata`, and `GET /calls`,
 `/costs/summary`, `/focus` and `/focus/preview` take the query parameters `metadata.<name>`, each
-an exact value of a key's metadata.
+an exact value of a key's metadata. Since RFC #48 an owner carries the optional field `group`, which
+`POST` and `PATCH /keys` require for an owner of the kind `group`; `email` stays an e-mail
+address and is optional for a group.
 The query parameter `gateway` of the key, audit, model and gateway routes selects a
 gateway and defaults to the gateway `default`, so a client that does not send it keeps talking
 to the gateway it always did; the cost routes and `GET /calls` take it as a filter over all

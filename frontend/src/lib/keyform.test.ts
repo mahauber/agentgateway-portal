@@ -31,7 +31,8 @@ const LIMITS: KeyLimits = {
 
 const FORM: KeyForm = {
   ownerKind: "group",
-  ownerAddress: " beta-team@example.org ",
+  ownerAddress: " /teams/beta ",
+  ownerContact: " beta-team@example.org ",
   ownerName: "Team Beta",
   ownerIssuer: "",
   metadata: { project: " beta ", environment: "" },
@@ -127,7 +128,7 @@ describe("validate", () => {
 describe("requests", () => {
   it("builds the create request with optional limits only when set", () => {
     expect(toNewKey(FORM)).toEqual({
-      owner: { kind: "group", email: "beta-team@example.org", name: "Team Beta" },
+      owner: { kind: "group", group: "/teams/beta", email: "beta-team@example.org", name: "Team Beta" },
       metadata: { project: "beta" },
       name: "opencode-team-beta",
       purpose: "opencode for team Beta",
@@ -225,6 +226,10 @@ describe("owner and metadata", () => {
         ownerAddress: "An e-mail address such as team@example.org.",
       },
     );
+    expect(validate({ ...FORM, ownerContact: "Team <a@example.org>" }, NOW, LIMITS, true)).toEqual({
+      ownerContact: "An e-mail address such as team@example.org, or nothing.",
+    });
+    expect(validate({ ...FORM, ownerContact: "" }, NOW, LIMITS, true)).toEqual({});
     expect(validate({ ...FORM, ownerAddress: " " }, NOW, LIMITS, true)).toEqual({
       ownerAddress: "A group is required.",
     });

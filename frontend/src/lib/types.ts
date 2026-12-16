@@ -3,6 +3,7 @@ export type ContactKind = "person" | "group" | "subject";
 export interface Contact {
   kind: ContactKind;
   email?: string;
+  group?: string;
   subject?: string;
   issuer?: string;
   name?: string;

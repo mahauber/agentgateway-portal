@@ -114,19 +114,23 @@ Name `vk-<name>-<generation>`, generation starting at 1.
   without control characters or space at either end. A key keeps a pair whose name has left the
   allow list until an edit changes that pair. The gateway sees them as `apiKey.tags`.
 - **Owner** (issue #92): who answers for the key and receives its notices, as the JSON object
-  `{"kind":"person"|"group"|"subject","email":"…","subject":"…","issuer":"…","name":"…"}`:
-  `email` for a person, for a group the group as the person's groups claim carries it (an e-mail
-  address, a name, a path or an ID, 1 to 256 characters without control characters or space at
-  either end; the field keeps its name `email`), `subject` and `issuer` of the OIDC provider for a person known
-  only by subject, `name` the optional name shown. A new key's owner defaults to its creator: the
+  `{"kind":"person"|"group"|"subject","email":"…","group":"…","subject":"…","issuer":"…","name":"…"}`:
+  `email` an e-mail address, a person's (required) or a group's contact address (optional);
+  `group` for a group, the group as the identity provider's groups claim carries it (a name, a
+  path, an ID, `DOMAIN\group` or an e-mail address; 1 to 256 characters without control characters
+  or space at either end), required whenever a create or an edit names a group owner; `subject` and
+  `issuer` of the OIDC provider for a person known only by subject, `name` the optional name
+  shown. A group owner from before `group` (RFC #48) has an `email` only; it stays valid until an
+  edit names the owner again. A new key's owner defaults to its creator: the
   e-mail address of the sign-in (the ID token's `email`, unless `email_verified` is false), else
   the subject and issuer; a subject owner without an issuer gets the editor's. Every generation
   carries it; a rotation copies it. A key from before owners has none: the API shows the creator
   of its newest `created` revision with result `done`, by subject and issuer, and an edit or a
   rotation stores that; a key whose created revision is gone or names no subject shows none until
   an edit names one. A signed-in person owns a key (the page Mine) when its owner is of the kind
-  `person` with the e-mail address of the sign-in, of the kind `group` with a value equal to one
-  of the values of the person's groups claim, or of the kind `subject` with the subject and issuer
+  `person` with the e-mail address of the sign-in, of the kind `group` whose `group` equals one of
+  the values of the person's groups claim (a group owner without `group`: whose `email` does, as
+  before), or of the kind `subject` with the subject and issuer
   of the sign-in; e-mail addresses and groups compare without regard to case, groups also without
   one leading `/` on either side, and nothing else matches (`identity.Contact.Includes`): no
   last path segment, no domain stripped. An admin enters a group as the claim carries it: with
