@@ -157,6 +157,10 @@ func scale(ctx context.Context, log *slog.Logger, c config) (*report, error) {
 		return nil, err
 	}
 
+	if err := nameCallers(ctx, log, pool, c.today); err != nil {
+		return nil, err
+	}
+
 	capped, err := journal.Open(ctx, url+"&statement_timeout="+strconv.FormatInt(c.timeout.Milliseconds(), 10))
 	if err != nil {
 		return nil, err
@@ -331,6 +335,7 @@ func measurePortal(ctx context.Context, pool *pgxpool.Pool, store *journal.Store
 	}
 
 	queries = append(queries, calls...)
+	queries = append(queries, usageQueries(store, c.today, busiestPerson)...)
 
 	for _, q := range queries {
 		t, err := timed(ctx, c.runs, c.slow, c.timeout, q.run)
@@ -410,6 +415,65 @@ func callLogQueries(ctx context.Context, pool *pgxpool.Pool, store *journal.Stor
 		list("metadata, any time", "One project of keys' metadata, any time", with(anyTime, func(q *journal.CallQuery) { q.Tags = map[string]string{"project": "p-3"} })),
 		list("no match, metadata", "A project without calls, any time", with(anyTime, func(q *journal.CallQuery) { q.Tags = map[string]string{"project": "none"} })),
 	}, nil
+}
+
+func usageQueries(store *journal.Store, today time.Time, busiestPerson string) []portalQuery {
+	current := monthOf(today)
+	month := journal.RankQuery{From: current, To: current, Order: journal.MeasureCost, Limit: 51}
+
+	with := func(change func(*journal.RankQuery)) journal.RankQuery {
+		q := month
+		change(&q)
+
+		return q
+	}
+
+	rank := func(name, comment string, q journal.RankQuery) portalQuery {
+		return portalQuery{"usage: " + name, comment, func(ctx context.Context) (int64, error) {
+			r, err := store.Rank(ctx, q)
+
+			return r.Count, err
+		}}
+	}
+
+	return []portalQuery{
+		rank("people", "People, current month, first page by cost", with(func(q *journal.RankQuery) { q.By = journal.ByPerson })),
+		rank("people, page 201", "People, current month, the page after 10,000 rows by cost", with(func(q *journal.RankQuery) {
+			q.By, q.After = journal.ByPerson, &journal.RankPosition{Value: "0.5", ID: ""}
+		})),
+		rank("people by requests", "People, current month, fewest requests first", with(func(q *journal.RankQuery) {
+			q.By, q.Order, q.Ascending = journal.ByPerson, journal.MeasureRequests, true
+		})),
+		rank("people, previous month", "People, previous month", with(func(q *journal.RankQuery) {
+			q.By, q.From, q.To = journal.ByPerson, current.AddDate(0, -1, 0), current.AddDate(0, -1, 0)
+		})),
+		rank("people, 13 months", "People, the 13 months to the current one", with(func(q *journal.RankQuery) {
+			q.By, q.From = journal.ByPerson, current.AddDate(0, -12, 0)
+		})),
+		rank("people, search", "People whose name or subject holds 0042, current month", with(func(q *journal.RankQuery) {
+			q.By, q.Search = journal.ByPerson, "0042"
+		})),
+		rank("people of a cost centre", "People of one cost centre, current month", with(func(q *journal.RankQuery) {
+			q.By, q.CostCenter, q.HasCostCenter = journal.ByPerson, "cc-00042", true
+		})),
+		rank("people, every row", "Every person, current month (the CSV)", with(func(q *journal.RankQuery) { q.By, q.Limit = journal.ByPerson, 0 })),
+		rank("cost centres", "Cost centres, current month", with(func(q *journal.RankQuery) { q.By = journal.ByCostCenter })),
+		rank("cost centres, 13 months", "Cost centres, the 13 months to the current one", with(func(q *journal.RankQuery) {
+			q.By, q.From = journal.ByCostCenter, current.AddDate(0, -12, 0)
+		})),
+		rank("keys", "Keys, current month", with(func(q *journal.RankQuery) { q.By = journal.ByKey })),
+		rank("keys, 13 months", "Keys, the 13 months to the current one", with(func(q *journal.RankQuery) {
+			q.By, q.From = journal.ByKey, current.AddDate(0, -12, 0)
+		})),
+		rank("agents", "Agents, current month", with(func(q *journal.RankQuery) { q.By = journal.ByAgent })),
+		rank("models", "Models, current month", with(func(q *journal.RankQuery) { q.By = journal.ByModel })),
+		rank("models, 13 months", "Models, the 13 months to the current one", with(func(q *journal.RankQuery) {
+			q.By, q.From = journal.ByModel, current.AddDate(0, -12, 0)
+		})),
+		rank("models of a person", "Models of the busiest person, current month", with(func(q *journal.RankQuery) {
+			q.By, q.CallerKind, q.Caller = journal.ByModel, usage.Person, busiestPerson
+		})),
+	}
 }
 
 func measureCharts(ctx context.Context, log *slog.Logger, pool *pgxpool.Pool, charts []chart, c config, rep *report) error {

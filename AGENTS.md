@@ -309,7 +309,8 @@ removed with its volumes at the end. It writes the schema up to migration 009, 1
 synthetic daily sums (100,000 people of whom 30,000 call a day, 10,000 cost centres, 2,000 keys,
 500 machines, 50 agents, six models, six clients) and the current month's single calls in SQL that
 sums as the journal's write statement does, runs the later migrations (timed), then measures the
-portal's cost summary, FOCUS preview, key list, key detail and call log through `journal.Store` and
+portal's cost summary, FOCUS preview, key list, key detail, call log and usage view (after naming the
+people of the current and the previous month's monthly sums) through `journal.Store` and
 `focus.Exporter`, every query of `test/scale/charts`, the FOCUS 1.5 export of one month as CSV and
 Parquet, and `journal.Store.Write` with four writers alone and with two dashboard readers; it prints
 a Markdown report (`-out <file>` writes it too) and runs `test/scale/checks`. The full size needs
