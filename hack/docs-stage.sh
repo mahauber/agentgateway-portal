@@ -7,7 +7,8 @@ usage: $(basename "$0") <stage>
 
 Replaces the folder <stage> with the documentation tree of the site: symbolic links to the
 Markdown and images of the repository, in the layout they have there (README.md as overview.md),
-the landing page and assets of website/, and a generated index of docs/decisions/.
+the landing page and assets of website/, the portal's icon frontend/public/icon.svg as
+assets/icon.svg, and a generated index of docs/decisions/.
 USAGE
   exit "${1:-2}"
 }
@@ -35,6 +36,7 @@ main() {
   link "$stage" SECURITY.md SECURITY.md
   link "$stage" charts/agentgateway-portal/README.md charts/agentgateway-portal/README.md
   link "$stage" website/index.md index.md
+  link "$stage" frontend/public/icon.svg assets/icon.svg
   while IFS= read -r file; do
     link "$stage" "$file" "$file"
   done < <(cd "$root" && find docs -type f \( -name '*.md' -o -name '*.webp' -o -name '*.jpg' -o -name '*.png' \) | sort)

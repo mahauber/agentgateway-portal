@@ -57,9 +57,10 @@ The site is built with Zensical, pinned exactly in mise (`pipx:zensical`, its Py
 locked by mise in `.mise/locks/pipx-zensical/`), and checked with lychee, pinned the same way.
 
 - **One source.** `website/` holds only what the site adds: `zensical.toml`, the landing page
-  `index.md`, `assets/logo.svg`, `assets/favicon.svg` and `assets/extra.css`. `hack/docs-stage.sh`
-  links the repository's Markdown and images into `website/stage` in the layout they have in the
-  repository, the README as `overview.md`, and writes an index of the ADRs; Zensical refuses a
+  `index.md` and `assets/extra.css`. `hack/docs-stage.sh` links the repository's Markdown and
+  images into `website/stage` in the layout they have in the repository, the README as
+  `overview.md` and the portal's icon `frontend/public/icon.svg` as `assets/icon.svg`, and writes
+  an index of the ADRs; Zensical refuses a
   `docs_dir` outside the folder of its config. `stage/` and `build/` are not committed.
 - **Changes to the Markdown.** The links to files that are not pages of the site became absolute
   GitHub URLs (README, `docs/superset.md`, ADR-002), and the two `<details>` blocks of the README
@@ -67,14 +68,16 @@ locked by mise in `.mise/locks/pipx-zensical/`), and checked with lychee, pinned
   before. No page got front matter.
 - **Look.** The `modern` variant with the portal's colours from `frontend/src/app.css` in
   `extra.css`, the system font (no web font, as in the portal), light and dark following the
-  system with a toggle, the key logo and favicon from one SVG file each, the GitHub repository
+  system with a toggle, the portal's own icon as logo and favicon, the GitHub repository
   with its latest release in the header, a table of contents per page, copy buttons on code,
   tabs and grid cards on the landing page, GitHub-style alerts (`> [!NOTE]`) as admonitions,
   and a frame around the screenshots.
 - **Navigation by task**, in `nav`: getting started, install and upgrade (with the upgrade notes
-  of `CHANGELOG.md`), configuration reference (the environment variables and the values table
-  helm-docs writes), gateway setup, budgets, alerts, Superset, scale and sizing, security and
-  verification, design, decisions.
+  of `CHANGELOG.md`), configuration reference (the environment variables and the chart README
+  with the values table helm-docs writes), gateway setup, budgets, alerts, Superset, scale and
+  sizing, security and verification, design, decisions. Every entry is a page of its own
+  ([#183](https://github.com/mahauber/agentgateway-portal/issues/183)): an entry that points to a
+  section of a page marks the page's entry as the open one, not its own.
 - **Checks.** `mise run docs:build` builds in strict mode, which fails on a link to a missing page
   or anchor, and lets lychee check every link and anchor of the HTML offline. CI's job `docs`
   runs it when Markdown, `website/` or the site's workflow change.
@@ -97,6 +100,6 @@ locked by mise in `.mise/locks/pipx-zensical/`), and checked with lychee, pinned
   through `nav`; a new ADR appears in the generated index without a change.
 - A link to a file that is not a page or an image of the site must be an absolute URL, or the
   check fails.
-- The README is the site's overview page, so its headings are the anchors the navigation points
-  to (`#install`, `#quick-start`, `#try-it-locally`, `#configuration`); renaming one fails the
-  link check of `mise run docs:build`.
+- The README is the site's overview page and stays short: quick start, the demo, the installation
+  and the environment variables are pages under `docs/`, which the README links. A page under
+  `docs/` links the README by its absolute GitHub URL, since the site has it as `overview.md`.

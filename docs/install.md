@@ -1,0 +1,151 @@
+# Install
+
+Each release publishes the image `ghcr.io/mahauber/agentgateway-portal:<version>` (linux/amd64
+and linux/arm64) and the chart `oci://ghcr.io/mahauber/charts/agentgateway-portal`, both signed
+with cosign; [SECURITY.md](../SECURITY.md) says how to verify them. The chart runs the image of its
+own version unless `image.tag` or `image.digest` says otherwise. [CHANGELOG.md](../CHANGELOG.md)
+lists what each release changes.
+
+To list the chart on Artifact Hub, add the Helm repository
+`oci://ghcr.io/mahauber/charts/agentgateway-portal` in the Artifact Hub control panel and put the
+repository ID it shows into `artifacthub-repo.yml`; the release workflow pushes that file to the
+registry as the OCI artifact `ghcr.io/mahauber/charts/agentgateway-portal:artifacthub.io`.
+Artifact Hub reads the `artifacthub.io/*` annotations of `Chart.yaml` (license, category, links,
+image and changes) and the chart's README. It shows no cosign signature, as `artifacthub.io/signKey`
+is for a PGP provenance key; verify the signature as [SECURITY.md](../SECURITY.md) says.
+
+## Namespaces
+
+The key Secrets, the AgentgatewayPolicy that reads them and the Gateway it targets share one
+namespace: `secretSelector` reads Secrets of the policy's namespace only, and a policy targets a
+Gateway of its own namespace. Set `keys.namespace` (empty takes the release namespace) and
+`gateway.namespace` to that namespace. The portal itself may run in another namespace; the chart
+gives it a Role in the keys namespace for the Secrets, the revision ConfigMaps and the leader
+Lease, a ClusterRole that reads AgentgatewayModels, AgentgatewayPolicies and HTTPRoutes, and a
+ValidatingAdmissionPolicy (`admissionPolicy.enabled`, Kubernetes 1.30 or later) that lets it write
+only its own key Secrets and revisions. Anyone who can write Secrets in the keys namespace can
+create keys the gateway accepts; keep that right to the portal and cluster admins. The portal's
+`list` on Secrets reads every Secret of the keys namespace: keep the Gateway's TLS certificate in
+another namespace and reference it through a ReferenceGrant (see the chart's
+[README](../charts/agentgateway-portal/README.md#tls-certificates-in-another-namespace)).
+
+## Steps
+
+1. Create the database and, in the release namespace, a Secret with its connection string under
+   the key `url`:
+
+   ```bash
+   kubectl create namespace agentgateway-portal
+   kubectl create secret generic agentgateway-portal-database -n agentgateway-portal \
+     --from-file=url=./database-url
+   ```
+
+2. Register the portal at the identity provider with the redirect URL
+   `<publicURL>/auth/callback`, and put its client secret into a Secret under the key
+   `client-secret`:
+
+   ```bash
+   kubectl create secret generic agentgateway-portal-oidc -n agentgateway-portal \
+     --from-file=client-secret=./client-secret
+   ```
+
+   The admin claim (`oidc.adminClaim`, default `realm_access.roles`, with the value
+   `oidc.adminValue`, default `platform-admin`) is read from the ID token at sign-in. Keycloak
+   puts realm roles into the access token only; add a mapper that puts them into the ID token.
+
+3. Write the values; the ones that matter:
+
+   ```yaml
+   publicURL: https://portal.example.org
+   database:
+     existingSecret: agentgateway-portal-database
+   oidc:
+     issuer: https://id.example.org/realms/example
+     clientId: agentgateway-portal
+     existingSecret: agentgateway-portal-oidc
+     bearerAudience: agentgateway-portal-api
+   keys:
+     namespace: ai-gateway
+   gateway:
+     namespace: ai-gateway
+     name: agentgateway
+     listener: direct
+     baseURL: https://ai.example.org/v1
+   networkPolicy:
+     ingress:
+       otlp:
+         - namespaceSelector:
+             matchLabels:
+               kubernetes.io/metadata.name: ai-gateway
+           podSelector:
+             matchLabels:
+               app.kubernetes.io/name: agentgateway
+     egress:
+       apiServer:
+         cidrs: [10.0.0.1/32]
+       postgres:
+         to:
+           - namespaceSelector:
+               matchLabels:
+                 kubernetes.io/metadata.name: postgres
+       oidc:
+         to:
+           - ipBlock:
+               cidr: 0.0.0.0/0
+               except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16]
+   ```
+
+   `networkPolicy.ingress.otlp` must name the gateway's proxy pods, or the collector that
+   forwards their access log: with the list empty, no one reaches the OTLP port. The egress to the
+   API server, Postgres and the identity provider has no default: name each with
+   `networkPolicy.egress` (the API server by the addresses of `kubectl get endpointslices -n
+   default -l kubernetes.io/service-name=kubernetes`), or the chart refuses to render. The
+   example allows the identity provider on any public address; narrow it where its addresses are
+   known.
+   `oidc.bearerAudience` lets tools read the API, such as the FOCUS export, with a bearer token
+   of that audience; leave it empty to refuse bearer tokens.
+
+4. Install the chart:
+
+   ```bash
+   helm install agentgateway-portal oci://ghcr.io/mahauber/charts/agentgateway-portal \
+     --version 0.3.0 -n agentgateway-portal -f values.yaml
+   ```
+
+   To run an image you built yourself (`docker build -t <registry>/agentgateway-portal:<tag> .`),
+   install the chart from this repository (`charts/agentgateway-portal`) instead and set
+   `image.repository` and `image.tag`.
+
+   The chart has no Ingress or HTTPRoute; publish the Service `agentgateway-portal` (the
+   release name, port 8080) under `publicURL` with your own route. The portal refuses writes
+   whose `Origin` is not exactly `publicURL`.
+
+## Gateway policy
+
+The gateway must read the key Secrets, enforce models, expiry and budgets, and send its access
+log to the portal. Either let the chart render two AgentgatewayPolicies for the listener, or add
+the same settings to your own policies.
+
+With `gatewayPolicy.enabled: true` the chart renders, in the keys namespace:
+
+- `<gateway.policyName>` (default `agentgateway-portal-keys`): `apiKeyAuthentication` with the
+  key selector, the rule that admits a key's models until its expiry, and a global rate limit
+  that counts each key's monthly budget in units of `keys.unitsPerEuro` and, when enabled, its
+  requests and tokens per minute. Set `gatewayPolicy.rateLimit.backendRef.name` and
+  `gatewayPolicy.rateLimit.domain` to the rate limit service; that service must know the domain
+  and the descriptors, the per-key limits come from the key's metadata.
+- `<gateway.policyName>-access-log`: the access log as OTLP/HTTP to the portal's OTLP Service,
+  with the attributes the journal reads.
+
+Those policies own `traffic.apiKeyAuthentication`, `traffic.rateLimit` and `frontend.accessLog`
+of the listener: agentgateway takes each of these fields from one policy. Put every rate limit and
+access log attribute of that listener there, or leave the template off and copy the snippets.
+`traffic.authorization` rules are collected from every policy instead, so another `Allow` rule
+widens access. A policy on an HTTPRoute of the listener can replace the key check or the rate
+limits for that route; the portal shows such policies as warnings (see the chart's
+[README](../charts/agentgateway-portal/README.md#policies-on-the-listeners-routes)). The chart refuses to render the policies unless
+`gateway.namespace` is the keys namespace. The policy name the portal checks is
+`gateway.policyName` either way.
+
+Details: the chart's [README](../charts/agentgateway-portal/README.md) and
+[gateway.md](gateway.md) (the access log attributes and their CEL expressions).

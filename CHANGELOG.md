@@ -31,6 +31,11 @@ without it.
 - The cost data page and the call log call machine callers applications, as the page Usage does.
 - The portal has a logo of its own instead of a generic key (#179): a "P" whose bowl is a gateway
   arch with a coin in it, on the purple tile, in the header and as the favicon.
+- The documentation site has a page of its own for each entry of the navigation, so the entry of
+  the open page is the one marked (#183): Quick start, Try it locally, Install and Environment
+  variables moved from the README to `docs/quick-start.md`, `docs/try-locally.md`,
+  `docs/install.md` and `docs/configuration.md`, and the chart README is one entry, Helm chart,
+  under Configuration reference. The site shows the portal's logo as its logo and favicon.
 
 ## [0.3.0] - 2026-12-16
 

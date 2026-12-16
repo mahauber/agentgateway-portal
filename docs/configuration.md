@@ -1,0 +1,67 @@
+# Environment variables
+
+The binary reads its settings from environment variables and its secrets from the files that
+`DATABASE_URL_FILE` and `OIDC_CLIENT_SECRET_FILE` name; it reports every problem at once and
+exits. The chart sets every variable from its values, each described in
+[values.schema.json](https://github.com/mahauber/agentgateway-portal/blob/main/charts/agentgateway-portal/values.schema.json).
+
+| Variable | Chart value | Default | Meaning |
+|---|---|---|---|
+| `PORTAL_URL` | `publicURL` | required | origin under which browsers reach the portal; writes must come from it |
+| `DATABASE_URL_FILE` | `database.existingSecret`, `database.key` | required | file with the Postgres connection string |
+| `DATABASE_MIGRATION_TIMEOUT` | `database.migrationTimeout` | `1h` | longest time the migrations at start may take, at least `1m`; waiting for another replica's migration counts against it |
+| `OIDC_ISSUER` | `oidc.issuer` | required | issuer URL of the identity provider |
+| `OIDC_CLIENT_ID` | `oidc.clientId` | required | client id of the portal |
+| `OIDC_CLIENT_SECRET_FILE` | `oidc.existingSecret`, `oidc.key` | required | file with the client secret |
+| `OIDC_REDIRECT_URL` | `oidc.redirectURL` | `PORTAL_URL` + `/auth/callback` | redirect URL registered at the provider |
+| `OIDC_SCOPES` | `oidc.scopes` | `openid profile email` | scopes of the sign-in; must contain `openid` |
+| `OIDC_ADMIN_CLAIM` | `oidc.adminClaim` | required (chart: `realm_access.roles`) | dotted path into the claims whose string or list must hold the admin value |
+| `OIDC_ADMIN_VALUE` | `oidc.adminValue` | required (chart: `platform-admin`) | value that makes an admin |
+| `OIDC_NAME_CLAIM` | `oidc.nameClaim` | `preferred_username` | claim recorded as the actor; the subject when missing |
+| `OIDC_GROUPS_CLAIM` | `oidc.groupsClaim` | `groups` | dotted path into the claims whose string or list names the person's groups; a key whose owner is a group with one of these values, compared without regard to case and to one leading `/`, shows on the person's page My usage |
+| `OIDC_BEARER_AUDIENCE` | `oidc.bearerAudience` | empty, refuses bearer tokens | audience of bearer tokens, accepted on GET and HEAD |
+| `SESSION_MAX_AGE` | `sessionMaxAge` | `10h` | longest session; it also ends with the provider's session |
+| `SESSION_COOKIE_SECURE` | none | `true` when `PORTAL_URL` is https | `Secure` on the cookies |
+| `HSTS_MAX_AGE` | `hstsMaxAge` | `8760h` when `PORTAL_URL` is https, else none | `Strict-Transport-Security` max-age as a duration, without `includeSubDomains` or `preload`; `0s` sends none |
+| `KEYS_NAMESPACE` | `keys.namespace` | required (chart: release namespace) | namespace of the key Secrets, revisions and the leader Lease |
+| `KEYS_SELECTOR` | `keys.selector` | `agentgateway-portal.dev/key=true` | label the policy's `secretSelector` matches |
+| `KEYS_MAX_LIFETIME` | `keys.maxLifetime` | `8760h` | latest expiry of a key from now for new keys and edits of the expiry, at least `24h`; keys that expire later are listed in the key list's attention box |
+| `KEYS_DEFAULT_MONTHLY_BUDGET` | `keys.defaultMonthlyBudget` | `500` | monthly budget in euro that the new-key dialog suggests |
+| `KEYS_MAX_MONTHLY_BUDGET` | `keys.maxMonthlyBudget` | none, no upper limit | highest monthly budget of a key in euro |
+| `KEYS_ROTATION_OVERLAP_DAYS` | `keys.rotationOverlapDays` | `0,1,7,14` | days the old key keeps working after a rotation |
+| `KEYS_ROTATION_INTERVAL_DAYS` | `keys.rotationIntervalDays` | `30,90,180`, those within `KEYS_MAX_LIFETIME` | rotation intervals in days a key may choose, each at most `KEYS_MAX_LIFETIME`; once its current generation is that old, the key is marked "rotation due" |
+| `KEYS_REMOVE_AFTER` | `keys.removeAfter` | `720h` | how long after its expiry a key generation is deleted |
+| `AUDIT_RETENTION_MONTHS` | `keys.auditRetentionMonths` | `13` | months revisions are kept; the newest of each name stays |
+| `BUDGET_UNITS_PER_EURO` | `keys.unitsPerEuro` | `100000` | budget units per euro in the key metadata and the rate limit cost |
+| `GATEWAY_POLICY_NAME` | `gateway.policyName` | required (chart: `agentgateway-portal-keys`) | AgentgatewayPolicy with `apiKeyAuthentication` in the keys namespace |
+| `GATEWAY_POLICY_NAMESPACE` | none | `KEYS_NAMESPACE` | must equal `KEYS_NAMESPACE` |
+| `GATEWAY_NAMESPACE` | `gateway.namespace` | required | namespace of the Gateway |
+| `GATEWAY_NAME` | `gateway.name` | required | name of the Gateway |
+| `GATEWAY_LISTENER` | `gateway.listener` | empty, the whole Gateway | listener (`sectionName`) whose models are offered |
+| `GATEWAY_MODEL_NAMESPACE` | `gateway.modelNamespace` | empty, every namespace | namespace of the AgentgatewayModels offered to keys |
+| `GATEWAY_BASE_URL` | `gateway.baseURL` | none | public OpenAI base URL of the gateway, shown with a new key |
+| `JOURNAL_EVENT_RETENTION_MONTHS` | `journal.eventRetentionMonths` | `1` | calendar months (UTC) of single calls kept before the current one; at 1 the current and the previous month ([design](design.md#journal-and-focus)) |
+| `JOURNAL_DAILY_RETENTION_MONTHS` | `journal.dailyRetentionMonths` | `13` | months the daily sums are kept |
+| `OTLP_MAX_BODY_MIB` | `journal.intake.maxBodyMiB` | `4` | largest body of one OTLP request in MiB, compressed and decoded; larger ones get 413 |
+| `OTLP_MAX_RECORDS` | `journal.intake.maxRecords` | `2048` | most log records in one OTLP request, with at most 128 protobuf messages per record; more get 413 |
+| `OTLP_MAX_CONCURRENT_REQUESTS` | `journal.intake.maxConcurrentRequests` | `4` | OTLP requests handled at once per pod; more get 503, which the sender retries |
+| `FOCUS_BILLING_CURRENCY` | `focus.billingCurrency` | `EUR` | `BillingCurrency` of the export |
+| `FOCUS_BILLING_ACCOUNT_ID` | `focus.billingAccountId` | `agentgateway` | `BillingAccountId` |
+| `FOCUS_BILLING_ACCOUNT_NAME` | `focus.billingAccountName` | `agentgateway` | `BillingAccountName` |
+| `FOCUS_PROVIDER_NAME` | `focus.providerName` | `agentgateway` | provider and invoice issuer names |
+| `FOCUS_MAX_RANGE_DAYS` | `focus.maxRangeDays` | `92` | longest range of days of one export |
+| `FOCUS_MAX_CONCURRENT_EXPORTS` | `focus.maxConcurrentExports` | `2` | exports running at once per pod, not counting previews; more get 429; keep it below the database pool size |
+| `LEADER_ELECTION_ID` | `leaderElectionId` | `agentgateway-portal` | name of the Lease in the keys namespace |
+| `LISTEN_ADDR` | `service.httpPort` | `:8080` | UI, API and sign-in |
+| `OTLP_LISTEN_ADDR` | `service.otlpPort` | `:4318` | OTLP/HTTP `/v1/logs` |
+| `METRICS_LISTEN_ADDR` | `service.metricsPort` | `:9090` | `/metrics`, `/healthz`, `/readyz` |
+| `LOG_FORMAT` | `logFormat` | `json` | `json` or `text` |
+
+The FOCUS export takes `version=1.5` (the default) or `version=1.4`. Bearer tokens read it like
+this, with `$TOKEN` an access token of the audience `oidc.bearerAudience` that carries the admin
+claim:
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" -o focus.parquet \
+  "https://portal.example.org/api/v1/focus?from=2026-11-01&to=2026-11-30&format=parquet"
+```

@@ -12,19 +12,18 @@ nav = [
   { "Home" = "index.md" },
   { "Getting started" = [
     { "Overview" = "overview.md" },
-    { "Quick start" = "overview/#quick-start" },
-    { "Try it locally" = "overview/#try-it-locally" },
+    { "Quick start" = "docs/quick-start.md" },
+    { "Try it locally" = "docs/try-locally.md" },
   ] },
   { "Install and upgrade" = [
-    { "Install" = "overview/#install" },
-    { "Helm chart" = "charts/agentgateway-portal/README.md" },
+    { "Install" = "docs/install.md" },
     { "Upgrade notes" = "CHANGELOG.md" },
     { "Supported versions" = "docs/supported-versions.md" },
     { "Compatibility" = "docs/compatibility.md" },
   ] },
   { "Configuration reference" = [
-    { "Environment variables" = "overview/#configuration" },
-    { "Chart values" = "charts/agentgateway-portal/#values" },
+    { "Environment variables" = "docs/configuration.md" },
+    { "Helm chart" = "charts/agentgateway-portal/README.md" },
   ] },
   { "Gateway setup" = [
     { "Access log for the journal" = "docs/gateway.md" },
@@ -41,8 +40,8 @@ nav = [
 
 [project.theme]
 language = "en"
-logo = "assets/logo.svg"
-favicon = "assets/favicon.svg"
+logo = "assets/icon.svg"
+favicon = "assets/icon.svg"
 font = false
 features = [
   "content.code.copy",
