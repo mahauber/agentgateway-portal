@@ -158,6 +158,15 @@ without it.
   now offers both and the calculated column `key_metadata`, each set of key metadata as JSON text,
   and the dashboard `FOCUS costs` gains the filters Gateway and Key metadata
   ([docs/superset.md](docs/superset.md)). Import the assets again to get them.
+- Migrations that run longer than a minute no longer loop (#166). They ran under the one-minute
+  start timeout, and the probe endpoints opened only after them, so a large installation's upgrade
+  was cancelled, rolled back and started again, and the startup probe ended a pod after three
+  minutes. The migrations now run within the new value `database.migrationTimeout`
+  (`DATABASE_MIGRATION_TIMEOUT`, default `1h`, at least `1m`), the wait for another pod's migration
+  included, and the log names each migration with its start, end and duration in seconds, and a pod
+  that waits for another's migration. The metrics port opens first: `/healthz` passes while the pod
+  migrates, `/readyz` fails until it is ready. A migration that fails or runs out of time still
+  makes the pod exit ([docs/scale.md](docs/scale.md#upgrades)).
 
 ## [0.2.0] - 2026-12-14
 

@@ -89,28 +89,25 @@ func newLogger(format string, w io.Writer) *slog.Logger {
 	return slog.New(slog.NewJSONHandler(w, opts))
 }
 
-func openDatabase(ctx context.Context, cfg config.Config, log *slog.Logger) (*pgxpool.Pool, error) {
-	ctx, cancel := context.WithTimeout(ctx, startTimeout)
-	defer cancel()
+func openDatabase(ctx context.Context, cfg config.Config, log *slog.Logger, timeout time.Duration, migrations ...fs.FS) (*pgxpool.Pool, error) {
+	openCtx, cancelOpen := context.WithTimeout(ctx, timeout)
+	defer cancelOpen()
 
-	pool, err := journal.Open(ctx, cfg.DatabaseURL)
+	pool, err := journal.Open(openCtx, cfg.DatabaseURL)
 	if err != nil {
 		return nil, err
 	}
 
-	if err := journal.Migrate(ctx, pool, focus.Migrations()); err != nil {
+	if err := migrate(ctx, pool, cfg.MigrationTimeout, log, migrations); err != nil {
 		pool.Close()
 
 		return nil, err
 	}
 
-	if err := auth.Migrate(ctx, pool); err != nil {
-		pool.Close()
+	maintainCtx, cancelMaintain := context.WithTimeout(ctx, timeout)
+	defer cancelMaintain()
 
-		return nil, err
-	}
-
-	done, err := journal.New(pool, cfg.JournalRetention).Maintain(ctx, time.Now())
+	done, err := journal.New(pool, cfg.JournalRetention).Maintain(maintainCtx, time.Now())
 	if err != nil {
 		pool.Close()
 
@@ -120,6 +117,29 @@ func openDatabase(ctx context.Context, cfg config.Config, log *slog.Logger) (*pg
 	log.InfoContext(ctx, "database ready", "partitions_created", done.Created, "partitions_dropped", done.Dropped)
 
 	return pool, nil
+}
+
+func migrate(ctx context.Context, pool *pgxpool.Pool, timeout time.Duration, log *slog.Logger, migrations []fs.FS) error {
+	migrateCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	began := time.Now()
+
+	err := journal.Migrate(migrateCtx, pool, log, migrations...)
+	if err == nil {
+		err = auth.Migrate(migrateCtx, pool, log)
+	}
+
+	switch {
+	case err != nil && ctx.Err() == nil && migrateCtx.Err() != nil:
+		return fmt.Errorf("migrations did not finish within DATABASE_MIGRATION_TIMEOUT (%s): %w", timeout, err)
+	case err != nil:
+		return err
+	}
+
+	log.InfoContext(ctx, "database migrated", "seconds", journal.Seconds(time.Since(began)))
+
+	return nil
 }
 
 func newManager(cfg config.Config) (manager.Manager, error) {
@@ -143,13 +163,53 @@ func newManager(cfg config.Config) (manager.Manager, error) {
 	return mgr, nil
 }
 
+type probes struct {
+	metrics *server.Metrics
+	journal *journal.Metrics
+	ready   *server.Gate
+}
+
 func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
+	p := probes{metrics: server.NewMetrics(), journal: journal.NewMetrics(), ready: &server.Gate{}}
+	probeServer := server.New(cfg.MetricsAddr, server.Probes(p.metrics, p.journal, p.ready.Check), log)
+
+	return whileProbed(ctx, log, probeServer, func(ctx context.Context) error {
+		return start(ctx, cfg, log, p)
+	})
+}
+
+func whileProbed(ctx context.Context, log *slog.Logger, probeServer *http.Server, run func(context.Context) error) error {
+	runCtx, stopRun := context.WithCancel(ctx)
+	defer stopRun()
+
+	probeCtx, stopProbes := context.WithCancel(context.WithoutCancel(ctx))
+	defer stopProbes()
+
+	probesDone := make(chan error, 1)
+
+	go func() {
+		err := server.Serve(probeCtx, log, probeServer)
+		if err != nil {
+			stopRun()
+		}
+
+		probesDone <- err
+	}()
+
+	err := run(runCtx)
+
+	stopProbes()
+
+	return errors.Join(err, <-probesDone)
+}
+
+func start(ctx context.Context, cfg config.Config, log *slog.Logger, p probes) error {
 	files, err := fs.Sub(dist, "dist")
 	if err != nil {
 		return fmt.Errorf("frontend: %w", err)
 	}
 
-	pool, err := openDatabase(ctx, cfg, log)
+	pool, err := openDatabase(ctx, cfg, log, startTimeout, focus.Migrations())
 	if err != nil {
 		return err
 	}
@@ -201,18 +261,16 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		return fmt.Errorf("manager: %w", err)
 	}
 
-	journalMetrics := journal.NewMetrics()
-	metrics := server.NewMetrics()
 	keyDeps := keysapi.Deps{
 		Gateways: gateways, Usage: store, Log: log, DefaultMonthlyBudget: cfg.DefaultMonthlyBudget,
 		DefaultThrottleRequestsPerMinute: cfg.DefaultThrottleRequestsPerMinute, BudgetWarnings: cfg.BudgetWarnings,
 		AlertBudgetThresholds: cfg.Alerts.Rules.BudgetThresholds,
 	}
-	metrics.MustRegister(keysapi.NewWarningCollector(keyDeps), keysapi.NewRotationCollector(keyDeps))
+	p.metrics.MustRegister(keysapi.NewWarningCollector(keyDeps), keysapi.NewRotationCollector(keyDeps))
 
 	routes := apis{
 		keys:   keyDeps,
-		costs:  costsapi.New(store, exporter, journalMetrics, log),
+		costs:  costsapi.New(store, exporter, p.journal, log),
 		calls:  callsapi.New(store, cfg.Calls, log),
 		alerts: alertsapi.New(notifier, log),
 		mine:   meapi.New(store, ownGateways(gateways, cfg.Gateways), log),
@@ -220,12 +278,12 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	}
 
 	ui := server.Handler(server.Options{
-		PublicURL: cfg.PublicURL, FormOrigin: signIn.LogoutOrigin(), HSTSMaxAge: cfg.HSTSMaxAge, Log: log, Metrics: metrics,
+		PublicURL: cfg.PublicURL, FormOrigin: signIn.LogoutOrigin(), HSTSMaxAge: cfg.HSTSMaxAge, Log: log, Metrics: p.metrics,
 	}, signIn, routes.register, server.SPA(files))
 	mapping := journal.DefaultMapping()
 	mapping.MetadataNames = cfg.Keys.MetadataNames
-	otlp := server.OTLP(journal.NewIngest(store, mapping, journalMetrics, log, cfg.JournalIntake), log)
-	probes := server.Probes(metrics, journalMetrics, store.Ping, func(ctx context.Context) error {
+	otlp := server.OTLP(journal.NewIngest(store, mapping, p.journal, log, cfg.JournalIntake), log)
+	p.ready.Open(store.Ping, func(ctx context.Context) error {
 		if !mgr.GetCache().WaitForCacheSync(ctx) {
 			return errors.New("kubernetes cache not synced")
 		}
@@ -233,8 +291,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		return nil
 	})
 
-	return runUntilStopped(ctx, mgr, log,
-		server.New(cfg.HTTPAddr, ui, log), server.New(cfg.OTLPAddr, otlp, log), server.New(cfg.MetricsAddr, probes, log))
+	return runUntilStopped(ctx, mgr, log, server.New(cfg.HTTPAddr, ui, log), server.New(cfg.OTLPAddr, otlp, log))
 }
 
 type apis struct {

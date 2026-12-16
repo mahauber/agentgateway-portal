@@ -60,8 +60,12 @@ history, and signed commits.
   configurable claim (dotted path and value) of the ID token, and the person's groups from another
   (`oidc.groupsClaim`, default `groups`), both read at sign-in and kept with the session. Tools
   read the API with a bearer JWT.
-- At start the binary migrates the database and discovers the provider before it listens; either
-  failing makes it exit. `/readyz` waits for Postgres and the Kubernetes cache.
+- At start the binary first opens the metrics listener: `/healthz` answers from then on, `/readyz`
+  answers 503 until the portal is ready. Then it connects to the database within one minute,
+  migrates it within `DATABASE_MIGRATION_TIMEOUT` (default one hour, the wait for another replica's
+  migration included; the log names each migration with its duration), and discovers the provider
+  within one minute, before the UI and OTLP listeners open; any of these failing makes it exit.
+  `/readyz` then waits for Postgres and the Kubernetes cache.
 - Language: **Go**, not Rust. Logic races are handled by `resourceVersion` optimistic
   concurrency, the Lease, Postgres constraints and tests that run actions concurrently;
   `go test -race` everywhere.

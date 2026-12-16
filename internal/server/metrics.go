@@ -3,10 +3,12 @@ package server
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -142,6 +144,33 @@ func textGatherer(h http.Handler) prometheus.Gatherer {
 
 // Check reports whether a dependency is ready.
 type Check func(ctx context.Context) error
+
+// Gate is a Check that fails until Open is called, then passes while every check given to Open
+// passes. Its zero value is closed.
+type Gate struct {
+	checks atomic.Pointer[[]Check]
+}
+
+// Open makes the gate pass while every one of checks passes.
+func (g *Gate) Open(checks ...Check) {
+	g.checks.Store(&checks)
+}
+
+// Check fails while the gate is closed, and otherwise with the first check that fails.
+func (g *Gate) Check(ctx context.Context) error {
+	checks := g.checks.Load()
+	if checks == nil {
+		return errors.New("server: starting")
+	}
+
+	for _, check := range *checks {
+		if err := check(ctx); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
 
 // Probes returns the handler of the metrics listener: GET /metrics with m and the metrics more
 // writes in the Prometheus text format, GET /healthz while the process runs and GET /readyz while

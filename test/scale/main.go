@@ -149,7 +149,7 @@ func scale(ctx context.Context, log *slog.Logger, c config) (*report, error) {
 		}
 	}
 
-	if err := migrate(ctx, pool, rep); err != nil {
+	if err := migrate(ctx, log, pool, rep); err != nil {
 		return nil, err
 	}
 
@@ -250,7 +250,7 @@ func setup(ctx context.Context, log *slog.Logger, pool *pgxpool.Pool, c config, 
 	return nil
 }
 
-func migrate(ctx context.Context, pool *pgxpool.Pool, rep *report) error {
+func migrate(ctx context.Context, log *slog.Logger, pool *pgxpool.Pool, rep *report) error {
 	var before int
 	if err := pool.QueryRow(ctx, "SELECT max(version) FROM schema_migration").Scan(&before); err != nil {
 		return err
@@ -258,7 +258,7 @@ func migrate(ctx context.Context, pool *pgxpool.Pool, rep *report) error {
 
 	began := time.Now()
 
-	if err := journal.Migrate(ctx, pool, focus.Migrations()); err != nil {
+	if err := journal.Migrate(ctx, pool, log, focus.Migrations()); err != nil {
 		return err
 	}
 
