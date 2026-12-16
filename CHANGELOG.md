@@ -29,6 +29,8 @@ without it.
   applications go straight to the journal for the pages Usage and My usage.
 - The README's demo screenshots are of release 0.3.0 and add the pages Usage, Alerts and Mine.
 - The cost data page and the call log call machine callers applications, as the page Usage does.
+- The portal has a logo of its own instead of a generic key (#179): a "P" whose bowl is a gateway
+  arch with a coin in it, on the purple tile, in the header and as the favicon.
 
 ## [0.3.0] - 2026-12-16
 

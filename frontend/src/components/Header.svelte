@@ -12,8 +12,8 @@
   <a class="brand" href={gateways.href("/")} aria-label={PRODUCT}>
     <svg viewBox="0 0 32 32" aria-hidden="true">
       <rect width="32" height="32" rx="7" class="logo" />
-      <circle cx="12" cy="16" r="5" fill="none" stroke="#fff" stroke-width="2.6" />
-      <path d="M17 16h9m-3 0v4m-3-4v3" stroke="#fff" stroke-width="2.6" stroke-linecap="round" />
+      <path d="M11 26.5V13a5.5 5.5 0 0 1 11 0v.5a5.5 5.5 0 0 1-5.5 5.5H11" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" />
+      <circle cx="16.5" cy="13.4" r="2" fill="#ddd6fe" />
     </svg>
     <span class="product">{PRODUCT}</span>
     <span class="section" aria-hidden="true">{title}</span>
