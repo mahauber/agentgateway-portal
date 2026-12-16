@@ -338,6 +338,8 @@ func TestSPA(t *testing.T) {
 		{name: "key", path: "/keys/team-a", expectedStatus: http.StatusOK, expectedBody: "<!doctype html>", expectedCache: "no-cache"},
 		{name: "audit", path: "/audit", expectedStatus: http.StatusOK, expectedBody: "<!doctype html>", expectedCache: "no-cache"},
 		{name: "costs", path: "/costs", expectedStatus: http.StatusOK, expectedBody: "<!doctype html>", expectedCache: "no-cache"},
+		{name: "calls", path: "/calls", expectedStatus: http.StatusOK, expectedBody: "<!doctype html>", expectedCache: "no-cache"},
+		{name: "alerts", path: "/alerts", expectedStatus: http.StatusOK, expectedBody: "<!doctype html>", expectedCache: "no-cache"},
 		{name: "asset", path: "/assets/index-a1b2.js", expectedStatus: http.StatusOK, expectedBody: "console.log(1)", expectedCache: "public, max-age=31536000, immutable"},
 		{name: "icon", path: "/icon.svg", expectedStatus: http.StatusOK, expectedBody: "<svg/>", expectedCache: "no-cache"},
 		{name: "unknown page", path: "/admin", expectedStatus: http.StatusNotFound},
