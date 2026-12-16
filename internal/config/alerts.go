@@ -17,10 +17,17 @@ import (
 const alertChannelsFile = "ALERT_CHANNELS_FILE"
 
 type channelEntry struct {
-	Name           string `json:"name"`
-	Type           string `json:"type"`
-	URLFile        string `json:"urlFile"`
-	SigningKeyFile string `json:"signingKeyFile"`
+	Name           string   `json:"name"`
+	Type           string   `json:"type"`
+	URLFile        string   `json:"urlFile"`
+	SigningKeyFile string   `json:"signingKeyFile"`
+	Host           string   `json:"host"`
+	Port           int      `json:"port"`
+	From           string   `json:"from"`
+	To             []string `json:"to"`
+	TLS            string   `json:"tls"`
+	UsernameFile   string   `json:"usernameFile"`
+	PasswordFile   string   `json:"passwordFile"`
 }
 
 func (r *reader) alerts() alerts.Options {
@@ -84,7 +91,16 @@ func (r *reader) alertChannels() []alerts.Channel {
 			r.fail(fmt.Sprintf("%s: channel %d", alertChannelsFile, i+1), errors.New(p))
 		}
 
-		out = append(out, alerts.Channel{Name: e.Name, Type: alerts.Type(e.Type), URLFile: e.URLFile, SigningKeyFile: e.SigningKeyFile})
+		tlsMode := e.TLS
+		if tlsMode == "" && e.Type == string(alerts.Email) {
+			tlsMode = alerts.TLSStartTLS
+		}
+
+		out = append(out, alerts.Channel{
+			Name: e.Name, Type: alerts.Type(e.Type), URLFile: e.URLFile, SigningKeyFile: e.SigningKeyFile,
+			Host: e.Host, Port: e.Port, From: e.From, To: slices.Clone(e.To), TLS: tlsMode,
+			UsernameFile: e.UsernameFile, PasswordFile: e.PasswordFile,
+		})
 	}
 
 	return out
@@ -101,6 +117,20 @@ func (r *reader) channelProblems(e channelEntry) []string {
 		problems = append(problems, fmt.Sprintf("type must be one of %v", alerts.Types))
 	}
 
+	if e.Type == string(alerts.Email) {
+		problems = append(problems, r.emailProblems(e)...)
+
+		if e.URLFile != "" {
+			problems = append(problems, "urlFile is for the types webhook, slack and teams only")
+		}
+
+		if e.SigningKeyFile != "" {
+			problems = append(problems, "signingKeyFile is for the type webhook only")
+		}
+
+		return problems
+	}
+
 	if u, problem := r.channelFile(e.URLFile, "urlFile"); problem != "" {
 		problems = append(problems, problem)
 	} else if !absolute(u) {
@@ -114,6 +144,75 @@ func (r *reader) channelProblems(e channelEntry) []string {
 		}
 	case e.SigningKeyFile != "":
 		problems = append(problems, "signingKeyFile is for the type webhook only")
+	}
+
+	return problems
+}
+
+func (r *reader) emailProblems(e channelEntry) []string {
+	problems := r.emailServerProblems(e)
+	problems = append(problems, r.emailAddressProblems(e)...)
+
+	if mode := e.TLS; mode != "" && mode != alerts.TLSStartTLS && mode != alerts.TLSImplicit {
+		problems = append(problems, "tls must be starttls or implicit")
+	}
+
+	problems = append(problems, r.emailCredentialProblems(e)...)
+
+	return problems
+}
+
+func (r *reader) emailServerProblems(e channelEntry) []string {
+	var problems []string
+
+	if strings.TrimSpace(e.Host) == "" {
+		problems = append(problems, "host must be set")
+	} else if strings.ContainsAny(e.Host, " \t\r\n") {
+		problems = append(problems, "host must be a host name without spaces")
+	}
+
+	if e.Port < 1 || e.Port > 65535 {
+		problems = append(problems, "port must be from 1 to 65535")
+	}
+
+	return problems
+}
+
+func (r *reader) emailAddressProblems(e channelEntry) []string {
+	var problems []string
+
+	if !alerts.ValidEmailAddress(e.From) {
+		problems = append(problems, "from must be an e-mail address")
+	}
+
+	if len(e.To) == 0 {
+		problems = append(problems, "to must list at least one e-mail address")
+	}
+
+	for i, to := range e.To {
+		if !alerts.ValidEmailAddress(to) {
+			problems = append(problems, fmt.Sprintf("to[%d] must be an e-mail address", i))
+		}
+	}
+
+	return problems
+}
+
+func (r *reader) emailCredentialProblems(e channelEntry) []string {
+	if e.UsernameFile == "" && e.PasswordFile == "" {
+		return nil
+	}
+
+	if e.UsernameFile == "" || e.PasswordFile == "" {
+		return []string{"usernameFile and passwordFile must be set together"}
+	}
+
+	var problems []string
+
+	for _, f := range []struct{ path, field string }{{e.UsernameFile, "usernameFile"}, {e.PasswordFile, "passwordFile"}} {
+		if _, problem := r.channelFile(f.path, f.field); problem != "" {
+			problems = append(problems, problem)
+		}
 	}
 
 	return problems

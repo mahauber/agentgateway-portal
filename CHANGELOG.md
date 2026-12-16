@@ -47,6 +47,13 @@ without it.
   through `networkPolicy.egress.alerts`. Migration 017 adds the table `alert`; a downgrade needs the
   database from before the upgrade.
 
+- Alerts: the channel type `email` sends plain-text English alerts through SMTP (#135,
+  [docs/alerts.md](docs/alerts.md#e-mail)). An email channel has `host`, `port`, `from`, `to` and
+  `tls` (`starttls` or `implicit`) in `alerts.channels`, and optional `username` and `password` from
+  Secrets. The portal always uses TLS, verifies the certificate and refuses a server without
+  STARTTLS when `starttls` is chosen; `networkPolicy.egress.alerts` adds the SMTP ports of email
+  channels, and the example shows `ports: [443, 587]`.
+
 - Rotation reminders (#95): a key may carry a rotation interval, one of the new chart value
   `keys.rotationIntervalDays` (`KEYS_ROTATION_INTERVAL_DAYS`, default 30, 90 and 180 days, those within
   `keys.maxLifetime`; a longer interval is refused by the chart and at start, #129), chosen

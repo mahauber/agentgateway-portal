@@ -114,7 +114,7 @@ The routes `GET /alerts` and `POST /alerts/channels/{name}/test`, the key field 
 limits `alert_channels` and `alert_budget_thresholds` and the optional request field `alerts` of
 create and edit were added in 0.3.0. The values of an alert's `rule` (`budget`, `expiry`,
 `rotation_overlap`, `rotation_due`, `price_loss`, `test`) and `status` (`sent`, `failed`) are documented
-enumerations. The body of a signed webhook ([alerts.md](alerts.md#signed-webhook)), its signature
+enumerations; a channel's `type` gains `email` in 0.3.0. The body of a signed webhook ([alerts.md](alerts.md#signed-webhook)), its signature
 header `X-Portal-Signature-256` and the HMAC-SHA256 over the exact body follow the same rules as
 `/api/v1`: fields are only added, and a receiver ignores fields it does not know. The texts of the
 messages may change in any release.
@@ -247,6 +247,8 @@ release. A new key has a default that keeps the previous behaviour: `keys.rotati
 (0.3.0) only offers intervals, by default those of 30, 90 and 180 days within `keys.maxLifetime`,
 and no key has one until an admin chooses it. `alerts` (0.3.0) defines no channel by default, so no
 alert is sent until channels are defined and a key chooses one or `alerts.adminChannel` names one.
+The channel type `email` and its `host`, `port`, `from`, `to`, `tls`, `username` and `password`
+keys of `alerts.channels` were added in 0.3.0.
 `gatewayPolicy.accessLog.callerNameClaim` (0.3.0) adds the attribute `portal.caller_name` to the
 chart's access log policy, `preferred_username` by default; a journal of an earlier release ignores
 it, and an empty value leaves it out.

@@ -1,10 +1,11 @@
 # Alerts
 
 The portal tells the people behind a key before something breaks, and the admins when a model lost
-its price. Alerts go to channels: a signed webhook, a Slack incoming webhook or a Microsoft Teams
-webhook of the Workflows app. Channels are defined by name in the chart values; their URLs and
-signing keys come from Kubernetes Secrets and never reach the UI, the API or the log. The decision
-and its alternatives are in [ADR-013](decisions/ADR-013-alerts-to-channels-per-key.md).
+its price. Alerts go to channels: a signed webhook, a Slack incoming webhook, a Microsoft Teams
+webhook of the Workflows app or e-mail through SMTP. Channels are defined by name in the chart
+values; their URLs, signing keys and SMTP credentials come from Kubernetes Secrets and never reach
+the UI, the API or the log. The decision and its alternatives are in
+[ADR-013](decisions/ADR-013-alerts-to-channels-per-key.md).
 
 Operations alerts on the portal's and the gateway's metrics, such as calls without a price
 (`journal_records_unpriced_total`, the chart's `prometheusRule`), keys at a budget warning
@@ -35,8 +36,9 @@ and there is no channel per cost centre.
 
 The leader evaluates the rules once a minute, the replica that holds the Lease, so replicas do not
 send twice. A send that fails (an answer other than 2xx, a redirect, a timeout of 15 seconds, a
-URL or key that cannot be read) is recorded with its reason and tried again at every evaluation
-until it is sent. A leader that stops between a send and its record sends that alert again.
+URL, key or credential that cannot be read, an SMTP error) is recorded with its reason and tried
+again at every evaluation until it is sent. A leader that stops between a send and its record
+sends that alert again.
 
 At every evaluation the leader also deletes the alerts and test messages whose latest try is older
 than `alerts.retentionMonths` (default 13). Since every rule counts for the month of its event, a
@@ -69,6 +71,21 @@ alerts:
         secretKeyRef:
           name: agentgateway-portal-alerts
           key: admins-signing-key
+    - name: ops-mail
+      type: email
+      host: smtp.example.org
+      port: 587
+      from: portal@example.org
+      to: [ops@example.org, oncall@example.org]
+      tls: starttls
+      username:
+        secretKeyRef:
+          name: agentgateway-portal-alerts
+          key: mail-username
+      password:
+        secretKeyRef:
+          name: agentgateway-portal-alerts
+          key: mail-password
   adminChannel: platform-admins
   budgetThresholds: [80, 100]
   expiryDays: 7
@@ -82,7 +99,7 @@ networkPolicy:
         - ipBlock:
             cidr: 0.0.0.0/0
             except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16]
-      ports: [443]
+      ports: [443, 587]
 ```
 
 ```bash
@@ -90,14 +107,18 @@ kubectl -n agentgateway-portal create secret generic agentgateway-portal-alerts 
   --from-literal=search-team-url="$SLACK_WEBHOOK_URL" \
   --from-literal=finops-url="$TEAMS_WEBHOOK_URL" \
   --from-literal=admins-url=https://hooks.example.org/agentgateway-portal \
-  --from-literal=admins-signing-key="$(openssl rand -hex 32)"
+  --from-literal=admins-signing-key="$(openssl rand -hex 32)" \
+  --from-literal=mail-username="$SMTP_USERNAME" \
+  --from-literal=mail-password="$SMTP_PASSWORD"
 ```
 
-The chart mounts each URL and signing key as a file, and the portal reads them at every send, so a
-changed Secret takes effect within the kubelet's sync period without a restart. At start the
-portal refuses a channel whose files are missing or empty or whose URL is not an absolute http or
-https URL. The pods reach the endpoints only through `networkPolicy.egress.alerts`; without it,
-every send fails and the alerts page shows why.
+The chart mounts each URL, signing key and SMTP credential as a file, and the portal reads them at
+every send, so a changed Secret takes effect within the kubelet's sync period without a restart. At
+start the portal refuses a channel whose files are missing or empty or whose URL is not an absolute
+http or https URL; for an email channel it refuses a missing or empty credential file, an invalid
+address, a port outside 1 to 65535, an unknown TLS mode, or username without password. The pods
+reach the endpoints only through `networkPolicy.egress.alerts`; without it, every send fails and the
+alerts page shows why.
 
 A key chooses its channel in the new-key and edit forms: every channel but the admin channel, by
 name. The form also takes thresholds of the key's own, such as `50, 90`; empty takes
@@ -137,6 +158,24 @@ The portal posts an Adaptive Card 1.4 with the message and a button **Open in th
 ```json
 {"type":"message","attachments":[{"contentType":"application/vnd.microsoft.card.adaptive","content":{"$schema":"http://adaptivecards.io/schemas/adaptive-card.json","type":"AdaptiveCard","version":"1.4","body":[{"type":"TextBlock","text":"…","wrap":true}],"actions":[{"type":"Action.OpenUrl","title":"Open in the portal","url":"https://portal.example.org/keys/team-a"}]}}]}
 ```
+
+## E-mail
+
+1. Name an SMTP server under `alerts.channels` with `type: email`, `host`, `port`, a `from`
+   address, one or more `to` addresses and `tls`, `starttls` (the default) or `implicit`. When the
+   server authenticates, put the username and password into the Secret and name them as
+   `username` and `password`; both or neither.
+2. Add the SMTP port to `networkPolicy.egress.alerts.ports` if it is not 443. The chart also adds
+   the ports of email channels.
+3. Send a test message from the alerts page.
+
+The portal sends a plain-text UTF-8 message in English, with the subject
+`Portal for agentgateway: <alert text>` and a body with the alert text and the link to the
+portal (the key page, the cost page or the alerts page). It always uses TLS and verifies the
+server's certificate: `starttls` refuses a server that does not offer STARTTLS, and `implicit`
+connects with TLS from the start. It authenticates with PLAIN only when username and password are
+set. The connection and the whole send time out after 15 seconds. CR and LF in header values are
+stripped.
 
 ## Signed webhook
 
