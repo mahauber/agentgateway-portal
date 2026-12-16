@@ -44,7 +44,9 @@ AgentgatewayPolicy; operators write those expressions against the names below (A
 - the annotations `agentgateway-portal.dev/purpose`, `/created-by`, `/created-at`, `/reason` and
   `/rotation-interval-days` (since 0.3.0, the key's rotation interval in whole days);
   `/owner` (the key's owner as the JSON object `{"kind","email","subject","issuer","name"}` of
-  [design.md](design.md#key-secret), since 0.3.0);
+  [design.md](design.md#key-secret), since 0.3.0); `/alerts` (the key's alert channel and
+  thresholds as the JSON object `{"channel","budget_thresholds"}`, absent without a channel, since
+  0.3.0);
 - one data entry, key `<name>`, whose value is the JSON
   `{"keyHash":"sha256:<hex>","metadata":{…}}`, with the metadata keys `name`, `models`, `issued`,
   `expires`, `cost_center`, `monthly_budget_units`, `requests_per_minute`, `tokens_per_minute`,
@@ -57,8 +59,8 @@ or meaning, is a major change: a policy that reads it stops working without noti
 reads every key Secret that an earlier release of the same major version wrote. After a downgrade
 the keys a newer release wrote keep working at the gateway, which reads only the hash and the
 metadata; the older portal must read them too, so it may not refuse unknown metadata keys. A
-release before 0.3.0 ignores the annotation `rotation-interval-days` and drops it from the new
-generation of a rotation; its edits keep it.
+release before 0.3.0 ignores the annotations `rotation-interval-days` and `alerts` and drops them
+from the new generation of a rotation; its edits keep them.
 
 ### Revision ConfigMaps
 
@@ -66,7 +68,7 @@ The revisions `vk-<name>.v<N>`, labelled `agentgateway-portal.dev/revision: "tru
 `agentgateway-portal.dev/name`, with the data key `revision.json` holding `revision`, `time`,
 `actor`, `actor_subject`, `actor_issuer`, `action`, `result`, `change` (`before` and `after`),
 `reason`, `message`, `count` and `last_time`, are the audit trail; since 0.3.0 `change.before` and
-`change.after` also hold `owner` and `metadata`. A revision without
+`change.after` also hold `owner`, `metadata` and `alerts`. A revision without
 `actor_subject`, `actor_issuer`, `count` or `last_time`, as releases before them wrote it, stays
 valid: it names its actor by `actor` alone and stands for one action. A release reads every
 revision an earlier release wrote. New fields and new values of `action` or `result` are minor
@@ -107,6 +109,15 @@ The key fields `beyond_max_lifetime`, `rotation_interval_days`, `rotation_due_at
 `rotation_due`, the limit `rotation_intervals` and the optional request field
 `rotation_interval_days` of create and edit were added in 0.3.0; a key's `status` keeps its
 values, and a due rotation does not change it.
+
+The routes `GET /alerts` and `POST /alerts/channels/{name}/test`, the key field `alerts`, the
+limits `alert_channels` and `alert_budget_thresholds` and the optional request field `alerts` of
+create and edit were added in 0.3.0. The values of an alert's `rule` (`budget`, `expiry`,
+`rotation_overlap`, `rotation_due`, `price_loss`, `test`) and `status` (`sent`, `failed`) are documented
+enumerations. The body of a signed webhook ([alerts.md](alerts.md#signed-webhook)), its signature
+header `X-Portal-Signature-256` and the HMAC-SHA256 over the exact body follow the same rules as
+`/api/v1`: fields are only added, and a receiver ignores fields it does not know. The texts of the
+messages may change in any release.
 
 The OTLP intake `/v1/logs` follows the OTLP/HTTP specification. The health endpoints and the names
 and labels of the metrics are stable within a major version; new metrics are minor changes, such as
@@ -204,7 +215,8 @@ or meaning is a major change.
   `focus_token_charge` again with the tags `agentgateway/<name>` of key metadata, 016 a new column
   `tags` (`{}` without metadata) in the keys of `journal_daily` and `journal_monthly` and as the last
   column of `usage_monthly`, dropping `journal_daily.tags_at` and the column `tags` of 014, and
-  `focus_token_charge` again on the new column, in the same transaction.
+  `focus_token_charge` again on the new column, in the same transaction, 017 the table `alert` of
+  the sent and failed alerts ([alerts.md](alerts.md#storage)).
 - A binary refuses to start on a database whose schema is newer than its own migrations
   ("schema is at version N, newer than the M migrations of this binary"). A downgrade across a
   release that added a migration therefore needs the database restored from before the upgrade.
@@ -222,7 +234,8 @@ removed or renamed is first deprecated: the release that deprecates it still hon
 in `CHANGELOG.md` under `Deprecated`, and the key is removed no earlier than the next major
 release. A new key has a default that keeps the previous behaviour: `keys.rotationIntervalDays`
 (0.3.0) only offers intervals, by default those of 30, 90 and 180 days within `keys.maxLifetime`,
-and no key has one until an admin chooses it.
+and no key has one until an admin chooses it. `alerts` (0.3.0) defines no channel by default, so no
+alert is sent until channels are defined and a key chooses one or `alerts.adminChannel` names one.
 
 ### Configuration
 

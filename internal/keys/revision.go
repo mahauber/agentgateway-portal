@@ -65,6 +65,8 @@ type State struct {
 	RotationDue          time.Time         `json:"rotation_due,omitzero"`
 	Owner                *identity.Contact `json:"owner,omitempty"`
 	Metadata             map[string]string `json:"metadata,omitempty"`
+	// Alerts is absent for a key without an alert channel.
+	Alerts *Alerts `json:"alerts,omitempty"`
 }
 
 // Change is the state of a key before and after the action of a revision.
@@ -119,7 +121,15 @@ func stateOf(v Settings) *State {
 		owner = &o
 	}
 
+	var alerts *Alerts
+
+	if !v.Alerts.IsZero() {
+		a := Alerts{Channel: v.Alerts.Channel, BudgetThresholds: slices.Clone(v.Alerts.BudgetThresholds)}
+		alerts = &a
+	}
+
 	return &State{
+		Alerts:                    alerts,
 		Owner:                     owner,
 		Metadata:                  maps.Clone(v.Metadata),
 		Purpose:                   v.Purpose,

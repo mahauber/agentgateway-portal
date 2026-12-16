@@ -190,6 +190,10 @@ func settingsOf(st State) Settings {
 		v.MonthlyBudget = *st.MonthlyBudget
 	}
 
+	if st.Alerts != nil {
+		v.Alerts = Alerts{Channel: st.Alerts.Channel, BudgetThresholds: slices.Clone(st.Alerts.BudgetThresholds)}
+	}
+
 	if st.RotationIntervalDays != nil {
 		v.RotationInterval = time.Duration(*st.RotationIntervalDays) * day
 	}

@@ -1,5 +1,6 @@
 <script lang="ts">
   import Activity from "@lucide/svelte/icons/activity";
+  import Bell from "@lucide/svelte/icons/bell";
   import BookOpen from "@lucide/svelte/icons/book-open";
   import Coins from "@lucide/svelte/icons/coins";
   import ExternalLink from "@lucide/svelte/icons/external-link";
@@ -25,6 +26,7 @@
     { key: "calls", label: "Calls", href: "/calls", icon: Activity },
     { key: "audit", label: "Audit log", href: "/audit", icon: ScrollText },
     { key: "costs", label: "Cost data", href: "/costs", icon: Coins },
+    { key: "alerts", label: "Alerts", href: "/alerts", icon: Bell },
   ];
 
   const narrow = matchMedia("(max-width: 991.98px)");

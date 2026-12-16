@@ -13,6 +13,23 @@ without it.
 
 ### Added
 
+- Alerts (#91, [docs/alerts.md](docs/alerts.md)): channels defined by name in the new chart value
+  `alerts.channels` (`ALERT_CHANNELS_FILE`), each a signed webhook (HMAC-SHA256 in
+  `X-Portal-Signature-256`), a Slack incoming webhook or a Teams webhook of the Workflows app, with
+  its URL and signing key from Secrets. A key chooses one channel or none in the key forms or with
+  `alerts` on `POST` and `PATCH /api/v1/keys`, and may name its own budget thresholds; it is stored
+  in the key Secret's annotation `agentgateway-portal.dev/alerts`. The leader sends a key's budget
+  thresholds (`alerts.budgetThresholds`, default 80 and 100 percent), its expiry
+  (`alerts.expiryDays`, default 7), the end of a rotation's overlap
+  (`alerts.rotationOverlapEndingDays`, default 1) and a due rotation reminder once per due date
+  (`alerts.rotationDue`, default on) to its channel, and a model that lost its price to
+  `alerts.adminChannel`, each at most once per key or model, rule, threshold and month. The page
+  Alerts lists the channels with a test button and the sent and failed alerts
+  (`GET /api/v1/alerts`, `POST /api/v1/alerts/channels/{name}/test`); the leader deletes alerts
+  older than `alerts.retentionMonths` (default 13). The NetworkPolicy admits the channels' endpoints
+  through `networkPolicy.egress.alerts`. Migration 017 adds the table `alert`; a downgrade needs the
+  database from before the upgrade.
+
 - Rotation reminders (#95): a key may carry a rotation interval, one of the new chart value
   `keys.rotationIntervalDays` (`KEYS_ROTATION_INTERVAL_DAYS`, default 30, 90 and 180 days, those within
   `keys.maxLifetime`; a longer interval is refused by the chart and at start, #129), chosen

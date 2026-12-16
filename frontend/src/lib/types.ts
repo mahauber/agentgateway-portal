@@ -10,6 +10,44 @@ export interface Contact {
 
 export type Metadata = Record<string, string>;
 
+export interface KeyAlerts {
+  channel: string;
+  budget_thresholds?: number[] | null;
+}
+
+export type AlertRule = "budget" | "expiry" | "rotation_overlap" | "rotation_due" | "price_loss" | "test";
+
+export type ChannelType = "webhook" | "slack" | "teams";
+
+export interface AlertChannel {
+  name: string;
+  type: ChannelType;
+  admin: boolean;
+}
+
+export interface AlertEntry {
+  id: number;
+  rule: AlertRule;
+  gateway: string | null;
+  key: string | null;
+  model: string | null;
+  real_model: string | null;
+  threshold: number | null;
+  month: string;
+  channel: string;
+  status: "sent" | "failed";
+  attempts: number;
+  error: string | null;
+  message: string;
+  first_at: string;
+  last_at: string;
+}
+
+export interface AlertList {
+  channels: AlertChannel[];
+  alerts: AlertEntry[];
+}
+
 export interface Me {
   name: string;
   admin: boolean;
@@ -41,6 +79,7 @@ export interface Key {
   status: KeyStatus;
   owner?: Contact | null;
   metadata?: Metadata;
+  alerts?: KeyAlerts | null;
   cost_center?: string | null;
   models: string[];
   monthly_budget?: string | null;
@@ -77,6 +116,8 @@ export interface KeyLimits {
   default_throttle_requests_per_minute: number;
   budget_warnings: number[];
   metadata_names?: string[];
+  alert_channels?: string[];
+  alert_budget_thresholds?: number[];
 }
 
 export interface KeyList {
@@ -147,6 +188,7 @@ export interface KeyFields {
   old_key_expires?: string | null;
   rotation_interval_days?: number | null;
   rotation_due?: string | null;
+  alerts?: KeyAlerts | null;
 }
 
 export interface Change {
@@ -179,6 +221,7 @@ export interface KeyDetail {
 export interface NewKey {
   owner?: Contact;
   metadata?: Metadata;
+  alerts?: KeyAlerts;
   name: string;
   purpose: string;
   cost_center: string;
@@ -195,6 +238,7 @@ export interface NewKey {
 export interface KeyPatch {
   owner?: Contact;
   metadata?: Metadata;
+  alerts?: KeyAlerts;
   purpose?: string;
   models?: string[];
   monthly_budget?: string;

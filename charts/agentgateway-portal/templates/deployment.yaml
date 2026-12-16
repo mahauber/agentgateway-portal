@@ -119,6 +119,21 @@ spec:
               readOnly: true
             {{- end }}
             {{- end }}
+            {{- if .Values.alerts.channels }}
+            - name: alert-channels
+              mountPath: /etc/agentgateway-portal/alert-channels
+              readOnly: true
+            {{- end }}
+            {{- range .Values.alerts.channels }}
+            - name: alert-{{ .name }}-url
+              mountPath: /etc/agentgateway-portal/alerts/{{ .name }}/url
+              readOnly: true
+            {{- if .signingKey }}
+            - name: alert-{{ .name }}-key
+              mountPath: /etc/agentgateway-portal/alerts/{{ .name }}/signing-key
+              readOnly: true
+            {{- end }}
+            {{- end }}
       volumes:
         - name: database
           secret:
@@ -142,6 +157,27 @@ spec:
         - name: gateway-{{ $g.name }}
           secret:
             secretName: {{ .name }}
+        {{- end }}
+        {{- end }}
+        {{- if .Values.alerts.channels }}
+        - name: alert-channels
+          configMap:
+            name: {{ include "agp.fullname" . }}-alert-channels
+        {{- end }}
+        {{- range $c := .Values.alerts.channels }}
+        - name: alert-{{ $c.name }}-url
+          secret:
+            secretName: {{ $c.url.secretKeyRef.name }}
+            items:
+              - key: {{ $c.url.secretKeyRef.key }}
+                path: url
+        {{- with $c.signingKey }}
+        - name: alert-{{ $c.name }}-key
+          secret:
+            secretName: {{ .secretKeyRef.name }}
+            items:
+              - key: {{ .secretKeyRef.key }}
+                path: signing-key
         {{- end }}
         {{- end }}
       {{- with .Values.topologySpreadConstraints }}

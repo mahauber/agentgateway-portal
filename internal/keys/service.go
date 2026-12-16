@@ -46,6 +46,7 @@ type Bounds struct {
 	RotationIntervals []time.Duration
 	BudgetModes       []budget.Mode
 	MetadataNames     []string
+	AlertChannels     []string
 }
 
 // Bounds returns the namespace and limits of the service.
@@ -59,6 +60,7 @@ func (s *Service) Bounds() Bounds {
 		RotationIntervals: slices.Clone(s.opts.RotationIntervals),
 		BudgetModes:       slices.Clone(s.opts.BudgetModes),
 		MetadataNames:     slices.Clone(s.opts.MetadataNames),
+		AlertChannels:     slices.Clone(s.opts.AlertChannels),
 	}
 }
 

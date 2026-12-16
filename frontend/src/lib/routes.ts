@@ -6,6 +6,7 @@ export type Route =
   | { page: "calls" }
   | { page: "audit" }
   | { page: "costs" }
+  | { page: "alerts" }
   | { page: "notFound" };
 
 export const TITLES: Record<Route["page"], string> = {
@@ -14,6 +15,7 @@ export const TITLES: Record<Route["page"], string> = {
   calls: "Calls",
   audit: "Audit log",
   costs: "Cost data",
+  alerts: "Alerts",
   notFound: "Not found",
 };
 
@@ -22,6 +24,7 @@ const SIMPLE: Record<string, Route> = {
   "/calls": { page: "calls" },
   "/audit": { page: "audit" },
   "/costs": { page: "costs" },
+  "/alerts": { page: "alerts" },
 };
 
 export function matchRoute(path: string): Route {

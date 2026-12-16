@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   budgetHint,
+  channelChoices,
   defaultExpiry,
   emptyForm,
   expiryHint,
@@ -45,6 +46,8 @@ const FORM: KeyForm = {
   rpm: "",
   tpm: "200000",
   interval: "",
+  alertChannel: "",
+  alertThresholds: "",
 };
 
 const KEY: Key = {
@@ -240,5 +243,55 @@ describe("owner and metadata", () => {
       reason: "r",
     });
     expect(toPatch({ ...form, metadata: { project: "" } }, KEY, "r")).toEqual({ metadata: {}, reason: "r" });
+  });
+});
+
+describe("alerts", () => {
+  const limits: KeyLimits = {
+    ...LIMITS,
+    alert_channels: ["search-team", "billing"],
+    alert_budget_thresholds: [80, 100],
+  };
+
+  it("offers the channels and keeps one that is no longer offered", () => {
+    expect(channelChoices(limits, "")).toEqual(["search-team", "billing"]);
+    expect(channelChoices(limits, "old")).toEqual(["search-team", "billing", "old"]);
+    expect(channelChoices(LIMITS, "")).toEqual([]);
+  });
+
+  it("sends a channel and the thresholds of a new key only when one is chosen", () => {
+    expect(toNewKey(FORM).alerts).toBeUndefined();
+    expect(toNewKey({ ...FORM, alertChannel: "billing" }).alerts).toEqual({ channel: "billing" });
+    expect(toNewKey({ ...FORM, alertChannel: "billing", alertThresholds: "50, 90 %" }).alerts).toEqual({
+      channel: "billing",
+      budget_thresholds: [50, 90],
+    });
+  });
+
+  it("checks the thresholds only with a channel", () => {
+    const error = "Up to 10 whole percentages from 1 to 1000, ascending, such as 50, 90.";
+    expect(validate({ ...FORM, alertChannel: "billing", alertThresholds: "90, 50" }, NOW, limits, true)).toEqual({
+      alertThresholds: error,
+    });
+    expect(validate({ ...FORM, alertChannel: "billing", alertThresholds: "0" }, NOW, limits, true)).toEqual({
+      alertThresholds: error,
+    });
+    expect(validate({ ...FORM, alertThresholds: "nonsense" }, NOW, limits, true)).toEqual({});
+  });
+
+  it("reads a key's alerts into the form and patches them only when they change", () => {
+    const key: Key = { ...KEY, alerts: { channel: "billing", budget_thresholds: [50, 90] } };
+    const form = formOf(key, limits);
+    expect([form.alertChannel, form.alertThresholds]).toEqual(["billing", "50, 90"]);
+    expect(toPatch(form, key, "r")).toBeNull();
+    expect(toPatch({ ...form, alertThresholds: "" }, key, "r")).toEqual({
+      alerts: { channel: "billing" },
+      reason: "r",
+    });
+    expect(toPatch({ ...form, alertChannel: "" }, key, "r")).toEqual({ alerts: { channel: "" }, reason: "r" });
+    expect(toPatch({ ...formOf(KEY, limits), alertChannel: "search-team" }, KEY, "r")).toEqual({
+      alerts: { channel: "search-team" },
+      reason: "r",
+    });
   });
 });

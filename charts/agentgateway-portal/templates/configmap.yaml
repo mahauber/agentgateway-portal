@@ -82,6 +82,30 @@ data:
   TRACE_URL_TEMPLATE: {{ . | quote }}
   {{- end }}
   LEADER_ELECTION_ID: {{ .Values.leaderElectionId | quote }}
+  {{- if .Values.alerts.channels }}
+  ALERT_CHANNELS_FILE: /etc/agentgateway-portal/alert-channels/channels.json
+  {{- end }}
+  {{- with .Values.alerts.adminChannel }}
+  ALERT_ADMIN_CHANNEL: {{ . | quote }}
+  {{- end }}
+  ALERT_BUDGET_THRESHOLDS: {{ join "," .Values.alerts.budgetThresholds | quote }}
+  ALERT_EXPIRY_DAYS: {{ int .Values.alerts.expiryDays | quote }}
+  ALERT_ROTATION_OVERLAP_ENDING_DAYS: {{ int .Values.alerts.rotationOverlapEndingDays | quote }}
+  ALERT_ROTATION_DUE: {{ .Values.alerts.rotationDue | quote }}
+  ALERT_RETENTION_MONTHS: {{ int .Values.alerts.retentionMonths | quote }}
+{{- if .Values.alerts.channels }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "agp.fullname" . }}-alert-channels
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agp.labels" . | nindent 4 }}
+data:
+  channels.json: |
+    {{- include "agp.alertChannelsJSON" . | nindent 4 }}
+{{- end }}
 {{- if .Values.gateways }}
 ---
 apiVersion: v1

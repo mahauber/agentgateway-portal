@@ -1,6 +1,8 @@
 import type { Page, Request, Route } from "@playwright/test";
 import { sumAmounts } from "../../src/lib/money.ts";
 import type {
+  AlertEntry,
+  AlertList,
   Call,
   FocusRecord,
   Issued,
@@ -15,6 +17,7 @@ import type {
   Usage,
 } from "../../src/lib/types.ts";
 import {
+  ALERTS,
   FIXTURES,
   type Fixtures,
   GATEWAYS,
@@ -35,6 +38,7 @@ export interface Scenario {
   priceLoss?: boolean;
   gateways?: boolean;
   callsDown?: boolean;
+  noAlertChannels?: boolean;
 }
 
 export interface Recorded {
@@ -56,6 +60,7 @@ export class MockApi {
   keys: Key[];
   revoked: Key[];
   revisions: Revision[];
+  alerts: AlertList = structuredClone(ALERTS);
   exportsRunning = 0;
   private exportGate: Promise<void> = Promise.resolve();
   private versions = new Map<string, number>();
@@ -131,9 +136,10 @@ export class MockApi {
   }
 
   private list(withRevoked: boolean) {
+    const base = this.scenario.noAlertChannels ? { ...this.data.limits, alert_channels: [] } : this.data.limits;
     const limits = this.scenario.noBudgetLimit
-      ? { ...this.data.limits, max_monthly_budget: null, default_monthly_budget: "500.00" }
-      : this.data.limits;
+      ? { ...base, max_monthly_budget: null, default_monthly_budget: "500.00" }
+      : base;
     const spend = (keys: Key[]) => sumAmounts(keys.map((k) => k.spend_month ?? "0"));
     const keys = withRevoked ? [...this.keys, ...this.revoked] : this.keys;
     return {
@@ -237,6 +243,13 @@ export class MockApi {
       });
     }
     if (path === "/calls") return this.callList(route, url.searchParams);
+    if (path === "/alerts" && method === "GET") {
+      return route.fulfill({
+        json: this.scenario.noAlertChannels ? { channels: [], alerts: [] } : this.alerts,
+      });
+    }
+    const testMatch = /^\/alerts\/channels\/([^/]+)\/test$/.exec(path);
+    if (testMatch && method === "POST") return this.testChannel(route, decodeURIComponent(testMatch[1]));
     if (path === "/focus") return this.export(route);
     if (path === "/focus/preview") return this.preview(route, url.searchParams);
     if (revoked && !keyMatch?.[2] && method === "GET") return route.fulfill({ json: this.detail(revoked) });
@@ -253,6 +266,32 @@ export class MockApi {
     }
     if (key && keyMatch?.[2] === "revoke" && method === "POST") return this.revoke(route, key, body);
     return error(route, 404, "not_found", "No such route.");
+  }
+
+  private testChannel(route: Route, name: string) {
+    if (!this.alerts.channels.some((c) => c.name === name)) {
+      return error(route, 404, "unknown_channel", "no such channel");
+    }
+    const failed = name === "billing";
+    const alert: AlertEntry = {
+      id: Math.max(0, ...this.alerts.alerts.map((a) => a.id)) + 1,
+      rule: "test",
+      gateway: null,
+      key: null,
+      model: null,
+      real_model: null,
+      threshold: null,
+      month: this.data.now.slice(0, 7),
+      channel: name,
+      status: failed ? "failed" : "sent",
+      attempts: 1,
+      error: failed ? "the channel answered 400: Invalid webhook request" : null,
+      message: `Test message from the Portal for agentgateway to the channel ${name}.`,
+      first_at: this.data.now,
+      last_at: this.data.now,
+    };
+    this.alerts.alerts.unshift(alert);
+    return route.fulfill({ json: { alert } });
   }
 
   private async export(route: Route) {
@@ -328,6 +367,7 @@ export class MockApi {
       status: "active",
       owner: input.owner ?? this.data.admin.contact ?? null,
       metadata: input.metadata ?? {},
+      alerts: input.alerts?.channel ? input.alerts : null,
       cost_center: input.cost_center,
       models: input.models,
       monthly_budget: input.monthly_budget,
@@ -380,6 +420,7 @@ export class MockApi {
     if (patch.expires) key.expires = `${patch.expires}T00:00:00Z`;
     if (patch.owner) key.owner = patch.owner;
     if (patch.metadata) key.metadata = patch.metadata;
+    if (patch.alerts) key.alerts = patch.alerts.channel ? patch.alerts : null;
     if (patch.limits) {
       key.requests_per_minute = patch.limits.requests_per_minute;
       key.tokens_per_minute = patch.limits.tokens_per_minute;

@@ -10,6 +10,7 @@
   import { documentTitle, matchRoute, navSection, PRODUCT, TITLES } from "./lib/routes";
   import type { Theme } from "./lib/theme";
   import type { Me } from "./lib/types";
+  import Alerts from "./pages/Alerts.svelte";
   import Audit from "./pages/Audit.svelte";
   import Calls from "./pages/Calls.svelte";
   import Costs from "./pages/Costs.svelte";
@@ -24,7 +25,11 @@
   me.load(() => api.me());
 
   const route = $derived(matchRoute(router.path));
-  const view = $derived(route.page === "costs" || route.page === "calls" ? router.path : `${router.path}?${gateways.selected}`);
+  const view = $derived(
+    route.page === "costs" || route.page === "calls" || route.page === "alerts"
+      ? router.path
+      : `${router.path}?${gateways.selected}`,
+  );
   const section = $derived(navSection(route));
   const title = $derived(me.data && !me.data.admin ? "Admins only" : TITLES[route.page]);
   let main: HTMLElement | undefined = $state();
@@ -76,6 +81,8 @@
             <Audit />
           {:else if route.page === "costs"}
             <Costs />
+          {:else if route.page === "alerts"}
+            <Alerts />
           {:else}
             <NotFound />
           {/if}
