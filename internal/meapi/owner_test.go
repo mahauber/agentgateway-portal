@@ -43,8 +43,8 @@ func TestMain(m *testing.M) {
 
 var (
 	keyValue = regexp.MustCompile(`^vk-[A-Za-z0-9_-]{43}$`)
-	member   = identity.Actor{Name: "member", Subject: "sub-member", Issuer: issuer, Email: "member@example.org", Groups: []string{"employee", "Search-Team"}}
-	member2  = identity.Actor{Name: "member2", Subject: "sub-member2", Issuer: issuer, Email: "member2@example.org", Groups: []string{"/search-team"}}
+	member   = identity.Actor{Name: "member", Subject: "sub-member", Issuer: issuer, Email: "member@example.org", Groups: []string{"employee", "search-team"}}
+	member2  = identity.Actor{Name: "member2", Subject: "sub-member2", Issuer: issuer, Email: "member2@example.org", Groups: []string{"search-team"}}
 	jane     = identity.Actor{Name: "jane", Subject: "sub-jane", Issuer: issuer, Email: "jane@example.org"}
 	outsider = identity.Actor{Name: "outsider", Subject: "sub-outsider", Issuer: issuer, Email: "outsider@example.org", Groups: []string{"employee"}}
 )
@@ -360,6 +360,12 @@ func TestOwner_groupMember(t *testing.T) {
 
 	e := newOwnerEnv(t)
 	path := "/api/v1/me/keys/team-key"
+
+	otherSpelling := identity.Actor{Name: "other spelling", Subject: "sub-other", Issuer: issuer, Groups: []string{"Search-Team", "/search-team"}}
+	for _, act := range actions("team-key") {
+		req := request{method: act.method, path: path + act.suffix, body: act.body, actor: &otherSpelling}
+		e.refused(t, act.method+act.suffix+" as "+otherSpelling.Name, "default", "team-key", req, http.StatusNotFound, "not_found")
+	}
 
 	w := send(t, e.mux, request{method: http.MethodPost, path: path + "/rotate", body: `{"overlap_days":1,"reason":"leaked laptop"}`, actor: &member})
 	expectCode(t, "rotate", w, http.StatusOK, "")
