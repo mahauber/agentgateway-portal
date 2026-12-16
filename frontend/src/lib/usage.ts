@@ -7,6 +7,7 @@ export const MONTHS_BACK = 13;
 
 export const TABS: { value: UsageBy; label: string; one: string; many: string }[] = [
   { value: "person", label: "People", one: "person", many: "people" },
+  { value: "machine", label: "Applications", one: "application", many: "applications" },
   { value: "cost_center", label: "Cost centres", one: "cost centre", many: "cost centres" },
   { value: "key", label: "Keys", one: "key", many: "keys" },
   { value: "agent", label: "Agents", one: "agent", many: "agents" },
@@ -23,7 +24,9 @@ export const WITHOUT_COST_CENTER = "Without cost centre";
 
 const CALLER_KINDS: CallerKind[] = ["person", "agent", "virtual_key", "machine"];
 
-const BUDGET_TABS: UsageBy[] = ["person", "cost_center", "key"];
+const BUDGET_TABS: UsageBy[] = ["person", "machine", "cost_center", "key"];
+
+const NAMED: CallerKind[] = ["person", "machine"];
 
 export interface UsageFilter {
   by: UsageBy;
@@ -119,7 +122,12 @@ export function rowLabel(by: UsageBy, row: UsageRow): string {
   return row.name || row.id;
 }
 
-const CALLER_OF: Partial<Record<UsageBy, CallerKind>> = { person: "person", key: "virtual_key", agent: "agent" };
+const CALLER_OF: Partial<Record<UsageBy, CallerKind>> = {
+  person: "person",
+  machine: "machine",
+  key: "virtual_key",
+  agent: "agent",
+};
 
 export function drill(f: UsageFilter, row: UsageRow): UsageFilter | null {
   if (f.by === "cost_center") {
@@ -155,6 +163,10 @@ export function crumbs(f: UsageFilter, callerLabel: string): Crumb[] {
   if (list.length === 1) return [];
   list[list.length - 1].filter = null;
   return list;
+}
+
+export function named(kind: CallerKind | UsageBy | ""): kind is "person" | "machine" {
+  return (NAMED as string[]).includes(kind);
 }
 
 export function hasBudget(by: UsageBy): boolean {

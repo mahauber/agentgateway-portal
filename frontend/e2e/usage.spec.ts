@@ -69,6 +69,23 @@ test("drills from a cost centre to its people and a person's models and keys", a
   await expect(crumbs).toHaveCount(0);
 });
 
+test("ranks applications by name and drills to their models", async ({ page }) => {
+  await page.goto("/usage");
+  await page.getByRole("navigation", { name: "Usage by" }).getByRole("link", { name: "Applications" }).click();
+  await expect(page).toHaveURL(/\/usage\?by=machine$/);
+  await expect(page.getByLabel("Search applications")).toHaveAttribute("placeholder", "Name or subject");
+  await expect(bodyRows(page)).toHaveCount(1);
+  await expect(bodyRows(page).first()).toHaveText(/^batch-exporter\s*svc-batch-7f3a\s*€0\.40\s*new\s*12 k\s*30\s*low/);
+  await bodyRows(page).getByRole("link", { name: "batch-exporter" }).click();
+  await expect(page).toHaveURL(/\/usage\?by=model&caller_kind=machine&caller=svc-batch-7f3a$/);
+  await expect(page.getByRole("navigation", { name: "Drill-down" }).getByRole("listitem")).toHaveText([
+    "All",
+    "batch-exporter",
+  ]);
+  await expect(bodyRows(page)).toHaveCount(1);
+  await expect(bodyRows(page).first()).toHaveText(/^low\s*€0\.40/);
+});
+
 test("lists the keys a person owns", async ({ page }) => {
   await page.goto("/usage?by=model&caller_kind=person&caller=0b6f3c1e-admin1");
   await expect(bodyRows(page)).toHaveCount(2);

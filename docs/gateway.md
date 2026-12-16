@@ -99,7 +99,7 @@ appear in the cost data and FOCUS, but no key page shows them.
 
 | Attribute | CEL expression | Journal use |
 |---|---|---|
-| `portal.caller_name` | a claim of the caller's token, such as `jwt["preferred_username"]` or `jwt["email"]` | the name of the caller, stored with each call (`journal_event.caller_name`) and, from the newest call, with the daily and monthly sums; the page Usage shows the newest name of each person and falls back to the subject |
+| `portal.caller_name` | a claim of the caller's token, such as `jwt["preferred_username"]` or `jwt["email"]` | the name of the caller, stored with each call (`journal_event.caller_name`) and, from the newest call, with the daily and monthly sums; the page Usage shows the newest name of each person and application (caller kind `machine`) and falls back to the subject |
 
 The chart's access log policy renders it from `gatewayPolicy.accessLog.callerNameClaim` (default
 `preferred_username`; a dotted path such as `realm.user_name` reads a nested claim, and an empty

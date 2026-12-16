@@ -147,6 +147,11 @@ describe("drill-down", () => {
       gateway: "staging",
     });
     expect(drill({ ...BASE, by: "agent" }, row("hr", "1"))).toMatchObject({ caller_kind: "agent", caller: "hr" });
+    expect(drill({ ...BASE, by: "machine" }, row("svc-1", "1"))).toMatchObject({
+      by: "model",
+      caller_kind: "machine",
+      caller: "svc-1",
+    });
     expect(drill({ ...BASE, by: "model" }, row("low", "1"))).toBeNull();
   });
 
@@ -177,6 +182,7 @@ describe("drill-down", () => {
   it("labels a row by its name, its id, or as without cost centre", () => {
     expect(rowLabel("person", row("sub", "1", { name: "Ada" }))).toBe("Ada");
     expect(rowLabel("person", row("sub", "1"))).toBe("sub");
+    expect(rowLabel("machine", row("svc-1", "1", { name: "batch-exporter" }))).toBe("batch-exporter");
     expect(rowLabel("cost_center", row("", "1"))).toBe("Without cost centre");
   });
 });

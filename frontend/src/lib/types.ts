@@ -399,7 +399,7 @@ export interface CallList {
   next_cursor: string | null;
 }
 
-export type UsageBy = "person" | "cost_center" | "key" | "agent" | "model";
+export type UsageBy = "person" | "machine" | "cost_center" | "key" | "agent" | "model";
 
 export type UsageMeasure = "cost" | "tokens" | "requests";
 

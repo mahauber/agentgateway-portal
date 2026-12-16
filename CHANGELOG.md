@@ -13,11 +13,12 @@ without it.
 
 ### Added
 
-- The page Usage (#138), admins only: people, cost centres, keys, agents and models of a month or a
+- The page Usage (#138), admins only: people, applications (callers of kind `machine`), cost
+  centres, keys, agents and models of a month or a
   range of up to 13 months ranked by cost, tokens or requests, each with the change against the
   period before, the top model, the last call and, for a key in a single month, its budget used;
-  a top-10 chart, search, drill-down from a cost centre to its people and from a person, key or
-  agent to their models (a person also to the keys they own), and the table as CSV
+  a top-10 chart, search, drill-down from a cost centre to its people and from a person,
+  application, key or agent to their models (a person also to the keys they own), and the table as CSV
   (`GET /api/v1/usage`, `GET /api/v1/usage.csv`). Calls without a cost centre are their own row.
   The chart's access log policy adds the attribute `portal.caller_name` from the new value
   `gatewayPolicy.accessLog.callerNameClaim` (default `preferred_username`; empty leaves it out),

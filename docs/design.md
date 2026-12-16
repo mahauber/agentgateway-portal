@@ -411,7 +411,7 @@ name of a gateway; without it the default gateway answers, and an unknown name a
 | `GET /gateway` | | policy status: `policy`, `found`, `accepted`, `attached`, `message`, `gateway`, `listener`, `selector`, `selector_matches`, `key_entries`, `budget_descriptor`, `budget_mode_warnings` (an offered mode that no descriptor of the policy reads: `apiKey.budget_mode` for soft and throttle, `apiKey.throttle_requests_per_minute` for throttle), `checked_at`, `base_url`, `ancestors[]` |
 | `GET /costs/summary?from=&to=&gateway=&metadata.<name>=` | | `{from, to, currency, cost, calls, tokens, rows, by_caller_kind[], by_gateway[], unpriced, unpriced_calls, journal_start}`; `by_gateway` is `[{gateway, cost, calls}]`, the most expensive first; `unpriced_calls` is the stored number of calls without a price in the range, recorded at 0 and included in `calls`; `unpriced` counts the calls without a price this process received since it started (`journal_records_unpriced_total`); `price_losses` lists the price losses of every caller, independent of `from` and `to` (see "Price losses" below) |
 | `GET /calls` | `from`, `to` (RFC 3339; default the 24 hours before now), `caller_kind`, `caller`, `key` (shorthand for `caller_kind=virtual_key&caller=<key>`), `cost_center`, `model`, `client`, `gateway`, `metadata.<name>` (each an exact value), `unpriced` (`true` for the calls without a price only), `type` (`model`, the default and the only type yet), `dir` (`desc`, the default, newest first, or `asc`), `limit` (1 to 200, default 50), `cursor` | `{from, to, kept_from, calls[], next_cursor}`; see "Call log" below |
-| `GET /usage` | `by` (`person`, the default, `cost_center`, `key`, `agent` or `model`), `from`, `to` (`YYYY-MM`, at most 13 months; default the current month), `gateway`, `cost_center` or `without_cost_center=true`, `caller_kind` and `caller` (each an exact value), `q` (search), `sort` (`cost`, the default, `tokens` or `requests`), `dir` (`desc`, the default, or `asc`), `limit` (1 to 200, default 50), `cursor` | `{by, from, to, previous_from, previous_to, total, rows[], next_cursor}`; see "Usage" below |
+| `GET /usage` | `by` (`person`, the default, `machine`, `cost_center`, `key`, `agent` or `model`), `from`, `to` (`YYYY-MM`, at most 13 months; default the current month), `gateway`, `cost_center` or `without_cost_center=true`, `caller_kind` and `caller` (each an exact value), `q` (search), `sort` (`cost`, the default, `tokens` or `requests`), `dir` (`desc`, the default, or `asc`), `limit` (1 to 200, default 50), `cursor` | `{by, from, to, previous_from, previous_to, total, rows[], next_cursor}`; see "Usage" below |
 | `GET /usage.csv` | the parameters of `/usage` but `limit` and `cursor` | every row of that table as CSV with the columns `<by>`, `gateway`, `name`, `cost`, `tokens`, `requests`, `previous_cost`, `top_model`, `last_call`, `budget_used`, `budget_limit` and `budget_percent` |
 | `GET /focus` | see above | CSV or Parquet stream |
 | `GET /focus/preview` | the filters and `version` of `/focus`, `limit` (1 to 100, default 10) | `{version, rows[]}`, the first `limit` rows of that export in its order, each an object keyed by FOCUS column: decimals and text as strings, times in RFC 3339, `SkuPriceDetails`, `Tags` and `RequesterDetails` as JSON objects, empty columns null; not counted against the export limit |
@@ -454,11 +454,12 @@ shift the pages. A row of another `type` (tool calls, issue #106) will come only
 value of `type`, so a client that does not ask sees model calls only.
 
 **Usage** (issue #138). `GET /usage` ranks the journal's monthly sums of the months from `from` to
-`to` by one dimension: `person` (callers of kind `person`, by subject), `cost_center` (the cost
+`to` by one dimension: `person` (callers of kind `person`, by subject), `machine` (callers of kind `machine`, by
+subject; the UI calls them applications), `cost_center` (the cost
 centre recorded on each call, so each call counts once and the rows add up to the range's total; the
 calls without one are the row with the empty `id`), `key` (by key name and gateway), `agent` (by
 namespace) or `model` (as the caller named it). Each row: `id`, `gateway` (keys only, else null),
-`name` (the newest name a person's calls in the range carried, see [gateway.md](gateway.md#caller-name-attribute),
+`name` (the newest name the calls of a person or machine in the range carried, see [gateway.md](gateway.md#caller-name-attribute),
 else null), `cost`, `tokens` (input and output), `requests`, `previous_cost` (the same number of
 months right before `from`, named by `previous_from` and `previous_to`), `top_model` (the model of
 the highest cost, null for models), `last_call` (null when the journal does not know it) and
@@ -528,11 +529,12 @@ page shows both as notices and the reminder in its details, and the attention bo
 While `alert_channels` names any, the key forms offer the alert channel (none or one of them, by
 name) and, with a channel, the key's own thresholds in percent (empty takes
 `alert_budget_thresholds`); the key page shows both in its details. The page Usage, after Calls in the
-sidebar, has a tab each for people, cost centres, keys, agents and models (`GET /usage`), the range
+sidebar, has a tab each for people, applications (callers of kind `machine`), cost centres, keys, agents and
+models (`GET /usage`), the range
 as From and To among the last 13 months (the current month by default), a search, a top-10 chart
 of the first rows above the table, and "Download CSV" of the whole table in the page header; the
 columns Cost, Tokens and Requests sort on the server, "Load more" fetches the next page. A cost
-centre opens its people, a person, key or agent their models, and a breadcrumb leads back; the
+centre opens its people, a person, application, key or agent their models, and a breadcrumb leads back; the
 drill-down and the other filters stay in the address. The page Alerts, last in the
 sidebar, lists the channels by name and type with a button per channel that sends a test message
 and says whether it was sent, and below them the alerts and tests the portal sent or failed to

@@ -25,6 +25,7 @@
     hasBudget,
     MEASURES,
     monthChoices,
+    named,
     parseUsage,
     rowLabel,
     sortTo,
@@ -52,7 +53,7 @@
   const rows = $derived([...(first.data?.rows ?? []), ...more]);
   const sort: Sort = $derived({ column: filter.sort, direction: filter.dir });
   const path = $derived(
-    crumbs(filter, filter.caller_kind === "person" ? (caller.data ?? "") : "").map((c) => ({
+    crumbs(filter, named(filter.caller_kind) ? (caller.data ?? "") : "").map((c) => ({
       label: c.label,
       href: c.filter ? href(c.filter) : null,
     })),
@@ -88,9 +89,9 @@
 
   $effect(() => {
     const { from, to, caller_kind, caller: id } = filter;
-    if (caller_kind !== "person" || !id) return;
+    if (!named(caller_kind) || !id) return;
     caller.load(async () => {
-      const table = await api.usage({ by: "person", from, to, caller_kind, caller: id, limit: 1 });
+      const table = await api.usage({ by: caller_kind, from, to, caller_kind, caller: id, limit: 1 });
       return table.rows[0]?.name ?? "";
     });
   });
@@ -176,7 +177,7 @@
       class="input"
       type="search"
       aria-label="Search {tab.many}"
-      placeholder={filter.by === "person" ? "Name or subject" : `Search ${tab.many}`}
+      placeholder={named(filter.by) ? "Name or subject" : `Search ${tab.many}`}
       value={filter.q}
       onchange={(e) => set({ q: e.currentTarget.value.trim() })}
     />
@@ -270,7 +271,7 @@
                 {:else}
                   <span class="mono">{rowLabel(filter.by, row)}</span>
                 {/if}
-                {#if filter.by === "person" && row.name}
+                {#if named(filter.by) && row.name}
                   <div class="small muted mono id" title={row.id}>{row.id}</div>
                 {:else if filter.by === "key"}
                   <div class="small muted">

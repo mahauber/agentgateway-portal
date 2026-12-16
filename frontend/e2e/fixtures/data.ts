@@ -793,7 +793,9 @@ function monthly(): MonthlySum[] {
       "2026-12-08T10:00:00Z",
     ),
     monthlySum("2026-12", "agent", "it-helpdesk", "", "medium", "1.75", 40_000, 60, "2026-12-11T11:00:00Z"),
-    monthlySum("2026-12", "machine", "svc-batch-7f3a", "CC-2001", "low", "0.40", 12_000, 30, "2026-12-10T02:00:00Z"),
+    monthlySum("2026-12", "machine", "svc-batch-7f3a", "CC-2001", "low", "0.40", 12_000, 30, "2026-12-10T02:00:00Z", {
+      name: "batch-exporter",
+    }),
     monthlySum("2026-11", "person", ADMIN1_SUBJECT, "CC-1001", "medium", "3.00", 40_000, 90, null, admin1),
     monthlySum("2026-11", "person", "7c1d0a52-ada", "CC-1001", "low", "1.60", 35_000, 90, null, {
       name: "Ada Brenner",

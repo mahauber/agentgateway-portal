@@ -265,6 +265,11 @@ func TestUsage_query(t *testing.T) {
 			},
 		},
 		{
+			name:     "machines",
+			path:     "by=machine&q=exporter",
+			expected: journal.RankQuery{By: journal.ByMachine, From: dec, To: dec, Search: "exporter", Order: journal.MeasureCost, Limit: 51},
+		},
+		{
 			name:     "agents and keys",
 			path:     "by=agent",
 			expected: journal.RankQuery{By: journal.ByAgent, From: dec, To: dec, Order: journal.MeasureCost, Limit: 51},

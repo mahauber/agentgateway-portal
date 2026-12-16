@@ -1,5 +1,5 @@
-// Package usageapi serves the admin usage view: the journal's monthly sums ranked by person, cost
-// centre, key, agent or model under GET /api/v1/usage, and the same table as CSV under
+// Package usageapi serves the admin usage view: the journal's monthly sums ranked by person,
+// machine, cost centre, key, agent or model under GET /api/v1/usage, and the same table as CSV under
 // GET /api/v1/usage.csv.
 package usageapi
 
@@ -38,6 +38,7 @@ const (
 // The values of the query parameter by and the dimension each ranks.
 var dimensions = map[string]journal.Dimension{
 	"person":      journal.ByPerson,
+	"machine":     journal.ByMachine,
 	"cost_center": journal.ByCostCenter,
 	"key":         journal.ByKey,
 	"agent":       journal.ByAgent,
@@ -460,7 +461,7 @@ func (a *API) parse(v url.Values, paged bool) (request, error) {
 
 	by, ok := dimensions[req.by]
 	if !ok {
-		fail("by", "must be person, cost_center, key, agent or model")
+		fail("by", "must be person, machine, cost_center, key, agent or model")
 	}
 
 	q.By = by

@@ -20,6 +20,7 @@ type Dimension string
 // The dimensions of the usage view.
 const (
 	ByPerson     Dimension = "person"
+	ByMachine    Dimension = "machine"
 	ByCostCenter Dimension = "cost_center"
 	ByKey        Dimension = "virtual_key"
 	ByAgent      Dimension = "agent"
@@ -46,8 +47,8 @@ type KeyRef struct {
 // month of To, both included, summed per row of By. An empty field of the filters selects every
 // value; CostCenter selects one cost centre when HasCostCenter is set, the calls without one when
 // it is empty. Keys, when OnlyKeys is set, keeps the calls of those keys only. Search keeps the rows
-// whose cost centre, model, key name, agent namespace or person's subject holds it, ignoring case,
-// and for people also those with a name that holds it. Rows are ordered by Order, the highest
+// whose cost centre, model, key name, agent namespace or the subject of a person or machine holds
+// it, ignoring case, and for people and machines also those with a name that holds it. Rows are ordered by Order, the highest
 // first unless Ascending, then by their identity; After continues behind a row of an earlier
 // page. Limit 0 returns every row.
 type RankQuery struct {
@@ -77,9 +78,9 @@ type RankPosition struct {
 }
 
 // RankRow is one row of a ranking. ID is the cost centre (empty for the calls without one), the
-// model, the key's name, the agent's namespace or the person's subject; Gateway is the key's
-// gateway and empty for the other dimensions. Name is the newest name a person's calls in the
-// range carried, empty without one. Cost and PreviousCost are exact decimal strings,
+// model, the key's name, the agent's namespace or the subject of the person or machine; Gateway is the key's
+// gateway and empty for the other dimensions. Name is the newest name the calls of a person or
+// machine in the range carried, empty without one. Cost and PreviousCost are exact decimal strings,
 // PreviousCost over as many months right before From. TopModel is the model the row spent most
 // on, empty for models. LastCall is zero when the journal does not know it.
 type RankRow struct {
@@ -128,6 +129,7 @@ const callerColumn, noGateway = "caller_id", "''"
 
 var dimensions = map[Dimension]dimension{
 	ByPerson:     {id: callerColumn, gateway: noGateway, kind: usage.Person},
+	ByMachine:    {id: callerColumn, gateway: noGateway, kind: usage.Machine},
 	ByCostCenter: {id: "cost_center", gateway: noGateway},
 	ByKey:        {id: callerColumn, gateway: "gateway", kind: usage.VirtualKey},
 	ByAgent:      {id: callerColumn, gateway: noGateway, kind: usage.Agent},
@@ -169,7 +171,7 @@ GROUP BY id, gw`
 const namesSQL = `
 SELECT DISTINCT ON (caller_id) caller_id, caller_name
 FROM journal_monthly
-WHERE caller_kind = 'person' AND month >= $1::date AND month <= $2::date AND caller_name IS NOT NULL AND caller_id = ANY($3)
+WHERE caller_kind = $4 AND month >= $1::date AND month <= $2::date AND caller_name IS NOT NULL AND caller_id = ANY($3)
 ORDER BY caller_id, last_call_at DESC NULLS LAST`
 
 // Rank returns the page of the usage view that q selects, each row with its cost in the period
@@ -203,8 +205,8 @@ func (s *Store) rank(ctx context.Context, q RankQuery) (Ranking, error) {
 		return out, fmt.Errorf("previous period and top models: %w", err)
 	}
 
-	if q.By == ByPerson {
-		if err := s.names(ctx, from, to, out.Rows); err != nil {
+	if d.named() {
+		if err := s.names(ctx, d.kind, from, to, out.Rows); err != nil {
 			return out, fmt.Errorf("names: %w", err)
 		}
 	}
@@ -302,10 +304,10 @@ func rankQuery(d dimension, q RankQuery, from, to month) (string, []any) {
 		s := args.add(q.Search)
 		match := fmt.Sprintf("strpos(lower(%s), lower(%s)) > 0", d.id, s)
 
-		if d.kind == usage.Person {
+		if d.named() {
 			match = fmt.Sprintf("caller_id IN (SELECT caller_id FROM journal_monthly WHERE month >= $1::date AND month <= $2::date "+
-				"AND caller_kind = 'person' AND (strpos(lower(caller_id), lower(%[1]s)) > 0 "+
-				"OR strpos(lower(caller_name), lower(%[1]s)) > 0))", s)
+				"AND caller_kind = %[2]s AND (strpos(lower(caller_id), lower(%[1]s)) > 0 "+
+				"OR strpos(lower(caller_name), lower(%[1]s)) > 0))", s, args.add(string(d.kind)))
 		}
 
 		where = append(where, match)
@@ -412,13 +414,17 @@ func (m month) day() string {
 	return m.start().Format(time.DateOnly)
 }
 
-func (s *Store) names(ctx context.Context, from, to month, rows []RankRow) error {
+func (d dimension) named() bool {
+	return d.kind == usage.Person || d.kind == usage.Machine
+}
+
+func (s *Store) names(ctx context.Context, kind usage.CallerKind, from, to month, rows []RankRow) error {
 	ids := make([]string, len(rows))
 	for i, r := range rows {
 		ids[i] = r.ID
 	}
 
-	rs, err := s.pool.Query(ctx, namesSQL, from.day(), to.day(), ids)
+	rs, err := s.pool.Query(ctx, namesSQL, from.day(), to.day(), ids, string(kind))
 	if err != nil {
 		return err
 	}

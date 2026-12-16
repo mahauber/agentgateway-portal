@@ -627,7 +627,7 @@ gatewayPolicy:
     filter: has(llm.requestModel)
     # -- Claim of the caller's token, or a dotted path to one, that the policy adds as the attribute
     # `portal.caller_name`; the journal stores it with each call and the page Usage shows the
-    # newest one per person, the subject without it. Empty adds no attribute.
+    # newest one per person and application, the subject without it. Empty adds no attribute.
     callerNameClaim: preferred_username
     # callerNameClaim: email
     # -- Attributes added to every record, each a `name` and a CEL `expression`: the caller

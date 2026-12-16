@@ -215,6 +215,40 @@ func TestStoreRank(t *testing.T) {
 	}
 }
 
+func TestStoreRank_machines(t *testing.T) {
+	t.Parallel()
+
+	j, _ := openJournal(t, Retention{EventMonths: 13, DailyMonths: 13}, testNow)
+	nov := time.Date(2026, time.November, 3, 9, 0, 0, 0, time.UTC)
+
+	if _, err := j.Write(t.Context(), []Entry{
+		rankEntry(nov, "m1", usage.Machine, "svc-1", "billing-exporter", "CC-1", "low", "0.3"),
+		rankEntry(nov.Add(time.Hour), "m2", usage.Machine, "svc-2", "", "CC-1", "high", "0.5"),
+		rankEntry(nov, "p1", usage.Person, "sub-ada", "Ada Testperson", "CC-1", "low", "1"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	month := time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC)
+
+	for _, tt := range []struct {
+		search, expected string
+	}{
+		{"", "svc-2   0.5 110 1 0 high 03T10 | svc-1  billing-exporter 0.3 110 1 0 low 03T09"},
+		{"EXPORTER", "svc-1  billing-exporter 0.3 110 1 0 low 03T09"},
+		{"ada", ""},
+	} {
+		got, err := j.Rank(t.Context(), RankQuery{By: ByMachine, From: month, To: month, Search: tt.search})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if r := rows(got); r != tt.expected {
+			t.Errorf("machines matching %q\n got %s\nwant %s", tt.search, r, tt.expected)
+		}
+	}
+}
+
 func TestStoreRank_pages(t *testing.T) {
 	t.Parallel()
 

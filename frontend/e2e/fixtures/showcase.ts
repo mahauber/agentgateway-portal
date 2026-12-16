@@ -532,6 +532,17 @@ function showcaseMonthly(): MonthlySum[] {
     out.push(monthlySum("2026-11", "virtual_key", key, cc, model, (Number(cost) * 0.8).toFixed(2), tokens, 0, null));
   });
   out.push(
+    monthlySum("2026-12", "machine", "7d41c0e2-svc", "CC-5300", "low", "4.12", 210_000, 96, "2026-12-11T05:00:00Z", {
+      name: "nightly-report-builder",
+    }),
+    monthlySum("2026-12", "machine", "b19e5a73-svc", "CC-4200", "medium", "2.75", 120_000, 41, "2026-12-11T13:30:00Z", {
+      name: "ticket-classifier",
+    }),
+    monthlySum("2026-11", "machine", "7d41c0e2-svc", "CC-5300", "low", "3.90", 200_000, 0, null, {
+      name: "nightly-report-builder",
+    }),
+  );
+  out.push(
     monthlySum("2026-12", "agent", "it-helpdesk", "CC-6100", "medium", "18.20", 760_000, 310, "2026-12-11T13:58:00Z"),
   );
   out.push(

@@ -381,7 +381,9 @@ export class MockApi {
     const [ty, tm] = to.split("-").map(Number);
     const n = (ty - fy) * 12 + tm - fm + 1;
     const previous = { from: shift(from, -n), to: shift(from, -1) };
-    const kind = ({ person: "person", key: "virtual_key", agent: "agent" } as Record<string, string>)[by];
+    const kind = (
+      { person: "person", machine: "machine", key: "virtual_key", agent: "agent" } as Record<string, string>
+    )[by];
     const sums = this.data.monthly();
     const callerKind = q.get("caller_kind") ?? "";
     const caller = q.get("caller") ?? "";
@@ -429,7 +431,7 @@ export class MockApi {
       return {
         id,
         gateway,
-        name: by === "person" ? (named[0]?.name ?? null) : null,
+        name: by === "person" || by === "machine" ? (named[0]?.name ?? null) : null,
         cost,
         tokens: list.reduce((t, s) => t + s.tokens, 0),
         requests: list.reduce((t, s) => t + s.requests, 0),

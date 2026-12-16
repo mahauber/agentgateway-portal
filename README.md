@@ -33,11 +33,12 @@ and chart are named `agentgateway-portal`.
   first, filtered by time, caller, key, cost centre, model, client or missing price, with tokens,
   cost per direction, status and duration, and a link to the call's trace when a tracing UI is
   configured. Prompts and answers are never recorded; they stay in the gateway's traces.
-- **Usage by person, cost centre, key, agent and model.** Admins rank who used what in a month or
+- **Usage by person, application, cost centre, key, agent and model.** Admins rank who used what in a month or
   a range of up to 13 months, by cost, tokens or requests, with the change against the period
   before, the top model, the last call and a key's budget, a top-10 chart, search and a CSV of the
-  table. A cost centre opens its people, a person their models and the keys they own. People show
-  with the name claim the gateway logs (`preferred_username` by default), else by subject.
+  table. A cost centre opens its people, a person their models and the keys they own, an
+  application (a machine caller) its models. People and applications show with the name claim the
+  gateway logs (`preferred_username` by default), else by subject.
 - **FOCUS export.** The daily sums of the journal export as FOCUS 1.5 (the default) or FOCUS 1.4,
   as CSV or Parquet, in the UI with a preview of the first rows, or for tools with a bearer token.
   BI tools read the FOCUS views through a read-only role; a cost dashboard for Apache Superset
@@ -110,7 +111,7 @@ The screenshots show invented sample data. `mise run screenshots` renders them a
 
 ### Usage
 
-![The usage page of December: tabs for people, cost centres, keys, agents and models, the range and a search, a top-10 chart of the people by cost, and the table with each person's name and subject, cost, change against November, tokens, requests, top model and last call](docs/images/usage.png)
+![The usage page of December: tabs for people, applications, cost centres, keys, agents and models, the range and a search, a top-10 chart of the people by cost, and the table with each person's name and subject, cost, change against November, tokens, requests, top model and last call](docs/images/usage.png)
 
 ### Cost data and FOCUS export
 

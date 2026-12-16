@@ -466,6 +466,7 @@ func usageQueries(store *journal.Store, today time.Time, busiestPerson string) [
 			q.By, q.From = journal.ByKey, current.AddDate(0, -12, 0)
 		})),
 		rank("agents", "Agents, current month", with(func(q *journal.RankQuery) { q.By = journal.ByAgent })),
+		rank("applications", "Machines, current month", with(func(q *journal.RankQuery) { q.By = journal.ByMachine })),
 		rank("models", "Models, current month", with(func(q *journal.RankQuery) { q.By = journal.ByModel })),
 		rank("models, 13 months", "Models, the 13 months to the current one", with(func(q *journal.RankQuery) {
 			q.By, q.From = journal.ByModel, current.AddDate(0, -12, 0)
