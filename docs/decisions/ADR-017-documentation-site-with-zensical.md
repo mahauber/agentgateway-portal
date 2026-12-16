@@ -72,9 +72,11 @@ locked by mise in `.mise/locks/pipx-zensical/`), and checked with lychee, pinned
   tabs and grid cards on the landing page, GitHub-style alerts (`> [!NOTE]`) as admonitions,
   and a frame around the screenshots.
 - **Navigation by task**, in `nav`: getting started, install and upgrade (with the upgrade notes
-  of `CHANGELOG.md`), configuration reference (the environment variables and the values table
-  helm-docs writes), gateway setup, budgets, alerts, Superset, scale and sizing, security and
-  verification, design, decisions.
+  of `CHANGELOG.md`), configuration reference (the environment variables and the chart README
+  with the values table helm-docs writes), gateway setup, budgets, alerts, Superset, scale and
+  sizing, security and verification, design, decisions. Every entry is a page of its own
+  ([#183](https://github.com/mahauber/agentgateway-portal/issues/183)): an entry that points to a
+  section of a page marks the page's entry as the open one, not its own.
 - **Checks.** `mise run docs:build` builds in strict mode, which fails on a link to a missing page
   or anchor, and lets lychee check every link and anchor of the HTML offline. CI's job `docs`
   runs it when Markdown, `website/` or the site's workflow change.
@@ -97,6 +99,6 @@ locked by mise in `.mise/locks/pipx-zensical/`), and checked with lychee, pinned
   through `nav`; a new ADR appears in the generated index without a change.
 - A link to a file that is not a page or an image of the site must be an absolute URL, or the
   check fails.
-- The README is the site's overview page, so its headings are the anchors the navigation points
-  to (`#install`, `#quick-start`, `#try-it-locally`, `#configuration`); renaming one fails the
-  link check of `mise run docs:build`.
+- The README is the site's overview page and stays short: quick start, the demo, the installation
+  and the environment variables are pages under `docs/`, which the README links. A page under
+  `docs/` links the README by its absolute GitHub URL, since the site has it as `overview.md`.

@@ -14,7 +14,7 @@ the costs as FOCUS. One Go binary with an embedded UI, installed with a Helm cha
 in the path of a model call.
 
 [Get started](overview.md){ .md-button .md-button--primary }
-[Install](overview.md#install){ .md-button }
+[Install](docs/install.md){ .md-button }
 
 </div>
 
@@ -30,7 +30,7 @@ in the path of a model call.
     ```
 
     The chart needs a Postgres database, an OpenID Connect client and agentgateway 1.8 or later
-    in Kubernetes mode; [Install](overview.md#install) has the steps and the
+    in Kubernetes mode; [Install](docs/install.md) has the steps and the
     [Helm chart](charts/agentgateway-portal/README.md) every value.
 
 === "Demo on kind"
@@ -43,7 +43,7 @@ in the path of a model call.
     ```
 
     Needs mise and Docker. Brings up agentgateway, Postgres, a stub model upstream and the portal
-    on a kind cluster of its own, with seeded keys and calls; [Try it locally](overview.md#try-it-locally)
+    on a kind cluster of its own, with seeded keys and calls; [Try it locally](docs/try-locally.md)
     says how to sign in.
 
 === "Verify a release"
@@ -67,7 +67,7 @@ in the path of a model call.
 
 <div class="grid cards" markdown>
 
-- :lucide-download: **[Install](overview.md#install)**
+- :lucide-download: **[Install](docs/install.md)**
 
     ---
 

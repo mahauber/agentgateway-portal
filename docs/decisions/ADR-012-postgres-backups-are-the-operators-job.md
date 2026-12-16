@@ -11,7 +11,7 @@ Accepted
 ## Context
 
 The portal needs a PostgreSQL database for the journal and the sessions, which the installation
-provides (README, "Quick start"); the chart connects to it and runs none. Keys and their revisions are Kubernetes objects in the
+provides ([Quick start](../quick-start.md)); the chart connects to it and runs none. Keys and their revisions are Kubernetes objects in the
 keys namespace of each gateway (ADR-001, ADR-003), and the budget counters live in the rate limit
 service's store (ADR-005).
 
