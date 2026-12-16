@@ -47,7 +47,8 @@ column such as `tags ->> 'project'`; add it to
 `superset/assets/datasets/agentgateway-portal/usage_monthly.yaml` before packing, since the next
 import overwrites a column added in Superset's UI. The dataset
 `focus_v1_5` stays for charts of your own on the FOCUS rows: it offers the metrics `cost`
-(`SUM("BilledCost")`) and `tokens` (`SUM("ConsumedQuantity")`), every column of the view, and the
+(`SUM("BilledCost")`) and `tokens` (`SUM("ConsumedQuantity")`), every column of the view,
+including `SubAccountId`, `SubAccountName` and `SubAccountType` of the gateway, and the
 calculated columns `caller`, `caller_kind`, `cost_center`, `client`, `gateway`, `unpriced`,
 `model_id` and `token_direction` from `Tags` and `SkuPriceDetails`. Such a chart computes the view
 for every row it reads; give it a time range of a month or two, not "No filter".
@@ -83,13 +84,17 @@ are logged.
 
 The views take `BillingCurrency`, `BillingAccountId`, `BillingAccountName` and the provider names
 from session settings that the portal sets for its export. A query by any other client sees the
-defaults (`EUR`, `agentgateway`). When the portal's `focus.*` values differ, set them on the role:
+defaults (`EUR`, `agentgateway`). `SubAccountName` of `focus_v1_5` is the gateway's display name
+from the portal's configuration; a query by any other client sees the gateway's name there until
+the role sets `agentgateway_portal.gateway_display_names` to a JSON object of gateway names and
+display names. When the portal's `focus.*` values differ, set them on the role:
 
 ```sql
 ALTER ROLE focus_reader SET agentgateway_portal.billing_currency = 'USD';
 ALTER ROLE focus_reader SET agentgateway_portal.billing_account_id = '<focus.billingAccountId>';
 ALTER ROLE focus_reader SET agentgateway_portal.billing_account_name = '<focus.billingAccountName>';
 ALTER ROLE focus_reader SET agentgateway_portal.provider_name = '<focus.providerName>';
+ALTER ROLE focus_reader SET agentgateway_portal.gateway_display_names = '{"default": "Production"}';
 ```
 
 Superset must reach the database: a NetworkPolicy in front of Postgres has to admit Superset's web

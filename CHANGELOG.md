@@ -18,6 +18,16 @@ without it.
 
 ### Changed
 
+- FOCUS 1.5 (`focus_v1_5`, and `GET /api/v1/focus` without `version` or with `version=1.5`) gains
+  `SubAccountId` (the gateway's name), `SubAccountName` (its display name from `gateway.displayName`,
+  `gateways[].displayName` or `GATEWAY_DISPLAY_NAME`, its name when none is set) and
+  `SubAccountType` (`Gateway`) after `RequesterDetails` (migration 020, #115): before 1.0.0 the
+  view is completed so that installations with several gateways are grouped as FOCUS 1.5 describes.
+  The columns before them keep their positions; a consumer that reads the CSV by column position
+  takes the three new columns at the end into account or reads columns by their header.
+  `focus_v1_4` is unchanged. Import the Superset assets again for the new columns of the dataset
+  `focus_v1_5` ([docs/superset.md](docs/superset.md)), and restore the database from before the
+  upgrade to downgrade across migration 020.
 - The sidebar groups its pages into sections with headings (#169): Access (Keys), Usage and costs
   (Usage, Calls, Cost data), Governance (Alerts, Audit log) and Personal (My usage). People who
   are not admins still see My usage alone; the collapsed sidebar shows a line between the sections.

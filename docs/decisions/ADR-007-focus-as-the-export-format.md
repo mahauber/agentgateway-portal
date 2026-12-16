@@ -35,8 +35,9 @@ point 4).
   write, with `BilledCost` summing to the journal's exact cost. The column mapping is in
   [design.md](../design.md#journal-and-focus).
 - **1.4 stays strict.** Keys that 1.4 does not define carry the `x_` prefix in `SkuPriceDetails`;
-  1.5 uses its own keys `ModelId`, `TokenDirection` and `TokenCacheAction` and adds `CredentialId`,
-  `PrincipalId` and `RequesterDetails`.
+  1.5 uses its own keys `ModelId`, `TokenDirection` and `TokenCacheAction`, adds `CredentialId`,
+  `PrincipalId` and `RequesterDetails` and, since migration 020, the sub account columns
+  `SubAccountId`, `SubAccountName` and `SubAccountType` of the gateway (ADR-003).
 - **What FOCUS has no column for goes into `Tags`** under the prefix `agentgateway/`: caller, caller
   kind, client, cost centre, gateway, calls without a price and the key metadata.
 - **No separate billing CSV** (owner, 2026-12-12). Tools that need other shapes read the views or
@@ -44,7 +45,10 @@ point 4).
 - **Versions are contracts.** Within a view version the columns, their order, types and meaning
   stay fixed by golden files; a newer FOCUS version comes as a new view in a minor release, beside
   the older ones, and an older view stays until the next major release
-  ([compatibility.md](../compatibility.md#focus-export)).
+  ([compatibility.md](../compatibility.md#focus-export)). Before 1.0.0 a minor release may break a
+  contract and names the steps under `Changed` in `CHANGELOG.md`; the owner used this on
+  2026-12-17 to complete `focus_v1_5` with the sub account columns before it freezes at 1.0.0
+  (ADR-003, [#115](https://github.com/mahauber/agentgateway-portal/issues/115)).
 
 ## Rationale
 
@@ -73,14 +77,16 @@ Confirmed by the owner on 2026-12-16:
 
 - The 1.5 export is validated against the rules of 1.4 (`mise run test:focus`) until the validator
   can load those of 1.5.
-- The column list of each view is frozen. `SubAccountId` and `SubAccountName` for the gateway wait
-  for the next view version (ADR-003,
-  [#115](https://github.com/mahauber/agentgateway-portal/issues/115)); `CredentialId` stays null,
-  since the journal records neither the key generation nor a session.
+- The column list of `focus_v1_4` is frozen. `focus_v1_5` was completed before 1.0.0 with
+  `SubAccountId`, `SubAccountName` and `SubAccountType` for the gateway by owner decision of
+  2026-12-17 (ADR-003, [#115](https://github.com/mahauber/agentgateway-portal/issues/115),
+  migration 020), appended after `RequesterDetails`, and is frozen from 1.0.0 on; `CredentialId`
+  stays null, since the journal records neither the key generation nor a session.
 - A new tag of the portal's own is a breaking change for installations whose
   `keys.metadataNames` hold that name; the current names are refused there.
-- Currency, billing account and provider name come from the portal's configuration; the views read
-  them from session settings, so a plain query sees the defaults (ADR-002).
+- Currency, billing account, provider name and gateway display names come from the portal's
+  configuration; the views read them from session settings, so a plain query sees the defaults
+  (ADR-002).
 - Parquet stores costs as `DECIMAL(38, 18)`, rounded; the CSV carries the exact decimal text. The
   export's range is limited by `focus.maxRangeDays` (default 92 days), and concurrent exports are
   bounded ([#15](https://github.com/mahauber/agentgateway-portal/issues/15)).

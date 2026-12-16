@@ -10,7 +10,8 @@ import (
 )
 
 // Row is one row of the view focus_v1_4 or focus_v1_5. Decimals and JSON are kept as the exact
-// text Postgres gives. CredentialID, PrincipalID and RequesterDetails exist from FOCUS 1.5 on.
+// text Postgres gives. CredentialID, PrincipalID, RequesterDetails, SubAccountID, SubAccountName
+// and SubAccountType exist from FOCUS 1.5 on.
 type Row struct {
 	BilledCost          string
 	BillingAccountID    string
@@ -48,6 +49,9 @@ type Row struct {
 	CredentialID        *string
 	PrincipalID         *string
 	RequesterDetails    *string
+	SubAccountID        string
+	SubAccountName      string
+	SubAccountType      string
 }
 
 type kind int
@@ -104,6 +108,9 @@ var columns15 = append(slices.Clip(columns14),
 	column{"CredentialId", plain, func(r *Row) any { return &r.CredentialID }},
 	column{"PrincipalId", plain, func(r *Row) any { return &r.PrincipalID }},
 	column{"RequesterDetails", object, func(r *Row) any { return &r.RequesterDetails }},
+	column{"SubAccountId", plain, func(r *Row) any { return &r.SubAccountID }},
+	column{"SubAccountName", plain, func(r *Row) any { return &r.SubAccountName }},
+	column{"SubAccountType", plain, func(r *Row) any { return &r.SubAccountType }},
 )
 
 var views = map[Version]string{Version14: "focus_v1_4", Version15: "focus_v1_5"}
@@ -175,7 +182,8 @@ CROSS JOIN LATERAL (
 const settingsSQL = `SELECT set_config('agentgateway_portal.billing_currency', $1, true),
     set_config('agentgateway_portal.billing_account_id', $2, true),
     set_config('agentgateway_portal.billing_account_name', $3, true),
-    set_config('agentgateway_portal.provider_name', $4, true)`
+    set_config('agentgateway_portal.provider_name', $4, true),
+    set_config('agentgateway_portal.gateway_display_names', $5, true)`
 
 const previewWhereSQL = `
     AND ("ChargePeriodStart" < $7

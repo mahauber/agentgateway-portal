@@ -2,6 +2,7 @@ package focus
 
 import (
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 
@@ -59,11 +60,19 @@ func TestNew(t *testing.T) {
 	}
 
 	expected := Options{Currency: "EUR", BillingAccountID: "agentgateway", BillingAccountName: "agentgateway", ProviderName: "agentgateway", MaxRangeDays: 92, MaxConcurrent: 2}
-	if e.opts != expected || e.Currency() != "EUR" {
+	if !reflect.DeepEqual(e.opts, expected) || e.Currency() != "EUR" {
 		t.Errorf("options = %+v, want %+v", e.opts, expected)
 	}
 
-	for _, opts := range []Options{{Currency: "eur"}, {Currency: "EURO"}, {ProviderName: "a\x00b"}, {MaxRangeDays: -1}, {MaxConcurrent: -1}} {
+	for _, opts := range []Options{
+		{Currency: "eur"},
+		{Currency: "EURO"},
+		{ProviderName: "a\x00b"},
+		{MaxRangeDays: -1},
+		{MaxConcurrent: -1},
+		{GatewayDisplayNames: map[string]string{"Bad_Name": "x"}},
+		{GatewayDisplayNames: map[string]string{"default": "a\x00b"}},
+	} {
 		if _, err := New(nil, opts); err == nil {
 			t.Errorf("New(%+v) accepted invalid options", opts)
 		}
