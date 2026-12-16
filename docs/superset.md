@@ -48,9 +48,9 @@ column such as `tags ->> 'project'`; add it to
 import overwrites a column added in Superset's UI. The dataset
 `focus_v1_5` stays for charts of your own on the FOCUS rows: it offers the metrics `cost`
 (`SUM("BilledCost")`) and `tokens` (`SUM("ConsumedQuantity")`), every column of the view, and the
-calculated columns `caller`, `caller_kind`, `cost_center`, `client`, `unpriced`, `model_id` and
-`token_direction` from `Tags` and `SkuPriceDetails`. Such a chart computes the view for every row it
-reads; give it a time range of a month or two, not "No filter".
+calculated columns `caller`, `caller_kind`, `cost_center`, `client`, `gateway`, `unpriced`,
+`model_id` and `token_direction` from `Tags` and `SkuPriceDetails`. Such a chart computes the view
+for every row it reads; give it a time range of a month or two, not "No filter".
 
 ## 1. A role that reads only the views
 

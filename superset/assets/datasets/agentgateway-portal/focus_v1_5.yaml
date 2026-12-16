@@ -476,6 +476,17 @@ columns:
     description: The client of the call, from its User-Agent (tag agentgateway/client)
     python_date_format: null
     extra: {}
+  - column_name: gateway
+    verbose_name: Gateway
+    type: TEXT
+    is_dttm: false
+    is_active: true
+    groupby: true
+    filterable: true
+    expression: "\"Tags\" ->> 'agentgateway/gateway'"
+    description: The gateway of the call (tag agentgateway/gateway)
+    python_date_format: null
+    extra: {}
   - column_name: model_id
     verbose_name: Model ID
     type: TEXT
