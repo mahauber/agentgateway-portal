@@ -31,7 +31,9 @@ func (r *reader) alerts() alerts.Options {
 			BudgetThresholds:    r.thresholds("ALERT_BUDGET_THRESHOLDS", "80,100"),
 			ExpiryWithin:        time.Duration(r.integer("ALERT_EXPIRY_DAYS", 7, 0, 3650)) * day,
 			OverlapEndingWithin: time.Duration(r.integer("ALERT_ROTATION_OVERLAP_ENDING_DAYS", 1, 0, 3650)) * day,
+			RotationDue:         r.boolean("ALERT_ROTATION_DUE", true),
 		},
+		RetentionMonths: r.integer("ALERT_RETENTION_MONTHS", 13, 1, 1200),
 	}
 
 	if len(o.Rules.BudgetThresholds) > keys.MaxAlertThresholds {

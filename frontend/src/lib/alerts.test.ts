@@ -46,6 +46,8 @@ describe("thresholds", () => {
 describe("entries", () => {
   it("names the rule, the channel type and what an alert is about", () => {
     expect(ruleLabel("rotation_overlap")).toBe("Previous key stops");
+    expect(ruleLabel("rotation_due")).toBe("Rotation due");
+    expect(subjectHref({ ...ENTRY, rule: "rotation_due", threshold: null })).toBe("/keys/team-a");
     expect(ruleLabel("later")).toBe("later");
     expect(channelTypeLabel("teams")).toBe("Microsoft Teams");
     expect([subjectOf(ENTRY), subjectHref(ENTRY)]).toEqual(["team-a", "/keys/team-a"]);

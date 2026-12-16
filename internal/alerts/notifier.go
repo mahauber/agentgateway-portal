@@ -20,17 +20,21 @@ var ErrUnknownChannel = errors.New("alerts: unknown channel")
 const (
 	defaultInterval = time.Minute
 	recordTimeout   = 10 * time.Second
+
+	defaultRetentionMonths = 13
 )
 
 // Options configure the alerts. Channels are every channel the values define; AdminChannel names
 // the one that receives the price losses, empty for none, and is never offered to keys. Interval is
-// how often the leader evaluates, by default a minute.
+// how often the leader evaluates, by default a minute. RetentionMonths is how long the history keeps
+// an alert after its latest try, by default 13 months.
 type Options struct {
-	Channels     []Channel
-	AdminChannel string
-	Rules        Rules
-	Interval     time.Duration
-	Now          func() time.Time
+	Channels        []Channel
+	AdminChannel    string
+	Rules           Rules
+	RetentionMonths int
+	Interval        time.Duration
+	Now             func() time.Time
 }
 
 // KeyChannels returns the names of the channels a key may choose: every channel but the admin
@@ -60,6 +64,7 @@ type Ledger interface {
 	Sent(ctx context.Context, a Alert) (bool, error)
 	Record(ctx context.Context, a Alert, cause error, at time.Time) (Entry, error)
 	List(ctx context.Context, limit int) ([]Entry, error)
+	Prune(ctx context.Context, before time.Time) (int64, error)
 }
 
 // Poster sends an alert to a channel; *Sender is one.
@@ -90,6 +95,10 @@ func NewNotifier(gateways []Gateway, u usage.Source, ledger Ledger, poster Poste
 		opts.Now = time.Now
 	}
 
+	if opts.RetentionMonths <= 0 {
+		opts.RetentionMonths = defaultRetentionMonths
+	}
+
 	return &Notifier{gateways: gateways, usage: u, ledger: ledger, poster: poster, opts: opts, log: log}
 }
 
@@ -116,8 +125,9 @@ func (n *Notifier) Start(ctx context.Context) error {
 	}
 }
 
-// RunOnce evaluates the rules once and sends every due alert that was not sent before. A failed
-// send is recorded and tried again at the next run.
+// RunOnce deletes the alerts whose latest try is older than RetentionMonths, evaluates the rules
+// and sends every due alert that was not sent before. A failed send is recorded and tried again at
+// the next run.
 func (n *Notifier) RunOnce(ctx context.Context) error {
 	now := n.opts.Now()
 
@@ -125,6 +135,12 @@ func (n *Notifier) RunOnce(ctx context.Context) error {
 		due  []Alert
 		errs []error
 	)
+
+	if pruned, err := n.ledger.Prune(ctx, now.AddDate(0, -n.opts.RetentionMonths, 0)); err != nil {
+		errs = append(errs, err)
+	} else if pruned > 0 {
+		n.log.InfoContext(ctx, "alert history trimmed", "deleted", pruned)
+	}
 
 	for _, g := range n.gateways {
 		list, err := g.Keys.List(ctx)

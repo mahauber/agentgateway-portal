@@ -15,7 +15,7 @@ export interface KeyAlerts {
   budget_thresholds?: number[] | null;
 }
 
-export type AlertRule = "budget" | "expiry" | "rotation_overlap" | "price_loss" | "test";
+export type AlertRule = "budget" | "expiry" | "rotation_overlap" | "rotation_due" | "price_loss" | "test";
 
 export type ChannelType = "webhook" | "slack" | "teams";
 

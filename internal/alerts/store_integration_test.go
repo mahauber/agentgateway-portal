@@ -144,6 +144,18 @@ func TestStore(t *testing.T) {
 	if list, _ := s.List(ctx, 1); len(list) != 1 {
 		t.Errorf("List(1) = %d entries", len(list))
 	}
+
+	if n, err := s.Prune(ctx, later); err != nil || n != 0 {
+		t.Errorf("Prune(latest try) = %d, %v; want nothing deleted", n, err)
+	}
+
+	if n, err := s.Prune(ctx, later.Add(time.Microsecond)); err != nil || n != 3 {
+		t.Errorf("Prune(after the latest try) = %d, %v; want 3", n, err)
+	}
+
+	if sent, _ := s.Sent(ctx, a); sent {
+		t.Error("a pruned alert still counts as sent")
+	}
 }
 
 func TestStore_concurrentRecords(t *testing.T) {

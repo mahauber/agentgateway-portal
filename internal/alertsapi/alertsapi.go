@@ -110,7 +110,7 @@ func entryOf(e alerts.Entry) entryJSON {
 	switch e.Rule {
 	case alerts.RuleBudget:
 		out.Key, out.Threshold = ptr(e.Subject), ptr(e.Threshold)
-	case alerts.RuleExpiry, alerts.RuleRotationOverlap:
+	case alerts.RuleExpiry, alerts.RuleRotationOverlap, alerts.RuleRotationDue:
 		out.Key = ptr(e.Subject)
 	case alerts.RulePriceLoss:
 		out.Model, out.RealModel = ptr(e.Subject), ptr(e.RealModel)

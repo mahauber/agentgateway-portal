@@ -14,7 +14,43 @@ import (
 
 var testNow = time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
 
-var testRules = Rules{BudgetThresholds: budget.Thresholds{80, 100}, ExpiryWithin: 7 * day, OverlapEndingWithin: day}
+var testRules = Rules{BudgetThresholds: budget.Thresholds{80, 100}, ExpiryWithin: 7 * day, OverlapEndingWithin: day, RotationDue: true}
+
+func dueKey(name string, issued time.Time) keys.Key {
+	k := testKey(name)
+	k.Issued, k.RotationInterval = issued, 30*day
+
+	return k
+}
+
+func TestKeyAlerts_rotationDue(t *testing.T) {
+	t.Parallel()
+
+	due := dueKey("due", time.Date(2026, 11, 16, 9, 30, 0, 0, time.UTC))
+	notYet := dueKey("not-yet", testNow.Add(-30*day+time.Second))
+	expired := dueKey("expired", testNow.Add(-40*day))
+	expired.Expires = testNow
+	none := testKey("no-interval")
+	none.Issued = testNow.Add(-400 * day)
+
+	list := []keys.Key{due, notYet, expired, none}
+
+	got := KeyAlerts("default", list, nil, testRules, testNow)
+	expectList(t, "alerts", got, "rotation_due default/due 20261216 2026-12 team")
+
+	if want := "The rotation of key due on gateway default is due since 16 December 2026 09:30 UTC (every 30 days). " +
+		"Rotate it and hand the new value to its users; the portal does not rotate on its own."; got[0].Text() != want {
+		t.Errorf("Text() = %q, want %q", got[0].Text(), want)
+	}
+
+	if got[0].Link("https://portal.example.org") != "https://portal.example.org/keys/due" {
+		t.Errorf("Link() = %q", got[0].Link("https://portal.example.org"))
+	}
+
+	off := testRules
+	off.RotationDue = false
+	expectList(t, "alerts with the rule off", KeyAlerts("default", list, nil, off, testNow))
+}
 
 func testKey(name string) keys.Key {
 	expires := testNow.Add(90 * day)

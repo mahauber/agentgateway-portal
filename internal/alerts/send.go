@@ -75,6 +75,8 @@ type Payload struct {
 	Spend         string     `json:"spend,omitempty"`
 	MonthlyBudget string     `json:"monthly_budget,omitempty"`
 	Expires       *time.Time `json:"expires,omitempty"`
+	DueAt         *time.Time `json:"due_at,omitempty"`
+	IntervalDays  int        `json:"rotation_interval_days,omitempty"`
 	LastPriced    *time.Time `json:"last_priced,omitempty"`
 	FirstUnpriced *time.Time `json:"first_unpriced,omitempty"`
 	UnpricedCalls int64      `json:"unpriced_calls,omitempty"`
@@ -95,7 +97,7 @@ func timeOrNil(t time.Time) *time.Time {
 func PayloadOf(a Alert, publicURL string, now time.Time) Payload {
 	p := Payload{
 		Rule: a.Rule, Gateway: a.Gateway, Channel: a.Channel, Month: a.Month.Format("2006-01"),
-		Text: a.Text(), URL: a.Link(publicURL), Expires: timeOrNil(a.Expires),
+		Text: a.Text(), URL: a.Link(publicURL), Expires: timeOrNil(a.Expires), DueAt: timeOrNil(a.DueAt),
 		LastPriced: timeOrNil(a.LastPriced), FirstUnpriced: timeOrNil(a.FirstUnpriced),
 		UnpricedCalls: a.UnpricedCalls, SentAt: now.UTC(),
 	}
@@ -107,6 +109,8 @@ func PayloadOf(a Alert, publicURL string, now time.Time) Payload {
 		p.Key = a.Subject
 	case RuleRotationOverlap:
 		p.Key, p.Generation = a.Subject, a.Threshold
+	case RuleRotationDue:
+		p.Key, p.IntervalDays = a.Subject, a.IntervalDays
 	case RulePriceLoss:
 		p.Model, p.RealModel = a.Subject, a.RealModel
 	case RuleTest:

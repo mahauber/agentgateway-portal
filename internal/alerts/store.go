@@ -127,6 +127,17 @@ func (s *Store) List(ctx context.Context, limit int) ([]Entry, error) {
 	return list, nil
 }
 
+// Prune deletes the alerts and test messages whose latest try came earlier than the time before,
+// and returns how many it deleted.
+func (s *Store) Prune(ctx context.Context, before time.Time) (int64, error) {
+	tag, err := s.pool.Exec(ctx, `DELETE FROM alert WHERE last_at < $1`, before.UTC())
+	if err != nil {
+		return 0, fmt.Errorf("alerts: prune: %w", err)
+	}
+
+	return tag.RowsAffected(), nil
+}
+
 func scanEntry(r pgx.CollectableRow) (Entry, error) {
 	var e Entry
 

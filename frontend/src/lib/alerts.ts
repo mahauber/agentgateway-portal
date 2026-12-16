@@ -6,6 +6,7 @@ const RULES: Record<AlertRule, string> = {
   budget: "Budget threshold",
   expiry: "Key expires",
   rotation_overlap: "Previous key stops",
+  rotation_due: "Rotation due",
   price_loss: "Price lost",
   test: "Test message",
 };

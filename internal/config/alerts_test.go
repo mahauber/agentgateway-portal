@@ -20,7 +20,8 @@ func TestLoad_alertDefaults(t *testing.T) {
 
 	a := cfg.Alerts
 	if len(a.Channels) != 0 || a.AdminChannel != "" || !equal(a.Rules.BudgetThresholds, budget.Thresholds{80, 100}) ||
-		a.Rules.ExpiryWithin != 7*day || a.Rules.OverlapEndingWithin != day || len(cfg.Keys.AlertChannels) != 0 {
+		a.Rules.ExpiryWithin != 7*day || a.Rules.OverlapEndingWithin != day || !a.Rules.RotationDue ||
+		a.RetentionMonths != 13 || len(cfg.Keys.AlertChannels) != 0 {
 		t.Errorf("alerts = %+v, key channels %v", a, cfg.Keys.AlertChannels)
 	}
 }
@@ -31,6 +32,7 @@ func TestLoad_alerts(t *testing.T) {
 	cfg, err := load(t, with(map[string]string{
 		"ALERT_CHANNELS_FILE": "/run/channels.json", "ALERT_ADMIN_CHANNEL": "ops", "ALERT_BUDGET_THRESHOLDS": "50,90,100",
 		"ALERT_EXPIRY_DAYS": "14", "ALERT_ROTATION_OVERLAP_ENDING_DAYS": "0", "GATEWAYS_FILE": "/run/gateways.json",
+		"ALERT_ROTATION_DUE": "false", "ALERT_RETENTION_MONTHS": "24",
 	}))
 	if err != nil {
 		t.Fatalf("Load: %v", err)
@@ -46,7 +48,8 @@ func TestLoad_alerts(t *testing.T) {
 	}
 
 	r := cfg.Alerts.Rules
-	if cfg.Alerts.AdminChannel != "ops" || !equal(r.BudgetThresholds, budget.Thresholds{50, 90, 100}) || r.ExpiryWithin != 14*day || r.OverlapEndingWithin != time.Duration(0) {
+	if cfg.Alerts.AdminChannel != "ops" || !equal(r.BudgetThresholds, budget.Thresholds{50, 90, 100}) || r.ExpiryWithin != 14*day || r.OverlapEndingWithin != time.Duration(0) ||
+		r.RotationDue || cfg.Alerts.RetentionMonths != 24 {
 		t.Errorf("alerts = %+v", cfg.Alerts)
 	}
 
@@ -85,6 +88,10 @@ func TestLoad_rejectsAlerts(t *testing.T) {
 		{"days", map[string]string{"ALERT_EXPIRY_DAYS": "-1", "ALERT_ROTATION_OVERLAP_ENDING_DAYS": "x"}, []string{
 			"ALERT_EXPIRY_DAYS: must be a whole number from 0 to 3650",
 			"ALERT_ROTATION_OVERLAP_ENDING_DAYS: must be a whole number from 0 to 3650",
+		}},
+		{"rotation due and retention", map[string]string{"ALERT_ROTATION_DUE": "sometimes", "ALERT_RETENTION_MONTHS": "0"}, []string{
+			"ALERT_ROTATION_DUE: must be true or false",
+			"ALERT_RETENTION_MONTHS: must be a whole number from 1 to 1200",
 		}},
 	}
 

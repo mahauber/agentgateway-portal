@@ -90,6 +90,31 @@ func (l *memoryLedger) List(_ context.Context, limit int) ([]Entry, error) {
 	return out[:min(limit, len(out))], nil
 }
 
+func (l *memoryLedger) Prune(_ context.Context, before time.Time) (int64, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	kept := l.entries[:0]
+
+	for _, e := range l.entries {
+		if !e.LastAt.Before(before) {
+			kept = append(kept, e)
+		}
+	}
+
+	pruned := int64(len(l.entries) - len(kept))
+	l.entries = kept
+	l.index = map[ledgerKey]int{}
+
+	for i, e := range l.entries {
+		if e.Rule != RuleTest {
+			l.index[ledgerKey{e.Rule, e.Gateway, e.Subject, e.RealModel, e.Threshold, e.Month}] = i
+		}
+	}
+
+	return pruned, nil
+}
+
 func (l *memoryLedger) summary() []string {
 	l.mu.Lock()
 	defer l.mu.Unlock()

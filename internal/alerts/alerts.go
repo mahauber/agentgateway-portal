@@ -25,6 +25,7 @@ const (
 	RuleBudget          Rule = "budget"
 	RuleExpiry          Rule = "expiry"
 	RuleRotationOverlap Rule = "rotation_overlap"
+	RuleRotationDue     Rule = "rotation_due"
 	RulePriceLoss       Rule = "price_loss"
 	RuleTest            Rule = "test"
 )
@@ -32,18 +33,21 @@ const (
 // Rules are the settings of the key rules. BudgetThresholds are the shares of a key's monthly
 // budget in percent at which a key alerts unless it names its own; ExpiryWithin is how long before
 // its expiry a key alerts; OverlapEndingWithin is how long before the previous value of a rotated
-// key stops working it alerts. A duration of 0 turns its rule off.
+// key stops working it alerts. A duration of 0 turns its rule off. RotationDue turns on the alert
+// when a key's rotation reminder falls due.
 type Rules struct {
 	BudgetThresholds    budget.Thresholds
 	ExpiryWithin        time.Duration
 	OverlapEndingWithin time.Duration
+	RotationDue         bool
 }
 
 // Alert is one message. Month is the first instant in UTC of the month it counts for: the month of
-// the spend for RuleBudget, of the expiry for RuleExpiry and RuleRotationOverlap, of the first call
-// without a price for RulePriceLoss. Threshold is the share in percent for RuleBudget, the
-// generation whose overlap ends for RuleRotationOverlap and 0 otherwise. Subject is the key's name,
-// or for RulePriceLoss the model as callers named it, with RealModel the model that served it; for
+// the spend for RuleBudget, of the expiry for RuleExpiry and RuleRotationOverlap, of the due date
+// for RuleRotationDue, of the first call without a price for RulePriceLoss. Threshold is the share
+// in percent for RuleBudget, the generation whose overlap ends for RuleRotationOverlap, the due date
+// as the number YYYYMMDD (UTC) for RuleRotationDue and 0 otherwise. Subject is the key's name, or
+// for RulePriceLoss the model as callers named it, with RealModel the model that served it; for
 // RuleTest it is the channel's name.
 type Alert struct {
 	Rule      Rule
@@ -57,6 +61,8 @@ type Alert struct {
 	Spend         money.Units
 	Budget        money.Units
 	Expires       time.Time
+	DueAt         time.Time
+	IntervalDays  int
 	LastPriced    time.Time
 	FirstUnpriced time.Time
 	UnpricedCalls int64
@@ -72,9 +78,9 @@ func monthOf(t time.Time) time.Time {
 
 // KeyAlerts returns the alerts that the keys of gateway call for at now: for every managed key with
 // a Secret and a channel, one per budget threshold its spend of the month (totals by key name)
-// reached, one when it expires within rules.ExpiryWithin, and one per older generation that still
-// works and stops within rules.OverlapEndingWithin. Whether an alert was sent before is not its
-// concern.
+// reached, one when it expires within rules.ExpiryWithin, one per older generation that still
+// works and stops within rules.OverlapEndingWithin, and one when its rotation is due. Whether an
+// alert was sent before is not its concern.
 func KeyAlerts(gateway string, list []keys.Key, totals map[string]usage.Total, rules Rules, now time.Time) []Alert {
 	var out []Alert
 
@@ -85,28 +91,43 @@ func KeyAlerts(gateway string, list []keys.Key, totals map[string]usage.Total, r
 
 		base := Alert{Gateway: gateway, Subject: k.Name, Channel: k.Alerts.Channel}
 		out = append(out, budgetAlerts(base, k, totals[k.Name].Spend, rules.BudgetThresholds, now)...)
+		out = append(out, lifeAlerts(base, k, rules, now)...)
+	}
 
-		if rules.ExpiryWithin > 0 && k.Expires.After(now) && !k.Expires.After(now.Add(rules.ExpiryWithin)) {
-			a := base
-			a.Rule, a.Month, a.Expires = RuleExpiry, monthOf(k.Expires), k.Expires.UTC()
-			out = append(out, a)
-		}
+	return out
+}
 
-		if rules.OverlapEndingWithin <= 0 {
+func lifeAlerts(base Alert, k keys.Key, rules Rules, now time.Time) []Alert {
+	var out []Alert
+
+	if rules.ExpiryWithin > 0 && k.Expires.After(now) && !k.Expires.After(now.Add(rules.ExpiryWithin)) {
+		a := base
+		a.Rule, a.Month, a.Expires = RuleExpiry, monthOf(k.Expires), k.Expires.UTC()
+		out = append(out, a)
+	}
+
+	if rules.RotationDue && k.RotationDueAt(now) {
+		due := k.RotationDue().UTC()
+		a := base
+		a.Rule, a.Month, a.DueAt, a.IntervalDays = RuleRotationDue, monthOf(due), due, int(k.RotationInterval/day)
+		a.Threshold = due.Year()*10000 + int(due.Month())*100 + due.Day()
+		out = append(out, a)
+	}
+
+	if rules.OverlapEndingWithin <= 0 {
+		return out
+	}
+
+	newest := k.Newest().Number
+
+	for _, g := range k.Generations {
+		if g.Number == newest || !g.Expires.After(now) || g.Expires.After(now.Add(rules.OverlapEndingWithin)) {
 			continue
 		}
 
-		newest := k.Newest().Number
-
-		for _, g := range k.Generations {
-			if g.Number == newest || !g.Expires.After(now) || g.Expires.After(now.Add(rules.OverlapEndingWithin)) {
-				continue
-			}
-
-			a := base
-			a.Rule, a.Threshold, a.Month, a.Expires = RuleRotationOverlap, g.Number, monthOf(g.Expires), g.Expires.UTC()
-			out = append(out, a)
-		}
+		a := base
+		a.Rule, a.Threshold, a.Month, a.Expires = RuleRotationOverlap, g.Number, monthOf(g.Expires), g.Expires.UTC()
+		out = append(out, a)
 	}
 
 	return out
@@ -164,6 +185,10 @@ func (a Alert) Text() string {
 	case RuleRotationOverlap:
 		return fmt.Sprintf("The previous value of key %s on gateway %s (generation %d) stops working on %s. "+
 			"Make sure every client uses the current value.", a.Subject, a.Gateway, a.Threshold, a.Expires.Format("2 January 2006 15:04 MST"))
+	case RuleRotationDue:
+		return fmt.Sprintf("The rotation of key %s on gateway %s is due since %s (every %d days). "+
+			"Rotate it and hand the new value to its users; the portal does not rotate on its own.",
+			a.Subject, a.Gateway, a.DueAt.Format("2 January 2006 15:04 MST"), a.IntervalDays)
 	case RulePriceLoss:
 		return fmt.Sprintf("Model %s on gateway %s has no price since %s: %d %s recorded at €0. "+
 			"Its last call with a price was on %s. Check the gateway's price catalog.",
@@ -198,7 +223,7 @@ func (a Alert) Link(publicURL string) string {
 	base := strings.TrimSuffix(publicURL, "/")
 
 	switch a.Rule {
-	case RuleBudget, RuleExpiry, RuleRotationOverlap:
+	case RuleBudget, RuleExpiry, RuleRotationOverlap, RuleRotationDue:
 		link := base + "/keys/" + a.Subject
 		if a.Gateway != usage.DefaultGateway {
 			link += "?gateway=" + a.Gateway
