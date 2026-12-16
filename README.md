@@ -204,6 +204,14 @@ with cosign; [SECURITY.md](SECURITY.md) says how to verify them. The chart runs 
 own version unless `image.tag` or `image.digest` says otherwise. [CHANGELOG.md](CHANGELOG.md)
 lists what each release changes.
 
+To list the chart on Artifact Hub, add the Helm repository
+`oci://ghcr.io/mahauber/charts/agentgateway-portal` in the Artifact Hub control panel and put the
+repository ID it shows into `artifacthub-repo.yml`; the release workflow pushes that file to the
+registry as the OCI artifact `ghcr.io/mahauber/charts/agentgateway-portal:artifacthub.io`.
+Artifact Hub reads the `artifacthub.io/*` annotations of `Chart.yaml` (license, category, links,
+image and changes) and the chart's README. It shows no cosign signature, as `artifacthub.io/signKey`
+is for a PGP provenance key; verify the signature as [SECURITY.md](SECURITY.md) says.
+
 ### Namespaces
 
 The key Secrets, the AgentgatewayPolicy that reads them and the Gateway it targets share one
