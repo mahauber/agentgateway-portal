@@ -24,8 +24,9 @@ migration 010 (issue #88).
 - **Queries**: the portal's own code (`journal.Store`, `focus.Exporter`) for the portal's pages; for
   the charts, the SQL that Superset 6.1.0 sends for each chart of `superset/assets`, taken from its
   chart data API (`test/scale/charts`): as shipped (no time filter, 13 months), with one month's time
-  range (`@month`) and with the cost centre filter (`@cost-centre`). Every query ran with a
-  `statement_timeout` of 60 s; a query that took longer than 5 s ran once.
+  range (`@month`), with the cost centre filter (`@cost-centre`) and the value lists of the dashboard
+  filters (`cost-centre-filter-values`, `gateway-filter-values`, `key-metadata-filter-values`). Every
+  query ran with a `statement_timeout` of 60 s; a query that took longer than 5 s ran once.
 - Writing the history took 16.5 minutes; migration 010 took 144 s on it.
 
 ## Before and after
@@ -391,6 +392,27 @@ not touch it), row count
 0.15 / 0.23 s, preview 0.36 / 0.59 s, totals of every person 36 s (one run); history 917 s,
 migrations 264 s; `monthly-equals-daily` without mismatches.
 
+## Filter value lists (issue #148)
+
+The dashboard's filters Gateway and Key metadata read their values from `usage_monthly` as the
+cost centre filter does: each groups every monthly sum by `gateway` or by the calculated column
+`key_metadata` (`tags::text`) and returns at most 1,000 values. `test/scale/charts` now holds both
+queries as Superset 6.1.0 issues them (`gateway-filter-values.sql`, `key-metadata-filter-values.sql`)
+beside `cost-centre-filter-values.sql`.
+
+Measured at the full size of the setup above on 2026-12-16 on the Apple M4 Max in one run of
+`mise run test:scale`, three runs per chart:
+
+| Filter value list | p50 | p95 |
+|---|--:|--:|
+| Cost centre (1,000 values) | 606 ms | 890 ms |
+| Gateway (1 value) | 1.3 s | 1.4 s |
+| Key metadata (8 values) | 624 ms | 625 ms |
+
+All three stay under the 3 s limit for a chart, and no index was added. The synthetic data has one
+gateway (`default`), so the Gateway filter returns one row, but its query reads every monthly sum,
+as the key metadata list does for its eight sets of metadata.
+
 ## Limits proposed
 
 For the owner to agree, at the size above on a database of 4 CPUs and 4 GiB:
@@ -398,6 +420,7 @@ For the owner to agree, at the size above on a database of 4 CPUs and 4 GiB:
 | What | Limit (p95) |
 |---|--:|
 | A chart of the shipped dashboard, any time range or cost centre | 3 s |
+| Value list of a dashboard filter | 3 s |
 | Key list and key page | 2 s |
 | Usage page, each tab, one month | 2 s |
 | Call log page, any filter and time range | 2 s |
