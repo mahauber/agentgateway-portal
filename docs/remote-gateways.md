@@ -177,7 +177,9 @@ name besides the others of [docs/gateway.md](gateway.md):
 
 With `keys.metadataNames` set, add the [key metadata attributes](gateway.md#key-metadata-attributes)
 `portal.tags.<name>` there as well; without them the calls of that gateway reach the journal and
-FOCUS without the keys' metadata.
+FOCUS without the keys' metadata. Add the [caller name attribute](gateway.md#caller-name-attribute)
+`portal.caller_name` with the claim of `gatewayPolicy.accessLog.callerNameClaim` too; without it the
+page Usage shows the people of that gateway by subject.
 
 The access log goes to the portal's OTLP port, which has no authentication. From another
 cluster, send it over a private network, or through an OpenTelemetry collector in that cluster

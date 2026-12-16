@@ -6,6 +6,7 @@ export type Route =
   | { page: "calls" }
   | { page: "audit" }
   | { page: "costs" }
+  | { page: "usage" }
   | { page: "alerts" }
   | { page: "mine" }
   | { page: "notFound" };
@@ -16,6 +17,7 @@ export const TITLES: Record<Route["page"], string> = {
   calls: "Calls",
   audit: "Audit log",
   costs: "Cost data",
+  usage: "Usage",
   alerts: "Alerts",
   mine: "Mine",
   notFound: "Not found",
@@ -26,6 +28,7 @@ const SIMPLE: Record<string, Route> = {
   "/calls": { page: "calls" },
   "/audit": { page: "audit" },
   "/costs": { page: "costs" },
+  "/usage": { page: "usage" },
   "/alerts": { page: "alerts" },
   "/mine": { page: "mine" },
 };

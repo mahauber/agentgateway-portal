@@ -138,7 +138,7 @@ func record(c call) *logspb.LogRecord {
 func seedJournal(ctx context.Context, url string, now time.Time) error {
 	prev := time.Date(now.Year(), now.Month()-1, 5, 10, 0, 0, 0, time.UTC)
 	calls := []call{
-		{at: prev, attrs: map[string]any{"caller_kind": "person", "jwt.sub": "employee-sub", "cost_center": "CC-1002"}, model: "low", cost: "1.25", in: 1000, out: 200, userAgent: "curl/8.11"},
+		{at: prev, attrs: map[string]any{"caller_kind": "person", "jwt.sub": "employee-sub", "portal.caller_name": "Employee One", "cost_center": "CC-1002"}, model: "low", cost: "1.25", in: 1000, out: 200, userAgent: "curl/8.11"},
 		{at: prev.Add(time.Hour), attrs: map[string]any{"agent_namespace": "it-helpdesk"}, model: "medium", cost: "2.5", in: 4000, out: 900, userAgent: "agent"},
 		{at: prev.Add(2 * time.Hour), attrs: map[string]any{"caller_kind": "virtual_key", "virtual_key": "e2e-alpha", "cost_center": "CC-1001"}, model: "medium", cost: "0.75", in: 2500, out: 300, userAgent: "opencode/1.18"},
 		{at: now.Add(-time.Second), attrs: map[string]any{"caller_kind": "virtual_key", "virtual_key": "e2e-alpha", "cost_center": "CC-1001"}, model: "high", cost: "0.4", in: 800, out: 100, userAgent: "opencode/1.18"},

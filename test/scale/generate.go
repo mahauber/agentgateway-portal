@@ -284,6 +284,35 @@ events AS (
 UPDATE journal_daily d SET tags = t.tags FROM tagged t
 WHERE d.caller_kind = 'virtual_key' AND d.caller_id = t.id AND d.day >= $1`
 
+const nameSQL = `
+UPDATE journal_monthly m SET caller_name = 'Person ' || lpad(c.n::text, 6, '0')
+FROM scale_caller c
+WHERE m.caller_kind = 'person' AND m.caller_id = c.id AND m.month >= $1 AND m.caller_name IS NULL`
+
+func personName(n int) string {
+	return fmt.Sprintf("Person %06d", n)
+}
+
+// nameCallers gives the people of the current and the previous month's monthly sums a name, as the
+// journal keeps it for people whose tokens carry the name claim (migration 019); older months keep
+// none.
+func nameCallers(ctx context.Context, log *slog.Logger, pool *pgxpool.Pool, today time.Time) error {
+	began := time.Now()
+
+	tag, err := pool.Exec(ctx, nameSQL, monthOf(today).AddDate(0, -1, 0))
+	if err != nil {
+		return fmt.Errorf("name people: %w", err)
+	}
+
+	if _, err := pool.Exec(ctx, "VACUUM ANALYZE journal_monthly"); err != nil {
+		return fmt.Errorf("vacuum: %w", err)
+	}
+
+	log.Info("names", "rows", tag.RowsAffected(), "took", time.Since(began).Round(time.Second))
+
+	return nil
+}
+
 // tagKeys gives every fifth key metadata in the current month's calls and daily sums, as the gateway
 // logs it for keys with metadata (migration 014).
 func tagKeys(ctx context.Context, log *slog.Logger, pool *pgxpool.Pool, today time.Time) error {

@@ -316,6 +316,55 @@ the preview at 31 s, the FOCUS export of one month at 122 s (CSV) and 124 s (Par
 120 s proposed, the charts at p95 1.3 s at most, and the writes at 5,956 entries a second alone and
 3,140 with dashboards reading. The run has no limits; read its report in the job's summary.
 
+## Usage view (issue #138)
+
+The page Usage ranks the monthly sums of a range of months by person, cost centre, key, agent or
+model (`journal.Store.Rank`): one aggregation of `journal_monthly` per row of the dimension, the
+totals over it and a page of 51 rows by cost, tokens or requests behind a keyset cursor; then, for
+the page's rows only, the previous period's cost and the top model in one query and, for people,
+the newest name. Migration 019 keeps the time and name of the newest call in `journal_daily` and
+`journal_monthly`, so the people tab no longer looks up each person's newest call in
+`journal_event` (the 19 to 33 s of "Totals of every person" below). The load test names the people of the current and the previous month's
+monthly sums after the migrations, and its writes carry a name for every person.
+
+Measured at the full size of the setup above on 2026-12-16 on the Apple M4 Max while other work
+loaded the host (load average 7 to 11 on 14 cores, a second Postgres container of another task
+beside it): one run of `mise run test:scale` on this branch, ten runs per query; a query that took
+longer than 5 s ran once:
+
+| Usage query (first page of 50, by cost unless named) | p50 | p95 |
+|---|--:|--:|
+| People, current month (99,284 rows) | 174 ms | 508 ms |
+| People, current month, the page after 10,000 rows | 230 ms | 442 ms |
+| People, current month, fewest requests first | 223 ms | 347 ms |
+| People, previous month | 306 ms | 1.6 s |
+| People whose name or subject holds a text, current month | 225 ms | 1.3 s |
+| People of one cost centre, current month | 19 ms | 24 ms |
+| Every person, current month (the CSV) | 1.2 s | 2.5 s |
+| Cost centres, current month (10,001 rows) | 363 ms | 1.1 s |
+| Keys, current month / 13 months | 3.7 / 48 ms | 5.8 / 93 ms |
+| Agents, current month | 1.3 ms | 1.7 ms |
+| Models, current month | 348 ms | 425 ms |
+| Models of the busiest person, current month | 0.8 ms | 2.5 ms |
+| People, the 13 months to the current one | 11 s, one run | |
+| Cost centres, the 13 months to the current one | 9.0 s, one run | |
+| Models, the 13 months to the current one | 6.7 s, one run | |
+| Migrations 010 to 019 | 393 s | |
+
+Every tab of one month stays under the limit of 2 s. The limit applies to one month; the ranges of
+up to 13 months are accepted as measured here (the owner's decision of 2026-12-16 on #162). The
+ranges of 13 months ran once each, cold
+and on the loaded host; run again five times each by hand right afterwards on the same database
+through `journal.Store.Rank`, with the host's load average at 2 to 6, they took 1.2 s (p50, highest
+of five 2.0 s) for people, 0.62 s (0.77 s) for cost centres, 0.56 s (0.59 s) for models, and three
+months of people 0.66 s (1.1 s). Their `EXPLAIN ANALYZE` showed the aggregation of 3.9 million monthly
+sums in parallel at about 1 s and the query of the page's rows at 0.3 s. The CSV of every person
+needs the name, the previous cost and the top model of all of them at once. Migration 019 adds
+three columns without a rewrite and fills the last call of the monthly sums from the two weeks of
+single calls; the run timed 010 to 019 together, 393 s here and 20 s in a run of
+`mise run test:scale -- --ci` the same day. The writes measured 5,410 entries a second alone and 1,894 with two dashboard
+readers (one write of 512 at 0.31 / 0.90 s and 0.90 / 2.2 s), within the limits below.
+
 ## Mine (RFC #48)
 
 The page Mine reads one person's month with `journal.Store.CallerMonth`: one query on
@@ -350,6 +399,7 @@ For the owner to agree, at the size above on a database of 4 CPUs and 4 GiB:
 |---|--:|
 | A chart of the shipped dashboard, any time range or cost centre | 3 s |
 | Key list and key page | 2 s |
+| Usage page, each tab, one month | 2 s |
 | Call log page, any filter and time range | 2 s |
 | Cost page: summary, row count and preview together | 3 s |
 | FOCUS export of one month | 120 s |
@@ -455,7 +505,8 @@ tool such as Velero); in the keys namespaces, the Secrets carry the label
 
 ## Not done here
 
-- Totals of every person (the admin view of RFC #48) looks up the newest call of 100,000 callers one
-  by one (33 s; 13 to 27 s in the runs of "Cost page and follow-ups"). Keeping the time and
-  client of the newest call in `journal_monthly` would make it a read of one month of monthly sums;
-  that belongs to the admin usage view, not to issue #110.
+- Totals of every person (`journal.Store.Totals` of all people, the measurement "people (RFC #48)")
+  still looks up the newest call of 100,000 callers one by one (19 s in the run of "Usage view";
+  13 to 33 s before). The page Usage does not use it: it reads the last call that migration 019
+  keeps in the monthly sums. The key list keeps `Totals`, which also returns the client of each
+  key's newest call; at 2,000 keys it stays fast.

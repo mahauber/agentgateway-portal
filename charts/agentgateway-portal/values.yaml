@@ -630,6 +630,11 @@ gatewayPolicy:
   accessLog:
     # -- CEL filter of the exported records; empty exports every record.
     filter: has(llm.requestModel)
+    # -- Claim of the caller's token, or a dotted path to one, that the policy adds as the attribute
+    # `portal.caller_name`; the journal stores it with each call and the page Usage shows the
+    # newest one per person and application, the subject without it. Empty adds no attribute.
+    callerNameClaim: preferred_username
+    # callerNameClaim: email
     # -- Attributes added to every record, each a `name` and a CEL `expression`: the caller
     # attributes and the cost per direction that the journal reads (docs/gateway.md).
     # @default -- the caller and cost attributes of docs/gateway.md, listed in values.yaml

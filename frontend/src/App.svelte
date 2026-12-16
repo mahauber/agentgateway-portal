@@ -19,6 +19,7 @@
   import Mine from "./pages/Mine.svelte";
   import NotAllowed from "./pages/NotAllowed.svelte";
   import NotFound from "./pages/NotFound.svelte";
+  import Usage from "./pages/Usage.svelte";
 
   let { theme }: { theme: Theme } = $props();
 
@@ -28,7 +29,7 @@
   const route = $derived(matchRoute(router.path));
   const page = $derived(visiblePage(route, me.data?.admin ?? false));
   const view = $derived(
-    page === "costs" || page === "calls" || page === "alerts" || page === "mine"
+    page === "costs" || page === "calls" || page === "alerts" || page === "mine" || page === "usage"
       ? router.path
       : `${router.path}?${gateways.selected}`,
   );
@@ -87,6 +88,8 @@
             <Costs />
           {:else if route.page === "alerts"}
             <Alerts />
+          {:else if route.page === "usage"}
+            <Usage />
           {:else}
             <NotFound />
           {/if}

@@ -82,6 +82,7 @@ const SHOTS: Shot[] = [
       await page.getByRole("dialog").waitFor();
     },
   },
+  { name: "usage", path: "/usage", fullPage: true },
   { name: "audit", path: "/audit", fullPage: true },
   { name: "mine", path: "/mine", scenario: { me: SHOWCASE_PERSON }, fullPage: true },
   { name: "gateway-check", path: "/", scenario: { empty: true } },

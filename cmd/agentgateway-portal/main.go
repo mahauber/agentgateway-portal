@@ -40,6 +40,7 @@ import (
 	"github.com/mahauber/agentgateway-portal/internal/meapi"
 	"github.com/mahauber/agentgateway-portal/internal/redact"
 	"github.com/mahauber/agentgateway-portal/internal/server"
+	"github.com/mahauber/agentgateway-portal/internal/usageapi"
 )
 
 //go:embed all:dist
@@ -215,6 +216,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		calls:  callsapi.New(store, cfg.Calls, log),
 		alerts: alertsapi.New(notifier, log),
 		mine:   meapi.New(store, ownGateways(gateways), log),
+		usage:  usageapi.New(store, usageGateways(gateways), log),
 	}
 
 	ui := server.Handler(server.Options{
@@ -241,6 +243,7 @@ type apis struct {
 	calls  *callsapi.API
 	alerts *alertsapi.API
 	mine   *meapi.API
+	usage  *usageapi.API
 }
 
 func (a apis) register(mux *http.ServeMux) {
@@ -249,6 +252,7 @@ func (a apis) register(mux *http.ServeMux) {
 	a.calls.Register(mux)
 	a.alerts.Register(mux)
 	a.mine.Register(mux)
+	a.usage.Register(mux)
 }
 
 func ownGateways(list []keysapi.Gateway) []meapi.Gateway {
@@ -287,6 +291,15 @@ func newGateways(mgr manager.Manager, list []config.Gateway, log *slog.Logger) (
 	}
 
 	return out, nil
+}
+
+func usageGateways(gateways []keysapi.Gateway) []usageapi.Gateway {
+	list := make([]usageapi.Gateway, 0, len(gateways))
+	for _, g := range gateways {
+		list = append(list, usageapi.Gateway{Name: g.Name, Keys: g.Keys})
+	}
+
+	return list
 }
 
 func newNotifier(cfg config.Config, gateways []keysapi.Gateway, u *journal.Store, ledger *alerts.Store, log *slog.Logger) *alerts.Notifier {
