@@ -2,7 +2,7 @@ import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { type Browser, chromium, type Page } from "@playwright/test";
 import { MockApi, type Scenario } from "../e2e/fixtures/api.ts";
-import { SHOWCASE } from "../e2e/fixtures/showcase.ts";
+import { SHOWCASE, SHOWCASE_PERSON } from "../e2e/fixtures/showcase.ts";
 import { base, withPreview } from "./preview.ts";
 
 const origin = "http://portal.example.org";
@@ -82,6 +82,7 @@ const SHOTS: Shot[] = [
     },
   },
   { name: "audit", path: "/audit", fullPage: true },
+  { name: "mine", path: "/mine", scenario: { me: SHOWCASE_PERSON }, fullPage: true },
   { name: "gateway-check", path: "/", scenario: { empty: true } },
   { name: "gateway-switch", path: "/", scenario: { gateways: true } },
 ];

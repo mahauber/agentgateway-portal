@@ -190,15 +190,16 @@ test("the preview shows rows while the filters change quickly and every export s
 test.describe("for a person without the admin role", () => {
   test.use({ scenario: { me: EMPLOYEE } });
 
-  test("the portal says it is for admins only", async ({ page, api }) => {
+  test("an admin page says it is for admins only and points to Mine", async ({ page, api }) => {
     await page.goto("/keys/demo");
     await expect(page.getByRole("heading", { level: 1, name: "Admins only" })).toBeVisible();
-    await expect(
-      page.getByText("You are signed in as employee1, but this portal is open to admins only."),
-    ).toBeVisible();
-    await expect(nav(page)).toHaveCount(0);
+    await expect(page.getByText("You are signed in as employee1, but this page is open to admins only.")).toBeVisible();
+    await expect(nav(page).getByRole("link")).toHaveText(["Mine"]);
     await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
     expect(api.calls.map((c) => c.path)).toEqual(["/me"]);
+    await page.getByRole("main").getByRole("link", { name: "Mine" }).click();
+    await expect(page).toHaveURL("/mine");
+    await expect(page.getByRole("heading", { level: 1, name: "Mine" })).toBeVisible();
   });
 });
 

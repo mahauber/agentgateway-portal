@@ -1,5 +1,14 @@
-import type { Call, Contact, FocusRecord, Key, Metadata, Revision, Usage } from "../../src/lib/types.ts";
-import { type CallSeed, callFrom, emptyUsage, type Fixtures, focusCsv, NOW } from "./data.ts";
+import type { Call, Contact, FocusRecord, Key, Me, Metadata, Revision, Usage } from "../../src/lib/types.ts";
+import {
+  type CallSeed,
+  callFrom,
+  emptyUsage,
+  type Fixtures,
+  focusCsv,
+  type MyModelSeed,
+  monthUsage,
+  NOW,
+} from "./data.ts";
 
 const NAMESPACE = "ai-gateway";
 const ADMIN = {
@@ -7,6 +16,18 @@ const ADMIN = {
   admin: true,
   contact: { kind: "person" as const, email: "admin1@example.org", name: "admin1" },
 };
+
+export const SHOWCASE_PERSON: Me = {
+  name: "employee1",
+  admin: false,
+  contact: { kind: "person", email: "employee1@example.org", name: "employee1" },
+};
+
+const PERSON_MODELS: MyModelSeed[] = [
+  { model: "medium", price: 0.0186, tokens: 3100, calls: (d) => (d % 7 === 5 || d % 7 === 6 ? 0 : 14 + ((d * 5) % 9)) },
+  { model: "high", price: 0.1042, tokens: 6800, calls: (d) => (d % 7 === 5 || d % 7 === 6 ? 0 : (d * 3) % 5) },
+  { model: "low", price: 0.0012, tokens: 900, calls: (d) => 6 + ((d * 7) % 11) },
+];
 
 const OWNERS: Record<string, Contact> = {
   "ci-nightly": { kind: "group", email: "platform@example.org", name: "Platform team" },
@@ -539,4 +560,6 @@ export const SHOWCASE: Fixtures = {
   calls: showcaseCalls,
   newKey: ["vk-example", "_only_not_a_real_key", "_shown_once_0000"].join(""),
   rotatedKey: ["vk-example", "_only_not_a_real_key", "_rotated_0000000"].join(""),
+  memberships: { employee1: ["search@example.org"] },
+  myUsage: (month) => monthUsage(NOW, PERSON_MODELS, month),
 };

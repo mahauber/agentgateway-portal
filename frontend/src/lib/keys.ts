@@ -518,11 +518,13 @@ export function maskSecret(secret: string): string {
   return secret.length > 12 ? `${secret.slice(0, 7)}…${secret.slice(-3)}` : "…";
 }
 
-export function tokenTotal(usage: Usage): number {
+type TokenCounts = Pick<Usage, "tokens_in" | "tokens_out" | "cache_read" | "cache_write">;
+
+export function tokenTotal(usage: TokenCounts): number {
   return usage.tokens_in + usage.tokens_out;
 }
 
-export function tokenParts(usage: Usage): string {
+export function tokenParts(usage: TokenCounts): string {
   const cached = usage.cache_read + usage.cache_write;
   const parts: [string, number][] = [
     [cached > 0 ? "uncached input" : "input", Math.max(usage.tokens_in - cached, 0)],

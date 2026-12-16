@@ -1,3 +1,5 @@
+import { recentMonths } from "../../src/lib/format.ts";
+import { sumAmounts } from "../../src/lib/money.ts";
 import type {
   AlertList,
   Call,
@@ -10,6 +12,8 @@ import type {
   Me,
   Model,
   ModelUsage,
+  MyDay,
+  MyUsage,
   PriceLoss,
   Revision,
   Usage,
@@ -33,6 +37,8 @@ export interface Fixtures {
   calls: () => Call[];
   newKey: string;
   rotatedKey: string;
+  memberships: Record<string, string[]>;
+  myUsage: (month: string) => MyUsage | null;
 }
 
 export const NOW = "2026-12-11T14:10:00Z";
@@ -45,7 +51,86 @@ export const ADMIN: Me = {
   admin: true,
   contact: { kind: "person", email: "admin1@example.org", name: "admin1" },
 };
-export const EMPLOYEE: Me = { name: "employee1", admin: false };
+export const EMPLOYEE: Me = {
+  name: "employee1",
+  admin: false,
+  contact: { kind: "person", email: "employee1@example.org", name: "employee1" },
+};
+
+export const MEMBERSHIPS: Record<string, string[]> = { employee1: ["team-alpha@example.org"] };
+
+export interface MyModelSeed {
+  model: string;
+  price: number;
+  tokens: number;
+  calls: (day: number) => number;
+}
+
+export function monthUsage(now: string, seeds: MyModelSeed[], month: string): MyUsage | null {
+  const today = new Date(now);
+  const months = recentMonths(today, 14);
+  if (!months.includes(month || months[0])) return null;
+  const chosen = month || months[0];
+  const [year, m] = chosen.split("-").map(Number);
+  const last =
+    chosen === months[0] ? today.getUTCDate() : chosen === months[1] ? new Date(Date.UTC(year, m, 0)).getUTCDate() : 0;
+  const days: MyDay[] = [];
+  for (let d = 1; d <= last; d++) {
+    const by = seeds
+      .map((s) => ({ s, calls: s.calls(d) }))
+      .filter(({ calls }) => calls > 0)
+      .map(({ s, calls }) => ({
+        model: s.model,
+        calls,
+        tokens: calls * s.tokens,
+        cost: (calls * s.price).toFixed(5),
+        unpriced_calls: s.price === 0 ? calls : 0,
+      }))
+      .sort((a, b) => Number(b.cost) - Number(a.cost));
+    if (!by.length) continue;
+    days.push({
+      day: `${chosen}-${String(d).padStart(2, "0")}`,
+      calls: by.reduce((n, x) => n + x.calls, 0),
+      tokens: by.reduce((n, x) => n + x.tokens, 0),
+      cost: sumAmounts(by.map((x) => x.cost)),
+      unpriced_calls: by.reduce((n, x) => n + x.unpriced_calls, 0),
+      by_model: by,
+    });
+  }
+  const byModel = seeds
+    .map((s) => {
+      const rows = days.flatMap((d) => d.by_model.filter((x) => x.model === s.model));
+      return {
+        model: s.model,
+        calls: rows.reduce((n, x) => n + x.calls, 0),
+        tokens: rows.reduce((n, x) => n + x.tokens, 0),
+        cost: sumAmounts(rows.map((x) => x.cost)),
+        unpriced_calls: rows.reduce((n, x) => n + x.unpriced_calls, 0),
+      };
+    })
+    .filter((x) => x.calls > 0)
+    .sort((a, b) => Number(b.cost) - Number(a.cost));
+  const tokens = byModel.reduce((n, x) => n + x.tokens, 0);
+  return {
+    month: chosen,
+    months,
+    spend: sumAmounts(days.map((d) => d.cost)),
+    calls: days.reduce((n, d) => n + d.calls, 0),
+    unpriced_calls: days.reduce((n, d) => n + d.unpriced_calls, 0),
+    tokens_in: Math.round(tokens * 0.9),
+    tokens_out: tokens - Math.round(tokens * 0.9),
+    cache_read: 0,
+    cache_write: 0,
+    by_model: byModel,
+    by_day: days,
+  };
+}
+
+const MY_MODELS: MyModelSeed[] = [
+  { model: "medium", price: 0.0124, tokens: 2400, calls: (d) => (d % 7 === 6 || d % 7 === 0 ? 0 : (d % 4) + 2) },
+  { model: "high", price: 0.0915, tokens: 5200, calls: (d) => (d % 3 === 0 ? 1 : 0) },
+  { model: "local-test", price: 0, tokens: 800, calls: (d) => (d === 9 ? 2 : 0) },
+];
 
 export const LIMITS: KeyLimits = {
   max_monthly_budget: "50.00",
@@ -196,6 +281,7 @@ export function stagingKeys(): Key[] {
     {
       name: "staging-smoke",
       status: "active",
+      owner: { kind: "group", email: "team-alpha@example.org", name: "Team Alpha" },
       cost_center: "CC-2001",
       models: ["low"],
       monthly_budget: "5.00",
@@ -698,6 +784,8 @@ export const FIXTURES: Fixtures = {
   calls,
   newKey: NEW_KEY,
   rotatedKey: ROTATED_KEY,
+  memberships: MEMBERSHIPS,
+  myUsage: (month) => monthUsage(NOW, MY_MODELS, month),
 };
 
 const TRACE_UI = "https://grafana.example.org/explore?traceId=";
