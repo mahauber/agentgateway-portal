@@ -37,6 +37,11 @@ and chart are named `agentgateway-portal`.
   as CSV or Parquet, in the UI with a preview of the first rows, or for tools with a bearer token.
   BI tools read the FOCUS views through a read-only role; a cost dashboard for Apache Superset
   comes as code ([docs/superset.md](docs/superset.md)).
+- **Alerts.** A key can name a channel, a signed webhook, Slack or Microsoft Teams, that hears
+  once a month when its spend crosses a share of its budget, when it is about to expire, and when
+  the previous value of a rotation stops working; a model that lost its price goes to an admin
+  channel. Channels come from the chart values with their URLs in Secrets; the alerts page lists
+  what was sent and tests each channel ([docs/alerts.md](docs/alerts.md)).
 - **Audit log.** Every write to a key, refused and failed ones included, leaves a revision; the
   audit log lists them by month and downloads as CSV.
 - **Gateway check.** The UI shows whether the AgentgatewayPolicy that reads the keys is accepted
@@ -460,6 +465,7 @@ Every pull request closes an issue. A change to a contract of
 - [docs/design.md](docs/design.md): storage formats, API, screens and quality bar
 - [docs/gateway.md](docs/gateway.md): what the gateway's access log must carry for the journal
 - [docs/remote-gateways.md](docs/remote-gateways.md): one portal for several gateways and clusters
+- [docs/alerts.md](docs/alerts.md): alert channels and rules, the signed webhook, Slack and Teams
 - [docs/compatibility.md](docs/compatibility.md): what stays stable between releases
 - [docs/supported-versions.md](docs/supported-versions.md): agentgateway, Kubernetes and
   PostgreSQL versions

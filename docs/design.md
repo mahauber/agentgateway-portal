@@ -43,10 +43,12 @@ history, and signed commits.
   `/v1/logs` (journal intake), `:9090` `/metrics`, `/healthz`, `/readyz`. A NetworkPolicy
   separates the ports (OTLP only from the collector or the gateway).
 - **Kubernetes objects are the source of truth for keys** (Helm-style: data in labelled objects).
-  No CRD, no separate controller. Postgres holds the journal and the sessions only.
+  No CRD, no separate controller. Postgres holds the journal, the sessions and the sent alerts
+  only.
 - **controller-runtime** for a cached client (restricted to the keys namespace) and the
   leader-only runnables, elected by a Lease in the default gateway's keys namespace: the key
-  cleanup loop of each gateway and the journal maintenance (partitions and retention). A gateway
+  cleanup loop of each gateway, the journal maintenance (partitions and retention) and the alerts
+  ([alerts.md](alerts.md)). A gateway
   in another cluster gets a `cluster.Cluster` of its own, reached through a kubeconfig.
 - Generic **OIDC** sign-in (authorization code flow with PKCE, state and nonce); admin from a
   configurable claim (dotted path and value) of the ID token, read at sign-in. Tools read the API
@@ -88,7 +90,7 @@ Name `vk-<name>-<generation>`, generation starting at 1.
 - annotations: `agentgateway-portal.dev/purpose`, `agentgateway-portal.dev/created-by`,
   `agentgateway-portal.dev/created-at`, `agentgateway-portal.dev/reason` (the reason of the
   rotation that created the generation), `agentgateway-portal.dev/rotation-interval-days` (the
-  key's rotation interval in whole days, absent without one; the gateway does not read it), `agentgateway-portal.dev/owner` (the owner, see below)
+  key's rotation interval in whole days, absent without one; the gateway does not read it), `agentgateway-portal.dev/owner` (the owner, see below), `agentgateway-portal.dev/alerts` (the key's alert channel and thresholds, see "Alerts" below)
 - exactly one data entry, key `<name>`, value:
 
   ```json
@@ -140,8 +142,14 @@ Life cycle:
   rotate on its own: a rotation makes a value that must reach the key's users, and the value is
   shown once and stored nowhere. It reminds instead: the key list, the key page and the attention
   box mark the key, the background loop records it once per generation, and the gauge
-  `keys_rotation_due` counts such keys per gateway. Sending the reminder to the key's owner is
-  left to the alerts (issue #91).
+  `keys_rotation_due` counts such keys per gateway. The alerts ([alerts.md](alerts.md)) send a
+  key's expiry and the end of a rotation's overlap to its channel, not a due rotation.
+- **Alerts**: optional, one channel of `alerts.channels` other than `alerts.adminChannel`, by
+  name, and optional budget thresholds of the key's own, chosen at create or edit and kept by a
+  rotation; a key keeps a channel that is no longer offered until an edit changes it. Stored as
+  the JSON object `{"channel":"…","budget_thresholds":[…]}` in the annotation
+  `agentgateway-portal.dev/alerts` of every generation, absent without a channel; the gateway does
+  not read it.
 - **Lifetime**: a new key and an edit of the expiry must expire within `keys.maxLifetime` from
   now; an edit that leaves the expiry alone is not checked. A key that expires later, as a managed
   key after the limit was lowered or a key not from the portal written with a later expiry, is
@@ -204,6 +212,10 @@ Runs on the leader only:
 
 Each of these write sequences, once its first write is made, runs to the end within 30 seconds,
 also when the leader shuts down or loses its lease in between.
+
+The leader also evaluates the alert rules once a minute and sends each alert at most once per key
+or model, rule, threshold and month, recording sent and failed alerts in the table `alert`
+(migration 017); see [alerts.md](alerts.md).
 
 Limits configured in the values: `keys.maxLifetime` (default 8760h), `keys.maxMonthlyBudget`
 (euro; empty, the default, sets no upper limit), `keys.defaultMonthlyBudget` (euro, default 500,
@@ -383,16 +395,18 @@ name of a gateway; without it the default gateway answers, and an unknown name a
 |---|---|---|
 | `GET /me` | | `{name, admin, contact}`; `contact` is the owner a new key gets by default (see Key Secret) |
 | `GET /gateways` | | `{gateways: [{name, display_name, default}]}`, the default gateway first |
-| `GET /keys?revoked=` | `revoked` (`true` or `false`, default `false`) | `{gateway, namespace, limits, keys, spend_month, revoked_spend_month}`; `limits`: `max_monthly_budget` (null without a limit), `default_monthly_budget`, `max_lifetime_days`, `remove_after_days`, `rotation_overlaps`, `rotation_intervals`, `budget_modes`, `default_throttle_requests_per_minute`, `budget_warnings`, `metadata_names`; each key: `name`, `owner` (null without one), `metadata` (an object, empty without any), `status` (`active`, `budget_used`, `over_budget` (a soft budget used up), `throttled` (a throttled key's budget used up), `rotating`, `expiring`, `expired`, `foreign`, and with `revoked=true` `revoked` or `removed`), `managed` (bool), `purpose`, `cost_center`, `models`, `monthly_budget`, `budget_mode` (`hard`, `soft` or `throttle`), `throttle_requests_per_minute` (with `throttle` only), `budget_warning` (the highest threshold of `keys.budgetWarnings` the month's spend reached, null when none or unknown), `requests_per_minute`, `tokens_per_minute`, `issued`, `expires`, `beyond_max_lifetime` (bool: a key with a Secret, from the portal or not, that expires later than `keys.maxLifetime` from now), `rotation_interval_days` (absent without an interval), `rotation_due_at` (when the newest generation's rotation falls due, absent without an interval), `rotation_due` (bool: due now and not expired), `created_by`, `generations` `[{generation, expires, secret}]`, `spend_month`, `used_percent`, `last_call` (the last three null when the journal cannot be read), `resource_version`, `revoked_at`; `spend_month` at the top is the journal's spend of every virtual key in the month and `revoked_spend_month` the part of names without a key Secret, both null when the journal cannot be read. See "Revoked keys" below |
-| `POST /keys` | `{name, owner?, metadata?, purpose, cost_center, models, monthly_budget (decimal string), expires (date), requests_per_minute?, tokens_per_minute?, budget_mode? (default hard), throttle_requests_per_minute? (required with throttle), rotation_interval_days? (one of rotation_intervals, 0 or absent for none)}`; a mode not in `budget_modes` or a metadata name not in `metadata_names` answers 400; without `owner` the creator owns the key | 201 `{key, secret: "vk-…"}`; 409 `name_taken` |
+| `GET /keys?revoked=` | `revoked` (`true` or `false`, default `false`) | `{gateway, namespace, limits, keys, spend_month, revoked_spend_month}`; `limits`: `max_monthly_budget` (null without a limit), `default_monthly_budget`, `max_lifetime_days`, `remove_after_days`, `rotation_overlaps`, `rotation_intervals`, `budget_modes`, `default_throttle_requests_per_minute`, `budget_warnings`, `metadata_names`, `alert_channels` (the names a key may choose), `alert_budget_thresholds` (the default thresholds); each key: `name`, `owner` (null without one), `metadata` (an object, empty without any), `alerts` (`{channel, budget_thresholds}`, thresholds absent for the defaults; null without a channel), `status` (`active`, `budget_used`, `over_budget` (a soft budget used up), `throttled` (a throttled key's budget used up), `rotating`, `expiring`, `expired`, `foreign`, and with `revoked=true` `revoked` or `removed`), `managed` (bool), `purpose`, `cost_center`, `models`, `monthly_budget`, `budget_mode` (`hard`, `soft` or `throttle`), `throttle_requests_per_minute` (with `throttle` only), `budget_warning` (the highest threshold of `keys.budgetWarnings` the month's spend reached, null when none or unknown), `requests_per_minute`, `tokens_per_minute`, `issued`, `expires`, `beyond_max_lifetime` (bool: a key with a Secret, from the portal or not, that expires later than `keys.maxLifetime` from now), `rotation_interval_days` (absent without an interval), `rotation_due_at` (when the newest generation's rotation falls due, absent without an interval), `rotation_due` (bool: due now and not expired), `created_by`, `generations` `[{generation, expires, secret}]`, `spend_month`, `used_percent`, `last_call` (the last three null when the journal cannot be read), `resource_version`, `revoked_at`; `spend_month` at the top is the journal's spend of every virtual key in the month and `revoked_spend_month` the part of names without a key Secret, both null when the journal cannot be read. See "Revoked keys" below |
+| `POST /keys` | `{name, owner?, metadata?, alerts? ({channel, budget_thresholds?}; a channel not in alert_channels answers 400), purpose, cost_center, models, monthly_budget (decimal string), expires (date), requests_per_minute?, tokens_per_minute?, budget_mode? (default hard), throttle_requests_per_minute? (required with throttle), rotation_interval_days? (one of rotation_intervals, 0 or absent for none)}`; a mode not in `budget_modes` or a metadata name not in `metadata_names` answers 400; without `owner` the creator owns the key | 201 `{key, secret: "vk-…"}`; 409 `name_taken` |
 | `GET /keys/{name}?revoked=` | `revoked` as for `GET /keys` | `{key, usage, revisions[]}` with `ETag` = `resource_version` for managed keys that have a Secret; with `revoked=true` a name without a key Secret that has a revision with result `done` or calls in the month answers as a revoked key instead of 404; `usage` is the month `{spend, calls, tokens_in, tokens_out, cache_read, cache_write, by_model[{model, real_model, calls, tokens, cost, unpriced_calls}], last_client, last_call}`, null when the journal cannot be read; `by_model[].unpriced_calls` counts the calls of that model without a price, recorded at 0 and included in `calls`; `usage.price_losses` lists the price losses (see "Price losses" below) whose calls without a price include calls of this key, with `unpriced_calls` counting only those |
-| `PATCH /keys/{name}` | `{owner?, metadata? (replaces every pair; {} removes them), purpose?, models?, monthly_budget?, budget_mode?, throttle_requests_per_minute?, expires?, cost_center?, limits?: {requests_per_minute, tokens_per_minute}, rotation_interval_days? (0 ends it), reason}` with `If-Match` = `resource_version`; a change of the mode writes an `updated` revision with `budget_mode` before and after | 200 `{key}` with the new `ETag`; 428 without `If-Match`; 409 when changed meanwhile or not from the portal |
+| `PATCH /keys/{name}` | `{owner?, metadata? (replaces every pair; {} removes them), alerts? (replaces them; {"channel": ""} stops them), purpose?, models?, monthly_budget?, budget_mode?, throttle_requests_per_minute?, expires?, cost_center?, limits?: {requests_per_minute, tokens_per_minute}, rotation_interval_days? (0 ends it), reason}` with `If-Match` = `resource_version`; a change of the mode writes an `updated` revision with `budget_mode` before and after | 200 `{key}` with the new `ETag`; 428 without `If-Match`; 409 when changed meanwhile or not from the portal |
 | `POST /keys/{name}/rotate` | `{overlap_days?, reason}` | `{key, secret}` |
 | `POST /keys/{name}/revoke-previous` | `{reason}` with `If-Match` = `resource_version` | 200 `{key}` with the `ETag`; 428 without `If-Match`; 409 when changed meanwhile, not from the portal, or without an older generation that still works |
 | `POST /keys/{name}/revoke` | `{reason, confirm_name}` | `{name, revoked: true}` |
 | `GET /audit?month=YYYY-MM&action=&actor=&key=` | | revisions, newest first, each with its key `name` and the fields of `revision.json`; `actor` matches the display name |
 | `GET /audit.csv` | same filters | revisions as CSV with the columns `time`, `key`, `revision`, `actor`, `action`, `result`, `reason`, `change`, `actor_subject`, `actor_issuer`, `count` (1 for a single action) and `last_time` |
 | `GET /models` | | offered models `[{name, resource, virtual, accepted}]` (see Gateway side) |
+| `GET /alerts` | | `{channels: [{name, type, admin}], alerts: [{id, rule, gateway, key, model, real_model, threshold, month, channel, status, attempts, error, message, first_at, last_at}]}`: the channels by name and type (`webhook`, `slack`, `teams`), never their URLs; the newest 200 alerts and test messages, the latest try first, `status` `sent` or `failed`, fields that do not apply null ([alerts.md](alerts.md)) |
+| `POST /alerts/channels/{name}/test` | | sends a test message to the channel and records it: 200 `{alert}` whether it was sent or failed; 404 `unknown_channel` |
 | `GET /gateway` | | policy status: `policy`, `found`, `accepted`, `attached`, `message`, `gateway`, `listener`, `selector`, `selector_matches`, `key_entries`, `budget_descriptor`, `budget_mode_warnings` (an offered mode that no descriptor of the policy reads: `apiKey.budget_mode` for soft and throttle, `apiKey.throttle_requests_per_minute` for throttle), `checked_at`, `base_url`, `ancestors[]` |
 | `GET /costs/summary?from=&to=&gateway=&metadata.<name>=` | | `{from, to, currency, cost, calls, tokens, rows, by_caller_kind[], by_gateway[], unpriced, unpriced_calls, journal_start}`; `by_gateway` is `[{gateway, cost, calls}]`, the most expensive first; `unpriced_calls` is the stored number of calls without a price in the range, recorded at 0 and included in `calls`; `unpriced` counts the calls without a price this process received since it started (`journal_records_unpriced_total`); `price_losses` lists the price losses of every caller, independent of `from` and `to` (see "Price losses" below) |
 | `GET /calls` | `from`, `to` (RFC 3339; default the 24 hours before now), `caller_kind`, `caller`, `key` (shorthand for `caller_kind=virtual_key&caller=<key>`), `cost_center`, `model`, `client`, `gateway`, `metadata.<name>` (each an exact value), `unpriced` (`true` for the calls without a price only), `type` (`model`, the default and the only type yet), `dir` (`desc`, the default, newest first, or `asc`), `limit` (1 to 200, default 50), `cursor` | `{from, to, kept_from, calls[], next_cursor}`; see "Call log" below |
@@ -448,7 +462,7 @@ first, and is never extended.
 the UI sends the browser there with the page it was on (path and query, URL-encoded, left out on
 `/`). The login keeps the target with state, nonce and PKCE verifier in the flow cookie (ten
 minutes), and a successful `/auth/callback` answers 302 to it. A target passes only with at most
-1024 characters, the path `/`, `/audit`, `/calls`, `/costs` or `/keys/<name>` (`a-z`, `0-9` and `-`, 1 to
+1024 characters, the path `/`, `/alerts`, `/audit`, `/calls`, `/costs` or `/keys/<name>` (`a-z`, `0-9` and `-`, 1 to
 63 characters), and an optional query of URL characters that parses as one: no fragment, scheme
 or host. Anything else, a missing `return` included, returns to `/`. A failed callback answers
 with an error and sends the browser nowhere. A new route of the UI returns to `/` until that
@@ -488,6 +502,12 @@ at 100 %; the key list shows a soft or throttled key's mode below its budget. Th
 the rotation reminder (none or one of `rotation_intervals`); the key list marks a key whose
 rotation is due beside its status and one beyond the maximum lifetime below its expiry, the key
 page shows both as notices and the reminder in its details, and the attention box lists both.
+While `alert_channels` names any, the key forms offer the alert channel (none or one of them, by
+name) and, with a channel, the key's own thresholds in percent (empty takes
+`alert_budget_thresholds`); the key page shows both in its details. The page Alerts, last in the
+sidebar, lists the channels by name and type with a button per channel that sends a test message
+and says whether it was sent, and below them the alerts and tests the portal sent or failed to
+send, newest first, each linking to its key or to the cost data page.
 
 The UI carries the display name "Portal for agentgateway" and its own logo, and a footer line that
 it is not affiliated with or endorsed by the agentgateway or kagent projects. Look and layout follow
