@@ -15,6 +15,8 @@ without it.
 
 - A documentation site at <https://mahauber.github.io/agentgateway-portal/>, built from the
   Markdown of the repository with search, navigation by task and a light and dark theme (#178).
+- The UI and API listener sends a `Permissions-Policy` header that turns off browser features the
+  UI does not use, such as camera, microphone, geolocation, payment and USB.
 
 ### Changed
 

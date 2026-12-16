@@ -824,6 +824,11 @@ package cannot be made private again.
   exactly `PORTAL_URL`, the sign-out form included. `Referrer-Policy` is `same-origin` because with
   `no-referrer` browsers send `Origin: null` on same-origin form posts, and the sign-out failed
   with 403 (seen in `test:e2e-real`).
+- The `Permissions-Policy` of `internal/server` is repeated in the preview headers of
+  `frontend/vite.config.ts`, as the CSP is, so that `mise run test:e2e` runs under it; change both.
+  It must not name `clipboard-write`: the dialog that shows a new key copies it with
+  `navigator.clipboard.writeText`. A feature name Chromium does not know does not fail the e2e
+  tests (tried with a made-up name), so check a new name against the browsers' lists.
 - The session migrations are numbered on their own under the app `auth` in `schema_migration` and
   create `auth_session`, not the platform's `portal_session`. `main.go` runs `journal.Migrate` with
   `focus.Migrations()` first; it creates `schema_migration`.

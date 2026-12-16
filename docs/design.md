@@ -563,7 +563,10 @@ pattern admits it.
 Response headers of the UI and API listener: `Content-Security-Policy: default-src 'self';
 form-action 'self' <provider>; frame-ancestors 'none'; base-uri 'none'`,
 `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin` (with `no-referrer`, browsers
-send `Origin: null` on same-origin form posts, and the `Origin` check refuses them), and
+send `Origin: null` on same-origin form posts, and the `Origin` check refuses them),
+`Permissions-Policy` with an empty allowlist for `accelerometer`, `camera`, `display-capture`,
+`geolocation`, `gyroscope`, `hid`, `magnetometer`, `microphone`, `midi`, `payment`, `serial` and
+`usb`, none of which the UI uses (it keeps the clipboard, which copies a new key), and
 `Strict-Transport-Security: max-age=<hstsMaxAge>`, by default one year when `publicURL` is https
 and none over http; `hstsMaxAge: 0s` turns it off.
 

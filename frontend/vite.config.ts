@@ -17,6 +17,21 @@ const csp = [
   "frame-ancestors 'none'",
 ].join("; ");
 
+const permissions = [
+  "accelerometer=()",
+  "camera=()",
+  "display-capture=()",
+  "geolocation=()",
+  "gyroscope=()",
+  "hid=()",
+  "magnetometer=()",
+  "microphone=()",
+  "midi=()",
+  "payment=()",
+  "serial=()",
+  "usb=()",
+].join(", ");
+
 const keepDistDir: Plugin = {
   name: "portal-dist-dir",
   closeBundle() {
@@ -28,5 +43,10 @@ export default defineConfig({
   plugins: [svelte(), keepDistDir],
   build: { outDir, emptyOutDir: true, assetsInlineLimit: 0 },
   server: { port: 5173, strictPort: true },
-  preview: { host: "127.0.0.1", port: 4173, strictPort: true, headers: { "Content-Security-Policy": csp } },
+  preview: {
+    host: "127.0.0.1",
+    port: 4173,
+    strictPort: true,
+    headers: { "Content-Security-Policy": csp, "Permissions-Policy": permissions },
+  },
 });

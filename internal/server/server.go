@@ -24,6 +24,8 @@ const (
 	exportDeadline  = 15 * time.Minute
 	exportPath      = "/api/v1/focus"
 	shutdownTimeout = 20 * time.Second
+	permissions     = "accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), " +
+		"magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=()"
 )
 
 // Authenticator signs people in and out and puts the actor of a request into its context.
@@ -101,6 +103,7 @@ func securityHeaders(o Options, next http.Handler) http.Handler {
 		h.Set("Content-Security-Policy", csp)
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "same-origin")
+		h.Set("Permissions-Policy", permissions)
 
 		if hsts != "" {
 			h.Set("Strict-Transport-Security", hsts)
