@@ -351,7 +351,9 @@ longer than 5 s ran once:
 | Models, the 13 months to the current one | 6.7 s, one run | |
 | Migrations 010 to 019 | 393 s | |
 
-Every tab of one month stays under the limit of 2 s. The ranges of 13 months ran once each, cold
+Every tab of one month stays under the limit of 2 s. The limit applies to one month; the ranges of
+up to 13 months are accepted as measured here (the owner's decision of 2026-12-16 on #162). The
+ranges of 13 months ran once each, cold
 and on the loaded host; run again five times each by hand right afterwards on the same database
 through `journal.Store.Rank`, with the host's load average at 2 to 6, they took 1.2 s (p50, highest
 of five 2.0 s) for people, 0.62 s (0.77 s) for cost centres, 0.56 s (0.59 s) for models, and three
