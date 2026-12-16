@@ -3,7 +3,8 @@
 Installs Portal for agentgateway: one Deployment (two replicas by default, one of them holding the
 leader Lease for the cleanup loop), three Services, RBAC, a NetworkPolicy, a PodDisruptionBudget,
 optionally a ServiceMonitor and a PrometheusRule, a ValidatingAdmissionPolicy for the portal's own
-writes, and optionally the AgentgatewayPolicies of a Gateway listener.
+writes, and optionally the AgentgatewayPolicies of a Gateway listener. The documentation of the
+portal is at <https://mahauber.github.io/agentgateway-portal/>.
 
 ![The portal's key list with invented sample data: virtual keys with status, cost centre, models, budget used this month, expiry and last call](https://raw.githubusercontent.com/mahauber/agentgateway-portal/v0.3.0/docs/images/keys.png)
 

@@ -18,11 +18,13 @@ helm-docs = "1.15.1"
 kind = "0.33.0"
 kubeconform = "0.8.0"
 kubectl = "1.37.4"
+lychee = "0.24.2"
 node = "26.15.0"
 "npm:license-checker-rseidelsohn" = "5.0.1"
 "npm:markdownlint-cli2" = "0.24.2"
 oras = "1.4.0"
 "pipx:codespell" = "2.4.3"
+"pipx:zensical" = "0.1.6"
 prek = "0.6.1"
 promtool = "3.17.0"
 setup-envtest = "0.25.3"
@@ -96,6 +98,24 @@ run = [
   "npx playwright install --only-shell chromium",
   "npm run build",
   "node scripts/screenshots.ts ../docs/images",
+]
+
+[tasks."docs:build"]
+description = "Build the documentation site from the Markdown of the repository into website/build/agentgateway-portal with Zensical in strict mode (website/zensical.toml, the tree staged by hack/docs-stage.sh in website/stage), then check every link and anchor inside the site with lychee offline; external links are not fetched; not part of test"
+dir = "website"
+run = [
+  "rm -rf build",
+  "../hack/docs-stage.sh stage",
+  "zensical build --strict",
+  "lychee --offline --include-fragments --index-files index.html --no-progress --root-dir \"$PWD/build\" build",
+]
+
+[tasks."docs:serve"]
+description = "Serve the documentation site with live reload on http://localhost:8000/agentgateway-portal/; restart it after adding or removing a page, which hack/docs-stage.sh links into website/stage"
+dir = "website"
+run = [
+  "../hack/docs-stage.sh stage",
+  "zensical serve",
 ]
 
 [tasks."test:e2e-real"]

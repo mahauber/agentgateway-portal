@@ -57,6 +57,7 @@ jobs:
       postgres: ${{ steps.versions.outputs.postgres }}
       agentgateway: ${{ steps.versions.outputs.agentgateway }}
       superset: ${{ steps.detect.outputs.superset }}
+      docs: ${{ steps.detect.outputs.docs }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -238,9 +239,24 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+  docs:
+    needs: changes
+    if: needs.changes.outputs.docs == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          install_args: uv pipx:zensical lychee
+      - run: mise run docs:build
+
   ci-ok:
     if: always()
-    needs: [cache, changes, test, test-db, test-offline, test-scale, test-e2e, kind, kind-superset]
+    needs: [cache, changes, test, test-db, test-offline, test-scale, test-e2e, kind, kind-superset, docs]
     runs-on: ubuntu-24.04
     permissions: {}
     steps:

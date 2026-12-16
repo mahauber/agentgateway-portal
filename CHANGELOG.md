@@ -34,6 +34,8 @@ without it.
 - An optional organisation-wide budget, an emergency cap on every call through the key policy
   (`gatewayPolicy.rateLimit.organisationBudget`).
 - Migration 020 is new: a downgrade to 0.3.0 needs the database from before the upgrade.
+- A documentation site at <https://mahauber.github.io/agentgateway-portal/>, built from the
+  Markdown of the repository with search, navigation by task and a light and dark theme (#178).
 
 ### Changed
 
@@ -48,6 +50,13 @@ without it.
   applications go straight to the journal for the pages Usage and My usage.
 - The README's demo screenshots are of release 0.3.0 and add the pages Usage, Alerts and Mine.
 - The cost data page and the call log call machine callers applications, as the page Usage does.
+- The portal has a logo of its own instead of a generic key (#179): a "P" whose bowl is a gateway
+  arch with a coin in it, on the purple tile, in the header and as the favicon.
+- The documentation site has a page of its own for each entry of the navigation, so the entry of
+  the open page is the one marked (#183): Quick start, Try it locally, Install and Environment
+  variables moved from the README to `docs/quick-start.md`, `docs/try-locally.md`,
+  `docs/install.md` and `docs/configuration.md`, and the chart README is one entry, Helm chart,
+  under Configuration reference. The site shows the portal's logo as its logo and favicon.
 
 ## [0.3.0] - 2026-12-16
 

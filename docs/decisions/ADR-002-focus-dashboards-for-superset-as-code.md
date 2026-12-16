@@ -45,7 +45,7 @@ The following was read in the sources at the versions named, on 2026-12-14:
 ## Decision
 
 - **Superset reads the views, not the export.** A Postgres role `focus_reader`
-  ([`superset/focus-reader.sql`](../../superset/focus-reader.sql)) may log in and select
+  ([`superset/focus-reader.sql`](https://github.com/mahauber/agentgateway-portal/blob/main/superset/focus-reader.sql)) may log in and select
   `focus_v1_5` and `focus_v1_4` and nothing else; the views run with their owner's rights, so the
   journal's tables stay closed to it. The FOCUS views are a stable contract, so the dashboards
   depend on nothing the portal may change within a major version.
