@@ -2,8 +2,8 @@ apiVersion: v2
 name: agentgateway-portal
 description: Virtual keys and cost data for agentgateway in Kubernetes mode
 type: application
-version: 0.2.0
-appVersion: 0.2.0
+version: 0.3.0
+appVersion: 0.3.0
 home: https://github.com/mahauber/agentgateway-portal
 sources:
   - https://github.com/mahauber/agentgateway-portal
@@ -29,36 +29,36 @@ annotations:
         - linux/arm64
   artifacthub.io/changes: |
     - kind: added
-      description: One portal manages the keys and records the costs of several gateways, in its own cluster or in others
+      description: Every key has an owner, a person by e-mail address or subject or a group as the groups claim carries it
     - kind: added
-      description: A call log of every model call with filters and trace links, without prompts or answers
+      description: Key metadata from an allow list, in the call log, the daily and monthly sums and the FOCUS tags
     - kind: added
-      description: Budget modes per key (hard, soft and throttle) and budget warnings at configurable thresholds
+      description: Rotation reminders at an interval chosen per key, and keys beyond the maximum lifetime marked
     - kind: added
-      description: Revoke the previous key of a rotation before its overlap ends
+      description: Alerts for budgets, expiry, rotation and lost prices to signed webhooks, Slack, Teams and e-mail
     - kind: added
-      description: Revoked keys in the key list with their spend of the month, and the month's total of all keys
+      description: The page Mine, where every signed-in person sees their own usage and the keys they own
     - kind: added
-      description: A warning when a model loses its price, and an optional PrometheusRule for calls without a price
+      description: Owners rotate and revoke their keys and choose their alert channel on the page Mine
     - kind: added
-      description: Monthly sums in the view usage_monthly and a FOCUS cost dashboard for Apache Superset as code
+      description: The admin page Usage ranks people, applications, cost centres, keys, agents and models
     - kind: added
-      description: PostgreSQL 18 is supported besides 19
+      description: The chart's access log policy adds the caller name from gatewayPolicy.accessLog.callerNameClaim
+    - kind: added
+      description: The Superset dataset focus_v1_5 gains the column gateway
     - kind: changed
-      description: journal.eventRetentionMonths defaults to 1, so single calls of the current and the previous month are kept; set 13 to keep more
+      description: usage_monthly and the FOCUS views split a key's day by its set of metadata
     - kind: changed
-      description: Calls to models without a price pass at no cost and are journalled as unpriced instead of being refused
+      description: People who are not admins see the page Mine instead of being refused
     - kind: changed
-      description: The reason unpriced of journal_records_ignored_total is renamed no_cost
+      description: The edit form checks the expiry against keys.maxLifetime only when it changes
     - kind: changed
-      description: Migrations 008 to 013 are new; a downgrade to 0.1.0 needs a database backup from before the upgrade
+      description: The cost page counts and previews the FOCUS rows in under a second at enterprise size
     - kind: changed
-      description: The key list and key page read the monthly sums and stay fast at thousands of keys
+      description: Migrations 014 to 019 and session migrations 002 and 003 are new; a downgrade to 0.2.0 needs a database backup from before the upgrade
     - kind: changed
-      description: The UI is named Portal for agentgateway and follows the look and layout of the kagent UI
-    - kind: changed
-      description: The released chart runs the image of its own release by digest
-    - kind: removed
-      description: The key policy's 403 model_not_priced for calls to models without a price
+      description: Pods of 0.2.0 answer the OTLP intake with 503 during the rolling upgrade once migration 016 has run
     - kind: fixed
-      description: The key page counted the cache tokens twice in its token total
+      description: The Superset dataset usage_monthly offers the columns gateway and tags, and the dashboard filters by them
+    - kind: fixed
+      description: Migrations longer than a minute no longer loop; they run within database.migrationTimeout with the probes up

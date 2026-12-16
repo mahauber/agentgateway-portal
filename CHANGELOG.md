@@ -11,8 +11,141 @@ without it.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-16
+
+Key owners and metadata, rotation reminders, alerts to webhook, Slack, Teams and e-mail channels,
+the page Mine where every signed-in person sees their own usage and the owners of a key keep it,
+an admin view of usage by person, application, cost centre, key, agent and model, and a faster cost
+page. Read "Upgrading from 0.2.0" before upgrading: eight database migrations are new, one of them
+stops the journal writes of 0.2.0 pods during the rolling upgrade, a downgrade needs the database
+from before the upgrade, and the pages Usage and Mine depend on the gateway's access log and the
+sign-in as described there. The image is `ghcr.io/mahauber/agentgateway-portal:0.3.0`, the chart
+`oci://ghcr.io/mahauber/charts/agentgateway-portal` version 0.3.0.
+
+### Upgrading from 0.2.0
+
+- Back up the database before the upgrade ([docs/scale.md](docs/scale.md#backup)). The migrations
+  014 to 019 (journal: 014, 016, 017, 019; FOCUS views: 015, 018) and the session migrations 002
+  and 003 are new, and a binary refuses a schema newer than its own: a downgrade to 0.2.0 needs the
+  database restored from that backup. 0.2.0 also ignores the key annotations
+  `agentgateway-portal.dev/rotation-interval-days` and `agentgateway-portal.dev/alerts` and drops
+  them from the new generation when it rotates a key.
+- The first pod of 0.3.0 runs the migrations at its start, each in a transaction of its own, before
+  it turns ready, within the new value `database.migrationTimeout` (default `1h`; #166 below). Its
+  liveness and startup probes pass while it migrates. `helm upgrade --wait` gives up after five
+  minutes by default, and with `--atomic` rolls back and ends the migrating pod: give `--timeout`
+  more than the migrations take ([docs/scale.md](docs/scale.md#upgrades)). The times are from
+  [docs/scale.md](docs/scale.md), whose full size is 25 million daily sums and two weeks of single
+  calls (6.9 million):
+  - 014 adds `journal_event.tags` with a partial GIN index and `journal_daily.tags`, 015 the key
+    metadata to the FOCUS `Tags`. The journal's writes and the reads of both tables wait while 014
+    runs; 010 to 015 together took 18 s at a tenth of the people.
+  - 016 puts the key metadata into the primary keys of `journal_daily` and `journal_monthly` and
+    rebuilds both under an exclusive lock: the journal's writes and every read of the sums (key
+    list, cost page, FOCUS export, Superset) wait. It took 4.2 s at a tenth of the people (about
+    2.4 million daily sums) and was not measured at the full size.
+  - 017 creates the table `alert`; nothing waits.
+  - 018 builds the index `journal_daily_focus_period` on `journal_daily`; the journal's writes wait,
+    5.6 s at the full size.
+  - 019 adds the caller name and the time and name of the newest call to `journal_event`,
+    `journal_daily` and `journal_monthly` without a rewrite and fills the last call of the monthly
+    sums from the single calls kept; the journal's writes and the reads of those tables wait. Months
+    whose single calls are gone show no last call. It was not timed alone: migrations 010 to 019
+    together took 264 s and 393 s at the full size on a loaded host, 010 alone 144 s. The fill grows
+    with the single calls kept (`journal.eventRetentionMonths`).
+  - The session migrations 002 and 003 add `email` and `groups` to `auth_session`; nothing waits. A
+    session from before 003, or written by a 0.2.0 pod during the upgrade, has no groups until the
+    person signs in again.
+- During the rolling upgrade, pods of 0.2.0 cannot write the journal once migration 016 has run,
+  as with migration 012 in 0.2.0: they answer the OTLP intake with 503, which the gateway retries,
+  until they are replaced.
+- The chart's access log policy adds the attribute `portal.caller_name` from the new value
+  `gatewayPolicy.accessLog.callerNameClaim` (default `preferred_username`; empty leaves it out).
+  An access log policy the chart does not render, your own or that of a gateway in another cluster,
+  needs the attribute added as in [docs/gateway.md](docs/gateway.md#caller-name-attribute); without
+  it the page Usage shows that gateway's people and applications by subject. With
+  `keys.metadataNames` set, such a policy also needs the attributes `portal.tags.<name>`
+  ([docs/gateway.md](docs/gateway.md#key-metadata-attributes)).
+- The page Mine shows a person's calls only when the gateway and the portal trust the same issuer
+  and the identity provider gives the person the same subject in the tokens of both clients
+  (Keycloak's default; pairwise subjects break it); the portal does not check this. Keys owned by a
+  group show there only when the portal's ID token carries the person's groups in the claim of the
+  new value `oidc.groupsClaim` (default `groups`).
+- Alerts are optional: no alert is sent until `alerts.channels` defines a channel and a key chooses
+  it or `alerts.adminChannel` names it. Open `networkPolicy.egress.alerts.to` to the channels'
+  endpoints, or every send fails ([docs/alerts.md](docs/alerts.md)).
+- Import the Superset assets again for the new columns and filters
+  ([docs/superset.md](docs/superset.md)).
+
 ### Added
 
+- Every key has an owner (#92), kept in the key Secret's annotation `agentgateway-portal.dev/owner`:
+  a person by e-mail address, a group, or a person known only by OIDC subject and issuer. A group is
+  named in the field `group` as the groups claim carries it (a Keycloak group name or path, an
+  Entra ID object ID or name, an AD FS group such as `EXAMPLE\Search Team`, or an e-mail address,
+  up to 256 characters), with an optional contact address in `email`. A new key's owner is the
+  person who creates it, by the e-mail address of the sign-in, else by subject; the key forms
+  prefill it, change it and ask a group owner for "Group as the groups claim carries it" and
+  "Contact e-mail". A key from before owners shows its creator from its newest `created` revision
+  and stores it at its next edit or rotation; a key whose creator is unknown shows no owner until an
+  edit names one. `POST` and `PATCH /api/v1/keys` take an optional `owner` (with `group` required
+  for a group), keys answer with `owner`, `GET /api/v1/me` with `contact`, and revisions record
+  `owner` before and after.
+- Keys carry metadata (#92), pairs whose names come from the new chart value `keys.metadataNames`
+  (`KEYS_METADATA_NAMES`, empty by default), such as `project` or `environment`. They live in the
+  key Secret under `metadata.tags`, so the gateway sees them as `apiKey.tags`; the chart's access
+  log policy adds an attribute `portal.tags.<name>` per name, and
+  [docs/gateway.md](docs/gateway.md#key-metadata-attributes) has the snippet for policies of your
+  own. The journal records them with each call and keeps the daily and monthly sums per set of
+  metadata (#132): when a key's metadata changes during a day, the calls before and after the
+  change get daily sums, FOCUS rows and rows of `usage_monthly` of their own, so a chargeback by
+  metadata is exact. The FOCUS views add them to `Tags` as `agentgateway/<name>`, and
+  `usage_monthly` gains the column `tags` (`{}` without metadata). `POST` and `PATCH /api/v1/keys`
+  take `metadata`, keys and calls answer with it, `limits` lists `metadata_names`, and
+  `GET /api/v1/calls`, `/costs/summary`, `/focus` and `/focus/preview` filter by
+  `metadata.<name>=<value>`. The key forms, the key list and page, the call log and the cost data
+  page show and filter them.
+- Rotation reminders (#95): a key may carry a rotation interval, one of the new chart value
+  `keys.rotationIntervalDays` (`KEYS_ROTATION_INTERVAL_DAYS`, default 30, 90 and 180 days, those
+  within `keys.maxLifetime`; a longer interval is refused by the chart and at start, #129), chosen
+  in the key forms or with `rotation_interval_days` on `POST /api/v1/keys` and
+  `PATCH /api/v1/keys/{name}` (0 ends it), and stored in the annotation
+  `agentgateway-portal.dev/rotation-interval-days` of the key Secret. Once the current generation
+  is that old, the key list, the key page and the attention box mark the key, the key gains
+  `rotation_due` and `rotation_due_at`, the leader's cleanup loop writes one revision
+  `rotation_due` (actor `system`) per generation, and the gauge `keys_rotation_due` counts such
+  keys per gateway. The portal does not rotate on its own: a new key value is shown once and stored
+  nowhere, so it cannot be handed to the key's users later. Existing keys have no interval.
+- Keys whose expiry lies further ahead than `keys.maxLifetime` allows, for example after the limit
+  was lowered, are marked `beyond_max_lifetime` and listed in the attention box; the key list and
+  page say so. Keys not created in the portal are listed too and stay read-only (#129).
+- Alerts (#91, #135, [docs/alerts.md](docs/alerts.md)): channels defined by name in the new chart
+  value `alerts.channels` (`ALERT_CHANNELS_FILE`), each a signed webhook (HMAC-SHA256 in
+  `X-Portal-Signature-256`), a Slack incoming webhook, a Teams webhook of the Workflows app or an
+  e-mail address reached through SMTP, with URLs, signing keys and SMTP credentials from Secrets.
+  An `email` channel has `host`, `port`, `from`, `to` and `tls` (`starttls` or `implicit`) and
+  sends plain-text English alerts; the portal always uses TLS, verifies the certificate and refuses
+  a server without STARTTLS when `starttls` is chosen. A key chooses one channel or none in the key
+  forms or with `alerts` on `POST` and `PATCH /api/v1/keys`, and may name its own budget
+  thresholds; it is stored in the key Secret's annotation `agentgateway-portal.dev/alerts`. The
+  leader sends a key's budget thresholds (`alerts.budgetThresholds`, default 80 and 100 percent),
+  its expiry (`alerts.expiryDays`, default 7), the end of a rotation's overlap
+  (`alerts.rotationOverlapEndingDays`, default 1) and a due rotation reminder once per due date
+  (`alerts.rotationDue`, default on) to its channel, and a model that lost its price to
+  `alerts.adminChannel`, each at most once per key or model, rule, threshold and month. The page
+  Alerts lists the channels with a test button and the sent and failed alerts
+  (`GET /api/v1/alerts`, `POST /api/v1/alerts/channels/{name}/test`); the leader deletes alerts
+  older than `alerts.retentionMonths` (default 13). The NetworkPolicy admits the channels'
+  endpoints through `networkPolicy.egress.alerts` and adds the SMTP ports of `email` channels.
+- The page Mine for every signed-in person (RFC #48,
+  [ADR-014](docs/decisions/ADR-014-mine-a-read-only-page-for-every-signed-in-person.md)): the own
+  model calls of a month, the current one or one of the 12 before it, in total, by model and by day
+  and model (`GET /api/v1/me/usage`), and the keys the person owns by e-mail address, subject or a
+  group, with their spend against their budget, expiry and due rotation (`GET /api/v1/me/keys`).
+  Both routes take the person from the session alone. A person's calls are those the journal
+  recorded under the subject of the portal's sign-in. The person's groups come from the new chart
+  value `oidc.groupsClaim` (`OIDC_GROUPS_CLAIM`, default `groups`); a group owner matches a value
+  of it without regard to case and to one leading `/`.
 - Owners keep their keys on the page Mine (#96,
   [ADR-015](docs/decisions/ADR-015-owners-keep-their-keys-on-mine.md)): the person named as a key's
   owner, every member of the owning group and, for a key from before owners, its creator may rotate
@@ -25,139 +158,44 @@ without it.
   cost centre, metadata, the owner and the rotation interval stay with admins. `GET /api/v1/me/keys`
   adds `managed`, `alerts`, `previous_expires`, `resource_version` and the `gateways` with their
   overlaps and alert channels.
-
 - The page Usage (#138), admins only: people, applications (callers of kind `machine`), cost
-  centres, keys, agents and models of a month or a
-  range of up to 13 months ranked by cost, tokens or requests, each with the change against the
-  period before, the top model, the last call and, for a key in a single month, its budget used;
-  a top-10 chart, search, drill-down from a cost centre to its people and from a person,
-  application, key or agent to their models (a person also to the keys they own, by subject or e-mail; keys owned by a group appear
-  under Keys, not under a person), and the table as CSV
-  (`GET /api/v1/usage`, `GET /api/v1/usage.csv`). Calls without a cost centre are their own row.
-  The chart's access log policy adds the attribute `portal.caller_name` from the new value
-  `gatewayPolicy.accessLog.callerNameClaim` (default `preferred_username`; empty leaves it out),
-  and the journal stores it with each call; a policy of your own adds it as in
-  [docs/gateway.md](docs/gateway.md#caller-name-attribute). Migration 019 adds the name to
-  `journal_event` and the time and name of the newest call to `journal_daily` and
-  `journal_monthly`, and fills the last call of the monthly sums from the single calls still kept;
-  older months show no last call. A downgrade needs the database from before the upgrade.
-
-- The page Mine for every signed-in person (RFC #48,
-  [ADR-014](docs/decisions/ADR-014-mine-a-read-only-page-for-every-signed-in-person.md)): the own
-  model calls of a month, the current one or one of the 12 before it, in total, by model and by day
-  and model (`GET /api/v1/me/usage`), and the keys the person owns by e-mail address, subject or a
-  group, with their spend against their budget, expiry and due rotation (`GET /api/v1/me/keys`).
-  Both routes are open to people who are not admins and take the person from the session alone;
-  every other route keeps answering them 403. People who are not admins now see Mine instead of the
-  page that the portal is for admins only. The person's groups come from the new chart value
-  `oidc.groupsClaim` (`OIDC_GROUPS_CLAIM`, default `groups`); a group owner matches a value of it
-  without regard to case and to one leading `/`. A group owner gets the new field `group`
-  (`owner.group` in the API and the annotation `agentgateway-portal.dev/owner`), the group as the
-  groups claim carries it: a Keycloak group name or path, an Entra ID object ID or name, an AD FS
-  group such as `EXAMPLE\Search Team`, or an e-mail address, up to 256 characters. A create or an
-  edit that names a group owner requires it; `email` stays an e-mail address and becomes the
-  group's optional contact address. The key forms ask for "Group as the groups claim carries it"
-  and "Contact e-mail". Group owners from before keep their `email`, match by it and are not
-  rewritten; an older release ignores `group`. A person's calls count when the journal's `jwt.sub` is the subject
-  of the portal's sign-in: the gateway and the portal must trust the same issuer and get the same
-  subject. Session migration 003 adds the groups to `auth_session`; a downgrade needs the database
-  from before the upgrade.
-
+  centres, keys, agents and models of a month or a range of up to 13 months ranked by cost, tokens
+  or requests, each with the change against the period before, the top model, the last call and,
+  for a key in a single month, its budget used; a top-10 chart, search, drill-down from a cost
+  centre to its people and from a person, application, key or agent to their models (a person also
+  to the keys they own by subject or e-mail address; keys owned by a group appear under Keys, not
+  under a person), and the table as CSV (`GET /api/v1/usage`, `GET /api/v1/usage.csv`). Calls
+  without a cost centre are their own row. People and applications are named by the attribute
+  `portal.caller_name` that the chart's access log policy adds from the new value
+  `gatewayPolicy.accessLog.callerNameClaim` (default `preferred_username`); the journal stores it
+  with each call and the newest one with the daily and monthly sums, and the page shows the
+  subject without it.
 - The Superset dataset `focus_v1_5` gains the calculated column `gateway` (`Tags` ->
-  `agentgateway/gateway`, #147). Import the assets again to get it.
-
-- Alerts (#91, [docs/alerts.md](docs/alerts.md)): channels defined by name in the new chart value
-  `alerts.channels` (`ALERT_CHANNELS_FILE`), each a signed webhook (HMAC-SHA256 in
-  `X-Portal-Signature-256`), a Slack incoming webhook or a Teams webhook of the Workflows app, with
-  its URL and signing key from Secrets. A key chooses one channel or none in the key forms or with
-  `alerts` on `POST` and `PATCH /api/v1/keys`, and may name its own budget thresholds; it is stored
-  in the key Secret's annotation `agentgateway-portal.dev/alerts`. The leader sends a key's budget
-  thresholds (`alerts.budgetThresholds`, default 80 and 100 percent), its expiry
-  (`alerts.expiryDays`, default 7), the end of a rotation's overlap
-  (`alerts.rotationOverlapEndingDays`, default 1) and a due rotation reminder once per due date
-  (`alerts.rotationDue`, default on) to its channel, and a model that lost its price to
-  `alerts.adminChannel`, each at most once per key or model, rule, threshold and month. The page
-  Alerts lists the channels with a test button and the sent and failed alerts
-  (`GET /api/v1/alerts`, `POST /api/v1/alerts/channels/{name}/test`); the leader deletes alerts
-  older than `alerts.retentionMonths` (default 13). The NetworkPolicy admits the channels' endpoints
-  through `networkPolicy.egress.alerts`. Migration 017 adds the table `alert`; a downgrade needs the
-  database from before the upgrade.
-
-- Alerts: the channel type `email` sends plain-text English alerts through SMTP (#135,
-  [docs/alerts.md](docs/alerts.md#e-mail)). An email channel has `host`, `port`, `from`, `to` and
-  `tls` (`starttls` or `implicit`) in `alerts.channels`, and optional `username` and `password` from
-  Secrets. The portal always uses TLS, verifies the certificate and refuses a server without
-  STARTTLS when `starttls` is chosen; `networkPolicy.egress.alerts` adds the SMTP ports of email
-  channels, and the example shows `ports: [443, 587]`.
-
-- Rotation reminders (#95): a key may carry a rotation interval, one of the new chart value
-  `keys.rotationIntervalDays` (`KEYS_ROTATION_INTERVAL_DAYS`, default 30, 90 and 180 days, those within
-  `keys.maxLifetime`; a longer interval is refused by the chart and at start, #129), chosen
-  in the key forms or with `rotation_interval_days` on `POST /api/v1/keys` and
-  `PATCH /api/v1/keys/{name}` (0 ends it), and stored in the annotation
-  `agentgateway-portal.dev/rotation-interval-days` of the key Secret. Once the current generation
-  is that old, the key list, the key page and the attention box mark the key, the key gains
-  `rotation_due` and `rotation_due_at`, the leader's cleanup loop writes one revision
-  `rotation_due` (actor `system`) per generation, and the gauge `keys_rotation_due` counts such
-  keys per gateway. The portal does not rotate on its own: a new key value is shown once and stored
-  nowhere, so it cannot be handed to the key's users later. Existing keys have no interval.
-- Keys whose expiry lies further ahead than `keys.maxLifetime` allows, for example after the limit
-  was lowered, are marked `beyond_max_lifetime` and listed in the attention box; the key list and
-  page say so. Keys not created in the portal are listed too and stay read-only (#129).
-
-- Every key has an owner: a person's or a group's e-mail address, or a person's OIDC subject, kept
-  in the key Secret's annotation `agentgateway-portal.dev/owner` (issue #92). A new key's owner is
-  the person who creates it, by the e-mail address of the sign-in, else by subject; the forms
-  prefill it and change it. A key from before owners shows its creator from its newest `created`
-  revision and stores it at its next edit or rotation; a key whose creator is unknown shows no
-  owner until an edit names one. `POST` and `PATCH /api/v1/keys` take an optional `owner`, keys
-  answer with `owner`, `GET /api/v1/me` with `contact`, and revisions record `owner` before and
-  after.
-- Keys carry metadata, pairs whose names come from the new chart value `keys.metadataNames`
-  (`KEYS_METADATA_NAMES`, empty by default), such as `project` or `environment`. They live in the
-  key Secret under `metadata.tags`, so the gateway sees them as `apiKey.tags`; the chart's access
-  log policy adds an attribute `portal.tags.<name>` per name, and
-  [docs/gateway.md](docs/gateway.md#key-metadata-attributes) has the snippet for policies of your
-  own. The journal records them with each call and in the daily sums, and the FOCUS views add them
-  to `Tags` as `agentgateway/<name>`. `POST` and `PATCH /api/v1/keys` take `metadata`, keys and
-  calls answer with it, `limits` lists `metadata_names`, and `GET /api/v1/calls`,
-  `/costs/summary`, `/focus` and `/focus/preview` filter by `metadata.<name>=<value>`. The key
-  forms, the key list and page, the call log and the cost data page show and filter them.
-- The daily and monthly sums are kept per set of key metadata (#132): when a key's metadata changes
-  during a day, the calls before and after the change get daily sums, FOCUS rows and rows of
-  `usage_monthly` of their own, so a chargeback by metadata is exact. `usage_monthly` gains the
-  column `tags` (`{}` without metadata).
-- Migration 014 adds `journal_event.tags` with a GIN index for the call log's filter and
-  `journal_daily.tags`; migration 015 adds the metadata to the FOCUS `Tags`; migration 016 puts
-  `tags` into the primary keys of `journal_daily` and `journal_monthly` and the FOCUS views on that
-  column. A downgrade needs the database from before the upgrade. Migration 002 of
-  the sessions adds `auth_session.email`.
+  `agentgateway/gateway`, #147).
 
 ### Changed
 
-- **Breaking**: during the rolling upgrade, pods of 0.2.0 cannot write the journal once migration
-  016 has run, as with migration 012 in 0.2.0: they answer the OTLP intake with 503, which the
-  gateway retries, until they are replaced. Migration 016 rebuilds the primary keys of
-  `journal_daily` and `journal_monthly`; the journal's writes wait while it runs
-  ([docs/scale.md](docs/scale.md#daily-sums-by-key-metadata-issue-132)).
-  `usage_monthly` has one row per month, caller, cost centre, model, upstream model, client,
-  gateway and set of key metadata; a report that expects one row per gateway must sum over `tags`.
+- **Breaking**: `usage_monthly` has one row per month, caller, cost centre, model, upstream model,
+  client, gateway and set of key metadata (`tags`), and the FOCUS views split a key's day into rows
+  per set of metadata; a report that expects one row per gateway must sum over `tags`.
+- People who are not admins see the page Mine instead of the page that the portal is for admins
+  only. `GET /api/v1/me/usage`, `GET /api/v1/me/keys` and the owner actions under
+  `/api/v1/me/keys/{name}` are open to them; every other route keeps answering them 403.
 - The edit form checks the expiry against `keys.maxLifetime` only when it changes, as the API
   always did: a key beyond the limit, or an expired key, can be edited without moving its expiry.
 - The cost data page counts the FOCUS rows from the daily sums, and its preview computes the FOCUS
   view only for the days and callers that hold the first rows instead of the whole range (#110): at
   100,000 people the count of a month takes 0.2 s instead of 6.4 s and the preview 0.5 s instead of
-  19 s, with the export's order unchanged. Migration 018 adds the index `journal_daily_focus_period`
-  on `journal_daily`, through which the FOCUS export and preview read their range; the journal's
-  writes wait while it is built, 5.6 s at that size
+  19 s, with the export's order unchanged. The FOCUS export and preview read their range through
+  the new index `journal_daily_focus_period`
   ([docs/scale.md](docs/scale.md#cost-page-and-follow-ups-issue-110)).
 
 ### Fixed
 
-- The Superset dataset `usage_monthly` lacked the view's columns `gateway` and `tags` (#134). It
-  now offers both and the calculated column `key_metadata`, each set of key metadata as JSON text,
-  and the dashboard `FOCUS costs` gains the filters Gateway and Key metadata
-  ([docs/superset.md](docs/superset.md)). Import the assets again to get them.
+- The Superset dataset `usage_monthly` lacked the view's column `gateway` (#134). It now offers
+  `gateway`, `tags` and the calculated column `key_metadata`, each set of key metadata as JSON
+  text, and the dashboard `FOCUS costs` gains the filters Gateway and Key metadata
+  ([docs/superset.md](docs/superset.md)).
 - Migrations that run longer than a minute no longer loop (#166). They ran under the one-minute
   start timeout, and the probe endpoints opened only after them, so a large installation's upgrade
   was cancelled, rolled back and started again, and the startup probe ended a pod after three

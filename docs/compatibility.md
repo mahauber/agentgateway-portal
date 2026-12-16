@@ -45,7 +45,7 @@ AgentgatewayPolicy; operators write those expressions against the names below (A
   `/rotation-interval-days` (since 0.3.0, the key's rotation interval in whole days);
   `/owner` (the key's owner as the JSON object `{"kind","email","group","subject","issuer","name"}`
   of [design.md](design.md#key-secret), since 0.3.0; `group`, the group as the groups claim
-  carries it, since RFC #48); `/alerts` (the key's alert channel and
+  carries it); `/alerts` (the key's alert channel and
   thresholds as the JSON object `{"channel","budget_thresholds"}`, absent without a channel, since
   0.3.0);
 - for an owner of the kind `group`, `email` stays an e-mail address, now optional as the group's
@@ -100,7 +100,7 @@ cursor from an older release may answer 400. Since 0.3.0 keys answer with `owner
 `POST` and `PATCH /keys` take both as optional fields (a new key without `owner` belongs to its
 creator), `GET /me` answers with `contact`, calls answer with `metadata`, and `GET /calls`,
 `/costs/summary`, `/focus` and `/focus/preview` take the query parameters `metadata.<name>`, each
-an exact value of a key's metadata. Since RFC #48 an owner carries the optional field `group`, which
+an exact value of a key's metadata. An owner carries the optional field `group`, which
 `POST` and `PATCH /keys` require for an owner of the kind `group`; `email` stays an e-mail
 address and is optional for a group.
 The query parameter `gateway` of the key, audit, model and gateway routes selects a
@@ -133,7 +133,7 @@ documented enumerations; the `cursor` of `GET /usage` is opaque as that of `GET 
 `/usage.csv` adds columns only at the end. A person's `budget` and a cost centre's stay null until
 budgets for them exist (#62); a client must expect either to turn into an object.
 
-The routes `GET /me/usage` and `GET /me/keys` (RFC #48) were added after 0.3.0 and are the
+The routes `GET /me/usage` and `GET /me/keys` (RFC #48) were added in 0.3.0 and are the
 first besides `GET /me` that a signed-in person who is not an admin may read; every other route
 keeps answering such a person 403. Their fields follow the rules above; the parameter `month`
 of `/me/usage` accepts the current month and the 12 before it, a range that may grow in a minor
@@ -141,7 +141,7 @@ release. Opening another route to people who are not admins is a minor change na
 `CHANGELOG.md`; closing one of these to them needs `/api/v2`.
 
 The owner actions `POST /me/keys/{name}/rotate`, `POST /me/keys/{name}/revoke-previous`,
-`POST /me/keys/{name}/revoke` and `PATCH /me/keys/{name}` (#96) were added after 0.3.0 and are
+`POST /me/keys/{name}/revoke` and `PATCH /me/keys/{name}` (#96) were added in 0.3.0 and are
 open to every signed-in person for the keys that person owns; `GET /me/keys` gained `managed`,
 `alerts`, `previous_expires`, `resource_version` and `gateways` with them. A key the person does
 not own answers 404 on every one of them; the fields an owner may change are the alert channel
@@ -285,7 +285,7 @@ it, and an empty value leaves it out.
 one hour by default; before, they shared the one-minute start timeout, so every upgrade that
 finished then finishes now.
 
-`oidc.groupsClaim` (RFC #48) defaults to `groups`; it only adds keys of a person's groups to the
+`oidc.groupsClaim` (0.3.0) defaults to `groups`; it only adds keys of a person's groups to the
 page Mine and changes nothing an admin sees.
 
 ### Configuration
