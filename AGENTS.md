@@ -45,12 +45,13 @@ FOCUS 1.5 or 1.4. One Go binary with an embedded Svelte 5 frontend.
 | `internal/callsapi/` | the admin-only call log `GET /api/v1/calls` on `journal.Store.Calls` (filters, cursor paging, the trace link of `TRACE_URL_TEMPLATE`); `New(journal, options, log).Register(mux)` |
 | `internal/usageapi/` | the admin-only usage view `GET /api/v1/usage` and `GET /api/v1/usage.csv` on `journal.Store.Rank` (people, applications (callers of kind `machine`), cost centres, keys, agents and models of a range of months, cursor paging, the budgets and owners of keys from each gateway's `keys.Service`); `New(journal, gateways, log).Register(mux)` |
 | `internal/costsapi/` | the admin-only routes `GET /api/v1/focus` (`version` 1.4 or 1.5, default 1.5), `GET /api/v1/focus/preview` (the same filters, the first `limit` rows as JSON) and `GET /api/v1/costs/summary`; `New(journal, exporter, metrics, log).Register(mux)` |
-| `hack/` | scripts behind mise tasks, hooks and workflows: `test-db.sh` runs a command against a throwaway Postgres container (memory, CPUs and server settings as options), `test-scale.sh` runs `test/scale` against one with the resources of `docs/scale.md`, `test-focus.sh` writes sample FOCUS exports of both versions and `focus-validate.ts` validates them, `test-offline.sh` runs the Go tests in a container without network, `fuzz.sh` runs every fuzz target, `licenses.sh` holds the licence allowlist and its exceptions, `versions.sh` prints the images of `test/versions` and the envtest version derived from its kind node, `ci-changes.sh` tells CI which classes of files changed (Go, frontend, chart, Superset) and whether the hooks may run on the changed files alone, `security-diff.ts` compares the weekly scan with the previous one, `release-notes.sh` checks a version and prints its section of `CHANGELOG.md`, `test-e2e-real.sh` runs `test/e2e-real`, `test-kind.ts` runs the end-to-end test on kind and `demo.ts` the demo of `mise run demo`, both on `kind.ts` (the cluster, the stack with the images of `test/versions`, the portal from the working tree or a verified release, the API client), `superset-kind.ts` the Superset part of the kind test and the demo with its pins, `remote-gateway.sh` the ServiceAccount, RBAC and admission policy of a gateway in another cluster and the kubeconfig Secret beside the portal (docs/remote-gateways.md), `superset-pack.ts` packs `superset/assets` into a ZIP, `superset-import.ts` imports one through Superset's API, `validate-chart.sh` lints and validates the chart with the schemas `crd-schemas.ts` builds from `internal/gateway/testdata/crds` |
+| `hack/` | scripts behind mise tasks, hooks and workflows: `test-db.sh` runs a command against a throwaway Postgres container (memory, CPUs and server settings as options), `test-scale.sh` runs `test/scale` against one with the resources of `docs/scale.md`, `test-focus.sh` writes sample FOCUS exports of both versions and `focus-validate.ts` validates them, `test-offline.sh` runs the Go tests in a container without network, `fuzz.sh` runs every fuzz target, `licenses.sh` holds the licence allowlist and its exceptions, `versions.sh` prints the images of `test/versions` and the envtest version derived from its kind node, `ci-changes.sh` tells CI which classes of files changed (Go, frontend, chart, Superset, docs) and whether the hooks may run on the changed files alone, `security-diff.ts` compares the weekly scan with the previous one, `release-notes.sh` checks a version and prints its section of `CHANGELOG.md`, `test-e2e-real.sh` runs `test/e2e-real`, `test-kind.ts` runs the end-to-end test on kind and `demo.ts` the demo of `mise run demo`, both on `kind.ts` (the cluster, the stack with the images of `test/versions`, the portal from the working tree or a verified release, the API client), `superset-kind.ts` the Superset part of the kind test and the demo with its pins, `remote-gateway.sh` the ServiceAccount, RBAC and admission policy of a gateway in another cluster and the kubeconfig Secret beside the portal (docs/remote-gateways.md), `superset-pack.ts` packs `superset/assets` into a ZIP, `superset-import.ts` imports one through Superset's API, `validate-chart.sh` lints and validates the chart with the schemas `crd-schemas.ts` builds from `internal/gateway/testdata/crds`, `docs-stage.sh` links the Markdown and images of the documentation site into `website/stage` |
 | `frontend/` | Svelte 5 + Vite + TypeScript; `npm run build` writes into `cmd/agentgateway-portal/dist`. `src/lib/api.ts` is the client of every `/api/v1` route with the types of `src/lib/types.ts`, `src/lib/router.svelte.ts` routes `/`, `/keys/:name`, `/calls`, `/usage`, `/audit`, `/costs`, `/alerts` and `/my-usage` with the History API (`visiblePage` in `src/lib/routes.ts` shows a person who is not an admin My usage on `/` and `/my-usage` and "Admins only" elsewhere), `src/lib/nav.ts` the sidebar's sections, their order and which of them a person who is not an admin sees (the icons are in `src/components/Sidebar.svelte`), `src/pages/` holds one component per screen, `src/components/` the dialogs and parts; `e2e/` the Playwright tests, with the API answered by `e2e/fixtures/api.ts` from the data in `e2e/fixtures/data.ts`; `e2e-real/` the Playwright tests against the real binary (`playwright.real.config.ts`); `scripts/shoot.ts` takes the screenshots named like the mock's, `scripts/screenshots.ts` those of `docs/images/` with the invented data of `e2e/fixtures/showcase.ts`, both through `scripts/preview.ts` |
 | `docs/` | `design.md`, `alerts.md` (channels, rules, the signed webhook and its check, Slack and Teams setup), `gateway.md` (the access log attributes the gateway exports for the journal, with their CEL expressions), `remote-gateways.md` (further gateways in the values, the objects of a remote cluster, its policies), the ADRs in `decisions/`, `compatibility.md` (what stays stable, semver rules), `scale.md` (the load test's numbers before and after the monthly sums, the hardware and the limits) and `supported-versions.md` (agentgateway, Kubernetes, Gateway API, PostgreSQL and what tests them) |
 | `docs/images/` | the screenshots of the README and of `docs/remote-gateways.md` (`gateway-switch.webp`) from fixtures, written by `mise run screenshots`; never edited by hand |
 | `docs/images/demo/` | screenshots taken by hand from `mise run demo`, not regenerated by `mise run screenshots`; retake them when a page they show changes. The `demo-*.jpg` are from release 0.3.0 in the dark theme, taken with headless Chromium after signing in as admin1, `demo-mine.jpg` (My usage, called Mine in 0.3.0) as employee1. `superset.jpg` is the dashboard `focus-costs` from `mise run demo -- --superset`, signed in as admin1 |
-| `.github/` | Dependabot, the composite action `actions/go-cache`, the workflows `ci.yml`, `fuzz.yml`, `security-scan-weekly.yml`, `scorecard.yml` and `release.yml`, the pull request template and the issue forms; no CODEOWNERS |
+| `website/` | the documentation site on GitHub Pages (ADR-017): `zensical.toml` (Zensical, navigation by task, theme, Markdown extensions), `index.md` (the landing page, the only page of its own), `assets/` (`logo.svg` and `favicon.svg`, today copies of `frontend/public/icon.svg`, and `extra.css` with the portal's colours) and `.markdownlint-cli2.yaml` (admits `div` for the landing page's grid); every other page is a file of the repository as it is, linked in by `hack/docs-stage.sh`. `stage/` and `build/` are generated and ignored |
+| `.github/` | Dependabot, the composite action `actions/go-cache`, the workflows `ci.yml`, `fuzz.yml`, `security-scan-weekly.yml`, `scorecard.yml`, `release.yml` and `pages.yml`, the pull request template and the issue forms; no CODEOWNERS |
 
 ## Rules
 
@@ -166,6 +167,19 @@ invented: no real people, companies or anything that looks like a secret; its ke
 joined from pieces for betterleaks. Date fields show the operating system's date format:
 Chromium's headless shell ignored `--lang`, `LANG` and the context locale for them (tried on
 macOS).
+
+`mise run docs:build` is not part of it: `hack/docs-stage.sh` links `README.md` (as `overview.md`),
+`CHANGELOG.md`, `SECURITY.md`, the chart README, the Markdown and images under `docs/` and the
+landing page and assets of `website/` into `website/stage`, Zensical builds the site from there into
+`website/build/agentgateway-portal` in strict mode (a link to a page or an anchor that does not
+exist fails it), and lychee checks every link and anchor of the built HTML offline, without
+fetching external links. `mise run docs:serve` serves the site with live reload. A new page under
+`docs/` is built and found by the search without further change, but reaches the navigation only
+through `nav` in `website/zensical.toml`; a new ADR shows in the generated index of
+`docs/decisions/`. A link from a page to a file that is not a page or image of the site (code,
+`LICENSE`, `AGENTS.md`) must be an absolute GitHub URL, or the link check fails. A raw HTML block
+renders its Markdown on the site only with `markdown="1"` (`<details markdown="1">`), and
+GitHub-style alerts (`> [!NOTE]`) render as admonitions.
 
 `mise run test:e2e-real` is not part of it: it builds the binary and runs `frontend/e2e-real`
 against it (`hack/test-e2e-real.sh`, `test/e2e-real`): envtest with the agentgateway CRDs, a
@@ -346,10 +360,11 @@ access to PyPI and GitHub.
 | `fuzz.yml` | nightly, by hand | `mise run test:fuzz 5m` with the corpus cached; on failure uploads `testdata/fuzz` and opens or comments on the one issue "Nightly fuzzing failed" | `contents: read`; `issues: write` only in the job `report`, which uses no Actions cache |
 | `security-scan-weekly.yml` | Mondays, by hand | builds the image, runs Trivy (image, and vulnerabilities and misconfigurations in the tree, with `.trivyignore.yaml`) and govulncheck, writes the findings that are new since the previous run's artifact to the step summary and fails when there is one; uploads SARIF to code scanning when the repository has it | `contents: read`, `actions: read`, `security-events: write`; no Actions cache |
 | `scorecard.yml` | Mondays, pushes to `main`, by hand | OpenSSF Scorecard, results not published, SARIF to code scanning when available | read only, `security-events: write`; no Actions cache |
-| `release.yml` | by hand on `main`, input `version` | see below | per job; `id-token: write` only in the jobs that sign; no Actions cache (`cache-mode: none`) |
+| `release.yml` | by hand on `main`, input `version` | see below | per job; `id-token: write` only in the jobs that sign and in the job `pages`; no Actions cache (`cache-mode: none`) |
+| `pages.yml` | pushes to `main`, by hand, and called by the job `pages` of `release.yml` after `publish` | `build`: `mise run docs:build` and the site as the Pages artifact; `deploy`: publishes it to GitHub Pages (environment `github-pages`, concurrency group `pages`), only from `refs/heads/main` | `contents: read` in `build`; `pages: write` and `id-token: write` only in `deploy`; no Actions cache |
 
 `ci.yml` sorts the changed files with `hack/ci-changes.sh` (its usage text has the rules) into
-the classes `go`, `frontend`, `chart` and `superset`:
+the classes `go`, `frontend`, `chart`, `superset` and `docs`:
 
 | Job | Pull request | Push to `main` | Mondays, by hand |
 |---|---|---|---|
@@ -359,11 +374,13 @@ the classes `go`, `frontend`, `chart` and `superset`:
 | `test-e2e` | when `frontend` | skipped | yes |
 | `kind (agentgateway <version>)` per agentgateway version of `test/versions` | when `go` or `chart`: `mise run test:kind`; on failure the logs as `kind-logs-<version>` | skipped | yes |
 | `kind (Superset)` (`kind-superset`) | when `superset`: `mise run test:kind -- --superset` with the newest agentgateway; on failure the logs as `kind-logs-superset` | skipped | yes |
+| `docs` | when `docs`: `mise run docs:build`, the site in strict mode and its link check | skipped | yes |
 | `cache` | skipped | fills the Go module and build cache, Playwright's browsers and mise's tools | skipped |
 | `ci-ok` | always: fails when a job it needs failed or was cancelled, passes when they passed or were skipped | always | always |
 
-Documentation alone (`*.md`, `docs/`) sets no class, so such a pull request runs only the hooks
-for those files and betterleaks. `chart` is set by `charts/` (the README template
+Documentation alone (`*.md`, `docs/`) sets only `docs`, so such a pull request runs only the hooks
+for those files, betterleaks and the job `docs`; `website/`, `hack/docs-stage.sh` and `pages.yml`
+set `docs` too. `chart` is set by `charts/` (the README template
 `README.md.gotmpl` too) and the scripts of the chart check and the kind test; `superset` by
 `superset/`, `hack/superset-*.ts`, `test/kind/superset*.yaml`, `internal/focus/` (the FOCUS views
 and their migrations, which set `go` too) and `test/versions/`; `go` by everything else that is not
@@ -781,6 +798,10 @@ package cannot be made private again.
 - The cosign certificate of a release names `.github/workflows/release.yml@refs/heads/main`.
   Renaming the workflow or releasing from another branch changes the identity that `SECURITY.md`
   tells users to verify; `release.yml` refuses any branch but `main`.
+- The site is deployed after a release by the job `pages` of `release.yml`, not by a `release`
+  trigger in `pages.yml`: `release.yml` publishes the release with `GITHUB_TOKEN`, whose events
+  start no other workflow, and the environment `github-pages` admits deployments from the branch
+  `main` only (read with `gh api` on 2026-12-16), so a run on a tag's ref would be refused.
 - `actions/attest-build-provenance` works in public repositories, and in private ones only on
   GitHub Enterprise Cloud; while the repository is private on another plan the job `image` fails
   at that step.
