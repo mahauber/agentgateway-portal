@@ -253,3 +253,21 @@ func TestParseReadsFile(t *testing.T) {
 		t.Fatal("Parse accepted broken JSON")
 	}
 }
+
+func TestValues(t *testing.T) {
+	t.Parallel()
+
+	c := spike(t)
+
+	if got := c.Values(nil, "tier"); strings.Join(got, ",") != "large,small" {
+		t.Fatalf("Values(tier) = %v", got)
+	}
+
+	if got := c.Values([]Entry{{"cost_center", "CC-00042"}}, "user"); len(got) != 0 {
+		t.Fatalf("Values below a pot = %v, want none", got)
+	}
+
+	if got := c.Values([]Entry{{"nothing", "x"}}, "user"); got != nil {
+		t.Fatalf("Values below nothing = %v", got)
+	}
+}

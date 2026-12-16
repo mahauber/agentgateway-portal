@@ -248,10 +248,9 @@ budgets:
   # policies:
   #   - namespace: ai-gateway
   #     name: people-budgets
-  # -- What each descriptor entry name means: `journal`, the field of the journal its value
-  # corresponds to (`caller` for the person's subject, `cost_center`, `model`, `tier` or
-  # `organisation`), and `label` in the UI. The entry of `caller` is the person's: an amount
-  # never names it.
+  # -- What each descriptor entry name means: `journal`, what its value is (`caller` for the
+  # person's subject, `cost_center` as in the journal, `model`, `tier` or `organisation`), and
+  # `label` in the UI. The entry of `caller` is the person's: an amount never names it.
   entries: {}
   # entries:
   #   tier: {journal: tier, label: Tier}

@@ -49,7 +49,7 @@ func TestBudgets_thePortalWritesItsConfigMaps(t *testing.T) {
 	}
 
 	for range 2 {
-		if _, err := budgets.WriteRendered(ctx, portal, portal, s.RateLimit, []byte("{}\n"), budgets.Status{}); err != nil {
+		if _, err := budgets.WriteRendered(ctx, portal, portal, s.RateLimit, []byte("{}\n"), nil, budgets.Status{}); err != nil {
 			t.Fatalf("write the rendered configuration as the portal: %v", err)
 		}
 	}
@@ -90,11 +90,45 @@ func TestBudgets_refused(t *testing.T) {
 		portal.Create(ctx, &corev1.ConfigMap{Name: "budget-defaults-other", Namespace: ns, Labels: portalLabel}), refusedByVAP)
 	expectRefused(t, "read another ConfigMap", portal.Get(ctx, client.ObjectKey{Namespace: ns, Name: "kube-root-ca.crt"}, &corev1.ConfigMap{}), "RBAC")
 
-	helm := &corev1.ConfigMap{Name: "budget-ratelimit-default", Namespace: ns, Labels: map[string]string{budgets.ManagedByLabel: "Helm"}}
-	if err := admin.Create(ctx, helm); err != nil {
+	if err := admin.Create(ctx, &corev1.ConfigMap{Name: "budget-amounts-default", Namespace: ns, Labels: portalLabel}); err != nil {
 		t.Fatal(err)
 	}
 
-	helm.Data = map[string]string{"config.yaml": "{}"}
-	expectRefused(t, "take over a rendered ConfigMap of Helm", portal.Update(ctx, helm), refusedByVAP)
+	expectRefused(t, "delete its own amounts", portal.Delete(ctx, &corev1.ConfigMap{Name: "budget-amounts-default", Namespace: ns}), refusedByVAP)
+}
+
+func TestBudgets_thePortalTakesOverItsConfigMapsMadeByHand(t *testing.T) {
+	t.Parallel()
+
+	admin, portal, ns := setUpBudgets(t)
+	ctx := t.Context()
+
+	hand := &corev1.ConfigMap{
+		Name: "budget-amounts-default", Namespace: ns,
+		Data: map[string]string{budgets.AmountsFile: "- descriptor: [cost_center]\n  values: [CC-1]\n  units: 5\n"},
+	}
+	if err := admin.Create(ctx, hand); err != nil {
+		t.Fatal(err)
+	}
+
+	s := budgets.Settings{Gateway: "default", Namespace: ns, PortalManaged: true}
+	store := budgets.NewStore(s, portal, portal)
+
+	st, err := store.Load(ctx)
+	if err != nil || !st.HandEdited {
+		t.Fatalf("Load() = %+v, %v", st, err)
+	}
+
+	if err := store.Adopt(ctx, st); err != nil {
+		t.Fatalf("adopt a ConfigMap made by hand as the portal: %v", err)
+	}
+
+	rendered := &corev1.ConfigMap{Name: "budget-ratelimit-default", Namespace: ns, Labels: map[string]string{budgets.ManagedByLabel: "Helm"}}
+	if err := admin.Create(ctx, rendered); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := budgets.WriteRendered(ctx, portal, portal, budgets.RateLimit{Namespace: ns, Name: "budget-ratelimit-default"}, []byte("{}\n"), nil, budgets.Status{}); err != nil {
+		t.Fatalf("take over the rendered ConfigMap as the portal: %v", err)
+	}
 }

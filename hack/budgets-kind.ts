@@ -4,6 +4,14 @@ type Check = (name: string, body: () => Promise<[boolean, string]>) => Promise<v
 
 type Amount = { dimension: string; values: string[]; amount: string; source: string; state: string; message?: string };
 
+type Budget = {
+  dimension: string;
+  entries: { name: string; value: string }[];
+  amount: string;
+  used: string;
+  used_up: boolean;
+};
+
 type AuditRow = { kind: string; actor: string; reason: string; budget?: { dimension: string; values: string[] } };
 
 export type BudgetRun = {
@@ -140,23 +148,42 @@ export async function budgetChecks(r: BudgetRun) {
     const audit = await portal.call("GET", "/audit?kind=amount");
     const rows = JSON.parse(audit.text) as AuditRow[];
     const mine = rows.filter((a) => a.reason === "kind end-to-end test" && a.actor === "admin1");
-    const ok = audit.status === 200 && mine.some((a) => a.budget?.values[0] === potCenter) && rows.every((a) => a.kind === "amount");
+    const ok =
+      audit.status === 200 &&
+      mine.some((a) => a.budget?.values[0] === potCenter) &&
+      rows.every((a) => a.kind === "amount");
     return [ok, `${audit.status}: ${mine.length} rows of this run`];
   });
 
-  await check("Usage shows a person's tier budget from the journal", async () => {
+  await check("Usage shows an opened person's tier and use from the rate limit service", async () => {
     const month = new Date().toISOString().slice(0, 7);
-    let body = "";
-    for (let i = 0; i < 40; i++) {
-      const usage = await portal.call("GET", `/usage?by=person&from=${month}&to=${month}&q=e2e-${run}-ann`);
-      body = usage.text;
-      const row = (JSON.parse(body) as { rows: { budgets: { dimension: string; amount: string; used: string }[] }[] })
-        .rows[0];
-      const tier = row?.budgets.find((b) => b.dimension === "tier/user");
-      if (tier && tier.amount === "0.04" && units(tier.used) > 0n) return [true, JSON.stringify(tier)];
-      await sleep(1500);
-    }
-    return [false, body.slice(0, 400)];
+    const opened = async (who: string) => {
+      const usage = await portal.call(
+        "GET",
+        `/usage?by=model&from=${month}&to=${month}&caller_kind=person&caller=e2e-${run}-${who}`,
+      );
+      const page = JSON.parse(usage.text) as { budgets: Budget[]; budgets_unavailable: boolean };
+      return {
+        status: usage.status,
+        unavailable: page.budgets_unavailable,
+        tiers: page.budgets.filter((b) => b.dimension === "tier/user"),
+      };
+    };
+    const tierOf = (b: Budget) => b.entries.find((e) => e.name === "tier")?.value;
+    const a = await opened("ann");
+    const c = await opened("carl");
+    const ok =
+      a.status === 200 &&
+      !a.unavailable &&
+      a.tiers.length === 1 &&
+      tierOf(a.tiers[0]) === "small" &&
+      a.tiers[0].amount === "0.04" &&
+      a.tiers[0].used === "0.04" &&
+      a.tiers[0].used_up &&
+      c.tiers.length === 1 &&
+      tierOf(c.tiers[0]) === "large" &&
+      units(c.tiers[0].used) > 0n;
+    return [ok, `ann ${JSON.stringify(a)}; carl ${JSON.stringify(c)}`];
   });
 
   await check("a valid hand edit of the amounts is taken over and audited", async () => {
@@ -177,13 +204,20 @@ export async function budgetChecks(r: BudgetRun) {
       `${current}- descriptor: [cost_center]\n  values: [${hand}]\n  units: 50000\n`,
     );
     const got = await active(portal, "cost_center", [hand], "0.50");
-    const audit = JSON.parse((await portal.call("GET", "/audit?kind=amount&actor=outside%20the%20portal")).text) as AuditRow[];
+    const audit = JSON.parse(
+      (await portal.call("GET", "/audit?kind=amount&actor=outside%20the%20portal")).text,
+    ) as AuditRow[];
     const ok = got.ok && audit.some((a) => a.budget?.values[0] === hand);
     return [ok, `taken over after ${got.ms} ms (${JSON.stringify(got.last)}); ${audit.length} rows outside the portal`];
   });
 
   await check("a change of the rendered configuration is set back", async () => {
-    await replaceData(kind, "budget-ratelimit-default", "config.yaml", '{"domain":"agentgateway-portal","descriptors":[]}\n');
+    await replaceData(
+      kind,
+      "budget-ratelimit-default",
+      "config.yaml",
+      '{"domain":"agentgateway-portal","descriptors":[]}\n',
+    );
     for (let i = 0; i < 30; i++) {
       const data = await kind.kubectl(
         "get",

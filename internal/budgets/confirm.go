@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/mahauber/agentgateway-portal/internal/ratelimit"
 )
@@ -13,26 +14,43 @@ type Asker interface {
 	Check(ctx context.Context, addr, domain string, entries []ratelimit.Entry) (ratelimit.Answer, error)
 }
 
+// Confirmation is what the replicas of the rate limit service answer for an amount.
+type Confirmation struct {
+	// Confirmed reports that every replica answers what the configuration holds.
+	Confirmed bool
+	// Message says in a sentence how many replicas have not loaded the amount yet.
+	Message string
+	// Detail names each replica that answers otherwise and what it answers.
+	Detail string
+}
+
 // Confirm asks every address of the rate limit service for the limit of the budget a sizes and
-// reports whether each answers what cfg, the configuration the portal wrote, holds for it. The
-// message says which address answers what when one does not.
-func Confirm(ctx context.Context, asker Asker, addrs []string, cfg *ratelimit.Config, a Amount) (bool, string, error) {
+// reports whether each answers what cfg, the configuration the portal wrote, holds for it.
+func Confirm(ctx context.Context, asker Asker, addrs []string, cfg *ratelimit.Config, a Amount) (Confirmation, error) {
 	probe := Probe(a.Descriptor, a.Values)
 	want, ok := cfg.Lookup(probe)
+
+	var behind []string
 
 	for _, addr := range addrs {
 		got, err := asker.Check(ctx, addr, cfg.Domain(), probe)
 		if err != nil {
-			return false, "", err
+			return Confirmation{}, err
 		}
 
 		if !matches(got, want, ok) {
-			return false, fmt.Sprintf("the rate limit service at %s answers %s, the configuration holds %s",
-				addr, answered(got), expected(want, ok)), nil
+			behind = append(behind, fmt.Sprintf("%s answers %s", addr, answered(got)))
 		}
 	}
 
-	return true, "", nil
+	if len(behind) == 0 {
+		return Confirmation{Confirmed: true}, nil
+	}
+
+	return Confirmation{
+		Message: fmt.Sprintf("not yet loaded by %d of %d rate limit replicas", len(behind), len(addrs)),
+		Detail:  strings.Join(behind, "; ") + "; the configuration holds " + expected(want, ok),
+	}, nil
 }
 
 func matches(got ratelimit.Answer, want uint32, ok bool) bool {

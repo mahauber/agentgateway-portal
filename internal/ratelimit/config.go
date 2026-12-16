@@ -324,3 +324,34 @@ func (n *node) load(list []yamlDescriptor) error {
 
 	return nil
 }
+
+// Values returns, below the entries of path matched as Lookup matches them, the values that
+// entries of key have, sorted; none when path leads nowhere.
+func (c *Config) Values(path []Entry, key string) []string {
+	n := &c.root
+
+	for _, e := range path {
+		next, ok := n.children[e.Key+"_"+e.Value]
+		if !ok || e.Value == "" {
+			next, ok = n.children[e.Key]
+		}
+
+		if !ok {
+			return nil
+		}
+
+		n = next
+	}
+
+	var out []string
+
+	for _, child := range n.children {
+		if child.entry.Key == key && child.entry.Value != "" {
+			out = append(out, child.entry.Value)
+		}
+	}
+
+	slices.Sort(out)
+
+	return out
+}

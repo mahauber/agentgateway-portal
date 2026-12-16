@@ -2,6 +2,7 @@ package budgets
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math/big"
 	"slices"
@@ -15,19 +16,20 @@ import (
 	"github.com/mahauber/agentgateway-portal/internal/ratelimit"
 )
 
-// Journal is what the usage of budgets reads from the journal; *journal.Store is one.
+// Journal is what the usage of budgets reads from the journal: the cost centre of a person's
+// newest call; *journal.Store is one.
 type Journal interface {
 	CallerFacts(ctx context.Context, gateway string, month time.Time, callers []string) (map[string]journal.CallerFacts, error)
-	BudgetSpend(ctx context.Context, gateway string, month time.Time, filters []journal.SpendFilter) ([]journal.Spend, error)
 }
 
-// Usage tells what the budgets of one gateway allow in the current month: the amounts of the
-// configuration the portal rendered last, against the journal.
+// Usage tells what the budgets of one gateway allow in the current month: their amounts and use
+// as the rate limit service counts them, asked without counting.
 type Usage struct {
 	settings Settings
 	policies client.Reader
 	reader   client.Reader
 	journal  Journal
+	service  RateLimitClient
 	now      func() time.Time
 
 	mu        sync.Mutex
@@ -39,9 +41,10 @@ type Usage struct {
 const discoveryTTL = 15 * time.Second
 
 // NewUsage returns the usage of the budgets of s's gateway, reading the policies through policies
-// and the rendered configuration through reader.
-func NewUsage(s Settings, policies, reader client.Reader, j Journal) *Usage {
-	return &Usage{settings: s, policies: policies, reader: reader, journal: j, now: time.Now}
+// and the rendered configuration through reader, and asking service, nil for the address of
+// s.RateLimit or of the policies' backendRef.
+func NewUsage(s Settings, policies, reader client.Reader, j Journal, service RateLimitClient) *Usage {
+	return &Usage{settings: s, policies: policies, reader: reader, journal: j, service: service, now: time.Now}
 }
 
 // WithClock makes the usage take the current month from now and returns it.
@@ -73,18 +76,17 @@ func (s *Usage) Discovery(ctx context.Context) (Discovery, error) {
 	return d, nil
 }
 
-// Budget is one budget of a person, cost centre or model in a month, as the journal sees it.
+// Budget is one counter of a budget in the current month as the rate limit service answers it.
 type Budget struct {
 	Gateway string
 	// Dimension is the ID of the budget's dimension.
 	Dimension string
-	// Entries are the dimension's entries with the values that select the budget.
+	// Entries are the dimension's entries with the values of the counter.
 	Entries []EntryValue
 	Amount  money.Units
 	Used    money.Units
-	// BlockedSince is the time of the newest call counted on the budget once Used reached Amount,
-	// zero before.
-	BlockedSince time.Time
+	// UsedUp reports that the service refuses calls on the counter.
+	UsedUp bool
 }
 
 // EntryValue is an entry of a budget with its value.
@@ -95,7 +97,7 @@ type EntryValue struct {
 	Value string `json:"value"`
 }
 
-// Percent is the share of the amount used, rounded half up; a used-up amount of zero is 100.
+// Percent is the share of the amount used, rounded half up; a used-up counter of no amount is 100.
 func (b Budget) Percent() int {
 	if b.Amount == 0 {
 		return 100
@@ -107,10 +109,15 @@ func (b Budget) Percent() int {
 // Remaining is what the budget still allows, never below zero.
 func (b Budget) Remaining() money.Units { return max(b.Amount-b.Used, 0) }
 
+// ErrUnavailable is returned when the rate limit service does not answer.
+var ErrUnavailable = errors.New("the rate limit service does not answer")
+
 type view struct {
-	month time.Time
-	dims  []Dimension
-	cfg   *ratelimit.Config
+	dims    []Dimension
+	cfg     *ratelimit.Config
+	domain  string
+	service RateLimitClient
+	addr    string
 }
 
 func (s *Usage) view(ctx context.Context, month time.Time) (view, bool, error) {
@@ -134,84 +141,124 @@ func (s *Usage) view(ctx context.Context, month time.Time) (view, bool, error) {
 		return view{}, false, fmt.Errorf("budgets: the rendered configuration: %w", err)
 	}
 
-	return view{month: month, dims: d.Dimensions, cfg: cfg}, true, nil
-}
-
-type candidate struct {
-	key    string
-	budget Budget
-	filter journal.SpendFilter
-}
-
-// PersonBudgets returns the budgets of each caller, a person's or machine's subject, in the month
-// that starts at month: one per dimension with the entry of the person whose other entries are a
-// cost centre or a tier, with the caller's newest cost centre and tier of the month, where an amount
-// applies. A tier counts only for the amount: the budget's use is the caller's spend in its cost
-// centre, or in all.
-func (s *Usage) PersonBudgets(ctx context.Context, month time.Time, callers []string) (map[string][]Budget, error) {
-	v, ok, err := s.view(ctx, month)
-	if err != nil || !ok || len(callers) == 0 {
-		return map[string][]Budget{}, err
+	svc := s.service
+	if svc == nil {
+		svc = serviceOf(s.settings, d)
 	}
 
-	facts, err := s.journal.CallerFacts(ctx, s.settings.Gateway, month, callers)
+	addrs, err := svc.Addresses(ctx)
+	if err != nil || len(addrs) == 0 {
+		return view{}, false, errors.Join(ErrUnavailable, err)
+	}
+
+	return view{dims: d.Dimensions, cfg: cfg, domain: d.Domain, service: svc, addr: addrs[0]}, true, nil
+}
+
+// PersonBudgets returns the budgets of a person or machine by subject in the month that starts at
+// month, the current month only: for each dimension with the entry of the person whose other
+// entries are a cost centre or a tier, the counter of each tier of the configuration that the
+// person has used this month, with the cost centre of the person's newest call. A person without
+// use of a tier this month has no budget of that dimension.
+func (s *Usage) PersonBudgets(ctx context.Context, month time.Time, subject string) ([]Budget, error) {
+	v, ok, err := s.view(ctx, month)
+	if err != nil || !ok {
+		return nil, err
+	}
+
+	facts, err := s.journal.CallerFacts(ctx, s.settings.Gateway, month, []string{subject})
 	if err != nil {
 		return nil, err
 	}
 
-	var cands []candidate
+	var out []Budget
 
-	for _, caller := range callers {
-		for _, dim := range v.dims {
-			if c, ok := s.personCandidate(v, dim, caller, facts[caller]); ok {
-				cands = append(cands, c)
-			}
+	for _, dim := range v.dims {
+		found, err := s.personBudgets(ctx, v, dim, subject, facts[subject].CostCenter)
+		if err != nil {
+			return nil, err
 		}
+
+		out = append(out, found...)
 	}
 
-	return s.finish(ctx, month, cands)
+	sortBudgets(out)
+
+	return out, nil
 }
 
-func (s *Usage) personCandidate(v view, dim Dimension, caller string, f journal.CallerFacts) (candidate, bool) {
+func (s *Usage) personBudgets(ctx context.Context, v view, dim Dimension, subject, costCenter string) ([]Budget, error) {
 	if dim.Person() < 0 {
-		return candidate{}, false
+		return nil, nil
 	}
 
-	filter := journal.SpendFilter{Caller: caller}
-	values := make([]string, 0, len(dim.Entries))
+	paths := [][]ratelimit.Entry{{}}
 
 	for _, e := range dim.Entries {
-		var value string
+		var next [][]ratelimit.Entry
 
-		switch e.Field {
-		case Caller:
-			value = caller
-		case CostCenter:
-			value, filter.CostCenter = f.CostCenter, f.CostCenter
-		case Tier:
-			value = f.Tier
-		case Model, Organisation:
+		for _, p := range paths {
+			for _, value := range valuesOf(v, e, p, subject, costCenter) {
+				next = append(next, append(slices.Clone(p), ratelimit.Entry{Key: e.Name, Value: value}))
+			}
 		}
 
-		if value == "" {
-			return candidate{}, false
-		}
-
-		values = append(values, value)
+		paths = next
 	}
 
-	return s.candidate(v, dim, caller, values, filter)
+	var out []Budget
+
+	for _, p := range paths {
+		b, ok, err := s.ask(ctx, v, dim, p)
+		if err != nil {
+			return nil, err
+		}
+
+		if ok && (b.Used > 0 || b.UsedUp || !hasTier(dim)) {
+			out = append(out, b)
+		}
+	}
+
+	return out, nil
 }
 
-// SingleBudgets returns the budgets of each value of field, a cost centre or a model, in the month
-// that starts at month: one per dimension whose only entry is that field, where an amount applies.
+func valuesOf(v view, e Entry, path []ratelimit.Entry, subject, costCenter string) []string {
+	switch e.Field {
+	case Caller:
+		return []string{subject}
+	case CostCenter:
+		if costCenter == "" {
+			return nil
+		}
+
+		return []string{costCenter}
+	case Tier:
+		return v.cfg.Values(path, e.Name)
+	case Organisation:
+		if e.Value == "" {
+			return nil
+		}
+
+		return []string{e.Value}
+	case Model:
+	}
+
+	return nil
+}
+
+func hasTier(dim Dimension) bool {
+	return slices.ContainsFunc(dim.Entries, func(e Entry) bool { return e.Field == Tier })
+}
+
+// SingleBudgets returns the counters of each value of field, a cost centre or a model, in the month
+// that starts at month, the current month only: one per dimension whose only entry is that field,
+// where an amount applies.
 func (s *Usage) SingleBudgets(ctx context.Context, month time.Time, field Field, values []string) (map[string][]Budget, error) {
 	v, ok, err := s.view(ctx, month)
 	if err != nil || !ok || len(values) == 0 {
 		return map[string][]Budget{}, err
 	}
 
-	var cands []candidate
+	out := map[string][]Budget{}
 
 	for _, dim := range v.dims {
 		if len(dim.Entries) != 1 || dim.Entries[0].Field != field {
@@ -219,77 +266,71 @@ func (s *Usage) SingleBudgets(ctx context.Context, month time.Time, field Field,
 		}
 
 		for _, value := range values {
-			filter := journal.SpendFilter{CostCenter: value}
-			if field == Model {
-				filter = journal.SpendFilter{Model: value}
+			b, ok, err := s.ask(ctx, v, dim, []ratelimit.Entry{{Key: dim.Entries[0].Name, Value: value}})
+			if err != nil {
+				return nil, err
 			}
 
-			if c, ok := s.candidate(v, dim, value, []string{value}, filter); ok {
-				cands = append(cands, c)
+			if ok {
+				out[value] = append(out[value], b)
 			}
 		}
-	}
-
-	return s.finish(ctx, month, cands)
-}
-
-func (s *Usage) candidate(v view, dim Dimension, key string, values []string, filter journal.SpendFilter) (candidate, bool) {
-	entries := make([]ratelimit.Entry, 0, len(values))
-	shown := make([]EntryValue, 0, len(values))
-
-	for i, v := range values {
-		e := dim.Entries[i]
-		entries = append(entries, ratelimit.Entry{Key: e.Name, Value: v})
-		shown = append(shown, EntryValue{Name: e.Name, Label: e.Label, Field: e.Field, Value: v})
-	}
-
-	units, ok := v.cfg.Lookup(entries)
-	if !ok {
-		return candidate{}, false
-	}
-
-	amount, err := s.Euro(int64(units))
-	if err != nil {
-		return candidate{}, false
-	}
-
-	return candidate{key: key, filter: filter, budget: Budget{
-		Gateway: s.settings.Gateway, Dimension: dim.ID(), Entries: shown, Amount: amount,
-	}}, true
-}
-
-func (s *Usage) finish(ctx context.Context, month time.Time, cands []candidate) (map[string][]Budget, error) {
-	out := map[string][]Budget{}
-	if len(cands) == 0 {
-		return out, nil
-	}
-
-	filters := make([]journal.SpendFilter, 0, len(cands))
-	for _, c := range cands {
-		filters = append(filters, c.filter)
-	}
-
-	spend, err := s.journal.BudgetSpend(ctx, s.settings.Gateway, month, filters)
-	if err != nil {
-		return nil, err
-	}
-
-	for i, c := range cands {
-		b := c.budget
-		b.Used = spend[i].Cost
-
-		if b.Used >= b.Amount {
-			b.BlockedSince = spend[i].LastCall
-		}
-
-		out[c.key] = append(out[c.key], b)
-	}
-
-	for k := range out {
-		slices.SortStableFunc(out[k], func(a, b Budget) int { return b.Percent() - a.Percent() })
 	}
 
 	return out, nil
+}
+
+// OrganisationBudget returns the counter of the organisation-wide budget in the month that starts
+// at month, the current month only. It reports false when the gateway has none with an amount.
+func (s *Usage) OrganisationBudget(ctx context.Context, month time.Time) (Budget, bool, error) {
+	v, ok, err := s.view(ctx, month)
+	if err != nil || !ok {
+		return Budget{}, false, err
+	}
+
+	for _, dim := range v.dims {
+		if !dim.Organisation() || dim.Entries[0].Value == "" {
+			continue
+		}
+
+		return s.ask(ctx, v, dim, []ratelimit.Entry{{Key: dim.Entries[0].Name, Value: dim.Entries[0].Value}})
+	}
+
+	return Budget{}, false, nil
+}
+
+func (s *Usage) ask(ctx context.Context, v view, dim Dimension, entries []ratelimit.Entry) (Budget, bool, error) {
+	a, err := v.service.Check(ctx, v.addr, v.domain, entries)
+	if err != nil {
+		return Budget{}, false, errors.Join(ErrUnavailable, err)
+	}
+
+	if a.Limit == nil || !a.Monthly {
+		return Budget{}, false, nil
+	}
+
+	amount, err := s.Euro(int64(*a.Limit))
+	if err != nil {
+		return Budget{}, false, err
+	}
+
+	left, err := s.Euro(int64(a.Remaining))
+	if err != nil {
+		return Budget{}, false, err
+	}
+
+	b := Budget{Gateway: s.settings.Gateway, Dimension: dim.ID(), Amount: amount, Used: amount - left, UsedUp: a.OverLimit || a.Remaining == 0}
+
+	for i, e := range entries {
+		d := dim.Entries[i]
+		b.Entries = append(b.Entries, EntryValue{Name: d.Name, Label: d.Label, Field: d.Field, Value: e.Value})
+	}
+
+	return b, true, nil
+}
+
+func sortBudgets(list []Budget) {
+	slices.SortStableFunc(list, func(a, b Budget) int { return b.Percent() - a.Percent() })
 }
 
 // Euro converts budget units into an amount of money.
@@ -302,102 +343,69 @@ func (s *Usage) Euro(units int64) (money.Units, error) {
 	return m, nil
 }
 
-// OrganisationBudget returns the organisation-wide budget in the month that starts at month: every
-// call of the gateway counts on it. It reports false when the gateway has none with an amount.
-func (s *Usage) OrganisationBudget(ctx context.Context, month time.Time) (Budget, bool, error) {
-	v, ok, err := s.view(ctx, month)
-	if err != nil || !ok {
-		return Budget{}, false, err
-	}
-
-	for _, dim := range v.dims {
-		if !dim.Organisation() {
-			continue
-		}
-
-		units, ok := v.cfg.Lookup(Probe(dim.Names(), nil))
-		if !ok {
-			continue
-		}
-
-		amount, err := s.Euro(int64(units))
-		if err != nil {
-			return Budget{}, false, err
-		}
-
-		spend, err := s.journal.BudgetSpend(ctx, s.settings.Gateway, month, []journal.SpendFilter{{}})
-		if err != nil {
-			return Budget{}, false, err
-		}
-
-		b := Budget{
-			Gateway: s.settings.Gateway, Dimension: dim.ID(), Amount: amount, Used: spend[0].Cost,
-			Entries: []EntryValue{{Name: dim.Entries[0].Name, Label: dim.Entries[0].Label, Field: Organisation}},
-		}
-		if b.Used >= b.Amount {
-			b.BlockedSince = spend[0].LastCall
-		}
-
-		return b, true, nil
-	}
-
-	return Budget{}, false, nil
-}
-
 // JSON is a budget as the API shows it.
 type JSON struct {
-	Gateway      string       `json:"gateway"`
-	Dimension    string       `json:"dimension"`
-	Entries      []EntryValue `json:"entries"`
-	Amount       money.Units  `json:"amount"`
-	Used         money.Units  `json:"used"`
-	Remaining    money.Units  `json:"remaining"`
-	Percent      int          `json:"percent"`
-	BlockedSince *time.Time   `json:"blocked_since"`
+	Gateway   string       `json:"gateway"`
+	Dimension string       `json:"dimension"`
+	Entries   []EntryValue `json:"entries"`
+	Amount    money.Units  `json:"amount"`
+	Used      money.Units  `json:"used"`
+	Remaining money.Units  `json:"remaining"`
+	Percent   int          `json:"percent"`
+	UsedUp    bool         `json:"used_up"`
 }
 
 // JSON returns b as the API shows it.
 func (b Budget) JSON() JSON {
-	out := JSON{
+	return JSON{
 		Gateway: b.Gateway, Dimension: b.Dimension, Entries: b.Entries, Amount: b.Amount, Used: b.Used,
-		Remaining: b.Remaining(), Percent: b.Percent(),
+		Remaining: b.Remaining(), Percent: b.Percent(), UsedUp: b.UsedUp,
 	}
-
-	if !b.BlockedSince.IsZero() {
-		at := b.BlockedSince.UTC()
-		out.BlockedSince = &at
-	}
-
-	return out
 }
 
-// Of returns the budgets of each key across services, in the order of services, as the API shows
-// them: of people and machines by subject for field Caller, else of cost centres or models.
-func Of(ctx context.Context, services []*Usage, month time.Time, field Field, keys []string) (map[string][]JSON, error) {
+// OfPerson returns the budgets of a person or machine across services, tightest first, as the API
+// shows them; it fails with ErrUnavailable when a rate limit service does not answer.
+func OfPerson(ctx context.Context, services []*Usage, month time.Time, subject string) ([]JSON, error) {
+	var all []Budget
+
+	for _, s := range services {
+		found, err := s.PersonBudgets(ctx, month, subject)
+		if err != nil {
+			return nil, fmt.Errorf("budgets of gateway %s: %w", s.settings.Gateway, err)
+		}
+
+		all = append(all, found...)
+	}
+
+	return jsonOf(all), nil
+}
+
+// OfValues returns the budgets of cost centres or models across services by value, as the API
+// shows them.
+func OfValues(ctx context.Context, services []*Usage, month time.Time, field Field, values []string) (map[string][]JSON, error) {
 	out := map[string][]JSON{}
 
 	for _, s := range services {
-		var (
-			found map[string][]Budget
-			err   error
-		)
-
-		if field == Caller {
-			found, err = s.PersonBudgets(ctx, month, keys)
-		} else {
-			found, err = s.SingleBudgets(ctx, month, field, keys)
-		}
-
+		found, err := s.SingleBudgets(ctx, month, field, values)
 		if err != nil {
 			return nil, fmt.Errorf("budgets of gateway %s: %w", s.settings.Gateway, err)
 		}
 
 		for k, list := range found {
-			for _, b := range list {
-				out[k] = append(out[k], b.JSON())
-			}
+			out[k] = append(out[k], jsonOf(list)...)
 		}
 	}
 
 	return out, nil
+}
+
+func jsonOf(list []Budget) []JSON {
+	sortBudgets(list)
+
+	out := make([]JSON, 0, len(list))
+	for _, b := range list {
+		out = append(out, b.JSON())
+	}
+
+	return out
 }

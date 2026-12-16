@@ -23,5 +23,6 @@ budgets:
     cost_center: {journal: cost_center, label: Cost centre}
   defaults:
     - {descriptor: [tier, user], values: [small], amount: "0.02"}
+    - {descriptor: [tier, user], values: [large], amount: "1.00"}
   rateLimit:
     address: ratelimit-headless.ai-gateway.svc.cluster.local:8081

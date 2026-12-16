@@ -81,8 +81,6 @@ type Entry struct {
 	// CallerName is the name of the caller its token gave, empty when the record carried none that
 	// could be a name.
 	CallerName string
-	// BudgetTier is the caller's budget tier, empty when the record carried none.
-	BudgetTier string
 }
 
 // Split is the cost of one call per token direction, as decimal strings. Input holds what the
@@ -224,7 +222,6 @@ func (m Mapping) entry(rec *logspb.LogRecord, res *resourcepb.Resource, attrs ma
 	return Entry{
 		Tags:         m.tags(attrs),
 		CallerName:   callerName(attrs, m.CallerName),
-		BudgetTier:   callerName(attrs, m.BudgetTier),
 		Duration:     took,
 		HasDuration:  timed,
 		OccurredAt:   at,

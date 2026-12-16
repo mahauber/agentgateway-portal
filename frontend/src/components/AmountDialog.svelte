@@ -107,7 +107,7 @@
         {#each named as entry, i (entry.name)}
           <div class="field">
             <label class="label strong" for="v{i}-{uid}">{entry.label || entry.name}</label>
-            <input id="v{i}-{uid}" class="input mono" bind:value={values[i]} placeholder="every value" />
+            <input id="v{i}-{uid}" class="input mono" bind:value={values[i]} placeholder="every other" />
           </div>
         {/each}
         <span class="error-text">{errors.values ?? ""}</span>

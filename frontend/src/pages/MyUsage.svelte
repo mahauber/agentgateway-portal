@@ -5,13 +5,13 @@
   import TimerOff from "@lucide/svelte/icons/timer-off";
   import AlertChannelDialog from "../components/AlertChannelDialog.svelte";
   import Bar from "../components/Bar.svelte";
+  import BudgetTable from "../components/BudgetTable.svelte";
   import RevokeDialog from "../components/RevokeDialog.svelte";
   import RevokePreviousDialog from "../components/RevokePreviousDialog.svelte";
   import RotateDialog from "../components/RotateDialog.svelte";
   import Status from "../components/Status.svelte";
   import Tone from "../components/Tone.svelte";
   import { api } from "../lib/api";
-  import { budgetLabel } from "../lib/budgets";
   import { formatCount, formatDate, formatDayMonth, formatRecent, formatTokens, monthLabel } from "../lib/format";
   import { keyHref } from "../lib/gateways";
   import { keyPath } from "../lib/links";
@@ -111,41 +111,19 @@
     </section>
   </div>
 
-  {#if data.budgets?.length}
+  {#if data.budgets.length || data.budgets_unavailable}
     <section class="card titled" aria-labelledby="mine-budgets">
       <h2 id="mine-budgets" class="card-head">My budgets this month</h2>
       <div class="card-body">
-        <div class="scroll">
-          <table class="small">
-            <thead>
-              <tr>
-                <th scope="col">Budget</th>
-                <th scope="col">Used</th>
-                <th scope="col" class="num">Amount</th>
-                <th scope="col" class="num">Left</th>
-              </tr>
-            </thead>
-            <tbody>
-              {#each data.budgets as b (`${b.gateway}/${b.dimension}`)}
-                <tr>
-                  <td>{budgetLabel(b)}</td>
-                  <td>
-                    <Bar percent={b.percent} />
-                    <span class="small muted">{formatEuro(b.used)}</span>
-                    {#if b.blocked_since}<br /><span class="small tone-bad">Used up since {formatRecent(b.blocked_since, now)}</span
-                      >{/if}
-                  </td>
-                  <td class="num">{formatEuro(b.amount)}</td>
-                  <td class="num">{formatEuro(b.remaining)}</td>
-                </tr>
-              {/each}
-            </tbody>
-          </table>
-        </div>
-        <p class="small muted none">
-          As the journal counts your calls; the gateway decides from its own counter, which can run a little ahead.
-          Once a budget is used up, calls get 429 until the month ends or an admin raises it.
-        </p>
+        {#if data.budgets_unavailable}
+          <p class="muted none" role="status">Budget not available right now.</p>
+        {:else}
+          <BudgetTable budgets={data.budgets} />
+          <p class="small muted none">
+            The use is the gateway's counter and can differ by cents from the sum of your calls. Once a budget is used
+            up, calls get 429 until the month ends or an admin raises it.
+          </p>
+        {/if}
       </div>
     </section>
   {/if}

@@ -181,7 +181,8 @@ export interface MyUsage {
   cache_write: number;
   by_model: ModelUsage[];
   by_day: MyDay[];
-  budgets: Budget[] | null;
+  budgets: Budget[];
+  budgets_unavailable: boolean;
 }
 
 export interface MyKey {
@@ -539,6 +540,8 @@ export interface UsageTable {
   rows: UsageRow[];
   next_cursor: string | null;
   organisation: Budget[];
+  budgets: Budget[];
+  budgets_unavailable: boolean;
 }
 
 export interface BudgetEntryValue {
@@ -556,7 +559,7 @@ export interface Budget {
   used: string;
   remaining: string;
   percent: number;
-  blocked_since: string | null;
+  used_up: boolean;
 }
 
 export type BudgetField = "caller" | "cost_center" | "model" | "tier" | "organisation" | "";
@@ -588,6 +591,7 @@ export interface BudgetAmount {
   git_amount: string | null;
   state: AmountState;
   message?: string;
+  detail?: string;
   confirmed_at: string | null;
   used: string | null;
 }

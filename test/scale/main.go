@@ -352,12 +352,7 @@ func measurePortal(ctx context.Context, pool *pgxpool.Pool, store *journal.Store
 	queries = append(queries, calls...)
 	queries = append(queries, usageQueries(store, c.today, busiestPerson)...)
 
-	budgets, err := budgetQueries(ctx, store, c.today)
-	if err != nil {
-		return err
-	}
-
-	queries = append(queries, budgets...)
+	queries = append(queries, budgetQueries(store, c.today, busiestPerson)...)
 
 	for _, q := range queries {
 		t, err := timed(ctx, c.runs, c.slow, c.timeout, q.run)

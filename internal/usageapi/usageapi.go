@@ -147,6 +147,11 @@ type pageJSON struct {
 	// Organisation holds the organisation-wide budget of each gateway with one in a range of the
 	// current month.
 	Organisation []budgets.JSON `json:"organisation"`
+	// Budgets holds the budgets of the person, machine or cost centre the filter names in a range of
+	// the current month, as the rate limit service counts them.
+	Budgets []budgets.JSON `json:"budgets"`
+	// BudgetsUnavailable reports that the rate limit service did not answer for the budgets.
+	BudgetsUnavailable bool `json:"budgets_unavailable"`
 }
 
 func (a *API) page(w http.ResponseWriter, r *http.Request) {
@@ -175,7 +180,7 @@ func (a *API) page(w http.ResponseWriter, r *http.Request) {
 	out := pageJSON{
 		By: req.by, From: req.query.From.Format(monthLayout), To: req.query.To.Format(monthLayout),
 		PreviousFrom: req.previous[0].Format(monthLayout), PreviousTo: req.previous[1].Format(monthLayout),
-		Total: total, Rows: []rowJSON{}, Organisation: []budgets.JSON{},
+		Total: total, Rows: []rowJSON{}, Organisation: []budgets.JSON{}, Budgets: []budgets.JSON{},
 	}
 
 	rows := ranking.Rows
@@ -197,8 +202,7 @@ func (a *API) page(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.query.From.Equal(req.query.To) {
-		a.addBudgets(r.Context(), req, out.Rows)
-		out.Organisation = a.organisation(r.Context(), req.query.From)
+		a.addBudgets(r.Context(), req, &out)
 	}
 
 	writeJSON(w, http.StatusOK, out)
@@ -443,17 +447,44 @@ func rowOf(row journal.RankRow, keyBudgets map[budgetKey]money.Units) (rowJSON, 
 	return out, nil
 }
 
-var budgetFields = map[journal.Dimension]budgets.Field{
-	journal.ByPerson:     budgets.Caller,
-	journal.ByMachine:    budgets.Caller,
-	journal.ByCostCenter: budgets.CostCenter,
-	journal.ByModel:      budgets.Model,
+func (a *API) addBudgets(ctx context.Context, req request, out *pageJSON) {
+	var services []*budgets.Usage
+
+	for _, u := range a.budgets {
+		if req.query.Gateway == "" || u.Settings().Gateway == req.query.Gateway {
+			services = append(services, u)
+		}
+	}
+
+	if len(services) == 0 {
+		return
+	}
+
+	month := req.query.From
+
+	models, errModels := modelBudgets(ctx, services, req, out.Rows)
+	opened, errOpened := openedBudgets(ctx, services, req)
+	org, errOrg := organisation(ctx, services, month)
+
+	if err := errors.Join(errModels, errOpened, errOrg); err != nil {
+		a.log.WarnContext(ctx, "usage: budgets unavailable", "error", err)
+
+		out.BudgetsUnavailable = true
+	}
+
+	for i := range out.Rows {
+		if list, ok := models[out.Rows[i].ID]; ok {
+			out.Rows[i].Budgets = list
+		}
+	}
+
+	out.Budgets = append(out.Budgets, opened...)
+	out.Organisation = append(out.Organisation, org...)
 }
 
-func (a *API) addBudgets(ctx context.Context, req request, rows []rowJSON) {
-	field, ok := budgetFields[req.query.By]
-	if !ok || len(a.budgets) == 0 || len(rows) == 0 {
-		return
+func modelBudgets(ctx context.Context, services []*budgets.Usage, req request, rows []rowJSON) (map[string][]budgets.JSON, error) {
+	if req.query.By != journal.ByModel || len(rows) == 0 {
+		return nil, nil
 	}
 
 	ids := make([]string, 0, len(rows))
@@ -461,27 +492,39 @@ func (a *API) addBudgets(ctx context.Context, req request, rows []rowJSON) {
 		ids = append(ids, row.ID)
 	}
 
-	found, err := budgets.Of(ctx, a.budgets, req.query.From, field, ids)
-	if err != nil {
-		a.log.WarnContext(ctx, "usage: budgets unavailable", "error", err)
-
-		return
-	}
-
-	for i := range rows {
-		if list, ok := found[rows[i].ID]; ok {
-			rows[i].Budgets = list
-		}
-	}
+	return budgets.OfValues(ctx, services, req.query.From, budgets.Model, ids)
 }
 
-func (a *API) organisation(ctx context.Context, month time.Time) []budgets.JSON {
-	out := []budgets.JSON{}
+func openedBudgets(ctx context.Context, services []*budgets.Usage, req request) ([]budgets.JSON, error) {
+	q := req.query
 
-	for _, u := range a.budgets {
+	subject := req.owner
+	if q.CallerKind == usage.Person || q.CallerKind == usage.Machine {
+		subject = q.Caller
+	}
+
+	switch {
+	case subject != "":
+		return budgets.OfPerson(ctx, services, q.From, subject)
+	case q.CostCenter != "":
+		found, err := budgets.OfValues(ctx, services, q.From, budgets.CostCenter, []string{q.CostCenter})
+
+		return found[q.CostCenter], err
+	}
+
+	return nil, nil
+}
+
+func organisation(ctx context.Context, services []*budgets.Usage, month time.Time) ([]budgets.JSON, error) {
+	var (
+		out  []budgets.JSON
+		errs []error
+	)
+
+	for _, u := range services {
 		b, ok, err := u.OrganisationBudget(ctx, month)
 		if err != nil {
-			a.log.WarnContext(ctx, "usage: organisation budget unavailable", "error", err)
+			errs = append(errs, fmt.Errorf("organisation budget of gateway %s: %w", u.Settings().Gateway, err))
 
 			continue
 		}
@@ -491,7 +534,7 @@ func (a *API) organisation(ctx context.Context, month time.Time) []budgets.JSON 
 		}
 	}
 
-	return out
+	return out, errors.Join(errs...)
 }
 
 func (a *API) unavailable(w http.ResponseWriter, r *http.Request, err error) {

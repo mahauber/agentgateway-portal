@@ -3,8 +3,10 @@ package meapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
+	"sync"
 	"testing"
 	"time"
 
@@ -14,17 +16,19 @@ import (
 
 	"github.com/mahauber/agentgateway-portal/internal/budgets"
 	"github.com/mahauber/agentgateway-portal/internal/journal"
+	"github.com/mahauber/agentgateway-portal/internal/ratelimit"
 )
+
+const rendered = `{"domain":"budgets","descriptors":[{"key":"tier","value":"small","descriptors":[{"key":"user","rate_limit":{"unit":"month","requests_per_unit":2000000}}]},` +
+	`{"key":"tier","value":"large","descriptors":[{"key":"user","rate_limit":{"unit":"month","requests_per_unit":9000000}}]}]}`
 
 type tierCluster struct {
 	client.Reader
-
-	rendered string
 }
 
-func (c tierCluster) Get(_ context.Context, _ client.ObjectKey, obj client.Object, _ ...client.GetOption) error {
+func (tierCluster) Get(_ context.Context, _ client.ObjectKey, obj client.Object, _ ...client.GetOption) error {
 	if cm, ok := obj.(*corev1.ConfigMap); ok {
-		cm.Data = map[string]string{budgets.ConfigFile: c.rendered}
+		cm.Data = map[string]string{budgets.ConfigFile: rendered}
 
 		return nil
 	}
@@ -41,28 +45,68 @@ func (c tierCluster) Get(_ context.Context, _ client.ObjectKey, obj client.Objec
 	return nil
 }
 
-type tierJournal struct{ asked []string }
+type noFacts struct{}
 
-func (j *tierJournal) CallerFacts(_ context.Context, _ string, _ time.Time, callers []string) (map[string]journal.CallerFacts, error) {
-	j.asked = append(j.asked, callers...)
-
-	return map[string]journal.CallerFacts{callers[0]: {Tier: "small"}}, nil
+func (noFacts) CallerFacts(context.Context, string, time.Time, []string) (map[string]journal.CallerFacts, error) {
+	return map[string]journal.CallerFacts{}, nil
 }
 
-func (*tierJournal) BudgetSpend(_ context.Context, _ string, _ time.Time, f []journal.SpendFilter) ([]journal.Spend, error) {
-	return make([]journal.Spend, len(f)), nil
+type rateLimitService struct {
+	mu    sync.Mutex
+	cfg   *ratelimit.Config
+	used  map[string]uint32
+	down  bool
+	asked []string
 }
 
-func TestUsage_ownBudgets(t *testing.T) {
-	t.Parallel()
+func (s *rateLimitService) Addresses(context.Context) ([]string, error) {
+	return []string{"10.0.0.1:8081"}, nil
+}
 
-	rendered := `{"domain":"budgets","descriptors":[{"key":"tier","value":"small","descriptors":[{"key":"user","rate_limit":{"unit":"month","requests_per_unit":2000000}}]}]}`
-	c := tierCluster{rendered: rendered}
-	tj := &tierJournal{}
+func (s *rateLimitService) Check(_ context.Context, _, _ string, entries []ratelimit.Entry) (ratelimit.Answer, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.down {
+		return ratelimit.Answer{}, errors.New("connection refused")
+	}
+
+	s.asked = append(s.asked, entries[1].Value)
+
+	limit, ok := s.cfg.Lookup(entries)
+	if !ok {
+		return ratelimit.Answer{}, nil
+	}
+
+	used := s.used[entries[0].Value+"/"+entries[1].Value]
+
+	return ratelimit.Answer{Limit: &limit, Monthly: true, Remaining: limit - min(used, limit)}, nil
+}
+
+type ownUsage struct {
+	Budgets []struct {
+		Dimension string `json:"dimension"`
+		Amount    string `json:"amount"`
+		Used      string `json:"used"`
+		Entries   []struct{ Label, Value string }
+	} `json:"budgets"`
+	BudgetsUnavailable bool `json:"budgets_unavailable"`
+}
+
+func ownBudgets(t *testing.T, service *rateLimitService) (ownUsage, int) {
+	t.Helper()
+
+	cfg, err := ratelimit.Parse([]byte(rendered))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	service.cfg = cfg
+
 	u := budgets.NewUsage(budgets.Settings{
 		Gateway: "default", Policies: []budgets.PolicyRef{{Namespace: "ns", Name: "p"}}, UnitsPerEuro: 100_000,
 		Entries: map[string]budgets.Mapping{"tier": {Field: budgets.Tier, Label: "Tier"}, "user": {Field: budgets.Caller}},
-	}, c, c, tj).WithClock(func() time.Time { return now })
+	}, tierCluster{}, tierCluster{}, noFacts{}, service).WithClock(func() time.Time { return now })
 
 	a := New(&fakeJournal{}, nil, []*budgets.Usage{u}, slog.New(slog.DiscardHandler))
 	a.now = func() time.Time { return now }
@@ -72,23 +116,40 @@ func TestUsage_ownBudgets(t *testing.T) {
 
 	w := get(t, mux, "/api/v1/me/usage?gateway=other&caller=sub-admin1", &employee1)
 
-	var body struct {
-		Budgets []struct {
-			Dimension string `json:"dimension"`
-			Amount    string `json:"amount"`
-			Entries   []struct{ Label, Value string }
-		} `json:"budgets"`
-	}
-
-	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || w.Code != http.StatusOK {
+	var body ownUsage
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
 		t.Fatalf("%d %s: %v", w.Code, w.Body, err)
 	}
 
-	if len(body.Budgets) != 1 || body.Budgets[0].Amount != "20.00" || body.Budgets[0].Entries[0].Value != "small" {
+	return body, w.Code
+}
+
+func TestUsage_ownBudgets(t *testing.T) {
+	t.Parallel()
+
+	service := &rateLimitService{used: map[string]uint32{"small/" + employee1.Subject: 500_000}}
+
+	body, code := ownBudgets(t, service)
+	if code != http.StatusOK || body.BudgetsUnavailable {
+		t.Fatalf("%d %+v", code, body)
+	}
+
+	if len(body.Budgets) != 1 || body.Budgets[0].Amount != "20.00" || body.Budgets[0].Used != "5.00" || body.Budgets[0].Entries[0].Value != "small" {
 		t.Fatalf("budgets = %+v", body.Budgets)
 	}
 
-	if len(tj.asked) != 1 || tj.asked[0] != employee1.Subject {
-		t.Fatalf("asked for %v, want only the signed-in person", tj.asked)
+	for _, subject := range service.asked {
+		if subject != employee1.Subject {
+			t.Fatalf("asked for %v, want only the signed-in person", service.asked)
+		}
+	}
+}
+
+func TestUsage_ownBudgetsWithTheServiceDown(t *testing.T) {
+	t.Parallel()
+
+	body, code := ownBudgets(t, &rateLimitService{down: true})
+	if code != http.StatusOK || !body.BudgetsUnavailable || len(body.Budgets) != 0 {
+		t.Fatalf("%d %+v", code, body)
 	}
 }

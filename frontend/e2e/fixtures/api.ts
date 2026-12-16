@@ -49,6 +49,7 @@ export interface Scenario {
   gateways?: boolean;
   callsDown?: boolean;
   usageDown?: boolean;
+  budgetsDown?: boolean;
   noAlertChannels?: boolean;
 }
 
@@ -316,6 +317,9 @@ export class MockApi {
         "month must be YYYY-MM, the current month or one of the 13 before it",
       );
     }
+    if (this.scenario.budgetsDown && usage.month === this.data.now.slice(0, 7)) {
+      return route.fulfill({ json: { ...usage, budgets: [], budgets_unavailable: true } });
+    }
     return route.fulfill({ json: usage });
   }
 
@@ -568,10 +572,7 @@ export class MockApi {
         previous_cost: sumAmounts(["0", ...before.map((s) => s.cost)]),
         top_model: by === "model" ? null : top,
         last_call: lasts.length ? (lasts.sort().at(-1) ?? null) : null,
-        budgets:
-          single && to === this.data.now.slice(0, 7) && (by === "person" || by === "machine")
-            ? this.data.personBudgets(id)
-            : [],
+        budgets: [],
         budget: key?.monthly_budget
           ? {
               used: cost,
@@ -592,6 +593,9 @@ export class MockApi {
     const start = q.get("cursor") ? Number(atob(q.get("cursor") ?? "")) : 0;
     const limit = Number(q.get("limit") ?? 50);
     const page = rows.slice(start, start + limit);
+    const current = single && to === this.data.now.slice(0, 7);
+    const down = this.scenario.budgetsDown === true;
+    const opened = (callerKind === "person" || callerKind === "machine") && caller !== "";
     return route.fulfill({
       json: {
         by,
@@ -607,7 +611,9 @@ export class MockApi {
         },
         rows: page,
         next_cursor: start + limit < rows.length ? btoa(String(start + limit)) : null,
-        organisation: single && to === this.data.now.slice(0, 7) ? this.data.organisation : [],
+        organisation: current && !down ? this.data.organisation : [],
+        budgets: current && !down && opened ? this.data.personBudgets(caller) : [],
+        budgets_unavailable: current && down,
       } satisfies UsageTable,
     });
   }

@@ -1,5 +1,5 @@
 import type { Tone } from "./keys";
-import { compareAmounts } from "./money";
+import { compareAmounts, formatEuro } from "./money";
 import type { AmountRevision, AmountState, Budget, BudgetAmount, BudgetDimension } from "./types";
 
 export const AMOUNT_ACTIONS = ["amount_set", "amount_removed"];
@@ -12,7 +12,10 @@ export function dimensionLabel(dim: BudgetDimension): string {
 
 export function valuesLabel(dim: BudgetDimension | undefined, values: string[]): string {
   if (dim?.organisation) return "Every call";
-  if (values.length === 0) return dim && dim.max_values > 0 ? "Every other value" : "Everyone";
+  if (values.length === 0) {
+    const first = dim?.entries[0];
+    return dim && dim.max_values > 0 && first ? `Every other ${(first.label || first.name).toLowerCase()}` : "Everyone";
+  }
   return values.join(" · ");
 }
 
@@ -64,7 +67,7 @@ export function amountError(input: string, max: string): string {
   const amount = parseAmount(input);
   if (amount === null) return "Enter an amount in euro with at most five decimals.";
   if (compareAmounts(amount, max) > 0)
-    return `The amount may be at most €${max}, the largest counter of the rate limit service.`;
+    return `The amount may be at most ${formatEuro(max)}, the largest counter of the rate limit service.`;
   return "";
 }
 
@@ -73,6 +76,10 @@ export function budgetLabel(b: Budget): string {
   const parts = b.entries.filter((e) => e.field !== "caller").map((e) => `${e.label || e.name} ${e.value}`);
   const each = b.entries.some((e) => e.field === "caller");
   return `${parts.join(" · ") || "Everyone"}${each ? ", per person" : ""}`;
+}
+
+export function budgetKey(b: Budget): string {
+  return [b.gateway, b.dimension, ...b.entries.map((e) => e.value)].join("/");
 }
 
 export function tightest(list: Budget[]): Budget | null {

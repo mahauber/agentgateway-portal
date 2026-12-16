@@ -121,7 +121,11 @@ by the portal's service account only (`matchConditions` on
 
 - Secrets named `vk-<name>-<generation>` (`^vk-[a-z0-9-]+-[0-9]+$`) of type `Opaque` with the
   label `app.kubernetes.io/managed-by: agentgateway-portal`;
-- ConfigMaps named `vk-<name>.v<revision>` (`^vk-[a-z0-9-]+[.]v[0-9]+$`).
+- ConfigMaps named `vk-<name>.v<revision>` (`^vk-[a-z0-9-]+[.]v[0-9]+$`);
+- with `budgets.enabled`, the ConfigMaps `budget-amounts-<gateway>` and
+  `budget-ratelimit-<gateway>` in their namespaces, created or updated with the label
+  `app.kubernetes.io/managed-by: agentgateway-portal` and never deleted; on update only the new
+  object must pass, so that the portal takes over one made by hand or by Helm.
 
 On update both the old and the new object must pass, on delete the old one. A compromised portal
 can therefore not overwrite or delete the Gateway's TLS Secret or another Secret of the
@@ -130,7 +134,10 @@ for a ServiceAccount of the namespace. It still reads them (`list`) and still wr
 its own names. The policy needs Kubernetes 1.30 or later (`admissionregistration.k8s.io/v1`) and
 an installer that may create cluster-scoped admission objects; switch it off only where neither
 holds. `failurePolicy` is `Fail`: an expression that cannot be evaluated refuses the write.
-`test/chart` checks the refusals and runs the keys service against the rendered RBAC and policy in
+Switched off, only RBAC limits the portal: Kubernetes cannot limit `create` by name, so it may then
+create any Secret in the keys namespace and any ConfigMap there and in the namespaces of
+`budgets.namespace` and `budgets.rateLimit.namespace`, and update the budget ConfigMaps without the
+label; the budgets work as before. `test/chart` checks the refusals and runs the keys service against the rendered RBAC and policy in
 envtest.
 
 ### TLS certificates in another namespace
@@ -451,7 +458,7 @@ and runs `promtool test rules` against series that rise, stay flat or belong to 
 | budgets.namespace | string | `""` | Namespace of the ConfigMaps `budget-amounts-default` and `budget-defaults-default`; empty is the keys namespace. |
 | budgets.portalManaged | bool | `true` | Let admins set amounts in the portal; false applies `defaults` only and shows every amount read-only. |
 | budgets.policies | list | `[]` | AgentgatewayPolicies, each a `namespace` and a `name`, whose global rate limit descriptors of unit `Tokens` with a `cost` and without a `limitOverride` are the budget dimensions; all must send to the same domain and rate limit service. At least one while `enabled` is true; `gatewayPolicy.rateLimit.organisationBudget` adds the key policy. |
-| budgets.entries | object | `{}` | What each descriptor entry name means: `journal`, the field of the journal its value corresponds to (`caller` for the person's subject, `cost_center`, `model`, `tier` or `organisation`), and `label` in the UI. The entry of `caller` is the person's: an amount never names it. |
+| budgets.entries | object | `{}` | What each descriptor entry name means: `journal`, what its value is (`caller` for the person's subject, `cost_center` as in the journal, `model`, `tier` or `organisation`), and `label` in the UI. The entry of `caller` is the person's: an amount never names it. |
 | budgets.defaults | list | `[]` | Amounts from Git, each a `descriptor` (its entry names), `values` (of its first entries, none for every value) and `amount` in euro, rendered into the ConfigMap `budget-defaults-default`; an amount set in the portal for the same descriptor and values takes precedence. |
 | budgets.rateLimit | object | see below | The rate limit service. |
 | budgets.rateLimit.namespace | string | `""` | Namespace of the rendered ConfigMap `budget-ratelimit-default`, the rate limit service's; empty is the keys namespace. |

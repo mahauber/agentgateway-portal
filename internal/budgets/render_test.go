@@ -141,6 +141,12 @@ func TestCheckValues(t *testing.T) {
 		{dims[1], []string{"CC-*"}, "wildcard"},
 		{dims[1], []string{strings.Repeat("x", 256)}, "255"},
 		{dims[1], []string{"\xff"}, "UTF-8"},
+		{dims[1], []string{"CC\u007f1"}, "control"},
+		{dims[1], []string{"CC\u00851"}, "control"},
+		{dims[1], []string{"CC\u009f"}, "control"},
+		{dims[1], []string{"CC\ufffe"}, "control"},
+		{dims[1], []string{"CC\uffff"}, "control"},
+		{dims[1], []string{"Kostenstelle Süd \u00e9"}, ""},
 		{dims[3], []string{"all"}, "organisation"},
 	}
 

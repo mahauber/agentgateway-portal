@@ -138,8 +138,11 @@ type usageJSON struct {
 	CacheWrite    int64       `json:"cache_write"`
 	ByModel       []modelJSON `json:"by_model"`
 	ByDay         []dayJSON   `json:"by_day"`
-	// Budgets are the person's budgets of the month; null when they cannot be read.
+	// Budgets are the person's budgets of the current month as the rate limit service counts them,
+	// empty for a past month.
 	Budgets []budgets.JSON `json:"budgets"`
+	// BudgetsUnavailable reports that the rate limit service did not answer for the budgets.
+	BudgetsUnavailable bool `json:"budgets_unavailable"`
 }
 
 func modelsJSON(in []usage.ModelSpend) []modelJSON {
@@ -179,16 +182,19 @@ func (a *API) usage(w http.ResponseWriter, r *http.Request, actor identity.Actor
 		Month: month.Format(monthLayout), Months: make([]string, 0, len(months)), Spend: m.Spend, Calls: m.Calls,
 		UnpricedCalls: m.Unpriced, TokensIn: m.Tokens.Input, TokensOut: m.Tokens.Output, CacheRead: m.Tokens.CacheRead,
 		CacheWrite: m.Tokens.CacheWrite, ByModel: modelsJSON(m.ByModel), ByDay: make([]dayJSON, 0, len(m.Days)),
+		Budgets: []budgets.JSON{},
 	}
 
 	for _, mo := range months {
 		out.Months = append(out.Months, mo.Format(monthLayout))
 	}
 
-	if found, err := budgets.Of(r.Context(), a.budgets, month, budgets.Caller, []string{actor.Subject}); err != nil {
+	if found, err := budgets.OfPerson(r.Context(), a.budgets, month, actor.Subject); err != nil {
 		a.log.WarnContext(r.Context(), "own budgets unavailable", "subject", actor.Subject, "error", err)
+
+		out.BudgetsUnavailable = true
 	} else {
-		out.Budgets = append([]budgets.JSON{}, found[actor.Subject]...)
+		out.Budgets = found
 	}
 
 	for _, d := range m.Days {

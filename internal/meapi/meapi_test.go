@@ -287,7 +287,7 @@ func TestUsage_body(t *testing.T) {
 		`"spend":"0.25001","calls":3,"unpriced_calls":1,"tokens_in":300,"tokens_out":30,"cache_read":40,"cache_write":20,` +
 		`"by_model":[{"model":"high","calls":1,"tokens":220,"cost":"0.25","unpriced_calls":0},{"model":"low","calls":2,"tokens":110,"cost":"0.00001","unpriced_calls":1}],` +
 		`"by_day":[{"day":"2026-12-02","calls":1,"tokens":220,"cost":"0.25","unpriced_calls":0,"by_model":[{"model":"high","calls":1,"tokens":220,"cost":"0.25","unpriced_calls":0}]},` +
-		`{"day":"2026-12-03","calls":2,"tokens":110,"cost":"0.00001","unpriced_calls":1,"by_model":[{"model":"low","calls":2,"tokens":110,"cost":"0.00001","unpriced_calls":1}]}],"budgets":[]}`
+		`{"day":"2026-12-03","calls":2,"tokens":110,"cost":"0.00001","unpriced_calls":1,"by_model":[{"model":"low","calls":2,"tokens":110,"cost":"0.00001","unpriced_calls":1}]}],"budgets":[],"budgets_unavailable":false}`
 
 	if body != want {
 		t.Errorf("body =\n%s\nwant\n%s", body, want)

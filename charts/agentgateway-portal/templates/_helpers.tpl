@@ -140,7 +140,11 @@ hard
 {{- end }}
 {{- $defaults := list }}
 {{- range $b.defaults }}
-{{- $units := round (mulf (float64 .amount) (float64 $root.Values.keys.unitsPerEuro)) 0 | int64 }}
+{{- $exact := mulf (float64 .amount) (float64 $root.Values.keys.unitsPerEuro) }}
+{{- $units := round $exact 0 | int64 }}
+{{- if gt (maxf (subf $exact (float64 $units)) (subf (float64 $units) $exact)) 0.000001 }}
+{{- fail (printf "budgets.defaults: the amount %v is not a whole number of budget units at keys.unitsPerEuro %v" .amount $root.Values.keys.unitsPerEuro) }}
+{{- end }}
 {{- if gt $units 4294967295 }}
 {{- fail (printf "budgets.defaults: the amount %v is more than the largest counter, 4294967295 units at keys.unitsPerEuro" .amount) }}
 {{- end }}

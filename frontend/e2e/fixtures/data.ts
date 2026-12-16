@@ -140,6 +140,7 @@ export function monthUsage(now: string, seeds: MyModelSeed[], month: string): My
     by_model: byModel,
     by_day: days,
     budgets: chosen === NOW.slice(0, 7) ? [ownBudget(sumAmounts(days.map((d) => d.cost)))] : [],
+    budgets_unavailable: false,
   };
 }
 
@@ -212,7 +213,8 @@ export function budgetPage(): BudgetPage {
         source: "portal",
         git_amount: null,
         state: "saved",
-        message: "the rate limit service at 10.244.0.7:8081 answers no limit, the configuration holds 50000000 units",
+        message: "not yet loaded by 1 of 2 rate limit replicas",
+        detail: "10.244.0.7:8081 answers no limit; the configuration holds 50000000 units",
         confirmed_at: null,
         used: "61.30",
       },
@@ -233,7 +235,9 @@ export function budgetPage(): BudgetPage {
         source: "portal",
         git_amount: null,
         state: "not_confirmed",
-        message: "the rate limit service at 10.244.0.7:8081 answers no limit, the configuration holds 1000000000 units",
+        message: "not yet loaded by 2 of 2 rate limit replicas",
+        detail:
+          "10.244.0.7:8081 answers no limit; 10.244.0.8:8081 answers no limit; the configuration holds 1000000000 units",
         confirmed_at: null,
         used: "812.40",
       },
@@ -254,7 +258,7 @@ function ownBudget(spend: string): Budget {
     used: spend,
     remaining: (25 - Number(spend)).toFixed(2),
     percent,
-    blocked_since: null,
+    used_up: false,
   };
 }
 
@@ -269,10 +273,10 @@ export function personBudgets(caller: string): Budget[] {
         { name: "user", label: "Person", field: "caller", value: caller },
       ],
       amount: "25.00",
-      used: "26.10",
+      used: "25.00",
       remaining: "0.00",
-      percent: 104,
-      blocked_since: "2026-12-11T13:55:00Z",
+      percent: 100,
+      used_up: true,
     },
   ];
 }
@@ -286,7 +290,7 @@ export const ORGANISATION_BUDGET: Budget[] = [
     used: "812.40",
     remaining: "9187.60",
     percent: 8,
-    blocked_since: null,
+    used_up: false,
   },
 ];
 

@@ -57,7 +57,7 @@
   {/if}
   <p class="small muted">
     Rate limit domain <span class="mono">{data.domain || "–"}</span> · last rendered
-    {data.rendered_at ? formatRecent(data.rendered_at, now) : "never"} · at most €{data.max_amount} a counter and month
+    {data.rendered_at ? formatRecent(data.rendered_at, now) : "never"} · at most {formatEuro(data.max_amount)} a counter and month
   </p>
 
   {#each data.dimensions as dim (dim.id)}
@@ -96,7 +96,7 @@
                 {#if !dim.per_person}<td class="num">{a.used ? formatEuro(a.used) : "–"}</td>{/if}
                 <td>
                   <Tone tone={stateTone(a.state)} label={stateLabel(a.state)} />
-                  {#if stateHint(a)}<div class="small muted">{stateHint(a)}</div>{/if}
+                  {#if stateHint(a)}<div class="small muted" title={a.detail}>{stateHint(a)}</div>{/if}
                 </td>
                 {#if editable}
                   <td class="actions-cell">

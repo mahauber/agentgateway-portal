@@ -50,11 +50,13 @@ type PolicyRef struct {
 
 func (p PolicyRef) String() string { return p.Namespace + "/" + p.Name }
 
-// Entry is one entry of a dimension.
+// Entry is one entry of a dimension. Value is the value of an entry whose expression is a string
+// literal, such as that of the organisation-wide budget, empty otherwise.
 type Entry struct {
 	Name  string `json:"name"`
 	Label string `json:"label"`
 	Field Field  `json:"field"`
+	Value string `json:"-"`
 }
 
 // Dimension is a budget descriptor: one counter per distinct set of entry values, each sized by
@@ -157,7 +159,8 @@ type policySpec struct {
 					Domain      string `json:"domain"`
 					Descriptors []struct {
 						Entries []struct {
-							Name string `json:"name"`
+							Name       string `json:"name"`
+							Expression string `json:"expression"`
 						} `json:"entries"`
 						Unit          string `json:"unit"`
 						Cost          string `json:"cost"`
@@ -241,33 +244,42 @@ func (d *Discovery) read(ref PolicyRef, u *unstructured.Unstructured, entries ma
 		return false
 	}
 
-	for _, names := range budgetDescriptors(p) {
-		d.add(ref, names, entries)
+	for _, desc := range budgetDescriptors(p) {
+		d.add(ref, desc, entries)
 	}
 
 	return true
 }
 
-func budgetDescriptors(p policySpec) [][]string {
-	var out [][]string
+type descriptorEntry struct {
+	name, expression string
+}
+
+func budgetDescriptors(p policySpec) [][]descriptorEntry {
+	var out [][]descriptorEntry
 
 	for _, desc := range p.Spec.Traffic.RateLimit.Global.Descriptors {
 		if desc.Unit != "Tokens" || desc.Cost == "" || desc.LimitOverride != "" || len(desc.Entries) == 0 {
 			continue
 		}
 
-		names := make([]string, 0, len(desc.Entries))
+		entries := make([]descriptorEntry, 0, len(desc.Entries))
 		for _, e := range desc.Entries {
-			names = append(names, e.Name)
+			entries = append(entries, descriptorEntry{name: e.Name, expression: e.Expression})
 		}
 
-		out = append(out, names)
+		out = append(out, entries)
 	}
 
 	return out
 }
 
-func (d *Discovery) add(ref PolicyRef, names []string, entries map[string]Mapping) {
+func (d *Discovery) add(ref PolicyRef, desc []descriptorEntry, entries map[string]Mapping) {
+	names := make([]string, 0, len(desc))
+	for _, e := range desc {
+		names = append(names, e.name)
+	}
+
 	for i := range d.Dimensions {
 		if slices.Equal(d.Dimensions[i].Names(), names) {
 			d.Dimensions[i].Policies = append(d.Dimensions[i].Policies, ref.String())
@@ -279,9 +291,9 @@ func (d *Discovery) add(ref PolicyRef, names []string, entries map[string]Mappin
 	dim := Dimension{Policies: []string{ref.String()}}
 	persons := 0
 
-	for _, n := range names {
-		m := entries[n]
-		dim.Entries = append(dim.Entries, Entry{Name: n, Label: labelOf(n, m), Field: m.Field})
+	for _, e := range desc {
+		n, m := e.name, entries[e.name]
+		dim.Entries = append(dim.Entries, Entry{Name: n, Label: labelOf(n, m), Field: m.Field, Value: fixedValue(e.expression)})
 
 		if m.Field == Caller {
 			persons++
@@ -299,6 +311,15 @@ func (d *Discovery) add(ref PolicyRef, names []string, entries map[string]Mappin
 	}
 
 	d.Dimensions = append(d.Dimensions, dim)
+}
+
+func fixedValue(expression string) string {
+	var v string
+	if err := json.Unmarshal([]byte(strings.TrimSpace(expression)), &v); err != nil {
+		return ""
+	}
+
+	return v
 }
 
 func labelOf(name string, m Mapping) string {

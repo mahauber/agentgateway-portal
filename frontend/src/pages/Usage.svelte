@@ -3,6 +3,7 @@
   import Download from "@lucide/svelte/icons/download";
   import Search from "@lucide/svelte/icons/search";
   import Bar from "../components/Bar.svelte";
+  import BudgetTable from "../components/BudgetTable.svelte";
   import SortHeader from "../components/SortHeader.svelte";
   import Status from "../components/Status.svelte";
   import { api, errorMessage } from "../lib/api";
@@ -232,10 +233,24 @@
       <div class="orgbar">
         <Bar percent={org.percent} />
         <div class="small muted">{formatEuro(org.used)} of {formatEuro(org.amount)} · {formatEuro(org.remaining)} left</div>
-        {#if org.blocked_since}<div class="small tone-bad">Used up since {formatRecent(org.blocked_since, now)}</div>{/if}
+        {#if org.used_up}<div class="small tone-bad">Used up</div>{/if}
       </div>
     </section>
   {/each}
+  {#if table.budgets.length || table.budgets_unavailable}
+    <section class="card titled" aria-labelledby="u-budgets">
+      <h2 id="u-budgets" class="card-head">Budgets this month</h2>
+      <div class="card-body">
+        {#if table.budgets_unavailable}
+          <p class="muted none" role="status">Budget not available right now.</p>
+        {/if}
+        {#if table.budgets.length}
+          <BudgetTable budgets={table.budgets} />
+          <p class="small muted none">The use is the gateway's counter and can differ by cents from the sum of the calls.</p>
+        {/if}
+      </div>
+    </section>
+  {/if}
   {#if bars.length}
     <section class="card titled" aria-labelledby="u-top">
       <h2 id="u-top" class="card-head">
@@ -313,7 +328,7 @@
                     <div class="small muted" title={row.budgets.map((x) => `${budgetLabel(x)}: ${formatEuro(x.used)} of ${formatEuro(x.amount)}`).join("\n")}>
                       {formatEuro(b.used)} of {formatEuro(b.amount)} · {budgetLabel(b)}{#if row.budgets.length > 1}{" "}(+{row.budgets.length - 1}){/if}
                     </div>
-                    {#if b.blocked_since}<div class="small tone-bad">Used up since {formatRecent(b.blocked_since, now)}</div>{/if}
+                    {#if b.used_up}<div class="small tone-bad">Used up</div>{/if}
                   {:else}
                     <span class="muted">–</span>
                   {/if}

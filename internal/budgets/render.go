@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/mahauber/agentgateway-portal/internal/ratelimit"
@@ -61,6 +62,8 @@ func checkValues(values []string) error {
 			return fmt.Errorf("a value must have at most %d bytes", MaxValueLength)
 		case !utf8.ValidString(v):
 			return errors.New("a value must be valid UTF-8")
+		case strings.ContainsFunc(v, unprintable):
+			return errors.New("a value must not contain control characters or the non-characters U+FFFE and U+FFFF, which the rate limit service cannot read")
 		case strings.Contains(v, "*"):
 			return errors.New("a value must not contain '*', which the rate limit service reads as a wildcard")
 		}
@@ -100,6 +103,10 @@ func CheckAmounts(list []Amount) error {
 	}
 
 	return errors.Join(errs...)
+}
+
+func unprintable(r rune) bool {
+	return unicode.IsControl(r) || r == 0xFFFE || r == 0xFFFF
 }
 
 // Path returns the configuration path of an amount of the entry names with values: one entry per

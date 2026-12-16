@@ -117,6 +117,10 @@ func TestStoreRefuses(t *testing.T) {
 		t.Fatalf("a wildcard = %v, want InvalidError", err)
 	}
 
+	if _, err := s.Set(ctx, Change{Descriptor: pot, Values: []string{"CC\u0085"}, Units: units(1)}); !errors.As(err, &invalid) {
+		t.Fatalf("a control character = %v, want InvalidError", err)
+	}
+
 	if _, err := s.Set(ctx, Change{Descriptor: pot, Values: []string{"CC-1"}, Units: units(1 << 33)}); !errors.As(err, &invalid) {
 		t.Fatalf("too many units = %v, want InvalidError", err)
 	}

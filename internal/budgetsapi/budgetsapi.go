@@ -134,6 +134,7 @@ type amountJSON struct {
 	GitAmount   *money.Units   `json:"git_amount"`
 	State       string         `json:"state"`
 	Message     string         `json:"message,omitempty"`
+	Detail      string         `json:"detail,omitempty"`
 	ConfirmedAt *time.Time     `json:"confirmed_at"`
 	Used        *money.Units   `json:"used"`
 }
@@ -251,7 +252,8 @@ func (a *API) amounts(d budgets.Discovery, st budgets.State, status budgets.Stat
 
 		row.State, row.ConfirmedAt = a.state(o, status)
 		if row.State == StateNotConfirmed || row.State == StateSaved {
-			row.Message = status.Entries[o.Amount.Key()].Message
+			e := status.Entries[o.Amount.Key()]
+			row.Message, row.Detail = e.Message, e.Detail
 		}
 
 		out = append(out, row)
@@ -391,8 +393,16 @@ func (a *API) put(w http.ResponseWriter, r *http.Request, actor identity.Actor, 
 	}
 
 	if _, err := a.audit.Record(ctx, row); err != nil {
-		a.log.ErrorContext(ctx, "budgets: amount saved without its audit row", "gateway", g.Name, "dimension", in.Dimension, "error", err)
-		writeError(w, http.StatusInternalServerError, "internal", "the amount was saved, but its audit row was not written")
+		undo := budgets.Change{Descriptor: change.Descriptor, Values: change.Values, Units: prev, Seen: change.Units}
+		if _, uerr := g.Store.Set(ctx, undo); uerr != nil {
+			a.log.ErrorContext(ctx, "budgets: amount saved without its audit row", "gateway", g.Name, "dimension", in.Dimension, "error", err, "undo", uerr)
+			writeError(w, http.StatusInternalServerError, "internal", "the amount was saved, but its audit row was not written; it will show as changed outside the portal")
+
+			return
+		}
+
+		a.log.ErrorContext(ctx, "budgets: amount set back, its audit row was not written", "gateway", g.Name, "dimension", in.Dimension, "error", err)
+		writeError(w, http.StatusServiceUnavailable, "unavailable", "The amount was not saved: the audit log cannot be written right now.")
 
 		return
 	}

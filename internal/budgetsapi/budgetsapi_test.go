@@ -25,6 +25,7 @@ import (
 	"github.com/mahauber/agentgateway-portal/internal/identity"
 	"github.com/mahauber/agentgateway-portal/internal/journal"
 	"github.com/mahauber/agentgateway-portal/internal/kubetest"
+	"github.com/mahauber/agentgateway-portal/internal/ratelimit"
 )
 
 var env *kubetest.Env
@@ -107,8 +108,32 @@ func (noJournal) CallerFacts(context.Context, string, time.Time, []string) (map[
 	return map[string]journal.CallerFacts{}, nil
 }
 
-func (noJournal) BudgetSpend(_ context.Context, _ string, _ time.Time, f []journal.SpendFilter) ([]journal.Spend, error) {
-	return make([]journal.Spend, len(f)), nil
+type rateLimitService struct {
+	mu   sync.Mutex
+	cfg  *ratelimit.Config
+	used map[string]uint32
+}
+
+func (s *rateLimitService) Addresses(context.Context) ([]string, error) {
+	return []string{"10.0.0.1:8081"}, nil
+}
+
+func (s *rateLimitService) Check(_ context.Context, _, _ string, entries []ratelimit.Entry) (ratelimit.Answer, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.cfg == nil {
+		return ratelimit.Answer{}, nil
+	}
+
+	limit, ok := s.cfg.Lookup(entries)
+	if !ok {
+		return ratelimit.Answer{}, nil
+	}
+
+	used := s.used[entries[0].Key+"="+entries[0].Value]
+
+	return ratelimit.Answer{Limit: &limit, Monthly: true, Remaining: limit - min(used, limit)}, nil
 }
 
 type fixture struct {
@@ -117,6 +142,7 @@ type fixture struct {
 	ns       string
 	audit    *audit
 	settings budgets.Settings
+	service  *rateLimitService
 }
 
 func newFixture(t *testing.T, portalManaged bool) *fixture {
@@ -134,9 +160,9 @@ func newFixture(t *testing.T, portalManaged bool) *fixture {
 		RateLimit: budgets.RateLimit{Namespace: ns, Name: "budget-ratelimit-default"},
 	}
 
-	f := &fixture{mux: http.NewServeMux(), c: c, ns: ns, audit: &audit{}, settings: settings}
+	f := &fixture{mux: http.NewServeMux(), c: c, ns: ns, audit: &audit{}, settings: settings, service: &rateLimitService{}}
 	a := New([]Gateway{{
-		Name: "default", Store: budgets.NewStore(settings, cl, cl), Usage: budgets.NewUsage(settings, cl, cl, noJournal{}),
+		Name: "default", Store: budgets.NewStore(settings, cl, cl), Usage: budgets.NewUsage(settings, cl, cl, noJournal{}, f.service),
 	}}, []string{"default", "staging"}, f.audit, slog.New(slog.DiscardHandler))
 	a.now = func() time.Time { return testNow }
 	a.Register(f.mux)
@@ -195,6 +221,7 @@ type page struct {
 		Amount    string   `json:"amount"`
 		Source    string   `json:"source"`
 		GitAmount *string  `json:"git_amount"`
+		Used      *string  `json:"used"`
 		State     string   `json:"state"`
 		Message   string   `json:"message"`
 	} `json:"amounts"`
@@ -311,6 +338,7 @@ func TestPutRefuses(t *testing.T) {
 		{"unknown dimension", `{"dimension":"project","values":["p"],"amount":"6","reason":"r"}`, http.StatusBadRequest, "invalid", "project"},
 		{"a person", `{"dimension":"tier/user","values":["large","alice"],"amount":"6","reason":"r"}`, http.StatusBadRequest, "invalid", "Person"},
 		{"a wildcard", `{"dimension":"cost_center","values":["CC-*"],"amount":"6","reason":"r"}`, http.StatusBadRequest, "invalid", "wildcard"},
+		{"a control character", `{"dimension":"cost_center","values":["CC\u0085"],"amount":"6","reason":"r"}`, http.StatusBadRequest, "invalid", "control"},
 		{"too much", `{"dimension":"cost_center","values":["CC-2"],"amount":"42949.67296","reason":"r"}`, http.StatusBadRequest, "invalid", "at most 42949.67295"},
 		{"organisation value", `{"dimension":"org","values":["all"],"amount":"6","reason":"r"}`, http.StatusBadRequest, "invalid", "organisation"},
 		{"unknown field", `{"dimension":"org","amount":"6","reason":"r","month":"2027-01"}`, http.StatusBadRequest, "invalid", "JSON"},
@@ -351,11 +379,11 @@ func TestStates(t *testing.T) {
 
 	status := budgets.Status{RenderedAt: testNow, Entries: map[string]budgets.EntryStatus{
 		budgets.Key([]string{"cost_center"}, []string{"CC-1"}): {Units: 1, Since: testNow.Add(-time.Hour), ConfirmedAt: testNow.Add(-50 * time.Minute)},
-		budgets.Key([]string{"cost_center"}, []string{"CC-2"}): {Units: 2, Since: testNow.Add(-3 * time.Minute), Message: "the rate limit service at 10.0.0.1:8081 answers no limit"},
+		budgets.Key([]string{"cost_center"}, []string{"CC-2"}): {Units: 2, Since: testNow.Add(-3 * time.Minute), Message: "not yet loaded by 1 of 2 rate limit replicas", Detail: "10.0.0.1:8081 answers no limit"},
 		budgets.Key([]string{"cost_center"}, []string{"CC-3"}): {Units: 3, Since: testNow.Add(-time.Minute)},
 	}}
 
-	if _, err := budgets.WriteRendered(t.Context(), f.c, f.c, f.settings.RateLimit, []byte("{}\n"), status); err != nil {
+	if _, err := budgets.WriteRendered(t.Context(), f.c, f.c, f.settings.RateLimit, []byte("{}\n"), nil, status); err != nil {
 		t.Fatal(err)
 	}
 
@@ -366,8 +394,34 @@ func TestStates(t *testing.T) {
 		got[a.Values[0]] = a.State + " " + a.Message
 	}
 
-	if got["CC-1"] != "active " || got["CC-2"] != "not_confirmed the rate limit service at 10.0.0.1:8081 answers no limit" || got["CC-3"] != "saved " {
+	if got["CC-1"] != "active " || got["CC-2"] != "not_confirmed not yet loaded by 1 of 2 rate limit replicas" || got["CC-3"] != "saved " {
 		t.Fatalf("states = %q", got)
+	}
+}
+
+func TestGetShowsTheUseOfTheRateLimitService(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, true)
+	f.defaults(t, "- descriptor: [cost_center]\n  values: [CC-1]\n  units: 50000000\n")
+
+	rendered := []byte(`{"domain":"budgets","descriptors":[{"key":"cost_center","value":"CC-1","rate_limit":{"unit":"month","requests_per_unit":50000000}}]}`)
+	if _, err := budgets.WriteRendered(t.Context(), f.c, f.c, f.settings.RateLimit, rendered, nil, budgets.Status{}); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := ratelimit.Parse(rendered)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	f.service.mu.Lock()
+	f.service.cfg, f.service.used = cfg, map[string]uint32{"cost_center=CC-1": 12_500_000}
+	f.service.mu.Unlock()
+
+	p := decode[page](t, f.do(t, &admin1, http.MethodGet, "/api/v1/budgets", ""))
+	if len(p.Amounts) != 1 || p.Amounts[0].Used == nil || *p.Amounts[0].Used != "125.00" {
+		t.Fatalf("amounts = %+v", p.Amounts)
 	}
 }
 
@@ -412,7 +466,16 @@ func TestPutWithoutAuditRow(t *testing.T) {
 	f.audit.err = errors.New("connection refused")
 
 	w := f.do(t, &admin1, http.MethodPut, "/api/v1/budgets/amounts", `{"dimension":"cost_center","values":["CC-1"],"amount":"5","reason":"r"}`)
-	if w.Code != http.StatusInternalServerError || !strings.Contains(w.Body.String(), "audit row was not written") {
+	if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "not saved") {
 		t.Fatalf("PUT = %d %s", w.Code, w.Body)
+	}
+
+	if p := decode[page](t, f.do(t, &admin1, http.MethodGet, "/api/v1/budgets", "")); len(p.Amounts) != 0 {
+		t.Fatalf("the amount stayed without its audit row: %+v", p.Amounts)
+	}
+
+	st, err := budgets.NewStore(f.settings, f.c, f.c).Load(t.Context())
+	if err != nil || st.HandEdited || len(st.Portal) != 0 {
+		t.Fatalf("Load() after the undo = %+v, %v", st, err)
 	}
 }

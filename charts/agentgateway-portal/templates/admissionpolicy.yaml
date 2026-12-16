@@ -38,10 +38,11 @@ spec:
       reason: Forbidden
     - expression: >-
         request.resource.resource != 'configmaps' ||
-        variables.objects.all(o, o.metadata.name.matches('^vk-[a-z0-9-]+[.]v[0-9]+$') ||
-        (variables.budgetConfigMaps.exists(n, n == request.namespace + '/' + o.metadata.name) &&
-        o.metadata.?labels['app.kubernetes.io/managed-by'].orValue('') == 'agentgateway-portal'))
-      message: the portal may write only ConfigMaps named vk-<name>.v<revision> and, with the label app.kubernetes.io/managed-by=agentgateway-portal, the ConfigMaps of its budgets
+        variables.objects.all(o, o.metadata.name.matches('^vk-[a-z0-9-]+[.]v[0-9]+$')) ||
+        (request.operation != 'DELETE' &&
+        variables.budgetConfigMaps.exists(n, n == request.namespace + '/' + object.metadata.name) &&
+        object.metadata.?labels['app.kubernetes.io/managed-by'].orValue('') == 'agentgateway-portal')
+      message: the portal may write only ConfigMaps named vk-<name>.v<revision> and, never deleting them, the ConfigMaps of its budgets with the label app.kubernetes.io/managed-by=agentgateway-portal
       reason: Forbidden
 ---
 apiVersion: admissionregistration.k8s.io/v1

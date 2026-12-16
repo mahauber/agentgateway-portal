@@ -35,6 +35,7 @@ type EntryStatus struct {
 	Since       time.Time `json:"since"`
 	ConfirmedAt time.Time `json:"confirmed_at,omitzero"`
 	Message     string    `json:"message,omitempty"`
+	Detail      string    `json:"detail,omitempty"`
 }
 
 // ReadRendered returns the rendered configuration and the status on its ConfigMap; nil data when
@@ -59,11 +60,16 @@ func ReadRendered(ctx context.Context, r client.Reader, rl RateLimit) ([]byte, S
 	return []byte(cm.Data[ConfigFile]), st, nil
 }
 
-// WriteRendered makes the ConfigMap of rl hold data, nil to leave what it holds, and status: it
-// creates the ConfigMap when missing and sets back what anyone changed. It reads through r, which
-// must not be a cache, and writes through w; a ConfigMap changed in between fails the write with
-// a conflict. It reports whether the data changed.
-func WriteRendered(ctx context.Context, r client.Reader, w client.Writer, rl RateLimit, data []byte, status Status) (bool, error) {
+// UnsetDomain is the domain of the configuration the portal writes while it knows no domain of
+// the policies: a valid file of no descriptors that the rate limit service loads beside the others.
+const UnsetDomain = "agentgateway-portal-unset"
+
+// WriteRendered makes the ConfigMap of rl hold data and status: it creates the ConfigMap when
+// missing and sets back what anyone changed. Nil data leaves what the ConfigMap holds, and creates
+// a missing one with fallback, which must be a configuration the service takes. It reads through
+// r, which must not be a cache, and writes through w; a ConfigMap changed in between fails the
+// write with a conflict. It reports whether the data changed.
+func WriteRendered(ctx context.Context, r client.Reader, w client.Writer, rl RateLimit, data, fallback []byte, status Status) (bool, error) {
 	ann, err := json.Marshal(status)
 	if err != nil {
 		return false, fmt.Errorf("budgets: encode status: %w", err)
@@ -76,7 +82,7 @@ func WriteRendered(ctx context.Context, r client.Reader, w client.Writer, rl Rat
 	switch {
 	case apierrors.IsNotFound(err):
 		if data == nil {
-			data = []byte{}
+			data = fallback
 		}
 
 		cm = corev1.ConfigMap{

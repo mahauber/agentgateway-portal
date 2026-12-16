@@ -18,8 +18,12 @@ test("the budgets page lists each budget with its amounts, their source and stat
 
   const cc = page.getByRole("region", { name: "Cost centre" });
   await expect(cc.getByRole("row", { name: /CC-1001/ })).toContainText("Saved");
+  await expect(cc.getByRole("row", { name: /CC-1001/ })).toContainText("not yet loaded by 1 of 2 rate limit replicas");
+  await expect(cc.getByRole("row", { name: /CC-1001/ })).not.toContainText("10.244.0.7");
+  await expect(cc.getByTitle(/10\.244\.0\.7:8081 answers no limit/)).toHaveCount(1);
+  await expect(page.getByText(/at most €42,949\.67 a counter and month/)).toBeVisible();
   await expect(cc.getByRole("row", { name: /CC-1001/ })).toContainText("€61.30");
-  await expect(cc.getByRole("row", { name: /Every other value/ })).toContainText("€200.00");
+  await expect(cc.getByRole("row", { name: /Every other cost centre/ })).toContainText("€200.00");
 
   const org = page.getByRole("region", { name: "Organisation" });
   await expect(org.getByRole("row", { name: /Every call/ })).toContainText("Not confirmed");
@@ -34,7 +38,7 @@ test("an admin sets an amount for a cost centre with a reason", async ({ page, a
   await dialog.getByLabel("Cost centre").fill("CC-2001");
   await dialog.getByLabel("Amount a month (€)").fill("50000");
   await dialog.getByRole("button", { name: "Save amount" }).click();
-  await expect(dialog.getByText("The amount may be at most €42949.67295")).toBeVisible();
+  await expect(dialog.getByText("The amount may be at most €42,949.67")).toBeVisible();
   await expect(dialog.getByText("A reason is required.")).toBeVisible();
   expect(api.writes()).toEqual([]);
 
@@ -78,16 +82,40 @@ test("removing an amount set in the portal brings back the amount from Git", asy
   expect(api.writes()[0].body).toMatchObject({ amount: null, seen: "25.00" });
 });
 
-test("Usage and My usage show the budgets of the current month", async ({ page }) => {
+test("Usage shows an opened person's budgets and My usage the own ones of the current month", async ({ page }) => {
   await page.goto("/usage");
   await expect(page.getByRole("region", { name: "Organisation budget" })).toContainText("€812.40 of €10,000.00");
-  const admin1 = page.getByRole("row", { name: /admin1@example.org/ });
-  await expect(admin1).toContainText("€26.10 of €25.00 · Tier small, per person");
-  await expect(admin1).toContainText("Used up since");
+  await expect(page.getByRole("region", { name: "Budgets this month" })).toHaveCount(0);
+
+  await page.getByRole("link", { name: "admin1@example.org" }).click();
+  const opened = page.getByRole("region", { name: "Budgets this month" });
+  const tier = opened.getByRole("row", { name: /Tier small, per person/ });
+  await expect(tier).toContainText("€25.00");
+  await expect(tier).toContainText("Used up");
+  await expect(opened).toContainText("can differ by cents from the sum of the calls");
 
   await page.goto("/my-usage");
   const mine = page.getByRole("region", { name: "My budgets this month" });
   await expect(mine.getByRole("row", { name: /Tier small, per person/ })).toContainText("€25.00");
+  await expect(mine).toContainText("can differ by cents from the sum of your calls");
+});
+
+test.describe("with the rate limit service down", () => {
+  test.use({ scenario: { budgetsDown: true } });
+
+  test("Usage and My usage show the journal's costs and say the budget is not available", async ({ page }) => {
+    await page.goto("/usage?by=model&caller_kind=person&caller=0b6f3c1e-admin1");
+    await expect(page.getByRole("region", { name: "Budgets this month" })).toContainText(
+      "Budget not available right now.",
+    );
+    await expect(page.getByRole("table").last()).toBeVisible();
+
+    await page.goto("/my-usage");
+    await expect(page.getByRole("region", { name: "My budgets this month" })).toContainText(
+      "Budget not available right now.",
+    );
+    await expect(page.getByRole("region", { name: /^Spend in / })).toBeVisible();
+  });
 });
 
 test.describe("as a person who is not an admin", () => {

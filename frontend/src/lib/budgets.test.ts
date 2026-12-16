@@ -42,7 +42,7 @@ function budget(over: Partial<Budget>): Budget {
     used: "1.00",
     remaining: "9.00",
     percent: 10,
-    blocked_since: null,
+    used_up: false,
     ...over,
   };
 }
@@ -56,7 +56,7 @@ describe("labels", () => {
 
   it("names the values of an amount, the default and the organisation", () => {
     expect(valuesLabel(tier, ["large"])).toBe("large");
-    expect(valuesLabel(tier, [])).toBe("Every other value");
+    expect(valuesLabel(tier, [])).toBe("Every other tier");
     expect(valuesLabel(org, [])).toBe("Every call");
   });
 
@@ -84,7 +84,7 @@ describe("amounts", () => {
 
   it("refuses an amount above the largest counter", () => {
     expect(amountError("42949.67295", "42949.67295")).toBe("");
-    expect(amountError("42949.67296", "42949.67295")).toContain("at most €42949.67295");
+    expect(amountError("42949.67296", "42949.67295")).toContain("at most €42,949.67");
     expect(amountError("x", "1")).toContain("in euro");
   });
 

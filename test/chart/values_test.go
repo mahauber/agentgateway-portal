@@ -7,6 +7,47 @@ import (
 	"testing"
 )
 
+func TestValues_budgetDefaultsInWholeUnits(t *testing.T) {
+	t.Parallel()
+
+	helm, err := exec.LookPath("helm")
+	if err != nil {
+		t.Skip("helm missing: run the tests through mise, for example with `mise run test`")
+	}
+
+	base := []string{
+		"template", release, chartDir, "-f", chartDir + "/ci/minimal-values.yaml",
+		"--set", "budgets.enabled=true", "--set-json", `budgets.policies=[{"namespace":"a","name":"b"}]`,
+		"--set-json", `networkPolicy.egress.rateLimit.to=[{"podSelector":{}}]`,
+	}
+
+	for _, tt := range []struct {
+		amount, perEuro, expected string
+	}{
+		{"0.02", "100000", "units: 2000\n"},
+		{"20.5", "10000", "units: 205000\n"},
+		{"0.00001", "10000", "not a whole number of budget units"},
+		{"1.00015", "10000", "not a whole number of budget units"},
+	} {
+		t.Run(tt.amount+" at "+tt.perEuro, func(t *testing.T) {
+			t.Parallel()
+
+			args := append(append([]string{}, base...), "--set", "keys.unitsPerEuro="+tt.perEuro,
+				"--set-json", `budgets.defaults=[{"descriptor":["cost_center"],"amount":"`+tt.amount+`"}]`)
+
+			var out bytes.Buffer
+
+			cmd := exec.CommandContext(t.Context(), helm, args...)
+			cmd.Stdout, cmd.Stderr = &out, &out
+			_ = cmd.Run()
+
+			if !strings.Contains(out.String(), tt.expected) {
+				t.Errorf("helm template = %s, want %q", out.String(), tt.expected)
+			}
+		})
+	}
+}
+
 func TestValues_rotationIntervalWithinLifetime(t *testing.T) {
 	t.Parallel()
 

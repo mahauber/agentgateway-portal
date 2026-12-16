@@ -1,6 +1,7 @@
 package budgets
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -14,6 +15,8 @@ import (
 	"github.com/mahauber/agentgateway-portal/internal/identity"
 	"github.com/mahauber/agentgateway-portal/internal/ratelimit"
 )
+
+const unreachable = "the rate limit service cannot be reached"
 
 // Outside is the actor of audit rows for amounts written outside the portal.
 var Outside = identity.Actor{Name: "outside the portal"}
@@ -68,7 +71,7 @@ func (s *Syncer) Start(ctx context.Context) error {
 
 // Sync takes over amounts written outside the portal, renders the defaults and the amounts, writes
 // the configuration unless something keeps it from doing so, and asks the service for each amount
-// it has not confirmed yet.
+// again. What fails it is recorded as the status's error, which the page Budgets shows.
 func (s *Syncer) Sync(ctx context.Context) error {
 	_, old, err := ReadRendered(ctx, s.Reader, s.Settings.RateLimit)
 	if err != nil {
@@ -80,6 +83,22 @@ func (s *Syncer) Sync(ctx context.Context) error {
 		return err
 	}
 
+	fallback, err := ratelimit.New(cmp.Or(d.Domain, UnsetDomain)).File()
+	if err != nil {
+		return err
+	}
+
+	if err := s.sync(ctx, d, old, fallback); err != nil {
+		old.Error = err.Error() + "; the last configuration stays"
+		_, werr := WriteRendered(ctx, s.Reader, s.Writer, s.Settings.RateLimit, nil, fallback, old)
+
+		return errors.Join(err, werr)
+	}
+
+	return nil
+}
+
+func (s *Syncer) sync(ctx context.Context, d Discovery, old Status, fallback []byte) error {
 	st, err := s.Store.Load(ctx)
 	if err != nil {
 		return err
@@ -87,15 +106,12 @@ func (s *Syncer) Sync(ctx context.Context) error {
 
 	if st.HandEdited && st.Invalid == nil {
 		if err := s.takeOver(ctx, st); err != nil {
-			return err
+			return fmt.Errorf("the amounts in the ConfigMap %s/%s cannot be taken over: %w", s.Settings.Namespace, s.Settings.AmountsName(), err)
 		}
 	}
 
 	if problem := s.problem(d, st); problem != "" {
-		old.Error = problem
-		_, err := WriteRendered(ctx, s.Reader, s.Writer, s.Settings.RateLimit, nil, old)
-
-		return err
+		return errors.New(problem)
 	}
 
 	portal := st.Portal
@@ -107,15 +123,12 @@ func (s *Syncer) Sync(ctx context.Context) error {
 
 	file, err := cfg.File()
 	if err != nil {
-		old.Error = err.Error() + "; the last configuration stays"
-		_, werr := WriteRendered(ctx, s.Reader, s.Writer, s.Settings.RateLimit, nil, old)
-
-		return werr
+		return err
 	}
 
 	status := Status{RenderedAt: old.RenderedAt, Entries: s.entries(old, outcomes)}
 
-	changed, err := WriteRendered(ctx, s.Reader, s.Writer, s.Settings.RateLimit, file, status)
+	changed, err := WriteRendered(ctx, s.Reader, s.Writer, s.Settings.RateLimit, file, fallback, status)
 	if err != nil {
 		return err
 	}
@@ -126,7 +139,7 @@ func (s *Syncer) Sync(ctx context.Context) error {
 
 	s.confirm(ctx, d, cfg, outcomes, &status)
 
-	_, err = WriteRendered(ctx, s.Reader, s.Writer, s.Settings.RateLimit, file, status)
+	_, err = WriteRendered(ctx, s.Reader, s.Writer, s.Settings.RateLimit, file, fallback, status)
 
 	return err
 }
@@ -146,11 +159,7 @@ func (s *Syncer) problem(d Discovery, st State) string {
 		out = append(out, fmt.Sprintf("the ConfigMap %s/%s is invalid: %v", s.Settings.Namespace, s.Settings.DefaultsName(), st.DefaultsInvalid))
 	}
 
-	if len(out) == 0 {
-		return ""
-	}
-
-	return strings.Join(out, "; ") + "; the last configuration stays"
+	return strings.Join(out, "; ")
 }
 
 func (s *Syncer) entries(old Status, outcomes []Outcome) map[string]EntryStatus {
@@ -174,21 +183,15 @@ func (s *Syncer) entries(old Status, outcomes []Outcome) map[string]EntryStatus 
 	return out
 }
 
-func (s *Syncer) service(d Discovery) RateLimitClient {
-	if s.Service != nil {
-		return s.Service
-	}
-
-	addr := s.Settings.RateLimit.Address
-	if addr == "" {
-		addr = d.Service.Address()
-	}
-
-	return &ratelimit.Client{Target: addr}
+func serviceOf(settings Settings, d Discovery) RateLimitClient {
+	return &ratelimit.Client{Target: cmp.Or(settings.RateLimit.Address, d.Service.Address())}
 }
 
 func (s *Syncer) confirm(ctx context.Context, d Discovery, cfg *ratelimit.Config, outcomes []Outcome, status *Status) {
-	svc := s.service(d)
+	svc := s.Service
+	if svc == nil {
+		svc = serviceOf(s.Settings, d)
+	}
 
 	addrs, err := svc.Addresses(ctx)
 	if err == nil && len(addrs) == 0 {
@@ -199,26 +202,28 @@ func (s *Syncer) confirm(ctx context.Context, d Discovery, cfg *ratelimit.Config
 		key := o.Amount.Key()
 
 		e, ok := status.Entries[key]
-		if !ok || !e.ConfirmedAt.IsZero() {
+		if !ok {
 			continue
 		}
 
 		if err != nil {
-			e.Message = err.Error()
+			e.ConfirmedAt, e.Message, e.Detail = time.Time{}, unreachable, err.Error()
 			status.Entries[key] = e
 
 			continue
 		}
 
-		done, msg, cerr := Confirm(ctx, svc, addrs, cfg, o.Amount)
+		c, cerr := Confirm(ctx, svc, addrs, cfg, o.Amount)
 
 		switch {
 		case cerr != nil:
-			e.Message = cerr.Error()
-		case done:
-			e.ConfirmedAt, e.Message = s.Now().UTC(), ""
+			e.ConfirmedAt, e.Message, e.Detail = time.Time{}, unreachable, cerr.Error()
+		case c.Confirmed && !e.ConfirmedAt.IsZero():
+			e.Message, e.Detail = "", ""
+		case c.Confirmed:
+			e.ConfirmedAt, e.Message, e.Detail = s.Now().UTC(), "", ""
 		default:
-			e.Message = msg
+			e.ConfirmedAt, e.Message, e.Detail = time.Time{}, c.Message, c.Detail
 		}
 
 		status.Entries[key] = e

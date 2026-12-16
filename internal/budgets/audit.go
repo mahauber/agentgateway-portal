@@ -79,7 +79,8 @@ SELECT id, at, gateway, kind, actor, actor_subject, actor_issuer, descriptor, bu
     previous_units, reason
 FROM budget_audit
 WHERE gateway = $1
-    AND ($2 = '' OR (at >= to_date($2, 'YYYY-MM') AND at < to_date($2, 'YYYY-MM') + interval '1 month'))
+    AND ($2 = '' OR (at >= to_date($2, 'YYYY-MM')::timestamp AT TIME ZONE 'UTC'
+        AND at < (to_date($2, 'YYYY-MM') + interval '1 month') AT TIME ZONE 'UTC'))
     AND ($3 = '' OR actor = $3)
     AND ($4 = '' OR kind = $4)
 ORDER BY at DESC, id DESC`

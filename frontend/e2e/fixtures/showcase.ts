@@ -1,4 +1,15 @@
-import type { Budget, Call, Contact, FocusRecord, Key, Me, Metadata, Revision, Usage } from "../../src/lib/types.ts";
+import type {
+  Budget,
+  BudgetPage,
+  Call,
+  Contact,
+  FocusRecord,
+  Key,
+  Me,
+  Metadata,
+  Revision,
+  Usage,
+} from "../../src/lib/types.ts";
 import {
   budgetPage,
   type CallSeed,
@@ -574,17 +585,17 @@ function showcaseMonthly(): MonthlySum[] {
   return out;
 }
 
-const SHOWCASE_BUDGETS: Record<string, [string, string, string, number, string | null]> = {
-  "3f9a1c22-4b7e": ["large", "30.00", "31.40", 105, "2026-12-11T08:00:00Z"],
-  "8d2e0b71-91aa": ["large", "30.00", "24.85", 83, null],
-  "c41b77e0-2f3d": ["small", "20.00", "19.72", 99, null],
-  "0e6d93a4-7c15": ["small", "20.00", "16.08", 80, null],
+const SHOWCASE_BUDGETS: Record<string, [string, string, string, number]> = {
+  "3f9a1c22-4b7e": ["large", "30.00", "30.00", 100],
+  "8d2e0b71-91aa": ["large", "30.00", "24.85", 83],
+  "c41b77e0-2f3d": ["small", "20.00", "19.72", 99],
+  "0e6d93a4-7c15": ["small", "20.00", "16.08", 80],
 };
 
 function showcaseBudgets(caller: string): Budget[] {
   const found = SHOWCASE_BUDGETS[caller];
   if (!found) return personBudgets(caller);
-  const [tier, amount, used, percent, blocked] = found;
+  const [tier, amount, used, percent] = found;
   return [
     {
       gateway: "default",
@@ -595,15 +606,27 @@ function showcaseBudgets(caller: string): Budget[] {
       ],
       amount,
       used,
-      remaining: percent >= 100 ? "0.00" : (Number(amount) - Number(used)).toFixed(2),
+      remaining: (Number(amount) - Number(used)).toFixed(2),
       percent,
-      blocked_since: blocked,
+      used_up: percent >= 100,
     },
   ];
 }
 
+function showcaseBudgetPage(): BudgetPage {
+  const page = budgetPage();
+  return {
+    ...page,
+    amounts: page.amounts.map((a) =>
+      a.dimension === "organisation"
+        ? { ...a, state: "active", message: undefined, detail: undefined, confirmed_at: "2026-12-11T09:05:30Z" }
+        : a,
+    ),
+  };
+}
+
 export const SHOWCASE: Fixtures = {
-  budgets: budgetPage,
+  budgets: showcaseBudgetPage,
   personBudgets: showcaseBudgets,
   amountRevisions: () => [
     {

@@ -53,6 +53,17 @@ type fakeService struct {
 	mu     sync.Mutex
 	loaded *ratelimit.Config
 	down   bool
+	used   map[string]uint32
+	asked  []string
+}
+
+func counterKey(entries []ratelimit.Entry) string {
+	parts := make([]string, 0, len(entries))
+	for _, e := range entries {
+		parts = append(parts, e.Key+"="+e.Value)
+	}
+
+	return strings.Join(parts, ",")
 }
 
 func (f *fakeService) Addresses(context.Context) ([]string, error) {
@@ -67,6 +78,12 @@ func (f *fakeService) Check(_ context.Context, _, _ string, entries []ratelimit.
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
+	if f.down {
+		return ratelimit.Answer{}, errors.New("connection refused")
+	}
+
+	f.asked = append(f.asked, counterKey(entries))
+
 	if f.loaded == nil {
 		return ratelimit.Answer{}, nil
 	}
@@ -76,7 +93,9 @@ func (f *fakeService) Check(_ context.Context, _, _ string, entries []ratelimit.
 		return ratelimit.Answer{}, nil
 	}
 
-	return ratelimit.Answer{Limit: &units, Monthly: true}, nil
+	used := f.used[counterKey(entries)]
+
+	return ratelimit.Answer{Limit: &units, Monthly: true, Remaining: units - min(used, units), OverLimit: used > units}, nil
 }
 
 func (f *fakeService) load(t *testing.T, data []byte) {
@@ -204,7 +223,7 @@ func checkConfirmation(t *testing.T, f *syncFixture, data []byte, st Status) {
 	t.Helper()
 
 	small := st.Entries[Key(tierUser, []string{"small"})]
-	if small.Units != 2500 || !small.ConfirmedAt.IsZero() || !strings.Contains(small.Message, "answers no limit") {
+	if small.Units != 2500 || !small.ConfirmedAt.IsZero() || small.Message != "not yet loaded by 2 of 2 rate limit replicas" || !strings.Contains(small.Detail, "answers no limit") {
 		t.Fatalf("small before the reload = %+v", small)
 	}
 
@@ -287,8 +306,12 @@ func TestSyncKeepsTheLastConfigurationOnAnInvalidHandEdit(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	after, st := f.sync(t)
-	if string(after) != string(before) || !strings.Contains(st.Error, "budget-amounts-default is invalid") || !strings.Contains(st.Error, "wildcard") {
+	if err := f.syncer.Sync(t.Context()); err == nil {
+		t.Fatal("Sync() of invalid amounts succeeded")
+	}
+
+	after, st, err := ReadRendered(t.Context(), f.c, f.syncer.Settings.RateLimit)
+	if err != nil || string(after) != string(before) || !strings.Contains(st.Error, "budget-amounts-default is invalid") || !strings.Contains(st.Error, "wildcard") {
 		t.Fatalf("after an invalid edit: %s, %+v", after, st)
 	}
 
@@ -342,9 +365,115 @@ func TestSyncWritesNothingWithoutPolicies(t *testing.T) {
 	f := newSyncFixture(t, func(s *Settings) { s.Policies = []PolicyRef{{"ns", "missing"}} })
 	f.set(t, Change{Descriptor: pot, Values: []string{"CC-1"}, Units: units(50)})
 
-	data, st := f.sync(t)
-	if len(data) != 0 || !strings.Contains(st.Error, "does not exist") {
+	if err := f.syncer.Sync(t.Context()); err == nil {
+		t.Fatal("Sync() without policies succeeded")
+	}
+
+	data, st, err := ReadRendered(t.Context(), f.c, f.syncer.Settings.RateLimit)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if string(data) != "{\"domain\":\"agentgateway-portal-unset\",\"descriptors\":[]}\n" || !strings.Contains(st.Error, "does not exist") {
 		t.Fatalf("without policies: %q, %+v", data, st)
+	}
+}
+
+func TestSyncWritesAValidEmptyConfigurationFirst(t *testing.T) {
+	t.Parallel()
+
+	f := newSyncFixture(t, nil)
+	cm := corev1.ConfigMap{
+		Namespace: f.ns, Name: "budget-amounts-default", Labels: map[string]string{ManagedByLabel: ManagedByPortal},
+		Data: map[string]string{AmountsFile: "- descriptor: [cost_center]\n  values: [CC-*]\n  units: 1\n"},
+	}
+
+	if err := f.c.Create(t.Context(), &cm); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := f.syncer.Sync(t.Context()); err == nil {
+		t.Fatal("Sync() of invalid amounts succeeded")
+	}
+
+	data, st, err := ReadRendered(t.Context(), f.c, f.syncer.Settings.RateLimit)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, perr := ratelimit.Parse(data)
+	if perr != nil || cfg.Domain() != "budgets" || !strings.Contains(st.Error, "wildcard") {
+		t.Fatalf("first configuration %q (%v), status %+v", data, perr, st)
+	}
+}
+
+type deniedWriter struct {
+	client.Client
+}
+
+func (w deniedWriter) Update(ctx context.Context, obj client.Object, opts ...client.UpdateOption) error {
+	if obj.GetName() == "budget-amounts-default" {
+		return errors.New("denied by the admission policy")
+	}
+
+	return w.Client.Update(ctx, obj, opts...)
+}
+
+func TestSyncShowsAFailedTakeOver(t *testing.T) {
+	t.Parallel()
+
+	f := newSyncFixture(t, nil)
+	f.set(t, Change{Descriptor: pot, Values: []string{"CC-1"}, Units: units(50)})
+	f.sync(t)
+
+	cm := getCM(t, f.c, f.ns, "budget-amounts-default")
+	cm.Labels = nil
+	cm.Data[AmountsFile] = "- descriptor: [cost_center]\n  values: [CC-1]\n  units: 60\n"
+
+	if err := f.c.Update(t.Context(), &cm); err != nil {
+		t.Fatal(err)
+	}
+
+	f.syncer.Store = NewStore(f.syncer.Settings, f.c, deniedWriter{f.c})
+	if err := f.syncer.Sync(t.Context()); err == nil {
+		t.Fatal("Sync() succeeded although the takeover failed")
+	}
+
+	_, st, err := ReadRendered(t.Context(), f.c, f.syncer.Settings.RateLimit)
+	if err != nil || !strings.Contains(st.Error, "cannot be taken over") || !strings.Contains(st.Error, "denied") {
+		t.Fatalf("status = %+v, %v", st, err)
+	}
+}
+
+func TestSyncConfirmsAgain(t *testing.T) {
+	t.Parallel()
+
+	f := newSyncFixture(t, nil)
+	f.set(t, Change{Descriptor: pot, Values: []string{"CC-1"}, Units: units(50)})
+
+	data, _ := f.sync(t)
+	f.service.load(t, data)
+
+	_, st := f.sync(t)
+	key := Key(pot, []string{"CC-1"})
+	first := st.Entries[key].ConfirmedAt
+
+	if first.IsZero() {
+		t.Fatalf("not confirmed: %+v", st.Entries[key])
+	}
+
+	f.now = f.now.Add(time.Minute)
+	_, st = f.sync(t)
+
+	if !st.Entries[key].ConfirmedAt.Equal(first) {
+		t.Fatalf("a confirmed amount moved its time: %+v", st.Entries[key])
+	}
+
+	f.service.load(t, []byte("{\"domain\":\"budgets\",\"descriptors\":[]}"))
+	_, st = f.sync(t)
+
+	if e := st.Entries[key]; !e.ConfirmedAt.IsZero() || e.Message != "not yet loaded by 2 of 2 rate limit replicas" {
+		t.Fatalf("an amount the service lost = %+v, want it not confirmed", e)
 	}
 }
 
@@ -356,7 +485,7 @@ func TestSyncWithTheServiceDown(t *testing.T) {
 	f.set(t, Change{Descriptor: pot, Values: []string{"CC-1"}, Units: units(50)})
 
 	_, st := f.sync(t)
-	if e := st.Entries[Key(pot, []string{"CC-1"})]; !e.ConfirmedAt.IsZero() || !strings.Contains(e.Message, "connection refused") {
+	if e := st.Entries[Key(pot, []string{"CC-1"})]; !e.ConfirmedAt.IsZero() || e.Message != "the rate limit service cannot be reached" || !strings.Contains(e.Detail, "connection refused") {
 		t.Fatalf("with the service down = %+v", e)
 	}
 }

@@ -58,7 +58,7 @@
         },
         "entries": {
           "type": "object",
-          "description": "What each descriptor entry name means: journal, the field of the journal its value corresponds to (caller for the person's subject, cost_center, model, tier or organisation), and label in the UI. The entry of caller is the person's: an amount never names it.",
+          "description": "What each descriptor entry name means: journal, what its value is (caller for the person's subject, cost_center as in the journal, model, tier or organisation), and label in the UI. The entry of caller is the person's: an amount never names it.",
           "additionalProperties": {
             "type": "object",
             "additionalProperties": false,
@@ -105,7 +105,7 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 255,
-                  "pattern": "^[^*]*$"
+                  "pattern": "^[^*\\x00-\\x1f\\x7f-\\x{9f}\\x{fffe}\\x{ffff}]*$"
                 }
               },
               "amount": {

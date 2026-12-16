@@ -134,3 +134,34 @@ func TestAuditLog(t *testing.T) {
 		}
 	}
 }
+
+func TestAuditLogMonthIsUTC(t *testing.T) {
+	t.Parallel()
+
+	pool := freshPool(t)
+	ctx := t.Context()
+
+	var db string
+	if err := pool.QueryRow(ctx, "SELECT current_database()").Scan(&db); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := pool.Exec(ctx, "ALTER DATABASE "+db+" SET timezone TO 'Pacific/Kiritimati'"); err != nil {
+		t.Fatal(err)
+	}
+
+	pool.Reset()
+
+	if _, err := pool.Exec(ctx, `INSERT INTO budget_audit (at, gateway, kind, actor, descriptor, budget_values, month, reason)
+		VALUES ('2026-11-30 23:30:00+00', 'default', 'amount', 'admin1', '{cost_center}', '{}', '2026-11', 'late')`); err != nil {
+		t.Fatal(err)
+	}
+
+	l := NewAuditLog(pool)
+	for month, want := range map[string]int{"2026-11": 1, "2026-12": 0} {
+		got, err := l.List(ctx, AuditFilter{Gateway: "default", Month: month})
+		if err != nil || len(got) != want {
+			t.Errorf("List(%s) in a session at UTC+14 = %d rows, %v; want %d", month, len(got), err, want)
+		}
+	}
+}

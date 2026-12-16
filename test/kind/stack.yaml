@@ -710,8 +710,6 @@ spec:
             expression: '"person"'
           - name: cost_center
             expression: 'default(jwt.cost_center, "")'
-          - name: portal.budget_tier
-            expression: '"budget-large" in default(jwt.groups, []) ? "large" : "small"'
           - name: portal.caller_name
             expression: 'jwt["preferred_username"]'
       otlp:

@@ -342,7 +342,7 @@ func newBudgets(mgr manager.Manager, list []budgets.Settings, j *journal.Store, 
 		}
 
 		out = append(out, budgetsapi.Gateway{
-			Name: s.Gateway, Store: store, Usage: budgets.NewUsage(s, mgr.GetAPIReader(), mgr.GetAPIReader(), j),
+			Name: s.Gateway, Store: store, Usage: budgets.NewUsage(s, mgr.GetAPIReader(), mgr.GetAPIReader(), j, nil),
 		})
 	}
 
