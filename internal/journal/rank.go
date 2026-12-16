@@ -135,23 +135,18 @@ var dimensions = map[Dimension]dimension{
 }
 
 const rankSQL = `
-WITH scope AS (
-    SELECT {{id}} AS id, {{gateway}} AS gw, model, sum(cost_eur) AS cost,
-        sum(input_tokens + output_tokens) AS tokens, sum(requests) AS requests, max(last_call_at) AS last_call
+WITH ranked AS (
+    SELECT {{id}} AS id, {{gateway}} AS gw, sum(cost_eur) AS cost, sum(input_tokens + output_tokens)::bigint AS tokens,
+        sum(requests)::bigint AS requests, max(last_call_at) AS last_call
     FROM journal_monthly
     WHERE {{where}}
-    GROUP BY 1, 2, 3
-), ranked AS (
-    SELECT id, gw, sum(cost) AS cost, sum(tokens)::bigint AS tokens, sum(requests)::bigint AS requests,
-        max(last_call) AS last_call, (array_agg(model ORDER BY cost DESC, model))[1] AS top_model
-    FROM scope
-    GROUP BY id, gw
+    GROUP BY 1, 2
 ), total AS (
     SELECT count(*) AS n, coalesce(sum(cost), 0)::text AS cost, coalesce(sum(tokens), 0)::bigint AS tokens,
         coalesce(sum(requests), 0)::bigint AS requests
     FROM ranked
 )
-SELECT t.n, t.cost, t.tokens, t.requests, p.id, p.gw, p.cost::text, p.tokens, p.requests, p.last_call, p.top_model
+SELECT t.n, t.cost, t.tokens, t.requests, p.id, p.gw, p.cost::text, p.tokens, p.requests, p.last_call
 FROM total t
 LEFT JOIN LATERAL (
     SELECT * FROM ranked
@@ -160,11 +155,16 @@ LEFT JOIN LATERAL (
     {{limit}}
 ) p ON true`
 
-const previousSQL = `
-SELECT {{id}}, {{gateway}}, sum(cost_eur)::text
-FROM journal_monthly
-WHERE {{where}} AND {{id}} = ANY({{ids}})
-GROUP BY 1, 2`
+const detailsSQL = `
+SELECT id, gw, sum(before)::text, (array_agg(model ORDER BY now DESC, model) FILTER (WHERE now IS NOT NULL))[1]
+FROM (
+    SELECT {{id}} AS id, {{gateway}} AS gw, model, sum(cost_eur) FILTER (WHERE month < $3::date) AS before,
+        sum(cost_eur) FILTER (WHERE month >= $3::date) AS now
+    FROM journal_monthly
+    WHERE {{where}} AND {{id}} = ANY({{ids}})
+    GROUP BY 1, 2, 3
+) AS m
+GROUP BY id, gw`
 
 const namesSQL = `
 SELECT DISTINCT ON (caller_id) caller_id, caller_name
@@ -199,8 +199,8 @@ func (s *Store) rank(ctx context.Context, q RankQuery) (Ranking, error) {
 		return out, err
 	}
 
-	if err := s.previous(ctx, d, q, from, to, out.Rows); err != nil {
-		return out, fmt.Errorf("previous period: %w", err)
+	if err := s.details(ctx, d, q, from, to, out.Rows); err != nil {
+		return out, fmt.Errorf("previous period and top models: %w", err)
 	}
 
 	if q.By == ByPerson {
@@ -224,12 +224,12 @@ func (s *Store) ranked(ctx context.Context, d dimension, q RankQuery, from, to m
 
 	_, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (struct{}, error) {
 		var (
-			id, gw, cost, top *string
-			tokens, requests  *int64
-			last              *time.Time
+			id, gw, cost     *string
+			tokens, requests *int64
+			last             *time.Time
 		)
 
-		if err := r.Scan(&out.Count, &out.Cost, &out.Tokens, &out.Requests, &id, &gw, &cost, &tokens, &requests, &last, &top); err != nil {
+		if err := r.Scan(&out.Count, &out.Cost, &out.Tokens, &out.Requests, &id, &gw, &cost, &tokens, &requests, &last); err != nil {
 			return struct{}{}, err
 		}
 
@@ -240,10 +240,6 @@ func (s *Store) ranked(ctx context.Context, d dimension, q RankQuery, from, to m
 		row := RankRow{ID: *id, Gateway: *gw, Cost: *cost, Tokens: *tokens, Requests: *requests, PreviousCost: "0"}
 		if last != nil {
 			row.LastCall = last.UTC()
-		}
-
-		if q.By != ByModel && top != nil {
-			row.TopModel = *top
 		}
 
 		out.Rows = append(out.Rows, row)
@@ -348,9 +344,8 @@ func rankQuery(d dimension, q RankQuery, from, to month) (string, []any) {
 	return query, args
 }
 
-func (s *Store) previous(ctx context.Context, d dimension, q RankQuery, from, to month, rows []RankRow) error {
-	n := to - from + 1
-	args := sqlArgs{(from - n).day(), (from - 1).day()}
+func (s *Store) details(ctx context.Context, d dimension, q RankQuery, from, to month, rows []RankRow) error {
+	args := sqlArgs{(from - (to - from + 1)).day(), to.day(), from.day()}
 	where := append([]string{"month >= $1::date", "month <= $2::date"}, filters(d, q, &args)...)
 
 	ids := make([]string, len(rows))
@@ -360,11 +355,16 @@ func (s *Store) previous(ctx context.Context, d dimension, q RankQuery, from, to
 
 	query := strings.NewReplacer(
 		"{{id}}", d.id, "{{gateway}}", d.gateway, "{{where}}", strings.Join(where, " AND "), "{{ids}}", args.add(ids),
-	).Replace(previousSQL)
+	).Replace(detailsSQL)
 
 	type key struct{ id, gw string }
 
-	costs := map[key]string{}
+	type detail struct {
+		before string
+		top    *string
+	}
+
+	found := map[key]detail{}
 
 	rs, err := s.pool.Query(ctx, query, args...)
 	if err != nil {
@@ -372,12 +372,15 @@ func (s *Store) previous(ctx context.Context, d dimension, q RankQuery, from, to
 	}
 
 	_, err = pgx.CollectRows(rs, func(r pgx.CollectableRow) (struct{}, error) {
-		var k key
+		var (
+			k      key
+			d      detail
+			before *string
+		)
 
-		var cost string
-
-		err := r.Scan(&k.id, &k.gw, &cost)
-		costs[k] = cost
+		err := r.Scan(&k.id, &k.gw, &before, &d.top)
+		d.before = cmp.Or(deref(before), "0")
+		found[k] = d
 
 		return struct{}{}, err
 	})
@@ -386,12 +389,23 @@ func (s *Store) previous(ctx context.Context, d dimension, q RankQuery, from, to
 	}
 
 	for i := range rows {
-		if c, ok := costs[key{rows[i].ID, rows[i].Gateway}]; ok {
-			rows[i].PreviousCost = c
+		d := found[key{rows[i].ID, rows[i].Gateway}]
+		rows[i].PreviousCost = cmp.Or(d.before, "0")
+
+		if q.By != ByModel {
+			rows[i].TopModel = deref(d.top)
 		}
 	}
 
 	return nil
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+
+	return *s
 }
 
 func (m month) day() string {
