@@ -303,9 +303,10 @@ the portal also sends each such model to that channel once a month.
 webhook of the Workflows app, each with its URL, and a webhook with its signing key, from a Secret
 in the release namespace. The chart mounts each as a file of its own and lists the channels in the
 ConfigMap `<fullname>-alert-channels`; the UI and the API show names only. A key chooses one
-channel or none and gets its budget thresholds, its expiry and the end of a rotation's overlap
-there; `alerts.adminChannel` gets the models that lost their price and is not offered to keys.
-The pods reach the channels only through `networkPolicy.egress.alerts`.
+channel or none and gets its budget thresholds, its expiry, its due rotations and the end of a
+rotation's overlap there; `alerts.adminChannel` gets the models that lost their price and is not
+offered to keys. The pods reach the channels only through `networkPolicy.egress.alerts`. The
+leader deletes alerts whose latest try is older than `alerts.retentionMonths` (default 13).
 
 ```yaml
 alerts:

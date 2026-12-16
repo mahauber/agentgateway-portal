@@ -303,9 +303,10 @@ the portal also sends each such model to that channel once a month.
 webhook of the Workflows app, each with its URL, and a webhook with its signing key, from a Secret
 in the release namespace. The chart mounts each as a file of its own and lists the channels in the
 ConfigMap `<fullname>-alert-channels`; the UI and the API show names only. A key chooses one
-channel or none and gets its budget thresholds, its expiry and the end of a rotation's overlap
-there; `alerts.adminChannel` gets the models that lost their price and is not offered to keys.
-The pods reach the channels only through `networkPolicy.egress.alerts`.
+channel or none and gets its budget thresholds, its expiry, its due rotations and the end of a
+rotation's overlap there; `alerts.adminChannel` gets the models that lost their price and is not
+offered to keys. The pods reach the channels only through `networkPolicy.egress.alerts`. The
+leader deletes alerts whose latest try is older than `alerts.retentionMonths` (default 13).
 
 ```yaml
 alerts:
@@ -425,6 +426,8 @@ and runs `promtool test rules` against series that rise, stay flat or belong to 
 | alerts.budgetThresholds | list | `[80,100]` | Shares of a key's monthly budget in percent, ascending, at most 10, at which a key with a channel alerts, unless the key names its own (`ALERT_BUDGET_THRESHOLDS`). |
 | alerts.expiryDays | int | `7` | Days before its expiry a key with a channel alerts; 0 sends none (`ALERT_EXPIRY_DAYS`). |
 | alerts.rotationOverlapEndingDays | int | `1` | Days before the previous value of a rotated key stops working that a key with a channel alerts; 0 sends none (`ALERT_ROTATION_OVERLAP_ENDING_DAYS`). |
+| alerts.rotationDue | bool | `true` | Alert once per due date when the rotation reminder of a key with a channel falls due (`ALERT_ROTATION_DUE`). |
+| alerts.retentionMonths | int | `13` | Months the history keeps an alert after its latest try; the leader deletes older ones (`ALERT_RETENTION_MONTHS`). |
 | tracing | object | see below | Links from the call log to a tracing UI. |
 | tracing.urlTemplate | string | `""` | URL of one trace in the tracing UI, with `{traceId}` where the call's trace id goes, such as Tempo's or Grafana's trace view; empty shows the trace id without a link (`TRACE_URL_TEMPLATE`). |
 | leaderElectionId | string | `"agentgateway-portal"` | Name of the Lease in the keys namespace (`LEADER_ELECTION_ID`). |

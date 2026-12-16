@@ -89,6 +89,8 @@ alerts:
           key: admins
   adminChannel: platform-admins
   budgetThresholds: [50, 90, 100]
+  rotationDue: false
+  retentionMonths: 24
   expiryDays: 14
 gatewayPolicy:
   enabled: true

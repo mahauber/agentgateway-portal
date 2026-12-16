@@ -91,6 +91,8 @@ data:
   ALERT_BUDGET_THRESHOLDS: {{ join "," .Values.alerts.budgetThresholds | quote }}
   ALERT_EXPIRY_DAYS: {{ int .Values.alerts.expiryDays | quote }}
   ALERT_ROTATION_OVERLAP_ENDING_DAYS: {{ int .Values.alerts.rotationOverlapEndingDays | quote }}
+  ALERT_ROTATION_DUE: {{ .Values.alerts.rotationDue | quote }}
+  ALERT_RETENTION_MONTHS: {{ int .Values.alerts.retentionMonths | quote }}
 {{- if .Values.alerts.channels }}
 ---
 apiVersion: v1

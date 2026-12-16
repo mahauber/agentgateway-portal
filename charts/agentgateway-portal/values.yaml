@@ -297,6 +297,12 @@ alerts:
   # -- Days before the previous value of a rotated key stops working that a key with a channel
   # alerts; 0 sends none (`ALERT_ROTATION_OVERLAP_ENDING_DAYS`).
   rotationOverlapEndingDays: 1
+  # -- Alert once per due date when the rotation reminder of a key with a channel falls due
+  # (`ALERT_ROTATION_DUE`).
+  rotationDue: true
+  # -- Months the history keeps an alert after its latest try; the leader deletes older ones
+  # (`ALERT_RETENTION_MONTHS`).
+  retentionMonths: 13
 
 # -- Links from the call log to a tracing UI.
 # @default -- see below
