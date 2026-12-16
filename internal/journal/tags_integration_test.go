@@ -4,6 +4,7 @@ package journal
 
 import (
 	"io/fs"
+	"log/slog"
 	"reflect"
 	"testing"
 	"testing/fstest"
@@ -152,7 +153,7 @@ func TestMigrate_tagsSplitDailySums(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := Migrate(ctx, pool, focus.Migrations()); err != nil {
+	if err := Migrate(ctx, pool, slog.New(slog.DiscardHandler), focus.Migrations()); err != nil {
 		t.Fatal(err)
 	}
 

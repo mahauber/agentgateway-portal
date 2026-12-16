@@ -316,6 +316,48 @@ func TestProbes(t *testing.T) {
 	}
 }
 
+func TestGate(t *testing.T) {
+	t.Parallel()
+
+	var gate Gate
+
+	probes := Probes(NewMetrics(), http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}), gate.Check)
+	status := func(path string) int {
+		w := httptest.NewRecorder()
+		probes.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))
+
+		return w.Code
+	}
+
+	if got := status("/readyz"); got != http.StatusServiceUnavailable {
+		t.Errorf("/readyz of a closed gate = %d, want 503", got)
+	}
+
+	if got := status("/healthz"); got != http.StatusOK {
+		t.Errorf("/healthz of a closed gate = %d, want 200", got)
+	}
+
+	down := false
+
+	gate.Open(func(context.Context) error { return nil }, func(context.Context) error {
+		if down {
+			return errors.New("down")
+		}
+
+		return nil
+	})
+
+	if got := status("/readyz"); got != http.StatusOK {
+		t.Errorf("/readyz of an open gate = %d, want 200", got)
+	}
+
+	down = true
+
+	if got := status("/readyz"); got != http.StatusServiceUnavailable {
+		t.Errorf("/readyz of an open gate with a failing check = %d, want 503", got)
+	}
+}
+
 func TestSPA(t *testing.T) {
 	t.Parallel()
 

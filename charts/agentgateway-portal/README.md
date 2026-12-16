@@ -397,6 +397,7 @@ and runs `promtool test rules` against series that rise, stay flat or belong to 
 | database | object | see below | Postgres of the journal and the sessions. |
 | database.existingSecret | string | `""` | Secret in the release namespace that holds the connection string. Required. |
 | database.key | string | `"url"` | Key of the connection string in that Secret. |
+| database.migrationTimeout | string | `"1h"` | Longest time the database migrations at start may take, the wait for another pod's migration included, as a duration of at least `1m`; a pod whose migrations take longer exits and starts again (`DATABASE_MIGRATION_TIMEOUT`). |
 | oidc | object | see below | OpenID Connect sign-in (authorization code flow with PKCE) and bearer tokens of tools. |
 | oidc.issuer | string | `""` | Issuer URL of the identity provider, an absolute http or https URL (`OIDC_ISSUER`). Required. |
 | oidc.clientId | string | `""` | Client id of the portal (`OIDC_CLIENT_ID`). Required. |

@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"log/slog"
 	"net/url"
 	"os"
 	"reflect"
@@ -63,7 +64,7 @@ func freshPool(t *testing.T) *pgxpool.Pool {
 
 	t.Cleanup(pool.Close)
 
-	if err := journal.Migrate(t.Context(), pool, focus.Migrations()); err != nil {
+	if err := journal.Migrate(t.Context(), pool, slog.New(slog.DiscardHandler), focus.Migrations()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -80,7 +81,7 @@ func TestMigrate(t *testing.T) {
 
 	errs := make([]error, 4)
 	for i := range errs {
-		wg.Go(func() { errs[i] = Migrate(t.Context(), pool) })
+		wg.Go(func() { errs[i] = Migrate(t.Context(), pool, slog.New(slog.DiscardHandler)) })
 	}
 
 	wg.Wait()
@@ -96,7 +97,7 @@ func TestMigrate(t *testing.T) {
 		t.Errorf("schema_migration holds %d auth and %d journal rows, want 3 and %d", auth, jrnl, before)
 	}
 
-	if err := journal.Migrate(t.Context(), pool, focus.Migrations()); err != nil {
+	if err := journal.Migrate(t.Context(), pool, slog.New(slog.DiscardHandler), focus.Migrations()); err != nil {
 		t.Errorf("the journal refuses the database after the session migration: %v", err)
 	}
 }
@@ -138,7 +139,7 @@ func TestSessions(t *testing.T) {
 	t.Parallel()
 
 	pool := freshPool(t)
-	if err := Migrate(t.Context(), pool); err != nil {
+	if err := Migrate(t.Context(), pool, slog.New(slog.DiscardHandler)); err != nil {
 		t.Fatal(err)
 	}
 

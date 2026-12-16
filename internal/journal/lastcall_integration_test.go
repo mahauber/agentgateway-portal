@@ -4,6 +4,7 @@ package journal
 
 import (
 	"io/fs"
+	"log/slog"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -131,7 +132,7 @@ func TestMigrate_lastCallFromEvents(t *testing.T) {
 		}
 	}
 
-	if err := Migrate(ctx, pool, focus.Migrations()); err != nil {
+	if err := Migrate(ctx, pool, slog.New(slog.DiscardHandler), focus.Migrations()); err != nil {
 		t.Fatal(err)
 	}
 

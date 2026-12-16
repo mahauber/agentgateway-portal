@@ -31,8 +31,12 @@ sign-in as described there. The image is `ghcr.io/mahauber/agentgateway-portal:0
   `agentgateway-portal.dev/rotation-interval-days` and `agentgateway-portal.dev/alerts` and drops
   them from the new generation when it rotates a key.
 - The first pod of 0.3.0 runs the migrations at its start, each in a transaction of its own, before
-  it turns ready. The times are from [docs/scale.md](docs/scale.md), whose full size is 25 million
-  daily sums and two weeks of single calls (6.9 million):
+  it turns ready, within the new value `database.migrationTimeout` (default `1h`; #166 below). Its
+  liveness and startup probes pass while it migrates. `helm upgrade --wait` gives up after five
+  minutes by default, and with `--atomic` rolls back and ends the migrating pod: give `--timeout`
+  more than the migrations take ([docs/scale.md](docs/scale.md#upgrades)). The times are from
+  [docs/scale.md](docs/scale.md), whose full size is 25 million daily sums and two weeks of single
+  calls (6.9 million):
   - 014 adds `journal_event.tags` with a partial GIN index and `journal_daily.tags`, 015 the key
     metadata to the FOCUS `Tags`. The journal's writes and the reads of both tables wait while 014
     runs; 010 to 015 together took 18 s at a tenth of the people.
@@ -192,6 +196,15 @@ sign-in as described there. The image is `ghcr.io/mahauber/agentgateway-portal:0
   `gateway`, `tags` and the calculated column `key_metadata`, each set of key metadata as JSON
   text, and the dashboard `FOCUS costs` gains the filters Gateway and Key metadata
   ([docs/superset.md](docs/superset.md)).
+- Migrations that run longer than a minute no longer loop (#166). They ran under the one-minute
+  start timeout, and the probe endpoints opened only after them, so a large installation's upgrade
+  was cancelled, rolled back and started again, and the startup probe ended a pod after three
+  minutes. The migrations now run within the new value `database.migrationTimeout`
+  (`DATABASE_MIGRATION_TIMEOUT`, default `1h`, at least `1m`), the wait for another pod's migration
+  included, and the log names each migration with its start, end and duration in seconds, and a pod
+  that waits for another's migration. The metrics port opens first: `/healthz` passes while the pod
+  migrates, `/readyz` fails until it is ready. A migration that fails or runs out of time still
+  makes the pod exit ([docs/scale.md](docs/scale.md#upgrades)).
 
 ## [0.2.0] - 2026-12-14
 

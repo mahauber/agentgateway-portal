@@ -281,6 +281,9 @@ keys of `alerts.channels` were added in 0.3.0.
 `gatewayPolicy.accessLog.callerNameClaim` (0.3.0) adds the attribute `portal.caller_name` to the
 chart's access log policy, `preferred_username` by default; a journal of an earlier release ignores
 it, and an empty value leaves it out.
+`database.migrationTimeout` (0.3.0, `DATABASE_MIGRATION_TIMEOUT`) bounds the migrations at start,
+one hour by default; before, they shared the one-minute start timeout, so every upgrade that
+finished then finishes now.
 
 `oidc.groupsClaim` (0.3.0) defaults to `groups`; it only adds keys of a person's groups to the
 page Mine and changes nothing an admin sees.

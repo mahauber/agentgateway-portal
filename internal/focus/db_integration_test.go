@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"flag"
+	"log/slog"
 	"net/url"
 	"os"
 	"strings"
@@ -69,7 +70,7 @@ func openFocus(t *testing.T) *pgxpool.Pool {
 
 	t.Cleanup(pool.Close)
 
-	if err := journal.Migrate(t.Context(), pool, Migrations()); err != nil {
+	if err := journal.Migrate(t.Context(), pool, slog.New(slog.DiscardHandler), Migrations()); err != nil {
 		t.Fatal(err)
 	}
 

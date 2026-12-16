@@ -41,6 +41,9 @@ type Config struct {
 
 	// DatabaseURL is the Postgres connection string, read from the file DATABASE_URL_FILE names.
 	DatabaseURL string
+	// MigrationTimeout bounds the database migrations at start, the wait for another instance's
+	// migration included.
+	MigrationTimeout time.Duration
 
 	// PublicURL is the origin under which browsers reach the portal.
 	PublicURL    *url.URL
@@ -116,6 +119,7 @@ func Load(getenv func(string) string, readFile func(string) ([]byte, error)) (Co
 		MetricsAddr:      r.addr("METRICS_LISTEN_ADDR", ":9090"),
 		LogFormat:        r.oneOf("LOG_FORMAT", "json", "json", "text"),
 		DatabaseURL:      r.secret("DATABASE_URL_FILE"),
+		MigrationTimeout: r.duration("DATABASE_MIGRATION_TIMEOUT", time.Hour),
 		SessionMaxAge:    r.duration("SESSION_MAX_AGE", 10*time.Hour),
 		LeaderElectionID: r.text("LEADER_ELECTION_ID", "agentgateway-portal"),
 		JournalRetention: journal.Retention{
@@ -166,6 +170,10 @@ func Load(getenv func(string) string, readFile func(string) ([]byte, error)) (Co
 		if err := callsapi.CheckTraceURL(cfg.Calls.TraceURL); err != nil {
 			r.fail("TRACE_URL_TEMPLATE", err)
 		}
+	}
+
+	if cfg.MigrationTimeout < time.Minute {
+		r.fail("DATABASE_MIGRATION_TIMEOUT", errors.New("must be at least 1m"))
 	}
 
 	if cfg.SessionMaxAge < time.Minute {

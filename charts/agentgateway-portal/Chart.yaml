@@ -60,3 +60,5 @@ annotations:
       description: Pods of 0.2.0 answer the OTLP intake with 503 during the rolling upgrade once migration 016 has run
     - kind: fixed
       description: The Superset dataset usage_monthly offers the columns gateway and tags, and the dashboard filters by them
+    - kind: fixed
+      description: Migrations longer than a minute no longer loop; they run within database.migrationTimeout with the probes up

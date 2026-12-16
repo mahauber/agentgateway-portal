@@ -2,6 +2,7 @@ publicURL: https://portal.example.org
 hstsMaxAge: 8760h
 database:
   existingSecret: agentgateway-portal-database
+  migrationTimeout: 2h
 oidc:
   issuer: https://id.example.org/realms/example
   clientId: agentgateway-portal

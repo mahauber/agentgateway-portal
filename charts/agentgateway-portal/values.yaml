@@ -50,6 +50,10 @@ database:
   # existingSecret: agentgateway-portal-database
   # -- Key of the connection string in that Secret.
   key: url
+  # -- Longest time the database migrations at start may take, the wait for another pod's
+  # migration included, as a duration of at least `1m`; a pod whose migrations take longer exits
+  # and starts again (`DATABASE_MIGRATION_TIMEOUT`).
+  migrationTimeout: 1h
 
 # -- OpenID Connect sign-in (authorization code flow with PKCE) and bearer tokens of tools.
 # @default -- see below

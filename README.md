@@ -389,6 +389,7 @@ exits. The chart sets every variable from its values, each described in
 |---|---|---|---|
 | `PORTAL_URL` | `publicURL` | required | origin under which browsers reach the portal; writes must come from it |
 | `DATABASE_URL_FILE` | `database.existingSecret`, `database.key` | required | file with the Postgres connection string |
+| `DATABASE_MIGRATION_TIMEOUT` | `database.migrationTimeout` | `1h` | longest time the migrations at start may take, at least `1m`; waiting for another replica's migration counts against it |
 | `OIDC_ISSUER` | `oidc.issuer` | required | issuer URL of the identity provider |
 | `OIDC_CLIENT_ID` | `oidc.clientId` | required | client id of the portal |
 | `OIDC_CLIENT_SECRET_FILE` | `oidc.existingSecret`, `oidc.key` | required | file with the client secret |
