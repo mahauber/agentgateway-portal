@@ -1,5 +1,13 @@
 <script lang="ts">
+  import Ban from "@lucide/svelte/icons/ban";
+  import Bell from "@lucide/svelte/icons/bell";
+  import RotateCw from "@lucide/svelte/icons/rotate-cw";
+  import TimerOff from "@lucide/svelte/icons/timer-off";
+  import AlertChannelDialog from "../components/AlertChannelDialog.svelte";
   import Bar from "../components/Bar.svelte";
+  import RevokeDialog from "../components/RevokeDialog.svelte";
+  import RevokePreviousDialog from "../components/RevokePreviousDialog.svelte";
+  import RotateDialog from "../components/RotateDialog.svelte";
   import Status from "../components/Status.svelte";
   import Tone from "../components/Tone.svelte";
   import { api } from "../lib/api";
@@ -7,12 +15,12 @@
   import { keyHref } from "../lib/gateways";
   import { keyPath } from "../lib/links";
   import { modeLabel, statusLabel, statusTone, tokenParts, tokenTotal } from "../lib/keys";
-  import { dayRows, severalGateways } from "../lib/mine";
+  import { dayRows, gatewayOf, ownerActions, severalGateways } from "../lib/mine";
   import { contactDetail, contactLabel } from "../lib/metadata";
   import { formatEuro } from "../lib/money";
   import { Resource } from "../lib/resource.svelte";
   import { router } from "../lib/router.svelte";
-  import type { Me, MyKeys, MyUsage } from "../lib/types";
+  import type { Me, MyGateway, MyKey, MyKeys, MyUsage } from "../lib/types";
 
   let { me }: { me: Me } = $props();
 
@@ -31,6 +39,27 @@
   const rows = $derived(dayRows(data?.by_day ?? []));
   const owned = $derived(keys.data?.keys ?? []);
   const withGateway = $derived(severalGateways(owned));
+  const withActions = $derived(owned.some((k) => ownerActions(k, now).any));
+  const columns = $derived(6 + (withGateway ? 1 : 0) + (withActions ? 1 : 0));
+
+  type Action = "rotate" | "revoke-previous" | "alerts" | "revoke";
+  let open: { kind: Action; key: MyKey; options: MyGateway } | null = $state(null);
+  let notice = $state("");
+  const etag = (key: MyKey) => `"${key.resource_version}"`;
+
+  function reloadKeys() {
+    keys.load(() => api.myKeys());
+  }
+
+  function changedMeanwhile() {
+    notice = "The key was changed meanwhile. My keys now shows it as it is; try again.";
+    reloadKeys();
+  }
+
+  function act(kind: Action, key: MyKey, list: MyKeys) {
+    notice = "";
+    open = { kind, key, options: gatewayOf(list, key.gateway) };
+  }
 </script>
 
 <div class="titlerow">
@@ -158,6 +187,7 @@
   <h2 id="mine-keys" class="card-head">My keys</h2>
   <div class="card-body">
     <Status loading={keys.loading} error={keys.error} hasData={keys.data !== null} what="Your keys" />
+    {#if notice}<div class="card alert" role="alert">{notice}</div>{/if}
     {#if keys.data}
       <div class="scroll">
         <table class="small">
@@ -170,6 +200,7 @@
               <th scope="col" class="num">Budget</th>
               <th scope="col">Expires</th>
               <th scope="col">Last call</th>
+              {#if withActions}<th scope="col">Actions</th>{/if}
             </tr>
           </thead>
           <tbody>
@@ -210,10 +241,37 @@
                     >{/if}
                 </td>
                 <td class="nowrap">{formatRecent(key.last_call, now)}</td>
+                {#if withActions && keys.data}
+                  {@const list = keys.data}
+                  {@const can = ownerActions(key, now)}
+                  {@const channels = gatewayOf(list, key.gateway).alert_channels}
+                  <td>
+                    {#if can.any}
+                      <div class="acts" role="group" aria-label="Actions on {key.name}">
+                        <button type="button" class="btn compact" onclick={() => act("rotate", key, list)}
+                          ><RotateCw size={14} />Rotate</button
+                        >
+                        {#if can.revokePrevious}
+                          <button type="button" class="btn compact" onclick={() => act("revoke-previous", key, list)}
+                            ><TimerOff size={14} />Revoke previous key</button
+                          >
+                        {/if}
+                        {#if channels.length || key.alerts}
+                          <button type="button" class="btn compact" onclick={() => act("alerts", key, list)}
+                            ><Bell size={14} />Alerts: {key.alerts?.channel || "none"}</button
+                          >
+                        {/if}
+                        <button type="button" class="btn compact bad" onclick={() => act("revoke", key, list)}
+                          ><Ban size={14} />Revoke</button
+                        >
+                      </div>
+                    {/if}
+                  </td>
+                {/if}
               </tr>
             {:else}
               <tr>
-                <td colspan={withGateway ? 7 : 6} class="empty-cell">
+                <td colspan={columns} class="empty-cell">
                   You own no keys. A key is yours when its owner is your e-mail address, your sign-in, or a group of
                   yours.
                 </td>
@@ -226,7 +284,59 @@
   </div>
 </section>
 
+{#if open}
+  {@const key = open.key}
+  {@const options = open.options}
+  {#if open.kind === "rotate"}
+    <RotateDialog
+      name={key.name}
+      overlaps={options.rotation_overlaps}
+      baseUrl={options.base_url || "https://<your gateway>/v1"}
+      rotate={(overlap, reason) => api.rotateMyKey(key.gateway, key.name, overlap, reason)}
+      onclose={() => (open = null)}
+      onrotated={reloadKeys}
+    />
+  {:else if open.kind === "revoke-previous"}
+    <RevokePreviousDialog
+      name={key.name}
+      revoke={(reason) => api.revokeMyPrevious(key.gateway, key.name, etag(key), reason)}
+      onclose={() => (open = null)}
+      onrevoked={reloadKeys}
+      onconflict={changedMeanwhile}
+    />
+  {:else if open.kind === "alerts"}
+    <AlertChannelDialog
+      name={key.name}
+      current={key.alerts?.channel ?? ""}
+      offered={options.alert_channels}
+      save={(channel, reason) => api.setMyAlertChannel(key.gateway, key.name, etag(key), channel, reason)}
+      onclose={() => (open = null)}
+      onsaved={reloadKeys}
+      onconflict={changedMeanwhile}
+    />
+  {:else}
+    <RevokeDialog
+      name={key.name}
+      revoke={(reason, confirm) => api.revokeMyKey(key.gateway, key.name, reason, confirm)}
+      onclose={() => (open = null)}
+      onrevoked={reloadKeys}
+    />
+  {/if}
+{/if}
+
 <style>
+  .acts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .compact {
+    min-height: 28px;
+    padding: 0 10px;
+    gap: 6px;
+  }
+
   .day {
     text-align: left;
     vertical-align: top;

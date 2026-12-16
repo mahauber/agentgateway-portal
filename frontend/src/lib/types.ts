@@ -200,10 +200,31 @@ export interface MyKey {
   expires: string | null;
   rotation_due: boolean;
   rotation_due_at?: string | null;
+  managed: boolean;
+  alerts: KeyAlerts | null;
+  previous_expires: string | null;
+  resource_version: string;
+}
+
+export interface MyGateway {
+  name: string;
+  base_url?: string;
+  rotation_overlaps: number[];
+  alert_channels: string[];
 }
 
 export interface MyKeys {
   keys: MyKey[];
+  gateways: MyGateway[];
+}
+
+export interface MyIssued {
+  key: MyKey;
+  secret: string;
+}
+
+export interface MyUpdated {
+  key: MyKey;
 }
 
 export type RevisionAction =
@@ -300,6 +321,11 @@ export interface KeyPatch {
 
 export interface Issued {
   key: Key;
+  secret: string;
+}
+
+export interface Shown {
+  key: Pick<Key, "models" | "monthly_budget" | "expires">;
   secret: string;
 }
 

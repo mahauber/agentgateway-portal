@@ -315,3 +315,91 @@ test("signing in from a key's page returns there, and only to the portal's own p
   });
   expect(revoked.status()).toBe(200);
 });
+
+test("a member of the owning group rotates and revokes the group's key on Mine, and nothing else", async ({ page }) => {
+  await signIn(page, "admin1");
+  const write = { "X-Portal-Request": "1", Origin: new URL(page.url()).origin };
+  const expires = new Date(Date.now() + 90 * 86_400_000).toISOString().slice(0, 10);
+  for (const [name, owner] of [
+    ["e2e-team", { kind: "group", group: "employee", name: "Employees" }],
+    ["e2e-admins", undefined],
+  ] as const) {
+    const created = await page.request.post("/api/v1/keys", {
+      headers: write,
+      data: {
+        name,
+        owner,
+        purpose: "Owner actions",
+        cost_center: "CC-1",
+        models: ["low"],
+        monthly_budget: "1",
+        expires,
+      },
+    });
+    expect(created.status()).toBe(201);
+  }
+  await signOut(page);
+
+  await signIn(page, "employee1");
+  const keys = page.getByRole("region", { name: "My keys" });
+  await expect(keys.locator("tbody tr")).toHaveCount(1);
+  const row = keys.getByRole("row", { name: /e2e-team/ });
+  await expect(row.getByRole("button")).toHaveText(["Rotate", "Revoke"]);
+
+  await row.getByRole("button", { name: "Rotate" }).click();
+  const rotate = page.getByRole("dialog", { name: "Rotate e2e-team" });
+  await rotate.getByRole("button", { name: "1 day" }).click();
+  await rotate.getByLabel("Reason").fill("New laptop");
+  await rotate.getByRole("button", { name: "Rotate" }).click();
+  const rotated = page.getByRole("dialog", { name: "Key rotated: e2e-team" });
+  const value = (await rotated.getByLabel("Key", { exact: true }).textContent()) ?? "";
+  expect(value).toMatch(KEY);
+  await expect(rotated.getByText("export OPENAI_BASE_URL=https://ai.example.org/v1")).toBeVisible();
+  await rotated.getByLabel("I have stored the key").check();
+  await rotated.getByRole("button", { name: "Done" }).click();
+  expect(await page.content()).not.toContain(value);
+
+  await row.getByRole("button", { name: "Revoke previous key" }).click();
+  const previous = page.getByRole("dialog", { name: "Revoke the previous key of e2e-team?" });
+  await previous.getByLabel("Reason").fill("Handed out");
+  await previous.getByRole("button", { name: "Revoke previous key" }).click();
+  await expect(row.getByRole("button", { name: "Revoke previous key" })).toHaveCount(0);
+
+  const asEmployee = { "X-Portal-Request": "1", Origin: new URL(page.url()).origin };
+  const others = [
+    page.request.post("/api/v1/me/keys/e2e-admins/rotate", { headers: asEmployee, data: { reason: "x" } }),
+    page.request.post("/api/v1/me/keys/e2e-admins/revoke", {
+      headers: asEmployee,
+      data: { reason: "x", confirm_name: "e2e-admins" },
+    }),
+    page.request.post("/api/v1/keys/e2e-team/rotate", { headers: asEmployee, data: { reason: "x" } }),
+    page.request.patch("/api/v1/me/keys/e2e-team", {
+      headers: { "X-Portal-Request": "1" },
+      data: { alerts: { channel: "" }, reason: "x" },
+    }),
+  ];
+  expect(await Promise.all((await Promise.all(others)).map((r) => r.status()))).toEqual([404, 404, 403, 403]);
+
+  await row.getByRole("button", { name: "Revoke", exact: true }).click();
+  const revoke = page.getByRole("dialog", { name: "Revoke e2e-team?" });
+  await revoke.getByLabel("Reason").fill("Project ended");
+  await revoke.getByLabel("Type the name to confirm").fill("e2e-team");
+  await revoke.getByRole("button", { name: "Revoke key" }).click();
+  await expect(keys).toContainText("You own no keys.");
+  await signOut(page);
+
+  await signIn(page, "admin1");
+  const audit = await (await page.request.get("/api/v1/audit?key=e2e-team")).json();
+  expect(audit.map((r: { action: string; actor: string }) => `${r.action} ${r.actor}`)).toEqual([
+    "revoked employee1",
+    "previous_revoked employee1",
+    "rotated employee1",
+    "created admin1",
+  ]);
+  expect(audit[0]).toMatchObject({ actor_subject: "9c4e1f20-employee1", reason: "Project ended" });
+  const cleanup = await page.request.post("/api/v1/keys/e2e-admins/revoke", {
+    headers: { "X-Portal-Request": "1", Origin: new URL(page.url()).origin },
+    data: { reason: "End of the test", confirm_name: "e2e-admins" },
+  });
+  expect(cleanup.status()).toBe(200);
+});

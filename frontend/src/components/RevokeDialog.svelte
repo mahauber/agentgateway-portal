@@ -1,9 +1,18 @@
 <script lang="ts">
-  import { api, errorMessage } from "../lib/api";
-  import { gateways } from "../lib/gateways.svelte";
+  import { errorMessage } from "../lib/api";
   import Dialog from "./Dialog.svelte";
 
-  let { name, onclose, onrevoked }: { name: string; onclose: () => void; onrevoked: () => void } = $props();
+  let {
+    name,
+    revoke,
+    onclose,
+    onrevoked,
+  }: {
+    name: string;
+    revoke: (reason: string, confirmName: string) => Promise<unknown>;
+    onclose: () => void;
+    onrevoked: () => void;
+  } = $props();
 
   const uid = Math.random().toString(36).slice(2);
   let reason = $state("");
@@ -20,7 +29,7 @@
     if (reasonError || !matches) return;
     busy = true;
     try {
-      await api.revokeKey(name, reason.trim(), confirm, gateways.selected);
+      await revoke(reason.trim(), confirm);
       close();
       onrevoked();
     } catch (error) {

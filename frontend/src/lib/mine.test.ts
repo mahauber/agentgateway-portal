@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { dayRows, severalGateways } from "./mine";
+import { channelOptions, dayRows, gatewayOf, ownerActions, severalGateways } from "./mine";
 import { matchRoute, visiblePage } from "./routes";
-import type { MyKey } from "./types";
+import type { MyKey, MyKeys } from "./types";
 
 describe("dayRows", () => {
   it("lists the newest day first, each model in a row and the day only on the first", () => {
@@ -47,6 +47,48 @@ describe("severalGateways", () => {
     expect(severalGateways([])).toBe(false);
     expect(severalGateways([key("default"), key("default")])).toBe(false);
     expect(severalGateways([key("default"), key("staging")])).toBe(true);
+  });
+});
+
+describe("ownerActions", () => {
+  const now = new Date("2026-12-11T14:10:00Z");
+  const key = (over: Partial<MyKey>) =>
+    ({ managed: true, expires: "2027-03-01T00:00:00Z", previous_expires: null, ...over }) as MyKey;
+
+  it("offers the actions on a key from the portal that has not expired", () => {
+    expect(ownerActions(key({}), now)).toEqual({ any: true, revokePrevious: false });
+    expect(ownerActions(key({ previous_expires: "2026-12-12T00:00:00Z" }), now)).toEqual({
+      any: true,
+      revokePrevious: true,
+    });
+  });
+
+  it("offers nothing on an expired key or one not from the portal, and no previous key that stopped", () => {
+    expect(ownerActions(key({ expires: "2026-12-11T14:10:00Z" }), now).any).toBe(false);
+    expect(ownerActions(key({ expires: null }), now).any).toBe(false);
+    expect(ownerActions(key({ managed: false }), now).any).toBe(false);
+    expect(ownerActions(key({ previous_expires: "2026-12-11T14:00:00Z" }), now).revokePrevious).toBe(false);
+    expect(
+      ownerActions(key({ expires: "2026-12-01T00:00:00Z", previous_expires: "2026-12-12T00:00:00Z" }), now),
+    ).toEqual({ any: false, revokePrevious: false });
+  });
+});
+
+describe("gatewayOf and channelOptions", () => {
+  const list: MyKeys = {
+    keys: [],
+    gateways: [{ name: "default", rotation_overlaps: [0, 7], alert_channels: ["team"] }],
+  };
+
+  it("takes a gateway's overlaps and channels, and none for a gateway it does not list", () => {
+    expect(gatewayOf(list, "default").rotation_overlaps).toEqual([0, 7]);
+    expect(gatewayOf(list, "remote")).toEqual({ name: "remote", rotation_overlaps: [], alert_channels: [] });
+  });
+
+  it("keeps a key's channel that is no longer offered", () => {
+    expect(channelOptions(["team"], "")).toEqual(["team"]);
+    expect(channelOptions(["team"], "team")).toEqual(["team"]);
+    expect(channelOptions(["team"], "old")).toEqual(["team", "old"]);
   });
 });
 

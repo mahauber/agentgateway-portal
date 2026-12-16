@@ -456,21 +456,27 @@
   {:else if list.data && dialog === "rotate"}
     <RotateDialog
       name={key.name}
-      limits={list.data.limits}
+      overlaps={list.data.limits.rotation_overlaps}
       {baseUrl}
+      rotate={(overlap, reason) => api.rotateKey(key.name, overlap, reason, gateways.selected)}
       onclose={() => (dialog = null)}
       onrotated={reload}
     />
   {:else if dialog === "revoke-previous" && detail.data}
     <RevokePreviousDialog
       name={key.name}
-      etag={detail.data.etag}
+      revoke={(reason) => api.revokePrevious(key.name, detail.data?.etag ?? "", reason, gateways.selected)}
       onclose={() => (dialog = null)}
       onrevoked={reload}
       onconflict={() => (conflict = true)}
     />
   {:else if dialog === "revoke"}
-    <RevokeDialog name={key.name} onclose={() => (dialog = null)} onrevoked={() => router.go(gateways.href("/"))} />
+    <RevokeDialog
+      name={key.name}
+      revoke={(reason, confirm) => api.revokeKey(key.name, reason, confirm, gateways.selected)}
+      onclose={() => (dialog = null)}
+      onrevoked={() => router.go(gateways.href("/"))}
+    />
   {/if}
 {/if}
 

@@ -59,6 +59,12 @@ export const EMPLOYEE: Me = {
   contact: { kind: "person", email: "employee1@example.org", name: "employee1" },
 };
 
+export const OWNER: Me = {
+  name: "employee2",
+  admin: false,
+  contact: { kind: "person", email: "employee2@example.org", name: "employee2" },
+};
+
 export const MEMBERSHIPS: Record<string, string[]> = { employee1: ["team-alpha@example.org"] };
 
 export interface MyModelSeed {
@@ -398,6 +404,8 @@ export function keys(): Key[] {
       last_call: "2026-12-11T13:58:00Z",
       managed: true,
       purpose: "Grafana's assistant for the operations team.",
+      owner: { kind: "person", email: "employee2@example.org", name: "employee2" },
+      alerts: { channel: "billing", budget_thresholds: [50, 90] },
     },
     {
       name: "demo",
@@ -440,6 +448,7 @@ export function keys(): Key[] {
       last_call: "2026-11-28T02:00:00Z",
       managed: true,
       purpose: "The old nightly batch.",
+      owner: { kind: "person", email: "employee2@example.org", name: "employee2" },
     },
   ];
   return list.map(withMeta);

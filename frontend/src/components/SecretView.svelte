@@ -4,14 +4,14 @@
   import { formatDate } from "../lib/format";
   import { maskSecret } from "../lib/keys";
   import { formatEuro } from "../lib/money";
-  import type { Issued } from "../lib/types";
+  import type { Shown } from "../lib/types";
 
   let {
     issued,
     baseUrl,
     stored = $bindable(),
     done,
-  }: { issued: Issued; baseUrl: string; stored: boolean; done: () => void } = $props();
+  }: { issued: Shown; baseUrl: string; stored: boolean; done: () => void } = $props();
 
   let copied = $state("");
   let copyButton: HTMLButtonElement;
