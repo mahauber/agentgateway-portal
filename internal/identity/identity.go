@@ -32,8 +32,9 @@ const (
 )
 
 // Contact is a person or group the portal can name and reach, such as the owner of a key. Email is
-// set for the kinds person and group, Subject and Issuer for the kind subject; Name is shown for
-// it and may be empty.
+// a person's e-mail address for the kind person and the group as the groups claim carries it (an
+// e-mail address, a name, a path or an ID) for the kind group; Subject and Issuer are set for the
+// kind subject. Name is shown for it and may be empty.
 type Contact struct {
 	Kind    ContactKind `json:"kind"`
 	Email   string      `json:"email,omitempty"`
@@ -61,15 +62,19 @@ func (a Actor) Contact() Contact {
 }
 
 // Includes reports whether the actor is c or belongs to it: a person by the e-mail address of the
-// sign-in, a group by an e-mail address among the actor's groups, a subject by subject and issuer.
-// E-mail addresses compare without regard to case; an empty address, subject or issuer matches
-// nothing.
+// sign-in, a group by a value among the actor's groups, a subject by subject and issuer. E-mail
+// addresses and groups compare without regard to case, groups also without one leading "/" on
+// either side; an empty address, group, subject or issuer matches nothing.
 func (c Contact) Includes(a Actor) bool {
 	switch c.Kind {
 	case ContactPerson:
 		return c.Email != "" && strings.EqualFold(c.Email, a.Email)
 	case ContactGroup:
-		return c.Email != "" && slices.ContainsFunc(a.Groups, func(g string) bool { return strings.EqualFold(c.Email, g) })
+		group := strings.TrimPrefix(c.Email, "/")
+
+		return group != "" && slices.ContainsFunc(a.Groups, func(g string) bool {
+			return strings.EqualFold(group, strings.TrimPrefix(g, "/"))
+		})
 	case ContactSubject:
 		return c.Subject != "" && c.Issuer != "" && c.Subject == a.Subject && c.Issuer == a.Issuer
 	default:

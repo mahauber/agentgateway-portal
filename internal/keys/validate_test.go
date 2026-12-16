@@ -124,6 +124,30 @@ func TestService_checkSettings(t *testing.T) {
 		{name: "group", change: func(v *Settings) {
 			v.Owner = identity.Contact{Kind: identity.ContactGroup, Email: "search-team@example.org"}
 		}},
+		{name: "group by Keycloak path", change: func(v *Settings) {
+			v.Owner = identity.Contact{Kind: identity.ContactGroup, Email: "/platform/search-team"}
+		}},
+		{name: "group by Entra object ID", change: func(v *Settings) {
+			v.Owner = identity.Contact{Kind: identity.ContactGroup, Email: "3f2c8a1e-5b7d-4c0e-9a61-2d4f8b9c0e17"}
+		}},
+		{name: "group by AD FS name", change: func(v *Settings) {
+			v.Owner = identity.Contact{Kind: identity.ContactGroup, Email: `EXAMPLE\Search Team`}
+		}},
+		{name: "group of 256 characters", change: func(v *Settings) {
+			v.Owner = identity.Contact{Kind: identity.ContactGroup, Email: strings.Repeat("g", 256)}
+		}},
+		{name: "group of 257 characters", change: func(v *Settings) {
+			v.Owner = identity.Contact{Kind: identity.ContactGroup, Email: strings.Repeat("g", 257)}
+		}, expected: "owner.email of a group"},
+		{name: "group with a control character", change: func(v *Settings) {
+			v.Owner = identity.Contact{Kind: identity.ContactGroup, Email: "search\tteam"}
+		}, expected: "owner.email of a group"},
+		{name: "group with space at the end", change: func(v *Settings) {
+			v.Owner = identity.Contact{Kind: identity.ContactGroup, Email: "search-team "}
+		}, expected: "owner.email of a group"},
+		{name: "group with a subject", change: func(v *Settings) {
+			v.Owner = identity.Contact{Kind: identity.ContactGroup, Email: "search-team", Subject: "f3a1"}
+		}, expected: "takes no subject"},
 		{name: "subject", change: func(v *Settings) {
 			v.Owner = identity.Contact{Kind: identity.ContactSubject, Subject: "f3a1", Issuer: testIssuer}
 		}},

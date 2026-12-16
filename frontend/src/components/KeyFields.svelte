@@ -14,7 +14,7 @@
     modeChoices,
   } from "../lib/keyform";
   import { modeLabel, modeText } from "../lib/keys";
-  import { CONTACT_KINDS } from "../lib/metadata";
+  import { CONTACT_KINDS, OWNER_LABELS, OWNER_PLACEHOLDERS } from "../lib/metadata";
   import type { KeyLimits } from "../lib/types";
   import Segmented from "./Segmented.svelte";
 
@@ -81,8 +81,8 @@
     <input
       id={id("owner")}
       class="input"
-      aria-label={form.ownerKind === "subject" ? "Subject of the owner" : "E-mail address of the owner"}
-      placeholder={form.ownerKind === "subject" ? "Subject at the identity provider" : "name@example.org"}
+      aria-label={OWNER_LABELS[form.ownerKind]}
+      placeholder={OWNER_PLACEHOLDERS[form.ownerKind]}
       autocomplete="off"
       spellcheck="false"
       bind:value={form.ownerAddress}
@@ -99,7 +99,8 @@
   </div>
   <span id={id("owner-hint")} class="hint">
     {#if errors.ownerAddress}<span class="error-text">{errors.ownerAddress}</span>{/if}
-    Answers for the key: a person's or a group's e-mail address, or a person's subject at the identity provider
+    Answers for the key: a person's e-mail address or subject at the identity provider, or a group exactly as the
+    groups claim carries it (an e-mail address, a name, a path such as /platform/search, an object ID, or DOMAIN\group)
   </span>
 </fieldset>
 <div class="three">

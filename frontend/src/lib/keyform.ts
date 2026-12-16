@@ -1,7 +1,7 @@
 import { parseThresholds, thresholdsError, thresholdsText } from "./alerts";
 import { addDays, addMonths, formatDate, isoDay } from "./format";
 import { nameError } from "./keys";
-import { contactAddress, metadataValueError, sameContact, sameMetadata } from "./metadata";
+import { contactAddress, MAX_GROUP, metadataValueError, sameContact, sameMetadata } from "./metadata";
 import { compareAmounts, formatEuro, parseBudget } from "./money";
 import type { BudgetMode, Contact, ContactKind, Key, KeyAlerts, KeyLimits, KeyPatch, Metadata, NewKey } from "./types";
 
@@ -169,11 +169,8 @@ export function validate(form: KeyForm, now: Date, limits: KeyLimits, isNew: boo
   if (tpm) errors.tpm = tpm;
   if (form.mode === "throttle" && !/^[1-9]\d{0,8}$/.test(form.throttle.trim()))
     errors.throttle = "A whole number above zero.";
-  const address = form.ownerAddress.trim();
-  if (!address)
-    errors.ownerAddress = form.ownerKind === "subject" ? "A subject is required." : "An e-mail address is required.";
-  else if (form.ownerKind !== "subject" && !/^[^\s@<>]+@[^\s@<>]+$/.test(address))
-    errors.ownerAddress = "An e-mail address such as team@example.org.";
+  const ownerError = ownerAddressError(form.ownerKind, form.ownerAddress.trim());
+  if (ownerError) errors.ownerAddress = ownerError;
   const metadata: Record<string, string> = {};
   for (const [name, value] of Object.entries(form.metadata)) {
     const error = metadataValueError(value.trim());
@@ -183,6 +180,17 @@ export function validate(form: KeyForm, now: Date, limits: KeyLimits, isNew: boo
   const thresholds = form.alertChannel ? thresholdsError(form.alertThresholds) : "";
   if (thresholds) errors.alertThresholds = thresholds;
   return errors;
+}
+
+function ownerAddressError(kind: ContactKind, address: string): string {
+  if (kind === "subject") return address ? "" : "A subject is required.";
+  if (kind === "group") {
+    if (!address) return "A group is required.";
+    if ([...address].length > MAX_GROUP) return `At most ${MAX_GROUP} characters.`;
+    return /\p{Cc}/u.test(address) ? "No control characters." : "";
+  }
+  if (!address) return "An e-mail address is required.";
+  return /^[^\s@<>]+@[^\s@<>]+$/.test(address) ? "" : "An e-mail address such as team@example.org.";
 }
 
 export function alertsOf(form: KeyForm): KeyAlerts {

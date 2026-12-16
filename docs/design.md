@@ -115,7 +115,9 @@ Name `vk-<name>-<generation>`, generation starting at 1.
   allow list until an edit changes that pair. The gateway sees them as `apiKey.tags`.
 - **Owner** (issue #92): who answers for the key and receives its notices, as the JSON object
   `{"kind":"person"|"group"|"subject","email":"…","subject":"…","issuer":"…","name":"…"}`:
-  `email` for a person or a group, `subject` and `issuer` of the OIDC provider for a person known
+  `email` for a person, for a group the group as the person's groups claim carries it (an e-mail
+  address, a name, a path or an ID, 1 to 256 characters without control characters or space at
+  either end; the field keeps its name `email`), `subject` and `issuer` of the OIDC provider for a person known
   only by subject, `name` the optional name shown. A new key's owner defaults to its creator: the
   e-mail address of the sign-in (the ID token's `email`, unless `email_verified` is false), else
   the subject and issuer; a subject owner without an issuer gets the editor's. Every generation
@@ -123,10 +125,15 @@ Name `vk-<name>-<generation>`, generation starting at 1.
   of its newest `created` revision with result `done`, by subject and issuer, and an edit or a
   rotation stores that; a key whose created revision is gone or names no subject shows none until
   an edit names one. A signed-in person owns a key (the page Mine) when its owner is of the kind
-  `person` with the e-mail address of the sign-in, of the kind `group` with an e-mail address
-  among the values of the person's groups claim, or of the kind `subject` with the subject and
-  issuer of the sign-in; e-mail addresses compare without regard to case, and nothing else
-  matches (`identity.Contact.Includes`).
+  `person` with the e-mail address of the sign-in, of the kind `group` with a value equal to one
+  of the values of the person's groups claim, or of the kind `subject` with the subject and issuer
+  of the sign-in; e-mail addresses and groups compare without regard to case, groups also without
+  one leading `/` on either side, and nothing else matches (`identity.Contact.Includes`): no
+  last path segment, no domain stripped. An admin enters a group as the claim carries it: with
+  Keycloak, the group name or, with `Full group path` on the groups mapper, the path such as
+  `/platform/search`; Entra ID, the group's object ID, or its name when the app registration emits
+  `sAMAccountName` or cloud group names; AD FS, the value its group claim rule emits, such as
+  `EXAMPLE\Search Team`.
 
 Life cycle:
 
@@ -434,8 +441,8 @@ subject of the same issuer: the gateway and the portal trust the same issuer, an
 provider gives the person the same subject in both clients' tokens (Keycloak's default; a provider
 with pairwise subjects per client breaks it). The portal does not check this; with different
 subjects a person sees no calls. The calls of keys, machines and agents are not a person's
-usage; a person's keys show on `GET /me/keys` instead. The groups claim must carry the groups'
-e-mail addresses for a group owner to match.
+usage; a person's keys show on `GET /me/keys` instead. A group owner matches when its value is
+one of the values the groups claim carries (see Key Secret, Owner).
 
 **Revoked keys.** Revoking deletes a key's Secrets; its calls stay in the journal. With
 `revoked=true` the key list adds every name that has no key Secret and either has spend in the

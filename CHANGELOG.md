@@ -21,8 +21,12 @@ without it.
   Both routes are open to people who are not admins and take the person from the session alone;
   every other route keeps answering them 403. People who are not admins now see Mine instead of the
   page that the portal is for admins only. The person's groups come from the new chart value
-  `oidc.groupsClaim` (`OIDC_GROUPS_CLAIM`, default `groups`), whose values are compared with a
-  group owner's e-mail address. A person's calls count when the journal's `jwt.sub` is the subject
+  `oidc.groupsClaim` (`OIDC_GROUPS_CLAIM`, default `groups`); a group owner matches a value of it
+  without regard to case and to one leading `/`. A group owner (`owner.email` of the kind `group`)
+  now takes any value as the groups claim carries it, not only an e-mail address: a Keycloak group
+  name or path, an Entra ID object ID or name, an AD FS group such as `EXAMPLE\Search Team`, up to
+  256 characters; the key forms ask for "Group as the groups claim carries it". A release before
+  this refuses to edit a key whose group owner is not an e-mail address until the owner changes. A person's calls count when the journal's `jwt.sub` is the subject
   of the portal's sign-in: the gateway and the portal must trust the same issuer and get the same
   subject. Session migration 003 adds the groups to `auth_session`; a downgrade needs the database
   from before the upgrade.

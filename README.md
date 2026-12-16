@@ -381,7 +381,7 @@ exits. The chart sets every variable from its values, each described in
 | `OIDC_ADMIN_CLAIM` | `oidc.adminClaim` | required (chart: `realm_access.roles`) | dotted path into the claims whose string or list must hold the admin value |
 | `OIDC_ADMIN_VALUE` | `oidc.adminValue` | required (chart: `platform-admin`) | value that makes an admin |
 | `OIDC_NAME_CLAIM` | `oidc.nameClaim` | `preferred_username` | claim recorded as the actor; the subject when missing |
-| `OIDC_GROUPS_CLAIM` | `oidc.groupsClaim` | `groups` | dotted path into the claims whose string or list names the person's groups; a key whose owner is a group with one of these values as its e-mail address shows on the person's page Mine |
+| `OIDC_GROUPS_CLAIM` | `oidc.groupsClaim` | `groups` | dotted path into the claims whose string or list names the person's groups; a key whose owner is a group with one of these values, compared without regard to case and to one leading `/`, shows on the person's page Mine |
 | `OIDC_BEARER_AUDIENCE` | `oidc.bearerAudience` | empty, refuses bearer tokens | audience of bearer tokens, accepted on GET and HEAD |
 | `SESSION_MAX_AGE` | `sessionMaxAge` | `10h` | longest session; it also ends with the provider's session |
 | `SESSION_COOKIE_SECURE` | none | `true` when `PORTAL_URL` is https | `Secure` on the cookies |

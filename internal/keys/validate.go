@@ -28,6 +28,7 @@ const (
 	maxPurpose = 200
 	maxReason  = 500
 	maxEmail   = 254
+	maxGroup   = 256
 	maxSubject = 255
 	maxName    = 200
 	maxModels  = 64
@@ -145,8 +146,10 @@ func checkOwner(o identity.Contact) []string {
 		}
 
 		return []string{"owner.kind must be person, group or subject"}
-	case identity.ContactPerson, identity.ContactGroup:
+	case identity.ContactPerson:
 		p = checkEmailOwner(o)
+	case identity.ContactGroup:
+		p = checkGroupOwner(o)
 	case identity.ContactSubject:
 		p = checkSubjectOwner(o)
 	default:
@@ -169,6 +172,21 @@ func checkEmailOwner(o identity.Contact) []string {
 
 	if o.Subject != "" || o.Issuer != "" {
 		p = append(p, fmt.Sprintf("owner of kind %s takes no subject or issuer", o.Kind))
+	}
+
+	return p
+}
+
+func checkGroupOwner(o identity.Contact) []string {
+	var p []string
+
+	if o.Email == "" || strings.TrimSpace(o.Email) != o.Email || checkText(o.Email, maxGroup) != "" {
+		p = append(p, fmt.Sprintf("owner.email of a group must be the group as the groups claim carries it, "+
+			"1 to %d characters without control characters or space at either end", maxGroup))
+	}
+
+	if o.Subject != "" || o.Issuer != "" {
+		p = append(p, "owner of kind group takes no subject or issuer")
 	}
 
 	return p

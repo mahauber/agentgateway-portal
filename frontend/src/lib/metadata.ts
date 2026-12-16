@@ -3,12 +3,25 @@ import type { Contact, ContactKind, Metadata } from "./types";
 
 export const METADATA_PARAM = "metadata.";
 export const MAX_METADATA_VALUE = 128;
+export const MAX_GROUP = 256;
 
 export const CONTACT_KINDS: { value: ContactKind; label: string }[] = [
   { value: "person", label: "Person" },
   { value: "group", label: "Group" },
   { value: "subject", label: "OIDC subject" },
 ];
+
+export const OWNER_LABELS: Record<ContactKind, string> = {
+  person: "E-mail address of the owner",
+  group: "Group as the groups claim carries it",
+  subject: "Subject of the owner",
+};
+
+export const OWNER_PLACEHOLDERS: Record<ContactKind, string> = {
+  person: "name@example.org",
+  group: "e-mail, name, /path or ID",
+  subject: "Subject at the identity provider",
+};
 
 export function metadataParams(metadata: Metadata): Params {
   return Object.fromEntries(Object.entries(metadata).map(([name, value]) => [METADATA_PARAM + name, value]));

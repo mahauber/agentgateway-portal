@@ -810,9 +810,11 @@ package cannot be made private again.
 - Mine counts a person's calls by the journal's `jwt.sub` (caller kind `person`) equal to the
   `sub` of the portal's sign-in; nothing checks that the gateway and the portal see the same
   subject of the same issuer, and a mismatch shows as a month without calls. The groups claim is
-  read at sign-in and kept with the session like the admin claim, and a group owner matches only an
-  e-mail address among its values; the test provider's `groups` hold role names, so a group owner
-  never matches there.
+  read at sign-in and kept with the session like the admin claim. A group owner matches a value of
+  the claim exactly, but for case and one leading `/` on either side: no last path segment, no
+  domain stripped, so `search-team` does not match Keycloak's `/platform/search-team` and
+  `Search Team` does not match AD FS's `EXAMPLE\Search Team`. A group owner's value stays in the
+  owner field `email`, which for the kind `group` takes any value of up to 256 characters.
 - An AgentgatewayPolicy targets a Gateway of its own namespace and reads key Secrets of that
   namespace only, so the chart's policy template needs `gateway.namespace` equal to the keys
   namespace. The config does not check that, since the portal only reads the policy.

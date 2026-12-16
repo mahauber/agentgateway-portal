@@ -226,7 +226,7 @@ test("an edit hands a key to another owner and changes its metadata", async ({ p
   await page.getByRole("button", { name: "Edit" }).click();
   const dialog = page.getByRole("dialog", { name: "Edit opencode-team-alpha" });
   await expect(dialog.getByLabel("Kind of owner")).toHaveValue("group");
-  await expect(dialog.getByLabel("E-mail address of the owner")).toHaveValue("team-alpha@example.org");
+  await expect(dialog.getByLabel("Group as the groups claim carries it")).toHaveValue("team-alpha@example.org");
   await expect(dialog.getByLabel("project")).toHaveValue("checkout");
   await dialog.getByLabel("Kind of owner").selectOption("person");
   await dialog.getByLabel("E-mail address of the owner").fill("ada@example.org");

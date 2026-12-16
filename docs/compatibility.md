@@ -47,6 +47,9 @@ AgentgatewayPolicy; operators write those expressions against the names below (A
   [design.md](design.md#key-secret), since 0.3.0); `/alerts` (the key's alert channel and
   thresholds as the JSON object `{"channel","budget_thresholds"}`, absent without a channel, since
   0.3.0);
+- for an owner of the kind `group`, `email` holds the group as the groups claim carries it, an
+  e-mail address or any other value of up to 256 characters (RFC #48); a release before that refuses
+  to edit a key whose group owner is not an e-mail address until the owner is changed;
 - one data entry, key `<name>`, whose value is the JSON
   `{"keyHash":"sha256:<hex>","metadata":{…}}`, with the metadata keys `name`, `models`, `issued`,
   `expires`, `cost_center`, `monthly_budget_units`, `requests_per_minute`, `tokens_per_minute`,

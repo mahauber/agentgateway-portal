@@ -40,9 +40,11 @@ RFC on 2026-12-16 with the decisions below.
 - **Budgets**: usage only until #62 is built. Mine shows no amount and no remainder of a person's
   or cost centre's budget, and the rate limit service is not asked.
 - **My keys** lists, read-only, the keys whose owner is the person: an owner of the kind `person`
-  with the e-mail address of the sign-in, of the kind `group` with an e-mail address among the
+  with the e-mail address of the sign-in, of the kind `group` with a value equal to one of the
   values of the person's groups claim (`oidc.groupsClaim`, default `groups`, read at sign-in and kept
-  with the session), or of the kind `subject` with the subject and issuer of the sign-in. Each key
+  with the session), without regard to case and to one leading `/` on either side, so that
+  Keycloak (names, paths), Entra ID (object IDs, names) and AD FS (`DOMAIN\group`) all work (owner
+  decision on #161, 2026-12-16), or of the kind `subject` with the subject and issuer of the sign-in. Each key
   shows its spend and calls of the month, its own budget from its metadata, expiry and a due
   rotation. The matching lives in one function, `identity.Contact.Includes`, which #96 reuses when
   people create, rotate and revoke their own keys on the same page.
@@ -57,9 +59,9 @@ RFC on 2026-12-16 with the decisions below.
 - The journal's daily sums are keyed by caller kind, caller and day first, so one person's month is
   a range of the primary key; no new index or aggregate was needed (measured in
   [scale.md](../scale.md#mine-rfc-48)).
-- Matching a group by e-mail address follows the owner of #92, which names a group by its address;
-  providers that put group addresses into a claim (or a mapper that does) work without a lookup at
-  view time.
+- Matching a group by the value the identity provider puts into its groups claim works without a
+  lookup at view time and without knowing the provider: the admin enters the value as the claim
+  carries it. A group owner of #92 therefore takes any value, not only an e-mail address.
 
 ## Alternatives considered
 
@@ -68,8 +70,10 @@ RFC on 2026-12-16 with the decisions below.
 - **Asking the rate limit service for the budget state with zero hits.** Decided against for now
   (2026-12-16): until #62 the portal knows no amount for people and cost centres.
 - **A CSV of the own usage.** Dropped by the owner; the FOCUS export is the download.
-- **Matching groups by name instead of e-mail address.** The owner field of #92 has no group name to
-  match; it would need a second owner kind.
+- **Matching groups by e-mail address only**, as the owner of #92 first named groups. Rejected on
+  #161: Keycloak sends names or paths, Entra ID object IDs. **Parsing values** (the last segment
+  of a path, a name without its `DOMAIN\`) was rejected too: it makes groups of the same name in
+  different places match.
 
 ## Consequences
 
@@ -77,7 +81,8 @@ RFC on 2026-12-16 with the decisions below.
   journal per page view, each on one person's or a few keys' rows.
 - A provider with pairwise subjects per client, or a gateway that trusts another issuer than the
   portal, leaves Mine without calls; the portal cannot tell.
-- A group owner matches only when the groups claim carries the group's e-mail address.
+- A group owner matches only the exact value of the claim, but for case and one leading `/`; an
+  admin who enters `search-team` for Keycloak's `/platform/search-team` gets no match.
 - Sessions keep the groups of the sign-in (session migration 003); a change of a person's groups
   reaches the portal at the next sign-in, as the admin claim does.
 - The routes, their fields and the open set of routes for people who are not admins are contracts

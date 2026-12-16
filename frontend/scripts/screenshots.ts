@@ -30,7 +30,7 @@ async function newKey(page: Page) {
     .getByLabel("Purpose")
     .fill("Classifies incoming tickets in the nightly data pipeline of the service desk.");
   await dialog.getByLabel("Kind of owner").selectOption("group");
-  await dialog.getByLabel("E-mail address of the owner").fill("service-desk@example.org");
+  await dialog.getByLabel("Group as the groups claim carries it").fill("service-desk@example.org");
   await dialog.getByLabel("Owner shown as").fill("Service desk");
   await dialog.getByLabel("Cost centre").fill("CC-4200");
   await dialog.getByLabel("Monthly budget (EUR)").fill("15.00");

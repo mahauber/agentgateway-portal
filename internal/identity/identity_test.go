@@ -49,6 +49,9 @@ func TestContact_Includes(t *testing.T) {
 		Groups: []string{"employee", "Team-Search@example.org"},
 	}
 	noEmail := Actor{Name: "employee2", Subject: "1a2b-employee2", Issuer: issuer}
+	keycloak := Actor{Subject: "k1", Issuer: issuer, Groups: []string{"/platform/search-team", "/billing"}}
+	entra := Actor{Subject: "e1", Issuer: issuer, Groups: []string{"3f2c8a1e-5b7d-4c0e-9a61-2d4f8b9c0e17", "Search Team"}}
+	adfs := Actor{Subject: "a1", Issuer: issuer, Groups: []string{`EXAMPLE\Search Team`, `EXAMPLE\Domain Users`}}
 
 	cases := []struct {
 		name    string
@@ -66,6 +69,21 @@ func TestContact_Includes(t *testing.T) {
 		{"group not in the groups claim", Contact{Kind: ContactGroup, Email: "team-billing@example.org"}, person, false},
 		{"group owner with the actor's own e-mail", Contact{Kind: ContactGroup, Email: "employee1@example.org"}, person, false},
 		{"empty group owner", Contact{Kind: ContactGroup}, Actor{Groups: []string{""}}, false},
+		{"group of a slash only", Contact{Kind: ContactGroup, Email: "/"}, Actor{Groups: []string{"/", ""}}, false},
+		{"Keycloak path", Contact{Kind: ContactGroup, Email: "/platform/search-team"}, keycloak, true},
+		{"Keycloak path without its leading slash", Contact{Kind: ContactGroup, Email: "platform/search-team"}, keycloak, true},
+		{"Keycloak top group by name", Contact{Kind: ContactGroup, Email: "billing"}, keycloak, true},
+		{"Keycloak top group in other case", Contact{Kind: ContactGroup, Email: "/BILLING"}, keycloak, true},
+		{"Keycloak subgroup by its last segment", Contact{Kind: ContactGroup, Email: "search-team"}, keycloak, false},
+		{"Keycloak path with two leading slashes", Contact{Kind: ContactGroup, Email: "//billing"}, keycloak, false},
+		{"Entra object ID", Contact{Kind: ContactGroup, Email: "3f2c8a1e-5b7d-4c0e-9a61-2d4f8b9c0e17"}, entra, true},
+		{"Entra object ID in upper case", Contact{Kind: ContactGroup, Email: "3F2C8A1E-5B7D-4C0E-9A61-2D4F8B9C0E17"}, entra, true},
+		{"Entra cloud name", Contact{Kind: ContactGroup, Email: "search team"}, entra, true},
+		{"Entra name with space at the end", Contact{Kind: ContactGroup, Email: "Search Team "}, entra, false},
+		{"AD FS name with its domain", Contact{Kind: ContactGroup, Email: `example\search team`}, adfs, true},
+		{"AD FS name without its domain", Contact{Kind: ContactGroup, Email: "Search Team"}, adfs, false},
+		{"AD FS name with another domain", Contact{Kind: ContactGroup, Email: `OTHER\Search Team`}, adfs, false},
+		{"group value as a person's e-mail", Contact{Kind: ContactPerson, Email: "/billing"}, keycloak, false},
 		{"own subject", Contact{Kind: ContactSubject, Subject: "9c4e1f20-employee1", Issuer: issuer}, person, true},
 		{"own subject at another issuer", Contact{Kind: ContactSubject, Subject: "9c4e1f20-employee1", Issuer: "https://other.example"}, person, false},
 		{"own subject without issuer", Contact{Kind: ContactSubject, Subject: "9c4e1f20-employee1"}, person, false},
