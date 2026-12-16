@@ -39,6 +39,7 @@ import (
 	"github.com/mahauber/agentgateway-portal/internal/kubeconfig"
 	"github.com/mahauber/agentgateway-portal/internal/redact"
 	"github.com/mahauber/agentgateway-portal/internal/server"
+	"github.com/mahauber/agentgateway-portal/internal/usageapi"
 )
 
 //go:embed all:dist
@@ -212,6 +213,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		costsapi.New(store, exporter, journalMetrics, log).Register(mux)
 		callsapi.New(store, cfg.Calls, log).Register(mux)
 		alertsapi.New(notifier, log).Register(mux)
+		usageapi.New(store, usageGateways(gateways), log).Register(mux)
 	}
 
 	ui := server.Handler(server.Options{
@@ -259,6 +261,15 @@ func newGateways(mgr manager.Manager, list []config.Gateway, log *slog.Logger) (
 	}
 
 	return out, nil
+}
+
+func usageGateways(gateways []keysapi.Gateway) []usageapi.Gateway {
+	list := make([]usageapi.Gateway, 0, len(gateways))
+	for _, g := range gateways {
+		list = append(list, usageapi.Gateway{Name: g.Name, Keys: g.Keys})
+	}
+
+	return list
 }
 
 func newNotifier(cfg config.Config, gateways []keysapi.Gateway, u *journal.Store, ledger *alerts.Store, log *slog.Logger) *alerts.Notifier {

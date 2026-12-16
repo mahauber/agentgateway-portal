@@ -119,6 +119,11 @@ header `X-Portal-Signature-256` and the HMAC-SHA256 over the exact body follow t
 `/api/v1`: fields are only added, and a receiver ignores fields it does not know. The texts of the
 messages may change in any release.
 
+The routes `GET /usage` and `GET /usage.csv` were added in 0.3.0. The values of `by` and `sort` are
+documented enumerations; the `cursor` of `GET /usage` is opaque as that of `GET /calls`, and
+`/usage.csv` adds columns only at the end. A person's `budget` and a cost centre's stay null until
+budgets for them exist (#62); a client must expect either to turn into an object.
+
 The OTLP intake `/v1/logs` follows the OTLP/HTTP specification. The health endpoints and the names
 and labels of the metrics are stable within a major version; new metrics are minor changes, such as
 the gauge `keys_rotation_due` (label `gateway`) of 0.3.0.
