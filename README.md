@@ -48,7 +48,7 @@ and chart are named `agentgateway-portal`.
   and attached, which models the configured listener offers, and policies on the listener's
   HTTPRoutes that override the key check or the limits.
 - **Mine, for everyone who signs in.** Every signed-in person, admin or not, sees their own model
-  calls of a month, up to 13 months back, by model and by day and model, and the keys they own,
+  calls of a month, up to 12 months back, by model and by day and model, and the keys they own,
   by e-mail address, sign-in or a group of theirs, with each key's spend against its budget,
   expiry and due rotation. The portal takes the person from the sign-in alone, never from the
   request ([ADR-014](docs/decisions/ADR-014-mine-a-read-only-page-for-every-signed-in-person.md)).

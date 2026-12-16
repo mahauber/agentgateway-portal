@@ -15,7 +15,7 @@ without it.
 
 - The page Mine for every signed-in person (RFC #48,
   [ADR-014](docs/decisions/ADR-014-mine-a-read-only-page-for-every-signed-in-person.md)): the own
-  model calls of a month, the current one or one of the 13 before it, in total, by model and by day
+  model calls of a month, the current one or one of the 12 before it, in total, by model and by day
   and model (`GET /api/v1/me/usage`), and the keys the person owns by e-mail address, subject or a
   group, with their spend against their budget, expiry and due rotation (`GET /api/v1/me/keys`).
   Both routes are open to people who are not admins and take the person from the session alone;

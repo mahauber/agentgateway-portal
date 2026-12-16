@@ -18,7 +18,7 @@ import (
 )
 
 // MonthsBack is how many months before the current one the usage can be asked for.
-const MonthsBack = 13
+const MonthsBack = 12
 
 const monthLayout = "2006-01"
 
@@ -138,7 +138,7 @@ func (a *API) usage(w http.ResponseWriter, r *http.Request, actor identity.Actor
 		m, err := time.Parse(monthLayout, v)
 		if err != nil || m.After(months[0]) || m.Before(months[len(months)-1]) {
 			writeError(w, http.StatusBadRequest, "invalid_request",
-				"month must be YYYY-MM, the current month or one of the 13 before it")
+				"month must be YYYY-MM, the current month or one of the 12 before it")
 
 			return
 		}

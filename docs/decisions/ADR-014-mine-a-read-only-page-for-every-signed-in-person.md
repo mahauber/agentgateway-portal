@@ -31,8 +31,8 @@ RFC on 2026-12-16 with the decisions below.
   keeps its admin check. The server takes the person from the session (or a tool's bearer token)
   alone, never from a query parameter, a header or the body.
 - **Own usage** is the journal's calls of the caller kind `person` whose caller is the subject of
-  the sign-in, through every gateway, for one month at a time: the current month or one of the 13
-  before it, in total, by model and by day and model. No CSV; the FOCUS export stays the one
+  the sign-in, through every gateway, for one month at a time: the current month or one of the 12
+  before it, 13 months as in the admin view of #138, in total, by model and by day and model. No CSV; the FOCUS export stays the one
   download, for admins.
 - **Identity**: the journal holds the `jwt.sub` of the token the gateway checked, the session the
   `sub` of the portal's sign-in. Both must be the same subject of the same issuer, which the

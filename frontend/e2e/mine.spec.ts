@@ -35,8 +35,8 @@ test.describe("for a person without the admin role", () => {
   test("the month selector reads earlier months and keeps the month in the address", async ({ page, api }) => {
     await page.goto("/mine");
     const month = page.getByRole("combobox", { name: "Month" });
-    await expect(month.locator("option")).toHaveCount(14);
-    await expect(month.locator("option").last()).toHaveText("November 2025");
+    await expect(month.locator("option")).toHaveCount(13);
+    await expect(month.locator("option").last()).toHaveText("December 2025");
 
     await month.selectOption("2026-11");
     await expect(page).toHaveURL("/mine?month=2026-11");
@@ -45,9 +45,9 @@ test.describe("for a person without the admin role", () => {
       "30 Nov",
     );
 
-    await month.selectOption("2025-11");
-    await expect(page.getByText("No calls in November 2025.").first()).toBeVisible();
-    await expect(page.getByRole("region", { name: "Spend in November" })).toContainText("€0.00");
+    await month.selectOption("2025-12");
+    await expect(page.getByText("No calls in December 2025.").first()).toBeVisible();
+    await expect(page.getByRole("region", { name: "Spend in December" })).toContainText("€0.00");
 
     await month.selectOption("2026-12");
     await expect(page).toHaveURL("/mine");
@@ -60,7 +60,7 @@ test.describe("for a person without the admin role", () => {
         .filter((c) => c.path === "/me/usage")
         .map((c) => c.query.get("month") ?? "")
         .sort(),
-    ).toEqual(["", "", "2025-11", "2026-11"]);
+    ).toEqual(["", "", "2025-12", "2026-11"]);
   });
 
   test("My keys lists the keys of the person's groups, read-only", async ({ page }) => {

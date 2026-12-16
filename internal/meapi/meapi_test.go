@@ -238,11 +238,11 @@ func TestUsage_months(t *testing.T) {
 	w := get(t, mux, "/api/v1/me/usage", &employee1)
 	got := decode[usageJSON](t, w)
 
-	if got.Month != "2026-12" || len(got.Months) != MonthsBack+1 || got.Months[0] != "2026-12" || got.Months[MonthsBack] != "2025-11" {
-		t.Errorf("month %q, months %q; want 2026-12 and the 13 months before it back to 2025-11", got.Month, got.Months)
+	if got.Month != "2026-12" || len(got.Months) != MonthsBack+1 || got.Months[0] != "2026-12" || got.Months[MonthsBack] != "2025-12" {
+		t.Errorf("month %q, months %q; want 2026-12 and the 12 months before it back to 2025-12", got.Month, got.Months)
 	}
 
-	for _, ok := range []string{"2026-12", "2026-01", "2025-11"} {
+	for _, ok := range []string{"2026-12", "2026-01", "2025-12"} {
 		w := get(t, mux, "/api/v1/me/usage?month="+ok, &employee1)
 		if w.Code != http.StatusOK || decode[usageJSON](t, w).Month != ok {
 			t.Errorf("month=%s = %d %s", ok, w.Code, w.Body)
@@ -250,11 +250,11 @@ func TestUsage_months(t *testing.T) {
 	}
 
 	asked := j.months[len(j.months)-1].month
-	if !asked.Equal(time.Date(2025, time.November, 1, 0, 0, 0, 0, time.UTC)) {
-		t.Errorf("month=2025-11 read %v", asked)
+	if !asked.Equal(time.Date(2025, time.December, 1, 0, 0, 0, 0, time.UTC)) {
+		t.Errorf("month=2025-12 read %v", asked)
 	}
 
-	for _, bad := range []string{"2025-10", "2027-01", "2026-13", "2026-1", "2026-12-01", "december", "%00"} {
+	for _, bad := range []string{"2025-11", "2025-10", "2027-01", "2026-13", "2026-1", "2026-12-01", "december", "%00"} {
 		w := get(t, mux, "/api/v1/me/usage?month="+bad, &employee1)
 		if w.Code != http.StatusBadRequest || errorCode(t, w) != "invalid_request" {
 			t.Errorf("month=%s = %d %s, want 400 invalid_request", bad, w.Code, w.Body)
@@ -277,7 +277,7 @@ func TestUsage_body(t *testing.T) {
 
 	w := get(t, newAPI(j), "/api/v1/me/usage", &employee1)
 	body := strings.TrimSpace(w.Body.String())
-	want := `{"month":"2026-12","months":["2026-12","2026-11","2026-10","2026-09","2026-08","2026-07","2026-06","2026-05","2026-04","2026-03","2026-02","2026-01","2025-12","2025-11"],` +
+	want := `{"month":"2026-12","months":["2026-12","2026-11","2026-10","2026-09","2026-08","2026-07","2026-06","2026-05","2026-04","2026-03","2026-02","2026-01","2025-12"],` +
 		`"spend":"0.25001","calls":3,"unpriced_calls":1,"tokens_in":300,"tokens_out":30,"cache_read":40,"cache_write":20,` +
 		`"by_model":[{"model":"high","calls":1,"tokens":220,"cost":"0.25","unpriced_calls":0},{"model":"low","calls":2,"tokens":110,"cost":"0.00001","unpriced_calls":1}],` +
 		`"by_day":[{"day":"2026-12-02","calls":1,"tokens":220,"cost":"0.25","unpriced_calls":0,"by_model":[{"model":"high","calls":1,"tokens":220,"cost":"0.25","unpriced_calls":0}]},` +

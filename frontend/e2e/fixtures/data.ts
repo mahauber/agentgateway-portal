@@ -68,7 +68,7 @@ export interface MyModelSeed {
 
 export function monthUsage(now: string, seeds: MyModelSeed[], month: string): MyUsage | null {
   const today = new Date(now);
-  const months = recentMonths(today, 14);
+  const months = recentMonths(today, 13);
   if (!months.includes(month || months[0])) return null;
   const chosen = month || months[0];
   const [year, m] = chosen.split("-").map(Number);

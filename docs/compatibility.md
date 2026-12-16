@@ -125,7 +125,7 @@ messages may change in any release.
 The routes `GET /me/usage` and `GET /me/keys` (RFC #48) were added after 0.3.0 and are the
 first besides `GET /me` that a signed-in person who is not an admin may read; every other route
 keeps answering such a person 403. Their fields follow the rules above; the parameter `month`
-of `/me/usage` accepts the current month and the 13 before it, a range that may grow in a minor
+of `/me/usage` accepts the current month and the 12 before it, a range that may grow in a minor
 release. Opening another route to people who are not admins is a minor change named in
 `CHANGELOG.md`; closing one of these to them needs `/api/v2`.
 
