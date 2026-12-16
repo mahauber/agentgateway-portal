@@ -41,6 +41,12 @@ without it.
 - The journal takes at most 10^12 tokens per direction (input, output, cache read, cache write) in
   one record; a record above that is not written and counts under the new reason
   `too_many_tokens` of `journal_records_ignored_total`.
+- **Breaking**: a key's group owner matches a value of the groups claim exactly, case and every `/`
+  included; before, case and one leading `/` were ignored. A group owner written without `group`
+  matches by its `email` exactly as well. Step: check the group owners of your keys and enter each
+  group exactly as the claim carries it (with Keycloak's full group path its leading `/`); a member
+  of a group whose owner value differs no longer sees the key on My usage or acts on it as its
+  owner until it is corrected.
 
 ## [0.3.0] - 2026-12-16
 

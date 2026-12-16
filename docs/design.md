@@ -137,11 +137,11 @@ Name `vk-<name>-<generation>`, generation starting at 1.
   `person` with the e-mail address of the sign-in, of the kind `group` whose `group` equals one of
   the values of the person's groups claim (a group owner without `group`: whose `email` does, as
   before), or of the kind `subject` with the subject and issuer
-  of the sign-in; e-mail addresses and groups compare without regard to case, groups also without
-  one leading `/` on either side, and nothing else matches (`identity.Contact.Includes`): no
-  last path segment, no domain stripped. An admin enters a group as the claim carries it: with
+  of the sign-in; a person's e-mail address compares without regard to case, a group exactly, case
+  and every `/` included, and nothing else matches (`identity.Contact.Includes`): no last path
+  segment, no domain stripped. An admin enters a group exactly as the claim carries it: with
   Keycloak, the group name or, with `Full group path` on the groups mapper, the path such as
-  `/platform/search`; Entra ID, the group's object ID, or its name when the app registration emits
+  `/platform/search` with its leading `/`; Entra ID, the group's object ID, or its name when the app registration emits
   `sAMAccountName` or cloud group names; AD FS, the value its group claim rule emits, such as
   `EXAMPLE\Search Team`. Whoever owns a key in this sense, a key without an owner by its creator,
   may rotate it, revoke its previous key, revoke it and choose its alert channel on My usage, and

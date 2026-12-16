@@ -8,6 +8,10 @@ Note of 2026-12-16 (issue [#169](https://github.com/mahauber/agentgateway-portal
 page Mine is now called My usage, at `/my-usage`; its API stays under `/api/v1/me/`. The decision
 below is unchanged.
 
+Note of 2026-12-17: the owner changed the decision of #161 on matching groups. A group owner now
+matches a value of the groups claim exactly, case and every `/` included; the comparison without
+regard to case and to one leading `/` described below no longer applies.
+
 ## Date
 
 2026-12-16
@@ -48,7 +52,7 @@ RFC on 2026-12-16 with the decisions below.
   the values of the person's groups claim (`oidc.groupsClaim`, default `groups`, read at sign-in and kept
   with the session), without regard to case and to one leading `/` on either side, so that
   Keycloak (names, paths), Entra ID (object IDs, names) and AD FS (`DOMAIN\group`) all work (owner
-  decision on #161, 2026-12-16; a group owner without `group`, from before, by its `email`), or of the
+  decision on #161, 2026-12-16, replaced on 2026-12-17 by an exact comparison, see Status; a group owner without `group`, from before, by its `email`), or of the
   kind `subject` with the subject and issuer of the sign-in. Each key
   shows its spend and calls of the month, its own budget from its metadata, expiry and a due
   rotation. The matching lives in one function, `identity.Contact.Includes`, which #96 reuses when
@@ -90,8 +94,10 @@ RFC on 2026-12-16 with the decisions below.
   journal per page view, each on one person's or a few keys' rows.
 - A provider with pairwise subjects per client, or a gateway that trusts another issuer than the
   portal, leaves Mine without calls; the portal cannot tell.
-- A group owner matches only the exact value of the claim, but for case and one leading `/`; an
-  admin who enters `search-team` for Keycloak's `/platform/search-team` gets no match.
+- A group owner matches only the exact value of the claim, case and every `/` included (since
+  2026-12-17; before, case and one leading `/` were ignored); an admin who enters `search-team`
+  for Keycloak's `/platform/search-team`, or `/search-team` for a claim without full paths, gets
+  no match.
 - Sessions keep the groups of the sign-in (session migration 003); a change of a person's groups
   reaches the portal at the next sign-in, as the admin claim does.
 - The routes, their fields and the open set of routes for people who are not admins are contracts

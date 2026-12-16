@@ -877,11 +877,11 @@ package cannot be made private again.
   `sub` of the portal's sign-in; nothing checks that the gateway and the portal see the same
   subject of the same issuer, and a mismatch shows as a month without calls. The groups claim is
   read at sign-in and kept with the session like the admin claim. A group owner matches a value of
-  the claim exactly, but for case and one leading `/` on either side: no last path segment, no
-  domain stripped, so `search-team` does not match Keycloak's `/platform/search-team` and
-  `Search Team` does not match AD FS's `EXAMPLE\Search Team`. The group is the owner field `group`;
-  `email` stays an e-mail address, a group's optional contact. A group owner without `group`
-  (written before RFC #48) matches by its `email` and stays valid on edits that leave the owner
+  the claim exactly, case and every `/` included (owner decision of 2026-12-17): no last path
+  segment, no domain stripped, so `search-team` matches neither Keycloak's `/platform/search-team`
+  nor `/search-team`, and `Search Team` does not match AD FS's `EXAMPLE\Search Team`. The group is
+  the owner field `group`; `email` stays an e-mail address, a group's optional contact. A group
+  owner without `group` (written before RFC #48) matches by its `email`, exactly as well, and stays valid on edits that leave the owner
   alone; an edit or create that names a group owner needs `group` (`keys.checkNamedOwner`).
 - An AgentgatewayPolicy targets a Gateway of its own namespace and reads key Secrets of that
   namespace only, so the chart's policy template needs `gateway.namespace` equal to the keys
