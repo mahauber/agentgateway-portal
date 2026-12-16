@@ -46,12 +46,19 @@ point 4).
   the older ones, and an older view stays until the next major release
   ([compatibility.md](../compatibility.md#focus-export)).
 
+## Rationale
+
+Confirmed by the owner on 2026-12-16:
+
+- FOCUS is the FinOps standard that cost tools already read.
+- A format of the portal's own would be a second contract to keep stable over releases.
+
 ## Alternatives considered
 
 ### A billing CSV of the portal's own
 
-- Decided against by the owner on 2026-12-12 in #48: the FOCUS export is enough for now. No further
-  reason is recorded.
+- Decided against by the owner on 2026-12-12 in #48: the FOCUS export is enough for now, for the
+  reasons above.
 
 ### FOCUS 1.4 only
 

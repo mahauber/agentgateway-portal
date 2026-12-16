@@ -21,8 +21,7 @@ sessions in Postgres. Pull request #10 (2026-12-11) built the binary and the cha
 replicas, a PodDisruptionBudget and the rolling update below; pull request #50 documented the
 values, the topology spread among them. The design names the owner's quality bar, "no
 vulnerabilities, no races", and handles races by `resourceVersion`, the Lease, Postgres
-constraints and tests that run actions concurrently ([design.md](../design.md#architecture)). No
-other reasoning about availability is recorded.
+constraints and tests that run actions concurrently ([design.md](../design.md#architecture)).
 
 ## Decision
 
@@ -46,6 +45,15 @@ other reasoning about availability is recorded.
   `maxUnavailable: 0` and `maxSurge: 1`; a `preStop` sleep of 5 s while the endpoints drop the pod,
   and a grace period of 40 s for draining and the manager's stop. `/readyz` waits for Postgres and
   the Kubernetes cache.
+
+## Rationale
+
+Confirmed by the owner on 2026-12-16:
+
+- The portal takes the gateway's access log, and the exporter drops a batch it cannot deliver
+  after a few retries (ADR-004). With one pod, every rollout or eviction would lose calls and leave
+  gaps in the cost data.
+- The leader keeps the background loops, such as cleanup, from running twice.
 
 ## Alternatives considered
 

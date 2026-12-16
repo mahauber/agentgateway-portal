@@ -34,6 +34,14 @@ and who does it.
 - The documentation gives CloudNativePG as an example: WAL archiving and base backups to object
   storage, which allow a restore to a point in time.
 
+## Rationale
+
+Confirmed by the owner on 2026-12-16:
+
+- Whoever runs Postgres already backs it up, for example with CloudNativePG and a WAL archive.
+- The portal knows neither the storage target nor the retention; a backup of its own would be
+  weaker than the operator's and a second one beside it.
+
 ## Alternatives considered
 
 None are recorded.
