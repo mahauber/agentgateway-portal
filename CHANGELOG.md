@@ -18,7 +18,8 @@ without it.
   range of up to 13 months ranked by cost, tokens or requests, each with the change against the
   period before, the top model, the last call and, for a key in a single month, its budget used;
   a top-10 chart, search, drill-down from a cost centre to its people and from a person,
-  application, key or agent to their models (a person also to the keys they own), and the table as CSV
+  application, key or agent to their models (a person also to the keys they own, by subject or e-mail; keys owned by a group appear
+  under Keys, not under a person), and the table as CSV
   (`GET /api/v1/usage`, `GET /api/v1/usage.csv`). Calls without a cost centre are their own row.
   The chart's access log policy adds the attribute `portal.caller_name` from the new value
   `gatewayPolicy.accessLog.callerNameClaim` (default `preferred_username`; empty leaves it out),

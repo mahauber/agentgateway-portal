@@ -36,7 +36,8 @@ and chart are named `agentgateway-portal`.
 - **Usage by person, application, cost centre, key, agent and model.** Admins rank who used what in a month or
   a range of up to 13 months, by cost, tokens or requests, with the change against the period
   before, the top model, the last call and a key's budget, a top-10 chart, search and a CSV of the
-  table. A cost centre opens its people, a person their models and the keys they own, an
+  table. A cost centre opens its people, a person their models and the keys they own (a group's
+  keys show under Keys only), an
   application (a machine caller) its models. People and applications show with the name claim the
   gateway logs (`preferred_username` by default), else by subject.
 - **FOCUS export.** The daily sums of the journal export as FOCUS 1.5 (the default) or FOCUS 1.4,

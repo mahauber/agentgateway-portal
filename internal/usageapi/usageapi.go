@@ -364,34 +364,26 @@ func (a *API) owned(ctx context.Context, req *request, list map[string][]keys.Ke
 		return nil, err
 	}
 
-	var name string
+	owner := identity.Actor{Subject: req.owner}
+	if admin, ok := identity.ActorFrom(ctx); ok {
+		owner.Issuer = admin.Issuer
+	}
+
 	if len(person.Rows) > 0 {
-		name = person.Rows[0].Name
+		owner.Email = person.Rows[0].Name
 	}
 
 	refs := []journal.KeyRef{}
 
 	for gateway, ks := range list {
 		for _, k := range ks {
-			if owns(k.Owner, req.owner, name) {
+			if k.Owner.Includes(owner) {
 				refs = append(refs, journal.KeyRef{Gateway: gateway, Name: k.Name})
 			}
 		}
 	}
 
 	return refs, nil
-}
-
-func owns(c identity.Contact, subject, name string) bool {
-	switch c.Kind {
-	case identity.ContactSubject:
-		return c.Subject == subject
-	case identity.ContactPerson:
-		return name != "" && strings.EqualFold(c.Email, name)
-	case identity.ContactGroup:
-	}
-
-	return false
 }
 
 func totalOf(r journal.Ranking) (totalJSON, error) {

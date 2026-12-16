@@ -450,7 +450,9 @@ package cannot be made private again.
   the toolbar replaces it. Its top-10 chart draws the first ten rows of the first page as the
   server ordered them, and the change against the previous period is the only arithmetic in the
   browser. The keys tab with a person in the address lists the keys that person owns, not the
-  person's calls (`usageapi.owns`).
+  person's calls: `identity.Contact.Includes` with an actor built from the journal (the subject,
+  the issuer of the admin's sign-in, the newest recorded name as e-mail address, no groups), so a
+  group's keys never show under a person, only under Keys.
 - The call log's "Load more" passes back the `from` and `to` of the first page with the cursor; a
   new `now` (Refresh, a changed filter) starts at the first page again.
 - A key's metadata names must not be one of the FOCUS tags the journal writes itself (`caller`,

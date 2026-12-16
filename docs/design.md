@@ -501,8 +501,11 @@ the highest cost, null for models), `last_call` (null when the journal does not 
 otherwise; people and cost centres have none yet). `total` sums every row the filters select
 (`{rows, cost, tokens, requests}`). The filters stack: `cost_center` or `without_cost_center`
 keeps the calls of that cost centre, `caller_kind` and `caller` the calls of that caller, and for
-`by=key` with `caller_kind=person` the calls of the keys that person owns instead: keys whose
-owner is that subject, or whose owner's e-mail address equals the person's newest name. `q` keeps
+`by=key` with `caller_kind=person` the calls of the keys that person owns instead, as
+`identity.Contact.Includes` decides for the person the journal knows: the subject with the issuer
+of the admin's sign-in, and the newest recorded name as e-mail address (so an owner by e-mail
+matches when the name claim carries the address). The journal holds no groups of a person, so
+keys owned by a group appear under Keys, never under a person. `q` keeps
 the rows whose identity, or a person's name, holds it, ignoring case. Rows are ordered by `sort`,
 then by identity; `next_cursor` is opaque, null on the last page, and continues behind the page's
 last row when passed back with the same parameters. Rows, totals and the CSV are summed in Postgres;

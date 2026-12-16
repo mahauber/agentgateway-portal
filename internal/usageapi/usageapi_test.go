@@ -82,7 +82,7 @@ func (f *fakeKeys) WithOwners(_ context.Context, list []keys.Key) error {
 
 var (
 	testNow  = time.Date(2026, time.December, 14, 9, 30, 0, 0, time.UTC)
-	admin    = &identity.Actor{Name: "admin1", Admin: true}
+	admin    = &identity.Actor{Name: "admin1", Admin: true, Issuer: "https://id.example"}
 	employee = &identity.Actor{Name: "employee1"}
 )
 
@@ -411,11 +411,12 @@ func TestUsage_keysOfAPerson(t *testing.T) {
 	local := &fakeKeys{list: []keys.Key{
 		key("by-subject", 0, identity.Contact{Kind: identity.ContactSubject, Subject: "sub-ada", Issuer: "https://id.example"}),
 		key("by-email", 0, identity.Contact{Kind: identity.ContactPerson, Email: "Ada@Example.org"}),
-		key("group", 0, identity.Contact{Kind: identity.ContactGroup, Email: "ada@example.org"}),
+		key("group", 0, identity.Contact{Kind: identity.ContactGroup, Group: "ada@example.org"}),
+		key("other-issuer", 0, identity.Contact{Kind: identity.ContactSubject, Subject: "sub-ada", Issuer: "https://other.example"}),
 		key("other", 0, identity.Contact{Kind: identity.ContactSubject, Subject: "sub-bob"}),
 		key("created", 0, identity.Contact{}),
 	}}
-	remote := &fakeKeys{list: []keys.Key{key("remote-ada", 0, identity.Contact{Kind: identity.ContactSubject, Subject: "sub-ada"})}}
+	remote := &fakeKeys{list: []keys.Key{key("remote-ada", 0, identity.Contact{Kind: identity.ContactSubject, Subject: "sub-ada", Issuer: "https://id.example"})}}
 	j := &fakeJournal{
 		ranking: keyRanking(),
 		person:  journal.Ranking{Rows: []journal.RankRow{{ID: "sub-ada", Name: "ada@example.org"}}},
