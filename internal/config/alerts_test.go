@@ -1,7 +1,7 @@
 package config
 
 import (
-	"slices"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -42,8 +42,13 @@ func TestLoad_alerts(t *testing.T) {
 		{Name: "team", Type: alerts.Slack, URLFile: "/run/alerts/team/url"},
 		{Name: "ops", Type: alerts.Teams, URLFile: "/run/alerts/team/url"},
 		{Name: "hook", Type: alerts.Webhook, URLFile: "/run/alerts/hook/url", SigningKeyFile: "/run/alerts/hook/key"},
+		{
+			Name: "mail", Type: alerts.Email, Host: "smtp.example.org", Port: 587, From: "portal@example.org",
+			To: []string{"team@example.org", "oncall@example.org"}, TLS: alerts.TLSStartTLS,
+			UsernameFile: "/run/alerts/mail/user", PasswordFile: "/run/alerts/mail/code",
+		},
 	}
-	if !slices.Equal(cfg.Alerts.Channels, want) {
+	if !reflect.DeepEqual(cfg.Alerts.Channels, want) {
 		t.Errorf("channels = %+v, want %+v", cfg.Alerts.Channels, want)
 	}
 
@@ -54,7 +59,7 @@ func TestLoad_alerts(t *testing.T) {
 	}
 
 	for _, g := range cfg.Gateways {
-		if !equal(g.Keys.AlertChannels, []string{"team", "hook"}) {
+		if !equal(g.Keys.AlertChannels, []string{"team", "hook", "mail"}) {
 			t.Errorf("gateway %s offers %v, want every channel but the admin channel", g.Name, g.Keys.AlertChannels)
 		}
 	}
@@ -72,14 +77,27 @@ func TestLoad_rejectsAlerts(t *testing.T) {
 		{"not a list", map[string]string{"ALERT_CHANNELS_FILE": "/run/db/url"}, []string{"ALERT_CHANNELS_FILE: must hold a JSON list of channels"}},
 		{"bad entries", map[string]string{"ALERT_CHANNELS_FILE": "/run/channels-bad.json"}, []string{
 			"ALERT_CHANNELS_FILE: channel 1: name must be 1 to 32 characters",
-			"ALERT_CHANNELS_FILE: channel 1: type must be one of [webhook slack teams]",
-			"ALERT_CHANNELS_FILE: channel 1: urlFile must be an absolute path",
+			"ALERT_CHANNELS_FILE: channel 1: host must be set",
+			"ALERT_CHANNELS_FILE: channel 1: port must be from 1 to 65535",
+			"ALERT_CHANNELS_FILE: channel 1: from must be an e-mail address",
+			"ALERT_CHANNELS_FILE: channel 1: to must list at least one e-mail address",
+			"ALERT_CHANNELS_FILE: channel 1: urlFile is for the types webhook, slack and teams only",
 			"ALERT_CHANNELS_FILE: channel 2: the file of urlFile must hold an absolute http or https URL",
 			"ALERT_CHANNELS_FILE: channel 2: signingKeyFile must be an absolute path",
 			"ALERT_CHANNELS_FILE: channel 3: cannot read the file of urlFile",
 			"ALERT_CHANNELS_FILE: channel 3: signingKeyFile is for the type webhook only",
 			"ALERT_CHANNELS_FILE: channel 4: the file of urlFile is empty",
 			`ALERT_CHANNELS_FILE: channel 4: name "slack" is taken`,
+			"ALERT_CHANNELS_FILE: channel 5: type must be one of [webhook slack teams email]",
+			"ALERT_CHANNELS_FILE: channel 6: port must be from 1 to 65535",
+			"ALERT_CHANNELS_FILE: channel 6: from must be an e-mail address",
+			"ALERT_CHANNELS_FILE: channel 6: to must list at least one e-mail address",
+			"ALERT_CHANNELS_FILE: channel 6: tls must be starttls or implicit",
+			"ALERT_CHANNELS_FILE: channel 6: usernameFile and passwordFile must be set together",
+			"ALERT_CHANNELS_FILE: channel 7: port must be from 1 to 65535",
+			"ALERT_CHANNELS_FILE: channel 7: to[0] must be an e-mail address",
+			"ALERT_CHANNELS_FILE: channel 7: cannot read the file of passwordFile",
+			"ALERT_CHANNELS_FILE: channel 8: the file of usernameFile is empty",
 		}},
 		{"admin channel", map[string]string{"ALERT_CHANNELS_FILE": "/run/channels.json", "ALERT_ADMIN_CHANNEL": "nope"}, []string{"ALERT_ADMIN_CHANNEL: must name a channel"}},
 		{"admin without channels", map[string]string{"ALERT_ADMIN_CHANNEL": "ops"}, []string{"ALERT_ADMIN_CHANNEL: must name a channel"}},

@@ -5,15 +5,20 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/mail"
+	"net/smtp"
 	"net/url"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -21,16 +26,23 @@ import (
 // Type is the kind of endpoint a channel posts to.
 type Type string
 
-// The channel types: a JSON webhook signed with HMAC-SHA256, a Slack incoming webhook, and a
-// Microsoft Teams webhook of the Workflows app.
+// The channel types: a JSON webhook signed with HMAC-SHA256, a Slack incoming webhook, a
+// Microsoft Teams webhook of the Workflows app, and e-mail through SMTP.
 const (
 	Webhook Type = "webhook"
 	Slack   Type = "slack"
 	Teams   Type = "teams"
+	Email   Type = "email"
 )
 
 // Types lists every channel type.
-var Types = []Type{Webhook, Slack, Teams}
+var Types = []Type{Webhook, Slack, Teams, Email}
+
+// The TLS modes of an email channel.
+const (
+	TLSStartTLS = "starttls"
+	TLSImplicit = "implicit"
+)
 
 // SignatureHeader carries the signature of a webhook: "sha256=" and the hex HMAC-SHA256 of the
 // body with the channel's signing key.
@@ -39,6 +51,7 @@ const SignatureHeader = "X-Portal-Signature-256"
 const (
 	maxErrorBody = 200
 	userAgent    = "agentgateway-portal"
+	smtpTimeout  = 15 * time.Second
 )
 
 var channelName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$`)
@@ -50,13 +63,21 @@ func ValidChannelName(name string) bool {
 }
 
 // Channel is where alerts go: its name in the values, the API and the key's settings, its type,
-// and the files that hold its URL and, for a webhook, its signing key. The files are read at every
-// send, so that a changed Secret takes effect without a restart.
+// the files that hold its URL and, for a webhook, its signing key, or for email its SMTP server,
+// addresses, TLS mode and optional credential files. The files are read at every send, so that a
+// changed Secret takes effect without a restart.
 type Channel struct {
 	Name           string
 	Type           Type
 	URLFile        string
 	SigningKeyFile string
+	Host           string
+	Port           int
+	From           string
+	To             []string
+	TLS            string
+	UsernameFile   string
+	PasswordFile   string
 }
 
 // Payload is the JSON body of a webhook.
@@ -138,12 +159,14 @@ type Sender struct {
 	publicURL string
 	readFile  func(string) ([]byte, error)
 	now       func() time.Time
+	timeout   time.Duration
+	tlsConfig func(host string) *tls.Config
 }
 
 // NewSender returns a sender that posts through client, which must not follow redirects, and
 // links to the portal at publicURL.
 func NewSender(client *http.Client, publicURL string) *Sender {
-	return &Sender{client: client, publicURL: publicURL, readFile: os.ReadFile, now: time.Now}
+	return &Sender{client: client, publicURL: publicURL, readFile: os.ReadFile, now: time.Now, timeout: smtpTimeout}
 }
 
 // NoRedirects is the CheckRedirect of a client for NewSender: a channel's answer is taken as it
@@ -152,8 +175,12 @@ func NoRedirects(*http.Request, []*http.Request) error {
 	return http.ErrUseLastResponse
 }
 
-// Send posts a to c. Its error never holds the channel's URL or signing key.
+// Send posts a to c. Its error never holds the channel's URL, signing key or credentials.
 func (s *Sender) Send(ctx context.Context, c Channel, a Alert) error {
+	if c.Type == Email {
+		return s.sendEmail(ctx, c, a)
+	}
+
 	target, err := s.secret(c.URLFile, "url")
 	if err != nil {
 		return err
@@ -236,6 +263,8 @@ func (s *Sender) body(c Channel, a Alert) ([]byte, error) {
 		v = map[string]string{"text": slackEscape(a.Text()) + " <" + a.Link(s.publicURL) + "|Open in the portal>"}
 	case Teams:
 		v = teamsCard(a.Text(), a.Link(s.publicURL))
+	case Email:
+		return nil, fmt.Errorf("channel type %q does not send JSON", c.Type)
 	default:
 		return nil, fmt.Errorf("unknown channel type %q", c.Type)
 	}
@@ -298,4 +327,308 @@ func teamsCard(text, link string) teamsMessage {
 			},
 		}},
 	}
+}
+
+// ValidEmailAddress reports whether v can name an e-mail address of a header or an envelope.
+func ValidEmailAddress(v string) bool {
+	return validEmailAddress(v)
+}
+
+func validEmailAddress(v string) bool {
+	if strings.ContainsAny(v, "\r\n") {
+		return false
+	}
+
+	addr, err := mail.ParseAddress(v)
+
+	return err == nil && addr.Address != "" && strings.Contains(addr.Address, "@")
+}
+
+func headerValue(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if r == '\r' || r == '\n' || r < 0x20 || r == 0x7f {
+			return ' '
+		}
+
+		return r
+	}, s)
+
+	return strings.TrimSpace(s)
+}
+
+func crlf(s string) string {
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	s = strings.ReplaceAll(s, "\r", "\n")
+
+	return strings.ReplaceAll(s, "\n", "\r\n")
+}
+
+func (s *Sender) emailTLS(host string) *tls.Config {
+	if s.tlsConfig != nil {
+		return s.tlsConfig(host)
+	}
+
+	return &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
+}
+
+func (s *Sender) sendEmail(ctx context.Context, c Channel, a Alert) error {
+	addr, err := emailServer(c.Host, c.Port)
+	if err != nil {
+		return err
+	}
+
+	from, to, recipients, err := emailAddresses(c)
+	if err != nil {
+		return err
+	}
+
+	mode, err := emailMode(c.TLS)
+	if err != nil {
+		return err
+	}
+
+	username, password, err := s.emailCredentials(c)
+	if err != nil {
+		return err
+	}
+
+	timeout := s.timeout
+	if timeout <= 0 {
+		timeout = smtpTimeout
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	client, cleanup, err := s.emailClient(ctx, addr, c.Host, mode, timeout)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+
+	if err := emailHello(client, mode, s.emailTLS(c.Host)); err != nil {
+		return err
+	}
+
+	if err := emailAuth(client, c.Host, username, password); err != nil {
+		return err
+	}
+
+	message := emailMessage(c, a, recipients, s.now(), s.publicURL)
+	if err := emailSubmit(client, from, to, message); err != nil {
+		return err
+	}
+
+	if err := client.Quit(); err != nil {
+		return fmt.Errorf("quit: %w", err)
+	}
+
+	return nil
+}
+
+func emailServer(host string, port int) (string, error) {
+	if strings.TrimSpace(host) == "" || strings.ContainsAny(host, " \t\r\n") {
+		return "", errors.New("the channel's SMTP host is not valid")
+	}
+
+	if port < 1 || port > 65535 {
+		return "", errors.New("the channel's SMTP port is not valid")
+	}
+
+	return net.JoinHostPort(host, strconv.Itoa(port)), nil
+}
+
+func emailAddresses(c Channel) (string, []string, []string, error) {
+	if !validEmailAddress(c.From) {
+		return "", nil, nil, errors.New("the channel's from address is not valid")
+	}
+
+	from, err := mail.ParseAddress(c.From)
+	if err != nil {
+		return "", nil, nil, errors.New("the channel's from address is not valid")
+	}
+
+	if len(c.To) == 0 {
+		return "", nil, nil, errors.New("the channel has no recipient")
+	}
+
+	to := make([]string, 0, len(c.To))
+	recipients := make([]string, 0, len(c.To))
+
+	for _, raw := range c.To {
+		if !validEmailAddress(raw) {
+			return "", nil, nil, errors.New("the channel's recipient address is not valid")
+		}
+
+		addr, err := mail.ParseAddress(raw)
+		if err != nil {
+			return "", nil, nil, errors.New("the channel's recipient address is not valid")
+		}
+
+		to = append(to, addr.Address)
+		recipients = append(recipients, headerValue(raw))
+	}
+
+	return from.Address, to, recipients, nil
+}
+
+func emailMode(mode string) (string, error) {
+	if mode == "" {
+		return TLSStartTLS, nil
+	}
+
+	if mode != TLSStartTLS && mode != TLSImplicit {
+		return "", fmt.Errorf("unknown TLS mode %q", mode)
+	}
+
+	return mode, nil
+}
+
+func (s *Sender) emailCredentials(c Channel) ([]byte, []byte, error) {
+	switch {
+	case c.UsernameFile == "" && c.PasswordFile == "":
+		return nil, nil, nil
+	case c.UsernameFile == "" || c.PasswordFile == "":
+		return nil, nil, errors.New("the channel's username and password must be set together")
+	}
+
+	username, err := s.secret(c.UsernameFile, "username")
+	if err != nil {
+		return nil, nil, err
+	}
+
+	password, err := s.secret(c.PasswordFile, "password")
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return username, password, nil
+}
+
+func emailMessage(c Channel, a Alert, recipients []string, now time.Time, publicURL string) string {
+	subject := headerValue("Portal for agentgateway: " + a.Text())
+
+	return strings.Join([]string{
+		"From: " + headerValue(c.From),
+		"To: " + strings.Join(recipients, ", "),
+		"Subject: " + subject,
+		"Date: " + now.UTC().Format(time.RFC1123Z),
+		"MIME-Version: 1.0",
+		"Content-Type: text/plain; charset=utf-8",
+		"Content-Transfer-Encoding: 8bit",
+	}, "\r\n") + "\r\n\r\n" +
+		crlf(a.Text()+"\n\nOpen in the portal: "+a.Link(publicURL)+"\n")
+}
+
+func (s *Sender) emailClient(ctx context.Context, addr, host, mode string, timeout time.Duration) (*smtp.Client, func(), error) {
+	conn, err := (&net.Dialer{Timeout: timeout}).DialContext(ctx, "tcp", addr)
+	if err != nil {
+		return nil, nil, fmt.Errorf("connect: %w", err)
+	}
+
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		deadline = time.Now().Add(timeout)
+	}
+
+	if err := conn.SetDeadline(deadline); err != nil {
+		_ = conn.Close()
+
+		return nil, nil, fmt.Errorf("connect: %w", err)
+	}
+
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	tlsConfig := s.emailTLS(host)
+
+	var client *smtp.Client
+
+	if mode == TLSImplicit {
+		tlsConn := tls.Client(conn, tlsConfig)
+		if err := tlsConn.HandshakeContext(ctx); err != nil {
+			stop()
+
+			_ = conn.Close()
+
+			return nil, nil, fmt.Errorf("tls: %w", err)
+		}
+
+		client, err = smtp.NewClient(tlsConn, host)
+	} else {
+		client, err = smtp.NewClient(conn, host)
+	}
+
+	if err != nil {
+		stop()
+
+		_ = conn.Close()
+
+		return nil, nil, fmt.Errorf("connect: %w", err)
+	}
+
+	return client, func() {
+		stop()
+
+		_ = client.Close()
+	}, nil
+}
+
+func emailHello(client *smtp.Client, mode string, tlsConfig *tls.Config) error {
+	if err := client.Hello("localhost"); err != nil {
+		return fmt.Errorf("hello: %w", err)
+	}
+
+	if mode != TLSStartTLS {
+		return nil
+	}
+
+	if supported, _ := client.Extension("STARTTLS"); !supported {
+		return errors.New("the SMTP server does not offer STARTTLS")
+	}
+
+	if err := client.StartTLS(tlsConfig); err != nil {
+		return fmt.Errorf("starttls: %w", err)
+	}
+
+	return nil
+}
+
+func emailAuth(client *smtp.Client, host string, username, password []byte) error {
+	if username == nil {
+		return nil
+	}
+
+	if err := client.Auth(smtp.PlainAuth("", string(username), string(password), host)); err != nil {
+		return fmt.Errorf("authenticate: %w", err)
+	}
+
+	return nil
+}
+
+func emailSubmit(client *smtp.Client, from string, to []string, message string) error {
+	if err := client.Mail(from); err != nil {
+		return fmt.Errorf("mail from: %w", err)
+	}
+
+	for i, addr := range to {
+		if err := client.Rcpt(addr); err != nil {
+			return fmt.Errorf("recipient %d: %w", i+1, err)
+		}
+	}
+
+	w, err := client.Data()
+	if err != nil {
+		return fmt.Errorf("data: %w", err)
+	}
+
+	if _, err := io.WriteString(w, message); err != nil {
+		_ = w.Close()
+
+		return fmt.Errorf("data: %w", err)
+	}
+
+	if err := w.Close(); err != nil {
+		return fmt.Errorf("data: %w", err)
+	}
+
+	return nil
 }
