@@ -125,13 +125,27 @@ spec:
               readOnly: true
             {{- end }}
             {{- range .Values.alerts.channels }}
-            - name: alert-{{ .name }}-url
-              mountPath: /etc/agentgateway-portal/alerts/{{ .name }}/url
+            {{- $name := .name }}
+            {{- if eq .type "email" }}
+            {{- if .username }}
+            - name: alert-{{ $name }}-username
+              mountPath: /etc/agentgateway-portal/alerts/{{ $name }}/username
+              readOnly: true
+            {{- end }}
+            {{- if .password }}
+            - name: alert-{{ $name }}-password
+              mountPath: /etc/agentgateway-portal/alerts/{{ $name }}/password
+              readOnly: true
+            {{- end }}
+            {{- else }}
+            - name: alert-{{ $name }}-url
+              mountPath: /etc/agentgateway-portal/alerts/{{ $name }}/url
               readOnly: true
             {{- if .signingKey }}
-            - name: alert-{{ .name }}-key
-              mountPath: /etc/agentgateway-portal/alerts/{{ .name }}/signing-key
+            - name: alert-{{ $name }}-key
+              mountPath: /etc/agentgateway-portal/alerts/{{ $name }}/signing-key
               readOnly: true
+            {{- end }}
             {{- end }}
             {{- end }}
       volumes:
@@ -165,6 +179,24 @@ spec:
             name: {{ include "agp.fullname" . }}-alert-channels
         {{- end }}
         {{- range $c := .Values.alerts.channels }}
+        {{- if eq $c.type "email" }}
+        {{- with $c.username }}
+        - name: alert-{{ $c.name }}-username
+          secret:
+            secretName: {{ .secretKeyRef.name }}
+            items:
+              - key: {{ .secretKeyRef.key }}
+                path: username
+        {{- end }}
+        {{- with $c.password }}
+        - name: alert-{{ $c.name }}-password
+          secret:
+            secretName: {{ .secretKeyRef.name }}
+            items:
+              - key: {{ .secretKeyRef.key }}
+                path: password
+        {{- end }}
+        {{- else }}
         - name: alert-{{ $c.name }}-url
           secret:
             secretName: {{ $c.url.secretKeyRef.name }}
@@ -178,6 +210,7 @@ spec:
             items:
               - key: {{ .secretKeyRef.key }}
                 path: signing-key
+        {{- end }}
         {{- end }}
         {{- end }}
       {{- with .Values.topologySpreadConstraints }}

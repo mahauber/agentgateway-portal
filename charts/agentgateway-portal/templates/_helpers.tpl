@@ -64,9 +64,17 @@ helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version }}
 {{- define "agp.alertChannelsJSON" -}}
 {{- $out := list }}
 {{- range .Values.alerts.channels }}
-{{- $c := dict "name" .name "type" .type "urlFile" (printf "/etc/agentgateway-portal/alerts/%s/url/url" .name) }}
-{{- if .signingKey }}{{ $_ := set $c "signingKeyFile" (printf "/etc/agentgateway-portal/alerts/%s/signing-key/signing-key" .name) }}{{ end }}
+{{- $name := .name }}
+{{- if eq .type "email" }}
+{{- $c := dict "name" $name "type" .type "host" .host "port" (int .port) "from" .from "to" .to "tls" (default "starttls" .tls) }}
+{{- with .username }}{{ $_ := set $c "usernameFile" (printf "/etc/agentgateway-portal/alerts/%s/username/username" $name) }}{{ end }}
+{{- with .password }}{{ $_ := set $c "passwordFile" (printf "/etc/agentgateway-portal/alerts/%s/password/password" $name) }}{{ end }}
 {{- $out = append $out $c }}
+{{- else }}
+{{- $c := dict "name" $name "type" .type "urlFile" (printf "/etc/agentgateway-portal/alerts/%s/url/url" $name) }}
+{{- if .signingKey }}{{ $_ := set $c "signingKeyFile" (printf "/etc/agentgateway-portal/alerts/%s/signing-key/signing-key" $name) }}{{ end }}
+{{- $out = append $out $c }}
+{{- end }}
 {{- end }}
 {{- toPrettyJson $out }}
 {{- end }}

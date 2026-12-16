@@ -303,14 +303,16 @@ the portal also sends each such model to that channel once a month.
 
 ## Alerts (`alerts`)
 
-`alerts.channels` defines channels by name: a signed webhook, a Slack incoming webhook or a Teams
-webhook of the Workflows app, each with its URL, and a webhook with its signing key, from a Secret
-in the release namespace. The chart mounts each as a file of its own and lists the channels in the
-ConfigMap `<fullname>-alert-channels`; the UI and the API show names only. A key chooses one
-channel or none and gets its budget thresholds, its expiry, its due rotations and the end of a
-rotation's overlap there; `alerts.adminChannel` gets the models that lost their price and is not
-offered to keys. The pods reach the channels only through `networkPolicy.egress.alerts`. The
-leader deletes alerts whose latest try is older than `alerts.retentionMonths` (default 13).
+`alerts.channels` defines channels by name: a signed webhook, a Slack incoming webhook, a Teams
+webhook of the Workflows app or e-mail through SMTP, with its URL and, for a webhook, its signing
+key, or for e-mail its SMTP server and optional credentials, from a Secret in the release
+namespace. The chart mounts each as a file of its own and lists the channels in the ConfigMap
+`<fullname>-alert-channels`; the UI and the API show names only. A key chooses one channel or none
+and gets its budget thresholds, its expiry, its due rotations and the end of a rotation's overlap
+there; `alerts.adminChannel` gets the models that lost their price and is not offered to keys. The
+pods reach the channels only through `networkPolicy.egress.alerts`, which adds the SMTP ports of
+e-mail channels to `ports`. The leader deletes alerts whose latest try is older than
+`alerts.retentionMonths` (default 13).
 
 ```yaml
 alerts:
@@ -331,6 +333,21 @@ alerts:
         secretKeyRef:
           name: agentgateway-portal-alerts
           key: admins-signing-key
+    - name: ops-mail
+      type: email
+      host: smtp.example.org
+      port: 587
+      from: portal@example.org
+      to: [ops@example.org, oncall@example.org]
+      tls: starttls
+      username:
+        secretKeyRef:
+          name: agentgateway-portal-alerts
+          key: mail-username
+      password:
+        secretKeyRef:
+          name: agentgateway-portal-alerts
+          key: mail-password
   adminChannel: platform-admins
 networkPolicy:
   egress:
@@ -339,10 +356,11 @@ networkPolicy:
         - ipBlock:
             cidr: 0.0.0.0/0
             except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16]
+      ports: [443, 587]
 ```
 
-The rules, the webhook's body and its signature check, and the Slack and Teams setup are in
-[docs/alerts.md](https://github.com/mahauber/agentgateway-portal/blob/main/docs/alerts.md).
+The rules, the webhook's body and its signature check, and the Slack, Teams and e-mail setup are
+in [docs/alerts.md](https://github.com/mahauber/agentgateway-portal/blob/main/docs/alerts.md).
 Operations alerts on the metrics stay in Alertmanager, such as the PrometheusRule above.
 
 ## Checks

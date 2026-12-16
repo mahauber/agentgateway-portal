@@ -70,8 +70,19 @@ spec:
       to:
         {{- include "agp.peers" $np.egress.oidc.to | nindent 8 }}
     {{- if and .Values.alerts.channels $np.egress.alerts.to }}
+    {{- $ports := list }}
+    {{- range $np.egress.alerts.ports }}
+    {{- $ports = append $ports (int .) }}
+    {{- end }}
+    {{- range .Values.alerts.channels }}
+    {{- if eq .type "email" }}
+    {{- if not (has (int .port) $ports) }}
+    {{- $ports = append $ports (int .port) }}
+    {{- end }}
+    {{- end }}
+    {{- end }}
     - ports:
-        {{- range $np.egress.alerts.ports }}
+        {{- range $ports }}
         - port: {{ . }}
           protocol: TCP
         {{- end }}

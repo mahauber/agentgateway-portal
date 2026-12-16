@@ -267,9 +267,12 @@ focus:
 alerts:
   # -- Channels by name. Each has a `name` (1 to 32 characters of a-z, 0-9 and `-`), a `type`
   # (`webhook`, a JSON body signed with HMAC-SHA256; `slack`, an incoming webhook; `teams`, a
-  # webhook of the Teams Workflows app), its `url` as `secretKeyRef` (`name` and `key` of a Secret in
-  # the release namespace) and, for `webhook` only, its `signingKey` the same way. The key forms
-  # offer every channel but `adminChannel` by name; URLs and keys never leave the pod
+  # webhook of the Teams Workflows app; `email`, through SMTP), its `url` as `secretKeyRef` (`name`
+  # and `key` of a Secret in the release namespace) for `webhook`, `slack` and `teams`, and, for
+  # `webhook` only, its `signingKey` the same way. An `email` channel has `host`, `port`, `from`,
+  # `to` (at least one address) and `tls` (`starttls`, the default, or `implicit`), and optionally
+  # `username` and `password` as `secretKeyRef`, both or neither. The key forms offer every channel
+  # but `adminChannel` by name; URLs, keys and credentials never leave the pod
   # (`ALERT_CHANNELS_FILE`). The pods need egress to them: `networkPolicy.egress.alerts`.
   channels: []
   # channels:
@@ -289,6 +292,21 @@ alerts:
   #       secretKeyRef:
   #         name: agentgateway-portal-alerts
   #         key: finops-signing-key
+  #   - name: ops-mail
+  #     type: email
+  #     host: smtp.example.org
+  #     port: 587
+  #     from: portal@example.org
+  #     to: [ops@example.org, oncall@example.org]
+  #     tls: starttls
+  #     username:
+  #       secretKeyRef:
+  #         name: agentgateway-portal-alerts
+  #         key: mail-username
+  #     password:
+  #       secretKeyRef:
+  #         name: agentgateway-portal-alerts
+  #         key: mail-password
   # -- Name of the channel that receives a model that lost its price; empty sends none. Keys cannot
   # choose it (`ALERT_ADMIN_CHANNEL`).
   adminChannel: ""
@@ -531,9 +549,9 @@ networkPolicy:
       #         kubernetes.io/metadata.name: keycloak
       # -- Ports of the identity provider.
       ports: [443]
-    # -- The endpoints of `alerts.channels`, such as Slack or Teams on the internet; rendered while
-    # `alerts.channels` and `to` are not empty. Without it every send fails and shows on the alerts
-    # page.
+    # -- The endpoints of `alerts.channels`, such as Slack, Teams or an SMTP server; rendered while
+    # `alerts.channels` and `to` are not empty. The SMTP ports of `email` channels are added to
+    # `ports`. Without it every send fails and shows on the alerts page.
     # @default -- see below
     alerts:
       # -- Peers of the channels' endpoints as NetworkPolicyPeer objects.
@@ -542,7 +560,7 @@ networkPolicy:
       #   - ipBlock:
       #       cidr: 0.0.0.0/0
       #       except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16]
-      # -- Ports of the channels' endpoints.
+      # -- Ports of the channels' endpoints; the SMTP ports of `email` channels are added.
       ports: [443]
 
 # -- Optional AgentgatewayPolicies for the listener: one with `apiKeyAuthentication`,

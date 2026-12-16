@@ -50,16 +50,25 @@ var files = map[string]string{
 	"/run/alerts/hook/url":       "http://receiver.example.svc:8080/alerts",
 	"/run/alerts/hook/key":       "signing-key",
 	"/run/alerts/bad/url":        "not a url",
+	"/run/alerts/mail/user":      "mailer\n",
+	"/run/alerts/mail/code":      "mail" + "-value\n",
 	"/run/channels.json": `[
 		{"name": "team", "type": "slack", "urlFile": "/run/alerts/team/url"},
 		{"name": "ops", "type": "teams", "urlFile": "/run/alerts/team/url"},
-		{"name": "hook", "type": "webhook", "urlFile": "/run/alerts/hook/url", "signingKeyFile": "/run/alerts/hook/key"}
+		{"name": "hook", "type": "webhook", "urlFile": "/run/alerts/hook/url", "signingKeyFile": "/run/alerts/hook/key"},
+		{"name": "mail", "type": "email", "host": "smtp.example.org", "port": 587, "from": "portal@example.org",
+		 "to": ["team@example.org", "oncall@example.org"], "tls": "starttls",
+		 "usernameFile": "/run/alerts/mail/user", "passwordFile": "/run/alerts/mail/code"}
 	]`,
 	"/run/channels-bad.json": `[
 		{"name": "Team", "type": "email", "urlFile": "relative/url"},
 		{"name": "hook", "type": "webhook", "urlFile": "/run/alerts/bad/url"},
 		{"name": "slack", "type": "slack", "urlFile": "/run/nope", "signingKeyFile": "/run/alerts/hook/key"},
-		{"name": "slack", "type": "teams", "urlFile": "/run/empty"}
+		{"name": "slack", "type": "teams", "urlFile": "/run/empty"},
+		{"name": "carrier", "type": "pigeon", "urlFile": "/run/alerts/hook/url"},
+		{"name": "mail-fields", "type": "email", "host": "smtp.example.org", "port": 0, "from": "nope", "to": [], "tls": "plain", "usernameFile": "/run/alerts/mail/user"},
+		{"name": "mail-missing", "type": "email", "host": "smtp.example.org", "port": 70000, "from": "portal@example.org", "to": ["nope"], "tls": "starttls", "usernameFile": "/run/alerts/mail/user", "passwordFile": "/run/alerts/mail/missing"},
+		{"name": "mail-empty", "type": "email", "host": "smtp.example.org", "port": 587, "from": "portal@example.org", "to": ["team@example.org"], "usernameFile": "/run/empty", "passwordFile": "/run/alerts/mail/code"}
 	]`,
 }
 

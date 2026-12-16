@@ -17,7 +17,7 @@ export interface KeyAlerts {
 
 export type AlertRule = "budget" | "expiry" | "rotation_overlap" | "rotation_due" | "price_loss" | "test";
 
-export type ChannelType = "webhook" | "slack" | "teams";
+export type ChannelType = "webhook" | "slack" | "teams" | "email";
 
 export interface AlertChannel {
   name: string;

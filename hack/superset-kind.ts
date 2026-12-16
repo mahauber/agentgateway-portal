@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { clientSecret, imageRefs, type Kind, root } from "./kind.ts";
 
 const SUPERSET_IMAGE = imageRefs("superset")[0];
+const BUN = imageRefs("bun")[0];
 
 export const SUPERSET = {
   image: SUPERSET_IMAGE.ref.slice(0, SUPERSET_IMAGE.ref.lastIndexOf(`:${SUPERSET_IMAGE.tag}@`)),
@@ -12,7 +13,11 @@ export const SUPERSET = {
   operatorVersion: "0.4.0",
   operatorChartDigest: "sha256:0e26dab533e667f376618f12976f4d51951a95a16f6a857ffb3f2412d2ec8a18",
   operatorImageDigest: "sha256:d74ad7abf0c8b06badfe75c946fc9103359833546f2c34effda59000d7b385f3",
-  bun: imageRefs("bun")[0].ref,
+  bun: {
+    repository: BUN.ref.slice(0, BUN.ref.lastIndexOf(`:${BUN.tag}@`)),
+    tag: BUN.tag,
+    digest: BUN.digest,
+  },
 };
 const NAMESPACE = "superset";
 const OPERATOR_NAMESPACE = "superset-operator-system";
@@ -254,7 +259,11 @@ export async function importAssets(kind: Kind): Promise<string> {
     join(kind.work, "superset-import-configmap.yaml"),
   );
   await kind.kubectl("delete", "job", "superset-import", "--namespace", NAMESPACE, "--ignore-not-found", "--wait");
-  await kind.applyTemplate("test/kind/superset-import.yaml", { BUN_IMAGE: SUPERSET.bun });
+  await kind.applyTemplate("test/kind/superset-import.yaml", {
+    BUN_REPOSITORY: SUPERSET.bun.repository,
+    BUN_TAG: SUPERSET.bun.tag,
+    BUN_DIGEST: SUPERSET.bun.digest,
+  });
   const waited = await kind.run("kubectl", [
     "--kubeconfig",
     kind.kubeconfig,

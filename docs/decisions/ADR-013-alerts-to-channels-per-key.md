@@ -122,3 +122,4 @@ Given by the owner for the agreed design and its later decisions:
   ([compatibility.md](../compatibility.md#journal-schema-and-migrations)).
 - The annotation, the API routes and fields, the webhook body and its signature header are
   contracts of [compatibility.md](../compatibility.md).
+- Issue #135 added the e-mail channel through SMTP.
