@@ -95,7 +95,8 @@ in the path of a model call.
 
     ---
 
-    A signed webhook, Slack or Microsoft Teams hears when a key nears its budget, expiry or rotation.
+    A signed webhook, Slack, Microsoft Teams or e-mail over SMTP hears when a key nears its budget,
+    expiry or rotation.
 
 - :lucide-chart-column: **[Usage](overview.md#what-it-does)**
 
