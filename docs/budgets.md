@@ -3,7 +3,7 @@
 The portal controls the monthly budgets of people, cost centres, tiers, models and the organisation
 for a gateway in its own cluster ([ADR-016](decisions/ADR-016-budget-amounts-in-configmaps-rendered-for-the-rate-limit-service.md),
 RFC [#62](https://github.com/mahauber/agentgateway-portal/issues/62)). The budget of a key stays on
-the key page ([gateway.md](gateway.md)).
+the key page, with its [budget modes](gateway.md#budget-modes).
 
 Who belongs where lives in the identity provider, which sets the claims of the token the gateway
 checks, such as `cost_center` and `groups`. Which budgets exist lives in the gateway's policies: each
@@ -64,35 +64,32 @@ spec:
 
 ### What each entry means
 
-`budgets.entries` says which field of the journal an entry's value corresponds to, and how the UI
-labels it:
+`budgets.entries` says what an entry's value is, and how the UI labels it:
 
 | `journal` | The entry's value is | Used for |
 |---|---|---|
 | `caller` | the person's or machine's subject, `jwt.sub` | the entry of the person: an amount never names it, each person gets a counter of its own |
-| `cost_center` | the cost centre of the journal's attribute `cost_center` | the use of a cost centre's pot and the cost centre of a person |
-| `model` | the model the caller named | the use of a model's budget |
-| `tier` | the budget tier of the access log attribute `portal.budget_tier` | the amount of a person's tier |
-| `organisation` | one fixed value | the organisation-wide budget, which counts every call |
+| `cost_center` | the cost centre, as in the journal's attribute `cost_center` | a cost centre's pot; for a person's budget, the cost centre of the person's newest call in the journal |
+| `model` | the model the caller named | a model's budget |
+| `tier` | a budget tier, such as `small` or `large` | the amount of each tier; the portal asks the rate limit service for every tier that has an amount of its own to find the person's |
+| `organisation` | one fixed value, a string literal such as `'"all"'` | the organisation-wide budget, which counts every call |
 
 An entry without a mapping still gets amounts; the portal shows no use for its budgets.
 
-### The tier in the access log
+### Entra ID: app roles instead of groups
 
-The journal records each call's budget tier from the attribute `portal.budget_tier`, which must use
-the same expression as the descriptor's tier entry:
+A tier rule on `jwt.groups` needs the groups' object IDs in Entra ID, and a person in more than 200
+groups gets no `groups` claim at all (group overage). App roles avoid both:
 
-```yaml
-spec:
-  frontend:
-    accessLog:
-      attributes:
-        add:
-          - name: portal.budget_tier
-            expression: '"budget-large" in default(jwt.groups, []) ? "large" : "small"'
-```
+1. Define an app role, such as `budget-large`, on the app registration whose tokens the gateway
+   checks.
+2. Assign the group to that role under Enterprise applications; assigning a group needs Entra ID P1,
+   single users work without.
+3. The token then carries `"roles": ["budget-large"]`, a readable name, whatever the number of
+   groups.
 
-The chart's access log policy adds it when `gatewayPolicy.accessLog.attributes` lists it.
+The tier entry reads it with `'"budget-large" in default(jwt.roles, []) ? "large" : "small"'`. Role
+claims of Keycloak or AD FS work the same way.
 
 ### The rate limit service
 
@@ -150,7 +147,8 @@ environment change, one by one with `maxUnavailable: 0`.
 An amount names values for the first entries of a descriptor, never the person's: `tier = large`
 gives each person of the large tier that amount, `cost_center = CC-1` is the pot of CC-1,
 `cost_center = CC-1, user` each person in CC-1. No values is the descriptor's default for every value
-without an amount of its own. A person gets more only through a raise or another tier in the identity
+without an amount of its own; the page Budgets calls it "Every other" and the first entry's label, such as
+"Every other cost centre". A person gets more only through a raise or another tier in the identity
 provider.
 
 The page Budgets lists each budget with its amounts. An amount holds for the current month at once;
@@ -180,11 +178,11 @@ limit service looks below the value's entry only.
 |---|---|
 | Saved | written; the rate limit service has not answered it yet |
 | Active | every address of the service answers the amount, asked with `hits_addend` 0, which counts nothing |
-| Not confirmed | not answered for more than two minutes; the page says what the service answers. The portal keeps asking |
+| Not confirmed | not answered for more than two minutes; the page says how many replicas have not loaded it, and its tooltip what each answers. The portal keeps asking |
 | Not applied | not rendered: no budget descriptor has these entries, the amount names a person, or it is invalid |
 
-The leader renders on every change and every 15 seconds, and sets back any change of the rendered
-ConfigMap. What keeps it from rendering, an invalid ConfigMap or policies that do not agree, shows at
+The leader renders every 15 seconds, so a change reaches the rendered ConfigMap within 15 seconds,
+and sets back any change of the rendered ConfigMap. What keeps it from rendering, an invalid ConfigMap or policies that do not agree, shows at
 the top of the page; the rate limit service keeps the last configuration.
 
 ### The ConfigMaps
@@ -197,6 +195,10 @@ the top of the page; the rate limit service keeps the last configuration.
 
 The portal's ConfigMaps are never in Git. An Argo CD or Flux application that renders the chart must
 not manage or prune them.
+
+The chart's admission policy lets the portal write its two ConfigMaps only with its managed-by label
+and never delete them. With `admissionPolicy.enabled: false` only RBAC limits it, which cannot limit
+`create` by name; the budgets work the same ([chart README](../charts/agentgateway-portal/README.md#admission-policy-admissionpolicyenabled)).
 
 A hand edit of `budget-amounts-<gateway>` changes its checksum. A valid one is taken over: the audit
 log records each amount that differs from the newest one it holds, by "outside the portal", and the
@@ -213,16 +215,22 @@ Postgres ([scale.md](scale.md#backup)).
 
 ## Use
 
-Usage shows, for the current month, the budgets of each person and application, each cost centre
-and each model where the entries' mapping allows it, and the organisation budget at the top; My usage
-shows the person's own: amount, used, remaining and since when it is used up. Used is the journal's
-exact spend of the budget's calls, so the gateway's counter, which rounds each call and is debited
-after the response, runs a little ahead. "Used up since" is the time of the newest call counted on
-the budget once the journal's spend reached the amount.
+Amount and use of the current month come from the rate limit service, the counter the gateway
+decides by: the portal asks it with `hits_addend` 0, which counts nothing, and takes used as the
+limit less what remains. The counter rounds each call to a unit and is debited after the response,
+so it can differ by cents from the journal's sum of the calls; the pages say so under the bar.
 
-- A person's budget takes the cost centre and the tier of the person's newest call this month.
-- A person whose tier changes mid-month starts a new counter at zero until the carry-over of a later
-  release; the page shows the budget of the newest tier.
+- My usage shows the person's own budgets. Usage asks the service only for the person, application
+  or cost centre that is opened, and for each model on the tab Models; the organisation budget shows
+  at the top.
+- A person's tier is the tier whose counter the person used this month: the portal asks for each
+  tier with an amount of its own. A person without use of a tier shows no tier; after a tier change
+  the page shows each tier with use. A tier that only a default covers is not asked.
+- A person's budgets per cost centre take the cost centre of the person's newest call in the
+  journal.
+- Past months show no budgets; the counters hold the current month only.
+- When the service does not answer, the pages show the journal's costs and "Budget not available
+  right now".
 
 ## The organisation-wide budget
 

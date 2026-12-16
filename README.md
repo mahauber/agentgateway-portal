@@ -133,7 +133,7 @@ The screenshots show invented sample data. `mise run screenshots` renders them a
 
 ### Budgets
 
-![The page Budgets: the tier budget per person with the large tier from Git and the small tier set in the portal, overriding Git's €20.00; the cost centres with a default from Git and a pot for CC-1001 saved and waiting for the rate limit service; the organisation budget not confirmed, with what the rate limit service answers](docs/images/budgets.webp)
+![The page Budgets: the tier budget per person with the large tier from Git and the small tier set in the portal, overriding Git's €20.00; the cost centres with a default from Git for every other cost centre and a pot for CC-1001 saved and waiting for the rate limit service; and the organisation budget, all active but the new pot](docs/images/budgets.webp)
 
 ### Cost data and FOCUS export
 

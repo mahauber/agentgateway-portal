@@ -125,17 +125,6 @@ spec:
 - Each gateway's access log policy needs the attribute; a gateway in another cluster
   ([remote-gateways.md](remote-gateways.md)) adds it to its own.
 
-## Budget tier attribute
-
-| Attribute | CEL expression | Journal use |
-|---|---|---|
-| `portal.budget_tier` | the expression of the tier entry of the budget descriptors, such as `'"budget-large" in default(jwt.groups, []) ? "large" : "small"'` | the person's budget tier, stored with each call (`journal_event.budget_tier`); the pages Usage and My usage size a person's tier budget by the tier of the newest call ([budgets.md](budgets.md)) |
-
-The journal takes a value of 1 to 255 bytes of valid UTF-8 without control characters, as for the
-caller name; a record without it is recorded without a tier. Add it to the access log policy of every
-listener whose policies carry a tier descriptor; the chart's access log policy adds it when
-`gatewayPolicy.accessLog.attributes` lists it.
-
 ## Key metadata attributes
 
 A key's metadata (`keys.metadataNames` in the chart's values, `KEYS_METADATA_NAMES`) lives in its

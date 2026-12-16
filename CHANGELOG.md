@@ -24,16 +24,16 @@ without it.
   audited, an invalid one keeps the last configuration. Off by default (`budgets.enabled`); the
   rate limit service needs the setup of docs/budgets.md, and the portal egress to its gRPC port
   (`networkPolicy.egress.rateLimit`).
-- Usage shows the budgets of people, applications, cost centres and models of the current month,
-  with "Used up since", and the organisation budget; My usage shows the person's own budgets.
+- Usage shows the budgets of the current month of an opened person, application or cost centre, of
+  each model, and the organisation budget; My usage shows the person's own budgets. Amount, use and
+  the person's tier come from the rate limit service, asked without counting; when it does not
+  answer, the pages show the journal's costs and that the budget is not available right now.
 - The audit log lists the changes of budget amounts with actor, reason, old and new amount beside
   the revisions of keys, and filters by kind; `/audit.csv` adds the columns `kind`, `budget`,
   `values`, `month`, `amount` and `previous_amount`.
-- The journal records each call's budget tier from the access log attribute `portal.budget_tier`
-  (migration 020, a column without a rewrite).
 - An optional organisation-wide budget, an emergency cap on every call through the key policy
   (`gatewayPolicy.rateLimit.organisationBudget`).
-- Migrations 020 and 021 are new: a downgrade to 0.3.0 needs the database from before the upgrade.
+- Migration 020 is new: a downgrade to 0.3.0 needs the database from before the upgrade.
 
 ### Changed
 

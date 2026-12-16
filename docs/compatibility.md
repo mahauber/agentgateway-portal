@@ -130,9 +130,10 @@ messages may change in any release.
 
 The routes `GET /usage` and `GET /usage.csv` were added in 0.3.0. The values of `by` and `sort` are
 documented enumerations; the `cursor` of `GET /usage` is opaque as that of `GET /calls`, and
-`/usage.csv` adds columns only at the end. A person's `budget` and a cost centre's stay null; their
-budgets beyond keys come in the row field `budgets`, and the organisation budget in `organisation`
-(#62, unreleased).
+`/usage.csv` adds columns only at the end. A person's `budget` and a cost centre's stay null. Budgets
+beyond keys (#62, unreleased) come, for the current month, in the row field `budgets` of a model, in
+the page's `budgets` for the person or cost centre the filter names, and in `organisation`;
+`budgets_unavailable` says the rate limit service did not answer.
 
 The routes `GET /budgets` and `PUT /budgets/amounts` (#62, unreleased) are admin-only. The values of
 an amount's `source` (`portal`, `default`) and `state` (`saved`, `active`, `not_confirmed`,
@@ -141,7 +142,7 @@ an amount's `source` (`portal`, `default`) and `state` (`saved`, `active`, `not_
 `kind` `amount` beside the revisions of keys (`kind` `key`) unless `kind=key` asks for revisions
 only; a client that reads revisions alone filters by `kind`. `/audit.csv` adds the columns `kind`,
 `budget`, `values`, `month`, `amount` and `previous_amount` at the end. `GET /me/usage` gains
-`budgets`.
+`budgets` and `budgets_unavailable`.
 
 The ConfigMaps of budgets ([budgets.md](budgets.md#the-configmaps)) are contracts like the key
 Secrets: `amounts.yaml`, a list of `descriptor`, `values` and `units`, in
@@ -268,8 +269,8 @@ or meaning is a major change.
   the triggers of `journal_monthly` again to keep the last two, and the last call of each monthly
   sum from the single calls kept at the upgrade. A release before it writes neither column; its
   sums keep the time and name they had, and the triggers keep the monthly sums exact. 020 (unreleased)
-  the column `journal_event.budget_tier`, 021 (unreleased) the table `budget_audit` of the changes of
-  budget amounts, append-only by trigger ([budgets.md](budgets.md)).
+  the table `budget_audit` of the changes of budget amounts, append-only by trigger
+  ([budgets.md](budgets.md)).
 - A binary refuses to start on a database whose schema is newer than its own migrations
   ("schema is at version N, newer than the M migrations of this binary"). A downgrade across a
   release that added a migration therefore needs the database restored from before the upgrade.

@@ -40,8 +40,8 @@ the scale at "max max max 500" cost centres, a handful of tiers and models.
   of the AgentgatewayPolicies that `budgets.policies` names. Each descriptor of unit `Tokens` with a
   `cost` and without a `limitOverride` is a budget dimension; the key budget, which carries an
   override, stays on the key page. There are no fixed kinds of budgets: the chart value
-  `budgets.entries` only says which journal field each entry name corresponds to (`caller`,
-  `cost_center`, `model`, `tier`, `organisation`) and how the UI labels it.
+  `budgets.entries` only says what each entry name stands for (`caller`, `cost_center`, `model`,
+  `tier`, `organisation`) and how the UI labels it.
 - **Amounts name values for a prefix of a descriptor's entries**, never the person's entry: an
   amount for `tier = large` sizes one counter per person of that tier. No values is the descriptor's
   default. A person gets more only through a raise in the current month or another tier in the
@@ -65,7 +65,8 @@ the scale at "max max max 500" cost centres, a handful of tiers and models.
   false` only Git applies and the UI is read-only.
 - **The portal renders the rate limit service's configuration.** The leader renders the defaults and
   the portal's amounts into one ConfigMap per gateway, `budget-ratelimit-<gateway>`, in the service's
-  namespace, on every change and every 15 seconds, and sets back whatever anyone changed in it. It
+  namespace, every 15 seconds, so a change reaches it within 15 seconds, and sets back whatever
+  anyone changed in it. It
   validates before writing: values without `*`, units within the `uint32` range, no entry of the
   person, unique keys on each level as the service builds them, and at most 900 KB. The operator
   mounts it beside the service's own file in one projected volume with `MERGE_DOMAIN_CONFIG=true`
@@ -91,6 +92,16 @@ the scale at "max max max 500" cost centres, a handful of tiers and models.
 - **An organisation-wide budget is optional**, an emergency cap: a descriptor with one fixed value
   (`gatewayPolicy.rateLimit.organisationBudget`) that every call through the key policy counts on,
   calls with keys included. The page Budgets shows it as "Organisation" with one amount.
+- **Budget use comes from the rate limit service, not from the journal.** The portal asks the
+  service for a budget's counter with `hits_addend` 0 and takes used as the limit less what
+  remains, the number the gateway decides by. A person's tier is the tier whose counter the person
+  used this month, found by asking for each tier value that has an amount of its own; a person
+  without use of a tier shows none, and after a tier change each tier with use shows. My usage asks
+  for the person's own budgets; Usage asks only for the person or cost centre that is opened, and
+  for the models of its tab Models, never for a whole list of people. Past months show no budgets.
+  When the service does not answer, the pages show the journal's costs and that the budget is not
+  available right now. Decided by the owner on 2026-12-16; it replaced a tier attribute in the
+  access log, which repeated the descriptor's tier rule and could drift from it.
 - **Own cluster only.** Budgets of a gateway in another cluster (#175) are not controlled.
 - **Configuration moves from Git into the portal only when it changes often and must change without
   a deploy.** Budget amounts meet that criterion; the key policy, alert channels, markups, export
@@ -148,15 +159,17 @@ Confirmed by the owner on 2026-12-16:
 - The portal talks to the rate limit service over plaintext gRPC and only asks: `hits_addend` 0
   never moves a counter. Its NetworkPolicy needs egress to the service's gRPC port.
 - A rate limit service that does not mount the rendered ConfigMap, or whose domain differs from the
-  policies', never confirms an amount; the page Budgets shows "not confirmed" with what each replica
-  answers.
+  policies', never confirms an amount; the page Budgets shows "not confirmed" and how many replicas
+  have not loaded it, the replicas' answers in a tooltip.
 - The amounts are as safe as the cluster's ConfigMaps: they are backed up with the cluster's
   Kubernetes backup, like keys, not with Postgres. The audit log is backed up with Postgres.
 - The service matches a descriptor's entries level by level, the value before the key alone. The
   portal copies what a descriptor's default sets below a level into every value with an entry of
   its own on that level, so that a cost centre with a pot keeps the default per person.
-- The budget tier of a call comes from the access log attribute `portal.budget_tier`; the journal
-  records it with each call (migration 020) and the pages show a person's tier budget from it. Until
-  the carry-over of a later slice, a person whose tier changes mid-month starts a new counter at zero.
-- Usage and My usage show amount, use, remaining and "blocked since" for the current month only, as
-  the journal sees it; the gateway decides from its counter, which runs a little ahead.
+- The tier rule lives in the descriptor only. The portal knows a person's tier only after the person
+  used it this month, and only for tier values with an amount of their own. Until the carry-over of
+  a later slice, a person whose tier changes mid-month starts a new counter at zero.
+- The use shown is the counter's, which rounds each call and is debited after the response; it can
+  differ by cents from the journal's sum of the calls, and the pages say so under the bar.
+- Opening a person costs one gRPC call per budget dimension and tier value; a list of people asks
+  nothing.

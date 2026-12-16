@@ -436,9 +436,9 @@ name of a gateway; without it the default gateway answers, and an unknown name a
 | Method and path | Request | Response |
 |---|---|---|
 | `GET /me` | | `{name, admin, contact}`; `contact` is the owner a new key gets by default (see Key Secret) |
-| `GET /budgets` | `gateway` | the budgets of the gateway (404 `budgets_off` for one whose budgets the portal does not control): `{gateway, portal_managed, units_per_euro, max_amount, domain, writable, warnings, error, rendered_at, dimensions: [{id, entries: [{name, label, field}], policies, max_values, per_person, organisation}], amounts: [{dimension, values, amount, source, git_amount, state, message, confirmed_at, used}]}`; `source` is `portal` or `default` (from Git), `git_amount` Git's amount that a portal amount overrides, else null, `state` `saved`, `active`, `not_confirmed` or `not_applied`, `used` this month's spend of a cost centre's, a model's or the organisation's pot, else null; [budgets.md](budgets.md) |
+| `GET /budgets` | `gateway` | the budgets of the gateway (404 `budgets_off` for one whose budgets the portal does not control): `{gateway, portal_managed, units_per_euro, max_amount, domain, writable, warnings, error, rendered_at, dimensions: [{id, entries: [{name, label, field}], policies, max_values, per_person, organisation}], amounts: [{dimension, values, amount, source, git_amount, state, message, confirmed_at, used}]}`; `source` is `portal` or `default` (from Git), `git_amount` Git's amount that a portal amount overrides, else null, `state` `saved`, `active`, `not_confirmed` or `not_applied`, `message` a sentence for the UI and `detail` each replica's answer, `used` this month's use of a cost centre's, a model's or the organisation's pot as the rate limit service counts it, else null; [budgets.md](budgets.md) |
 | `PUT /budgets/amounts` | `{dimension, values, amount (euro, null removes the portal's amount), seen (the portal's amount the admin saw, null for none), reason}`, `gateway` | 200 `{dimension, values, amount, state: "saved"}` and a row of the audit log; 400 `invalid` for an unknown descriptor, values that name the person or the organisation's value, contain `*`, an amount above `max_amount` or not a whole number of units, or a missing reason; 409 `conflict` when the amount changed meanwhile or the ConfigMap was edited by hand and is being taken over, 409 `read_only` with `budgets.portalManaged` false |
-| `GET /me/usage?month=` | `month` (`YYYY-MM`, the current month in UTC or one of the 12 before it, 13 in all, as the admin view of #138; default the current month, anything else 400 `invalid_request`) | the calls whose journal caller is the person's subject (caller kind `person`) through every gateway in that month: `{month, months, spend, calls, unpriced_calls, tokens_in, tokens_out, cache_read, cache_write, by_model[{model, calls, tokens, cost, unpriced_calls}], by_day[{day, calls, tokens, cost, unpriced_calls, by_model[]}]}`; `months` lists the months that may be asked for, newest first; `by_model` the most expensive first, `by_day` the days with calls, oldest first; `model` as the caller named it; costs the journal's exact sums rounded to €0.00001; 503 `unavailable` when the journal cannot be read. `budgets`: the person's budgets of the current month on every gateway whose budgets the portal controls, `[{gateway, dimension, entries: [{name, label, field, value}], amount, used, remaining, percent, blocked_since}]`, empty for another month, null when they cannot be read |
+| `GET /me/usage?month=` | `month` (`YYYY-MM`, the current month in UTC or one of the 12 before it, 13 in all, as the admin view of #138; default the current month, anything else 400 `invalid_request`) | the calls whose journal caller is the person's subject (caller kind `person`) through every gateway in that month: `{month, months, spend, calls, unpriced_calls, tokens_in, tokens_out, cache_read, cache_write, by_model[{model, calls, tokens, cost, unpriced_calls}], by_day[{day, calls, tokens, cost, unpriced_calls, by_model[]}]}`; `months` lists the months that may be asked for, newest first; `by_model` the most expensive first, `by_day` the days with calls, oldest first; `model` as the caller named it; costs the journal's exact sums rounded to €0.00001; 503 `unavailable` when the journal cannot be read. `budgets`: the person's budgets of the current month on every gateway whose budgets the portal controls, as the rate limit service counts them, `[{gateway, dimension, entries: [{name, label, field, value}], amount, used, remaining, percent, used_up}]`, a tier budget only for a tier with use this month, empty for another month; `budgets_unavailable` true, with `budgets` empty, when the service does not answer |
 | `GET /me/keys` | | `{keys: [{gateway, name, owner, status, purpose, cost_center, models, monthly_budget, budget_mode, spend_month, calls_month, used_percent, last_call, expires, rotation_due, rotation_due_at, managed, alerts, previous_expires, resource_version}], gateways: [{name, base_url, rotation_overlaps, alert_channels}]}`: the keys with a Secret on every gateway, the default first, that the person owns (see Key Secret, Owner), in the meaning of `GET /keys`; `spend_month`, `calls_month`, `used_percent` and `last_call` null when the journal cannot be read; `alerts` as in `GET /keys`; `previous_expires` the latest expiry of an older generation that still works, null without one; `resource_version` empty for a key not from the portal; `gateways` lists every gateway with its OpenAI base URL (absent without one), the overlaps a rotation may choose and the alert channels a key may choose; 503 `unavailable` when the keys of a gateway cannot be read |
 | `POST /me/keys/{name}/rotate` | `{overlap_days?, reason}`, as `POST /keys/{name}/rotate` | `{key, secret}`, `key` in the shape of `GET /me/keys` |
 | `POST /me/keys/{name}/revoke-previous` | `{reason}` with `If-Match` = `resource_version` | 200 `{key}` with the `ETag`; 428 without `If-Match`; 409 when changed meanwhile or without an older generation that still works |
@@ -538,10 +538,12 @@ else null), `cost`, `tokens` (input and output), `requests`, `previous_cost` (th
 months right before `from`, named by `previous_from` and `previous_to`), `top_model` (the model of
 the highest cost, null for models), `last_call` (null when the journal does not know it) and
 `budget` (`{used, limit, percent}` for a key with a budget and a range of one month, null
-otherwise) and `budgets` (for a range of the current month, the budgets of a person or application, a cost centre
-or a model on each gateway whose budgets the portal controls, tightest first, in the format of
-`/me/usage`; empty otherwise; [budgets.md](budgets.md#use)); `organisation` holds the organisation
-budget of each such gateway for that range. `total` sums every row the filters select
+otherwise) and `budgets` (for a range of the current month, a model's budgets on the tab of models, in the
+format of `/me/usage`; empty otherwise). For a range of the current month, `budgets` holds the
+budgets of the person or application that `caller` names, else of the cost centre that
+`cost_center` names, on each gateway whose budgets the portal controls, as the rate limit service
+counts them; `organisation` the organisation budget of each such gateway; `budgets_unavailable` is
+true when the service does not answer ([budgets.md](budgets.md#use)). `total` sums every row the filters select
 (`{rows, cost, tokens, requests}`). The filters stack: `cost_center` or `without_cost_center`
 keeps the calls of that cost centre, `caller_kind` and `caller` the calls of that caller, and for
 `by=key` with `caller_kind=person` the calls of the keys that person owns instead, as
@@ -634,12 +636,15 @@ and says whether it was sent, and below them the alerts and tests the portal sen
 send, newest first, each linking to its key or to the cost data page. The page Budgets, under
 Access after Keys, shows a card per budget descriptor of the gateway's policies, titled by its
 entries' labels ("Tier, per person", "Cost centre", "Organisation"), with a table of its amounts:
-the values or "Every other value", the amount, From (Portal, with "overrides Git's" and Git's value,
-or Git), this month's use of a pot, and the state with what the rate limit service answers; Set
+the values or "Every other" and the first entry's label (such as "Every other cost centre"), the amount, From (Portal, with "overrides Git's" and Git's value,
+or Git), this month's use of a pot, and the state with how many replicas of the rate limit service have not
+loaded the amount yet (their answers in a tooltip); Set
 amount, Change and Remove (portal amounts only) open a dialog with the values, the amount and a
-reason. Usage shows a person's, application's, cost centre's or model's tightest budget of the
-current month in the Budget column, with the others in its title and "Used up since", and the
-organisation budget above the chart; My usage shows the card "My budgets this month". The audit
+reason. Usage shows the organisation budget above the chart, a model's tightest budget of the
+current month in the Budget column, and the card "Budgets this month" for an opened person,
+application or cost centre; My usage shows the card "My budgets this month". Both cards say under
+the table that the use is the gateway's counter and can differ by cents from the sum of the calls,
+and "Budget not available right now" when the rate limit service does not answer. The audit
 log filters by kind, keys or budget amounts, and says that amounts from Git are in Git's history.
 
 The UI carries the display name "Portal for agentgateway" and its own logo, and a footer line that
