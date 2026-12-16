@@ -152,7 +152,7 @@ screenshots of the real UI under the names of the approved mock (desktop 1440x90
 412x892 at 2) with the same fixtures.
 
 `mise run screenshots` is not part of it: it builds the frontend and renders the screenshots of
-`docs/images/` (`frontend/scripts/screenshots.ts`) at 1440x900 and 1.5, light theme, with the
+`docs/images/` (`frontend/scripts/screenshots.ts`) at 1440x900 and 1.5, dark theme, with the
 clock fixed at the data's time and every `/api/v1` call answered by the mock API of the e2e tests
 from `e2e/fixtures/showcase.ts`, under the origin `http://portal.example.org`, then compresses them
 losslessly with oxipng. A rerun on the same machine writes identical files; another OS renders the
