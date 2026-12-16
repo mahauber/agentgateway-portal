@@ -132,23 +132,79 @@ WHERE "ChargePeriodStart" >= $1 AND "ChargePeriodStart" < $2
     AND ($5 = '' OR "Tags"->>'agentgateway/gateway' = $5)
     AND ($6::jsonb IS NULL OR "Tags" @> $6::jsonb)`
 
-const countSQL = `SELECT count(*) FROM focus_v1_5` + whereSQL
+const dailyRowsSQL = `1 + (output_tokens > 0 OR cost_output_eur <> 0)::int
+        + (cache_read_tokens > 0 OR cost_cache_read_eur <> 0)::int
+        + (cache_write_tokens > 0 OR cost_cache_write_eur <> 0)::int`
+
+const dailyWhereSQL = `
+WHERE day >= $1 AND day < $2
+    AND ($3 = '' OR caller_kind = $3)
+    AND ($4 = '' OR cost_center = $4)
+    AND ($5 = '' OR gateway = $5)
+    AND ($6::jsonb IS NULL OR tags @> $6::jsonb)`
+
+const countSQL = `SELECT coalesce(sum(` + dailyRowsSQL + `), 0)
+FROM journal_daily` + dailyWhereSQL
+
+const previewBoundSQL = `WITH per_day AS (
+    SELECT day, sum(` + dailyRowsSQL + `) AS n FROM journal_daily` + dailyWhereSQL + `
+    GROUP BY day
+), last_day AS (
+    SELECT day, before FROM (SELECT day, sum(n) OVER (ORDER BY day) - n AS before FROM per_day) AS d
+    WHERE before < $7
+    ORDER BY day DESC
+    LIMIT 1
+)
+SELECT l.day, c.caller_kind, c.caller_id
+FROM last_day AS l
+CROSS JOIN LATERAL (
+    SELECT caller_kind, caller_id
+    FROM (
+        SELECT caller_kind, caller_id, sum(n) OVER (ORDER BY caller_kind, caller_id) - n AS before
+        FROM (
+            SELECT caller_kind, caller_id, sum(` + dailyRowsSQL + `) AS n FROM journal_daily` + dailyWhereSQL + `
+                AND day = l.day
+            GROUP BY caller_kind, caller_id
+        ) AS per_caller
+    ) AS p
+    WHERE l.before + p.before < $7
+    ORDER BY caller_kind DESC, caller_id DESC
+    LIMIT 1
+) AS c`
 
 const settingsSQL = `SELECT set_config('agentgateway_portal.billing_currency', $1, true),
     set_config('agentgateway_portal.billing_account_id', $2, true),
     set_config('agentgateway_portal.billing_account_name', $3, true),
     set_config('agentgateway_portal.provider_name', $4, true)`
 
+const previewWhereSQL = `
+    AND ("ChargePeriodStart" < $7
+        OR ("Tags"->>'agentgateway/caller_kind', "Tags"->>'agentgateway/caller') <= ($8, $9))`
+
+const orderSQL = `
+ORDER BY "ChargePeriodStart", "Tags"->>'agentgateway/caller_kind', "Tags"->>'agentgateway/caller',
+    "Tags"->>'agentgateway/cost_center', "ResourceId", "Tags"->>'agentgateway/client', "Tags"->>'agentgateway/gateway',
+    "SkuPriceId", "Tags"`
+
 var previewSQL = func() map[Version]string {
 	out := map[Version]string{}
-	for v, q := range selectSQL {
-		out[v] = q + "\nLIMIT $7"
+	for v, q := range selectFromSQL {
+		out[v] = q + whereSQL + previewWhereSQL + orderSQL + "\nLIMIT $10"
 	}
 
 	return out
 }()
 
 var selectSQL = func() map[Version]string {
+	out := map[Version]string{}
+	for v, q := range selectFromSQL {
+		out[v] = q + whereSQL + orderSQL
+	}
+
+	return out
+}()
+
+var selectFromSQL = func() map[Version]string {
 	out := map[Version]string{}
 
 	for v, view := range views {
@@ -162,10 +218,7 @@ var selectSQL = func() map[Version]string {
 			}
 		}
 
-		out[v] = `SELECT ` + strings.Join(list, ", ") + ` FROM ` + view + whereSQL + `
-ORDER BY "ChargePeriodStart", "Tags"->>'agentgateway/caller_kind', "Tags"->>'agentgateway/caller',
-    "Tags"->>'agentgateway/cost_center', "ResourceId", "Tags"->>'agentgateway/client', "Tags"->>'agentgateway/gateway',
-    "SkuPriceId", "Tags"`
+		out[v] = `SELECT ` + strings.Join(list, ", ") + ` FROM ` + view
 	}
 
 	return out

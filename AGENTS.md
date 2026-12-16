@@ -38,7 +38,7 @@ FOCUS 1.5 or 1.4. One Go binary with an embedded Svelte 5 frontend.
 | `internal/keysapi/` | `net/http` handlers of `/api/v1/gateways`, `/keys…`, `/audit`, `/audit.csv`, `/models` and `/gateway`, each but the first on the gateway of the query parameter `gateway` (`Deps.Gateways`, the default first); `Register(mux, Deps)`; `WarningCollector`, the gauge `keys_budget_warning` per gateway; `RotationCollector`, the gauge `keys_rotation_due` per gateway |
 | `internal/kubetest/` | starts envtest for the tests of the packages above; `ClientAs` impersonates a ServiceAccount, so RBAC and admission policies apply |
 | `internal/journal/` | the journal, ported from the platform this portal was extracted from: OTLP/HTTP intake `Ingest` for `/v1/logs` with its `Limits`, the mapping of access log attributes (`DefaultMapping`), `Store` with the write statement, partitions, retention, migrations in `migrations/` (010: the monthly sums `journal_monthly`, kept by triggers on `journal_daily`, and the view `usage_monthly`; 011: `journal_event.duration_ms` and the call log's indexes; 014: the key metadata in `journal_event.tags` and `journal_daily.tags`; 016: the metadata in the keys of `journal_daily` and `journal_monthly` and in `usage_monthly`; 017: the table `alert` of `internal/alerts`), `usage.Source` (`Totals`, `Detail`, `PriceLosses`), the single calls of the call log (`Calls`), and the counters `Metrics` |
-| `internal/focus/` | FOCUS 1.4 and 1.5: the views `focus_v1_4` and `focus_v1_5` on `focus_token_charge` over `journal_daily` (migrations 004, 006, 007, 009, 013 and 015 in `migrations/`, and 016 of the journal), and the `Exporter` that streams a range of either as CSV or Parquet, `Options.MaxConcurrent` exports at once, and returns its first rows for the preview (`Preview`, `Record`); `testdata/` holds the golden view rows and CSV of each version |
+| `internal/focus/` | FOCUS 1.4 and 1.5: the views `focus_v1_4` and `focus_v1_5` on `focus_token_charge` over `journal_daily` (migrations 004, 006, 007, 009, 013 and 015 in `migrations/`, and 016 of the journal; 018 the index `journal_daily_focus_period`), and the `Exporter` that streams a range of either as CSV or Parquet, `Options.MaxConcurrent` exports at once, returns its first rows for the preview (`Preview`, `Record`) and counts its rows from `journal_daily` (`Count`); `testdata/` holds the golden view rows and CSV of each version |
 | `internal/alerts/` | the alerts ([docs/alerts.md](docs/alerts.md)): the rules (`KeyAlerts`, `PriceLossAlerts`), the `Sender` of webhook (HMAC-SHA256, `Sign`), Slack and Teams bodies, the `Store` of sent and failed alerts in the table `alert` (journal migration 017), and the leader-only `Notifier` that evaluates once a minute, trims the history to `RetentionMonths` and sends test messages |
 | `internal/alertsapi/` | the admin-only routes `GET /api/v1/alerts` and `POST /api/v1/alerts/channels/{name}/test`; `New(notifier, log).Register(mux)` |
 | `internal/callsapi/` | the admin-only call log `GET /api/v1/calls` on `journal.Store.Calls` (filters, cursor paging, the trace link of `TRACE_URL_TEMPLATE`); `New(journal, options, log).Register(mux)` |
@@ -470,6 +470,21 @@ package cannot be made private again.
   metadata").
 - Two FOCUS rows can differ in their metadata tags alone. The export orders by `Tags` last, so such
   rows keep one order in both views and in every run.
+- The preview reads the FOCUS view only for the days and callers that hold its first rows:
+  `previewBoundSQL` finds the last day and, on it, the last caller kind and caller in
+  `journal_daily`, and the preview's query ends there. That holds only while the export orders by
+  `"ChargePeriodStart"`, `agentgateway/caller_kind` and `agentgateway/caller` first, compared as
+  text as `journal_daily` sorts them; keep them first. The range reaches `journal_daily`
+  through the index `journal_daily_focus_period` (migration 018) on the views' expression for
+  `"ChargePeriodStart"`; without it every read of the views scans all daily sums.
+- `focus_token_charge` keeps its `WITH` clause, so Postgres plans the view as a subquery and
+  builds `Tags` once per row. Without it the view is flattened into the query and an index can
+  serve the whole export order, but every `"Tags"->>…` of the order builds `Tags` again: the
+  export of one month took twice as long at the full size of `docs/scale.md`.
+- `Exporter.Count` and the preview's bound sum the FOCUS rows from `journal_daily` with the
+  view's rule for which token directions give a row (uncached input always, the others with tokens
+  or cost, `dailyRowsSQL`). A change of that rule in `focus_token_charge` changes `dailyRowsSQL`
+  too; `TestExport_filters` and `TestExporterPreview` compare them with the export.
 - A portal from before 0.3.0 rebuilds a key's metadata from its own fields on every edit and so
   drops `tags` from the Secret; the owner annotation stays. After a downgrade, an edit removes the
   key's metadata from the access log and the journal until it is set again.

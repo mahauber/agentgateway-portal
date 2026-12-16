@@ -87,6 +87,13 @@ without it.
   gateway and set of key metadata; a report that expects one row per gateway must sum over `tags`.
 - The edit form checks the expiry against `keys.maxLifetime` only when it changes, as the API
   always did: a key beyond the limit, or an expired key, can be edited without moving its expiry.
+- The cost data page counts the FOCUS rows from the daily sums, and its preview computes the FOCUS
+  view only for the days and callers that hold the first rows instead of the whole range (#110): at
+  100,000 people the count of a month takes 0.2 s instead of 6.4 s and the preview 0.5 s instead of
+  19 s, with the export's order unchanged. Migration 018 adds the index `journal_daily_focus_period`
+  on `journal_daily`, through which the FOCUS export and preview read their range; the journal's
+  writes wait while it is built, 5.6 s at that size
+  ([docs/scale.md](docs/scale.md#cost-page-and-follow-ups-issue-110)).
 
 ### Fixed
 

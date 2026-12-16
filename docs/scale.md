@@ -225,6 +225,97 @@ afterwards. A first version that filled the column with an `UPDATE` of every dai
 transaction, kept the old versions of the rows; with the view in a migration 017 of its own, 010
 to 017 took 50 s.
 
+## Cost page and follow-ups (issue #110)
+
+The cost page's row count sums the FOCUS rows from `journal_daily` (one per daily sum for the
+uncached input, one more for each other token direction with tokens or cost, the rule of the view)
+instead of counting the view. The preview keeps the export's order and reads the view only where its
+first rows are: a query on `journal_daily` finds the last day, and on it the last caller kind and
+caller, that the first rows need, and the preview's query ends there. Migration 018 adds the index
+`journal_daily_focus_period` on the views' expression for `"ChargePeriodStart"`
+(`day::timestamp AT TIME ZONE 'UTC'`), through which every read of a range of the views reaches
+`journal_daily`; before, each one scanned all 13 months of daily sums.
+
+Measured at the full size of the setup above on 2026-12-16 on the Apple M4 Max while other jobs
+loaded the host (load average 6 to 22 on 14 cores): one run of `mise run test:scale` on
+`origin/main` (15fa9a1), then this branch on the same database (`-reuse`), ten runs per portal
+query:
+
+| Query or phase | main p50 / p95 | this branch p50 / p95 |
+|---|--:|--:|
+| Cost page: FOCUS row count (previous month) | 6.4 s, one run | 85 / 160 ms |
+| Cost page: FOCUS preview, 10 rows (previous month) | 19 s, one run | 286 / 489 ms |
+| Cost page: summary sums (previous month) | 0.97 / 2.3 s | 0.37 / 0.63 s |
+| FOCUS 1.5 export of one month, CSV / Parquet | 109 / 95 s | 50 / 52 s |
+| Migration 018 (the index) | | 5.6 s |
+| `journal_daily_focus_period` | | 167 MiB |
+
+The export's numbers move with the load of the host: by hand on the same database, without the
+index, it took 59 s (CSV) and 53 s (Parquet). Count and preview with filters, ten runs each by hand
+on the same database (p50, highest run):
+
+| Filter, previous month | Count | Preview, 10 rows |
+|---|--:|--:|
+| None | 169 ms, 755 ms | 341 ms, 489 ms |
+| One cost centre (804 rows) | 105 ms, 132 ms | 250 ms, 259 ms |
+| Keys (232,772 rows) | 97 ms, 121 ms | 239 ms, 243 ms |
+| A cost centre without calls | 104 ms, 118 ms | 102 ms, 104 ms |
+| A metadata pair, current month (5,786 rows) | 138 ms, 690 ms | 292 ms, 354 ms |
+
+Two alternatives were measured and left: `focus_token_charge` without its `WITH` clause lets
+Postgres flatten the view into the query, so the index serves the export's order directly (the
+preview in 0.17 s, 0.06 s when ordered by model second), but every `"Tags"->>…` of the order then
+builds `Tags` again: the export of one month took 110 s instead of 50 s. With the tags as a
+function in `FROM` instead it took 72 s. The preview bounded by day alone, without the caller, took
+1.4 s, because it built and sorted every FOCUS row of the first day.
+
+### Index on `journal_monthly (cost_center, month)`
+
+Not added. The chart "Calls without a price" of one cost centre, which took 9.7 s in its one run
+in #109, and the other charts with the cost centre filter, ten runs each by hand on the same
+database:
+
+| Chart, one cost centre | without the index: runs | with the index: runs |
+|---|--:|--:|
+| Calls without a price | 0.12 to 0.14 s, first run 1.2 s | 0.2 to 0.3 ms, first run 2.7 ms |
+| Cost per cost centre | 0.12 to 0.15 s | 0.2 to 0.5 ms |
+| Cost per model | 0.12 to 0.15 s | 0.3 ms, first run 3.9 ms |
+| Cost per month | 0.12 to 0.15 s | 0.3 to 0.7 ms |
+| Cost per key | 1.5 to 8.2 ms | 0.2 to 0.5 ms |
+
+After a restart of Postgres, without the index, the first run of "Calls without a price" took 1.2 s
+again and the others 0.1 s. In the load test runs, three runs per chart, the highest p95 of these
+charts was 2.0 s on `main` and 0.88 s, 3.1 s and 1.7 s in three runs of this branch, each time
+"Calls without a price" in its first run; the 3.1 s came while the host's load average was over 20.
+On GitHub's runner it was 1.0 s. The 9.7 s of #109 did not come back, and every run on a host that
+was not overloaded stayed under the limit of 3 s, so the index is not needed to hold it. The index
+(31 MiB, 2.7 s to build) would make these charts a thousand times faster but cost a write on every
+new monthly sum; add it when a chart with the cost centre filter nears the limit on the database's
+own hardware.
+
+### Write path
+
+No change. The capacity measured in #109 stands: 3,021 entries a second with four writers alone
+and 1,357 while two dashboard queries run, on the database of the setup above. The enterprise size
+writes about 500,000 calls a day, six a second on average. Measure the write path again, with
+`mise run test:scale` and the writers and batch size of the installation, before sustained peaks
+reach about 500 calls a second, well under the 1,357 with dashboards reading and half of the
+1,000 a second proposed as the limit below. A read replica for Superset
+([superset.md](superset.md#5-in-production)) takes the dashboards' share off the primary.
+
+The write phases of the runs above (4 writers, 30 s each) moved with the load of the host rather
+than with the branch: 1,434 and 666 entries a second on `main`, 3,737 and 1,314 on this branch,
+whose index adds one entry for each new daily sum.
+
+### Weekly full-size run
+
+The first scheduled run on GitHub's `ubuntu-24.04` runner, on 2026-12-14 at commit 42a9c73
+(migrations up to 013), passed in 28 minutes of the job's 150; writing the history took 771 s and
+the migrations 275 s. Against the full size above it measured the cost page's row count at 13 s and
+the preview at 31 s, the FOCUS export of one month at 122 s (CSV) and 124 s (Parquet), over the
+120 s proposed, the charts at p95 1.3 s at most, and the writes at 5,956 entries a second alone and
+3,140 with dashboards reading. The run has no limits; read its report in the job's summary.
+
 ## Limits proposed
 
 For the owner to agree, at the size above on a database of 4 CPUs and 4 GiB:
@@ -234,7 +325,7 @@ For the owner to agree, at the size above on a database of 4 CPUs and 4 GiB:
 | A chart of the shipped dashboard, any time range or cost centre | 3 s |
 | Key list and key page | 2 s |
 | Call log page, any filter and time range | 2 s |
-| Cost page: summary, row count and preview together | 30 s now, 3 s after the follow-up below |
+| Cost page: summary, row count and preview together | 3 s |
 | FOCUS export of one month | 120 s |
 | One journal write of 512 entries while dashboards read | 5 s |
 | Journal write throughput with dashboards reading | 1,000 entries a second |
@@ -244,7 +335,8 @@ For the owner to agree, at the size above on a database of 4 CPUs and 4 GiB:
 same) and fails when a p95 is over 10 s for a portal query, 2 s for a chart, 60 s for the export or
 5 s for one write while dashboards read, or when `journal_monthly` differs from the daily sums. CI
 runs it on every pull request that touches Go or Superset, and the full size, without limits, every
-Monday; its report is in the job's summary.
+Monday (28 minutes in its first run, see "Weekly full-size run"); its report is in the job's
+summary.
 
 ## Sizing
 
@@ -262,13 +354,13 @@ and agents included.
 | Enterprise | about 30,000 of 100,000 | about 500,000 |
 
 **Measured** is only the enterprise size of the setup above: 4 CPUs and 4 GiB with
-`shared_buffers=1GB` met the proposed limits (the cost page's 30 s excepted, see "Not done here")
-with 13 months of daily sums and two weeks of single calls. The sizes of the three relations at
-that size are measured too (see "Sizes"). **Extrapolated** is everything else: single calls of a
-whole month from two weeks, linear in the calls; small and medium as a thirtieth and a third of
-enterprise, linear in the active people; CPU, memory and `shared_buffers` beyond the measured
-point by judgement, not by a run. The load test runs only at the enterprise size and a tenth of
-it, so treat small and medium as starting points and watch the database.
+`shared_buffers=1GB` met the proposed limits with 13 months of daily sums and two weeks of single
+calls. The sizes of the three relations at that size are measured too (see "Sizes").
+**Extrapolated** is everything else: single calls of a whole month from two weeks, linear in the
+calls; small and medium as a thirtieth and a third of enterprise, linear in the active people; CPU,
+memory and `shared_buffers` beyond the measured point by judgement, not by a run. The load test
+runs only at the enterprise size and a tenth of it, so treat small and medium as starting points
+and watch the database.
 
 Data in Postgres, from 2.6 GiB of `journal_event` with its primary key and caller index plus
 1.6 GiB of the call log's indexes per two weeks, that is about 9 GiB per month of single calls at
@@ -337,14 +429,7 @@ tool such as Velero); in the keys namespaces, the Secrets carry the label
 
 ## Not done here
 
-- The cost page computes the FOCUS view for the whole month twice, for the row count and for the
-  first rows of the preview in export order (7 s and 21 s). Counting from `journal_daily` and an
-  export order the planner can take from an index would bring both under a second; both touch the
-  export's contract and are left to a follow-up.
 - Totals of every person (the admin view of RFC #48) looks up the newest call of 100,000 callers one
-  by one (33 s). Keeping the time and client of the newest call in `journal_monthly` would make it a
-  read of one month of monthly sums.
-- "Calls without a price" of one cost centre took 9.7 s in its one run; an index on
-  `journal_monthly (cost_center, month)` would serve every chart filtered by cost centre, at a write
-  cost still to be measured.
-- The weekly full run on GitHub's runners has not run yet; its numbers will differ from these.
+  by one (33 s; 13 to 27 s in the runs of "Cost page and follow-ups"). Keeping the time and
+  client of the newest call in `journal_monthly` would make it a read of one month of monthly sums;
+  that belongs to the admin usage view, not to issue #110.
