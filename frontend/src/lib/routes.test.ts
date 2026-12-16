@@ -9,6 +9,7 @@ describe("matchRoute", () => {
     expect(matchRoute("/calls")).toEqual({ page: "calls" });
     expect(matchRoute("/audit/")).toEqual({ page: "audit" });
     expect(matchRoute("/costs")).toEqual({ page: "costs" });
+    expect(matchRoute("/usage")).toEqual({ page: "usage" });
     expect(matchRoute("/keys/opencode-team-alpha")).toEqual({ page: "key", name: "opencode-team-alpha" });
   });
 

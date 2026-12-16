@@ -2,6 +2,7 @@
   import Activity from "@lucide/svelte/icons/activity";
   import Bell from "@lucide/svelte/icons/bell";
   import BookOpen from "@lucide/svelte/icons/book-open";
+  import ChartBar from "@lucide/svelte/icons/chart-bar";
   import Coins from "@lucide/svelte/icons/coins";
   import ExternalLink from "@lucide/svelte/icons/external-link";
   import KeyRound from "@lucide/svelte/icons/key-round";
@@ -25,6 +26,7 @@
   const links = [
     { key: "keys", label: "Keys", href: "/", icon: KeyRound },
     { key: "calls", label: "Calls", href: "/calls", icon: Activity },
+    { key: "usage", label: "Usage", href: "/usage", icon: ChartBar },
     { key: "audit", label: "Audit log", href: "/audit", icon: ScrollText },
     { key: "costs", label: "Cost data", href: "/costs", icon: Coins },
     { key: "alerts", label: "Alerts", href: "/alerts", icon: Bell },
@@ -45,7 +47,7 @@
 
   $effect(() => theme.subscribe((next) => (mode = next)));
 
-  const costs = $derived(section === "costs" || section === "calls");
+  const costs = $derived(section === "costs" || section === "calls" || section === "usage");
   const defaultName = $derived(gateways.list.find((g) => g.default)?.name ?? "");
   const chosen = $derived(gateways.selected || (costs ? "" : defaultName));
   const gatewayTitle = $derived(costs && !gateways.selected ? "All gateways" : gateways.label);

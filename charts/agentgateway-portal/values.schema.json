@@ -805,6 +805,11 @@
               "type": "string",
               "description": "CEL filter of the exported records; empty exports every record."
             },
+            "callerNameClaim": {
+              "type": "string",
+              "pattern": "^([A-Za-z0-9_:-]+(\\.[A-Za-z0-9_:-]+)*)?$",
+              "description": "Claim of the caller's token, or a dotted path to one, that the policy adds as the attribute portal.caller_name; the journal stores it with each call and the page Usage shows the newest one per person and application, the subject without it. Empty adds no attribute."
+            },
             "attributes": {
               "type": "array",
               "description": "Attributes added to every record, each a name and a CEL expression: the caller attributes and the cost per direction that the journal reads (docs/gateway.md).",

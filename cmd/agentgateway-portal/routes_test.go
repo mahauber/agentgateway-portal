@@ -27,6 +27,7 @@ import (
 	"github.com/mahauber/agentgateway-portal/internal/meapi"
 	"github.com/mahauber/agentgateway-portal/internal/server"
 	"github.com/mahauber/agentgateway-portal/internal/usage"
+	"github.com/mahauber/agentgateway-portal/internal/usageapi"
 )
 
 const testOrigin = "https://portal.example.org"
@@ -133,6 +134,7 @@ func uiHandler() http.Handler {
 		calls:  callsapi.New(nil, callsapi.Options{}, log),
 		alerts: alertsapi.New(nil, log),
 		mine:   meapi.New(emptyJournal{}, []meapi.Gateway{{Name: "default", Keys: noKeys{}}}, log),
+		usage:  usageapi.New(nil, nil, log),
 	}
 
 	return server.Handler(server.Options{PublicURL: public, Log: log, Metrics: server.NewMetrics()}, testAuth{}, routes.register,

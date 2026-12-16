@@ -5,7 +5,9 @@ import {
   emptyUsage,
   type Fixtures,
   focusCsv,
+  type MonthlySum,
   type MyModelSeed,
+  monthlySum,
   monthUsage,
   NOW,
 } from "./data.ts";
@@ -495,6 +497,80 @@ function showcaseCalls(): Call[] {
   });
 }
 
+const PEOPLE: [string, string, string, string, string, number][] = [
+  ["3f9a1c22-4b7e", "Mira Hollstein", "CC-4100", "high", "31.40", 7],
+  ["8d2e0b71-91aa", "Jonas Albrecht", "CC-4100", "medium", "24.85", 22],
+  ["c41b77e0-2f3d", "Lea Okonkwo", "CC-5300", "high", "19.72", 14],
+  ["0e6d93a4-7c15", "Tariq Benali", "CC-4200", "medium", "16.08", 9],
+  ["5a7f2e19-d4c0", "Sofie Brandt", "CC-5300", "medium", "13.44", 41],
+  ["b2c80f6d-3e81", "Paul Ostrander", "CC-4100", "low", "11.90", 3],
+  ["e7a4d1b3-60f2", "Nora Lindqvist", "CC-6100", "high", "9.65", 18],
+  ["19df5c8e-a2b4", "Emil Stark", "CC-4200", "medium", "8.12", 30],
+  ["6c0b3a9f-e57d", "Hana Moravcik", "CC-6100", "medium", "6.37", 12],
+  ["d8e1f420-9b6c", "Ruben Castell", "", "low", "4.90", 55],
+  ["42ab6e7c-1d09", "Irene Kowalski", "CC-5300", "low", "3.26", 26],
+  ["f05c8d31-b7e2", "Malte Jansen", "CC-4200", "low", "1.84", 48],
+  ["a9e3b6c4-5f18", "", "", "low", "0.62", 70],
+];
+
+const KEY_SPEND: [string, string, string, string][] = [
+  ["team-search", "CC-4100", "medium", "27.35"],
+  ["support-triage", "CC-4200", "medium", "20.10"],
+  ["ci-nightly", "CC-5300", "low", "6.18"],
+  ["release-notes-bot", "CC-4200", "low", "3.00"],
+  ["prototype-chat", "CC-4100", "high", "1.37"],
+  ["docs-assistant", "CC-4200", "low", "0.84"],
+  ["load-test", "CC-5300", "low", "0.42"],
+];
+
+function showcaseMonthly(): MonthlySum[] {
+  const out: MonthlySum[] = [];
+  PEOPLE.forEach(([sub, name, cc, model, cost, change], i) => {
+    const extra = name ? { name } : {};
+    const tokens = Math.round(Number(cost) * 41_000);
+    const last = `2026-12-${String(11 - (i % 9)).padStart(2, "0")}T${String(8 + (i % 8)).padStart(2, "0")}:${String((i * 7) % 60).padStart(2, "0")}:00Z`;
+    out.push(monthlySum("2026-12", "person", sub, cc, model, cost, tokens, Math.round(tokens / 2600), last, extra));
+    const before = ((Number(cost) * 100) / (100 + change)).toFixed(2);
+    out.push(monthlySum("2026-11", "person", sub, cc, model, before, Math.round(tokens * 0.9), 0, null, extra));
+  });
+  KEY_SPEND.forEach(([key, cc, model, cost], i) => {
+    const tokens = Math.round(Number(cost) * 52_000);
+    out.push(
+      monthlySum(
+        "2026-12",
+        "virtual_key",
+        key,
+        cc,
+        model,
+        cost,
+        tokens,
+        Math.round(tokens / 3100),
+        `2026-12-11T${String(13 - i).padStart(2, "0")}:40:00Z`,
+      ),
+    );
+    out.push(monthlySum("2026-11", "virtual_key", key, cc, model, (Number(cost) * 0.8).toFixed(2), tokens, 0, null));
+  });
+  out.push(
+    monthlySum("2026-12", "machine", "7d41c0e2-svc", "CC-5300", "low", "4.12", 210_000, 96, "2026-12-11T05:00:00Z", {
+      name: "nightly-report-builder",
+    }),
+    monthlySum("2026-12", "machine", "b19e5a73-svc", "CC-4200", "medium", "2.75", 120_000, 41, "2026-12-11T13:30:00Z", {
+      name: "ticket-classifier",
+    }),
+    monthlySum("2026-11", "machine", "7d41c0e2-svc", "CC-5300", "low", "3.90", 200_000, 0, null, {
+      name: "nightly-report-builder",
+    }),
+  );
+  out.push(
+    monthlySum("2026-12", "agent", "it-helpdesk", "CC-6100", "medium", "18.20", 760_000, 310, "2026-12-11T13:58:00Z"),
+  );
+  out.push(
+    monthlySum("2026-12", "agent", "hr-policies", "CC-6100", "low", "5.05", 260_000, 140, "2026-12-11T12:21:00Z"),
+  );
+  out.push(monthlySum("2026-11", "agent", "it-helpdesk", "CC-6100", "medium", "21.70", 900_000, 0, null));
+  return out;
+}
+
 export const SHOWCASE: Fixtures = {
   now: NOW,
   namespace: NAMESPACE,
@@ -563,6 +639,7 @@ export const SHOWCASE: Fixtures = {
   focusRows: FOCUS_ROWS,
   focusCsv: focusCsv(FOCUS_ROWS),
   calls: showcaseCalls,
+  monthly: showcaseMonthly,
   newKey: ["vk-example", "_only_not_a_real_key", "_shown_once_0000"].join(""),
   rotatedKey: ["vk-example", "_only_not_a_real_key", "_rotated_0000000"].join(""),
   memberships: { employee1: ["/search", "/employees"] },
