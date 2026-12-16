@@ -30,7 +30,8 @@ import {
 const PRICED = { input: "0.005", output: "0.002", cacheRead: "0.0003", cacheWrite: "0.0025", total: "0.0098" };
 const TOKENS = { input: 1000, output: 100, cacheRead: 300, cacheWrite: 200 };
 const BUDGET = "0.02";
-const METADATA: Record<string, string> = { environment: "kind test", project: "e2e" };
+const run = Date.now().toString(36);
+const METADATA: Record<string, string> = { environment: "kind test", project: `e2e-${run}` };
 
 function canonical(o: Record<string, string>): string {
   return JSON.stringify(Object.fromEntries(Object.entries(o).sort(([a], [b]) => a.localeCompare(b))));
@@ -214,7 +215,6 @@ async function waitJournal(caller: string, model: string, count: number): Promis
 }
 
 async function checks(portal: Portal, gateway: string): Promise<string> {
-  const run = Date.now().toString(36);
   const main = `e2e-${run}-main`;
   const expiry = `e2e-${run}-expiry`;
   const previous = `e2e-${run}-previous`;
@@ -616,7 +616,7 @@ async function checks(portal: Portal, gateway: string): Promise<string> {
   });
 
   await check("a metadata change during the day splits the daily sums and FOCUS rows exactly", async () => {
-    const changed = { ...METADATA, project: "e2e-changed" };
+    const changed = { ...METADATA, project: `${METADATA.project}-changed` };
     const own = await portal.call("GET", `/keys/${main}`);
     if (own.status !== 200) return [false, `GET /keys/${main}: HTTP ${own.status}`];
     const version = (JSON.parse(own.text) as { key: { resource_version: string } }).key.resource_version;
