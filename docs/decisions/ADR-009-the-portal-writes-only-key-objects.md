@@ -30,7 +30,7 @@ By 2026-12-14 two lines of work touched other gateway objects:
 The owner decided both on 2026-12-14. #107 records it as its scope: "MCP servers are registered
 through Git (GitOps) by the platform team; the portal never writes gateway objects and builds no
 pull request logic (out of scope)." The owner's decisions in #62 say: "The portal never edits the
-AgentgatewayPolicy." No further reason is recorded for either.
+AgentgatewayPolicy."
 
 ## Decision
 
@@ -46,6 +46,14 @@ AgentgatewayPolicy." No further reason is recorded for either.
   read what the cluster and the journal hold: the backends, their routes and annotations set in Git
   (#107), and the gateway's access log (#106).
 - **The portal opens no pull requests** against a repository of gateway objects either.
+
+## Rationale
+
+Confirmed by the owner on 2026-12-16:
+
+- Gateway objects belong to the platform team and live in Git. Whatever the portal wrote beside
+  them, GitOps or Helm would set back.
+- Narrow rights limit the damage a compromised portal can do.
 
 ## Alternatives considered
 

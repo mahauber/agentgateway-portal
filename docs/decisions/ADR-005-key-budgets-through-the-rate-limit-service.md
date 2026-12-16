@@ -61,6 +61,14 @@ same day recommends nested descriptors without `limitOverride` for per-person co
 avoids the service's memory per override value (below). That RFC gets its own ADR when it is
 accepted; this decision covers keys.
 
+## Rationale
+
+Confirmed by the owner on 2026-12-16:
+
+- A budget change takes effect at the gateway within about one second, with the key Secret
+  (ADR-001), without writing and reloading the rate limit service's configuration.
+- The portal writes nothing but the key to size its budget (ADR-009).
+
 ## Alternatives considered
 
 ### An entry per key in the rate limit service's configuration
@@ -69,8 +77,7 @@ accepted; this decision covers keys.
   has no rights to; a ConfigMap holds at most 1 MiB, about 9,300 plain entries, and a
   configuration that the service refuses at a reload shows only in its log (#62, spike of
   2026-12-14).
-- Not chosen: the design of 2026-12-11 sizes keys by `limitOverride`; no further reason is
-  recorded.
+- Not chosen: the design of 2026-12-11 sizes keys by `limitOverride`, for the reasons above.
 
 ### The portal switches a key when the journal says its budget is used up
 
