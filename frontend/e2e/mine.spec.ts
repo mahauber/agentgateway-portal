@@ -113,7 +113,15 @@ test.describe("with several gateways", () => {
 
 test("an admin finds Mine in the navigation, with links to the own keys", async ({ page }) => {
   await page.goto("/mine");
-  await expect(nav(page).getByRole("link")).toHaveText(["Keys", "Calls", "Audit log", "Cost data", "Alerts", "Mine"]);
+  await expect(nav(page).getByRole("link")).toHaveText([
+    "Keys",
+    "Calls",
+    "Usage",
+    "Audit log",
+    "Cost data",
+    "Alerts",
+    "Mine",
+  ]);
   await expect(page.getByRole("heading", { level: 1, name: "Mine" })).toBeVisible();
   const keys = page.getByRole("region", { name: "My keys" });
   await expect(keys.getByRole("link", { name: "ci-report-generator" })).toHaveAttribute(
