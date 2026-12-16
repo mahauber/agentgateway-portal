@@ -11,6 +11,13 @@ without it.
 
 ## [Unreleased]
 
+### Changed
+
+- `mise run demo` shows the features of 0.3.0: its keys carry owners (a person and a group),
+  metadata and alert channels, one key's rotation is due, two webhook channels point at an address
+  that does not exist so that the page Alerts lists failed alerts, and calls of people and
+  applications go straight to the journal for the pages Usage and Mine.
+
 ## [0.3.0] - 2026-12-16
 
 Key owners and metadata, rotation reminders, alerts to webhook, Slack, Teams and e-mail channels,

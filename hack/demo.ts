@@ -26,12 +26,20 @@ const GATEWAY_URL = `http://localhost:${GATEWAY_PORT}`;
 const SUPERSET_URL = `http://localhost:${SUPERSET_PORT}`;
 const CLIENT_ID = "agentgateway-portal";
 
+const ALERT_CHANNELS = ["search-team", "service-desk"];
+const ALERT_URL = "http://alert-receiver.agp-fixtures.svc.cluster.local/hook";
+const ROTATION_DUE_KEY = "team-search";
+
 type DemoKey = {
   name: string;
   purpose: string;
   cost_center: string;
   models: string[];
   monthly_budget: string;
+  owner?: { kind: "person" | "group"; email?: string; group?: string; name?: string };
+  metadata: Record<string, string>;
+  alerts?: { channel: string };
+  rotation_interval_days?: number;
   client: string;
   calls: [string, number][];
 };
@@ -43,6 +51,10 @@ const KEYS: DemoKey[] = [
     cost_center: "CC-4100",
     models: ["chat-large", "chat-small"],
     monthly_budget: "25",
+    owner: { kind: "group", group: "employee", email: "search-team@example.org", name: "Search team" },
+    metadata: { project: "intranet-search", environment: "production" },
+    alerts: { channel: "search-team" },
+    rotation_interval_days: 30,
     client: "search-reranker/2.4",
     calls: [
       ["chat-small", 30],
@@ -55,6 +67,8 @@ const KEYS: DemoKey[] = [
     cost_center: "CC-4200",
     models: ["code-medium"],
     monthly_budget: "10",
+    metadata: { project: "platform-ci", environment: "ci" },
+    rotation_interval_days: 90,
     client: "ci-runner/1.12",
     calls: [["code-medium", 12]],
   },
@@ -64,6 +78,9 @@ const KEYS: DemoKey[] = [
     cost_center: "CC-4300",
     models: ["chat-large"],
     monthly_budget: "1",
+    owner: { kind: "person", email: "employee1@example.org", name: "employee1" },
+    metadata: { project: "service-desk", environment: "production" },
+    alerts: { channel: "service-desk" },
     client: "triage-bot/0.9",
     calls: [["chat-large", 50]],
   },
@@ -73,6 +90,7 @@ const KEYS: DemoKey[] = [
     cost_center: "CC-4100",
     models: ["chat-small", "chat-large"],
     monthly_budget: "5",
+    metadata: { project: "catalogue", environment: "staging" },
     client: "labeller/1.0",
     calls: [
       ["chat-small", 20],
@@ -85,12 +103,89 @@ const KEYS: DemoKey[] = [
     cost_center: "CC-4500",
     models: ["chat-small", "code-medium", "chat-preview"],
     monthly_budget: "15",
+    metadata: { project: "bi-notebooks", environment: "development" },
     client: "notebook/3.1",
     calls: [
       ["code-medium", 8],
       ["chat-small", 6],
       ["chat-preview", 5],
     ],
+  },
+];
+
+type DemoCaller = {
+  kind: "person" | "machine";
+  subject: string;
+  name: string;
+  cost_center?: string;
+  client: string;
+  calls: [string, number][];
+};
+
+const CALLERS: DemoCaller[] = [
+  {
+    kind: "person",
+    subject: "0b6f3c1e-admin1",
+    name: "admin1",
+    cost_center: "CC-4100",
+    client: "chat-ui/2.1",
+    calls: [
+      ["chat-small", 10],
+      ["chat-large", 6],
+    ],
+  },
+  {
+    kind: "person",
+    subject: "9c4e1f20-employee1",
+    name: "employee1",
+    cost_center: "CC-4300",
+    client: "chat-ui/2.1",
+    calls: [
+      ["chat-small", 14],
+      ["code-medium", 4],
+    ],
+  },
+  {
+    kind: "person",
+    subject: "5d2a9e47-admin2",
+    name: "admin2",
+    client: "ide-plugin/1.4",
+    calls: [["code-medium", 9]],
+  },
+  {
+    kind: "person",
+    subject: "3e8b5a12-employee2",
+    name: "employee2",
+    cost_center: "CC-4200",
+    client: "ide-plugin/1.4",
+    calls: [
+      ["code-medium", 16],
+      ["chat-large", 3],
+    ],
+  },
+  {
+    kind: "person",
+    subject: "7f1d6c34-employee3",
+    name: "employee3",
+    cost_center: "CC-4500",
+    client: "chat-ui/2.1",
+    calls: [["chat-small", 8]],
+  },
+  {
+    kind: "machine",
+    subject: "a2c94e6b-report-builder",
+    name: "service-account-report-builder",
+    cost_center: "CC-4500",
+    client: "report-builder/2.0",
+    calls: [["chat-large", 12]],
+  },
+  {
+    kind: "machine",
+    subject: "c5f07b18-invoice-reader",
+    name: "service-account-invoice-reader",
+    cost_center: "CC-4300",
+    client: "invoice-reader/1.3",
+    calls: [["chat-small", 20]],
   },
 ];
 
@@ -104,8 +199,10 @@ keeps it. Installs the same stack as hack/test-kind.ts (agentgateway at the give
 supported: ${Object.keys(VERSIONS).join(", ")}), three demo models with prices and one without, and the portal: by
 default from the working tree; with --release, the published chart and image of that release (such as
 0.1.0), verified with cosign first. Makes pods resolve ${ISSUER_HOST} to the test OpenID provider,
-so that one issuer URL works in the browser and in the portal. On a new cluster, signs in as admin1 and
-seeds keys, an edit, a rotation, a revocation and model calls through the gateway, then prints the URLs.
+so that one issuer URL works in the browser and in the portal. Defines two alert channels that point at
+an address that does not exist. On a new cluster, signs in as admin1 and seeds keys with owners,
+metadata and alert channels, an edit, a rotation, a revocation, a due rotation and model calls through
+the gateway, and calls of people and applications straight to the journal, then prints the URLs.
 With --superset it also installs Superset as hack/test-kind.ts --superset does, with the role focus_reader
 and the dashboard of superset/assets, publishes it on port ${SUPERSET_PORT} and checks that every chart has rows.
 --down deletes the cluster ${CLUSTER} and nothing else.
@@ -241,14 +338,79 @@ async function seed(portal: Portal): Promise<number> {
     confirm_name: "catalog-labelling",
   });
   if (revoked.status !== 200) throw new Error(`revoke catalog-labelling: ${revoked.status} ${revoked.text}`);
+
+  await backdate(ROTATION_DUE_KEY, 35);
   return total;
+}
+
+async function backdate(name: string, days: number) {
+  kind.say(`moving the issue time of ${name} ${days} days back, so that its rotation is due`);
+  const list = JSON.parse(
+    await kind.kubectl(
+      "get",
+      "secrets",
+      "--namespace",
+      "ai-gateway",
+      "--selector",
+      `agentgateway-portal.dev/name=${name}`,
+      "--output",
+      "json",
+    ),
+  ) as { items: { metadata: { name: string; labels: Record<string, string> }; data: Record<string, string> }[] };
+  const newest = list.items.sort(
+    (a, b) =>
+      Number(b.metadata.labels["agentgateway-portal.dev/generation"]) -
+      Number(a.metadata.labels["agentgateway-portal.dev/generation"]),
+  )[0];
+  if (!newest) throw new Error(`no Secret of the key ${name}`);
+  const entry = JSON.parse(Buffer.from(newest.data[name], "base64").toString()) as { metadata: { issued: string } };
+  entry.metadata.issued = new Date(Date.now() - days * 86400_000).toISOString().replace(/\.\d+Z$/, "Z");
+  const patch = { data: { [name]: Buffer.from(JSON.stringify(entry)).toString("base64") } };
+  await kind.kubectl(
+    "patch",
+    "secret",
+    newest.metadata.name,
+    "--namespace",
+    "ai-gateway",
+    "--type",
+    "merge",
+    "--patch",
+    JSON.stringify(patch),
+  );
+}
+
+async function alertChannels() {
+  const secret = {
+    apiVersion: "v1",
+    kind: "Secret",
+    metadata: { name: "demo-alerts", namespace: "agentgateway-portal" },
+    stringData: { url: ALERT_URL, "signing-key": randomBytes(32).toString("hex") },
+  };
+  await kind.must(
+    ["kubectl", "--kubeconfig", kind.kubeconfig, "apply", "--server-side", "--force-conflicts", "-f", "-"],
+    JSON.stringify(secret),
+  );
+}
+
+function alertValues(): string {
+  const ref = (key: string) => ({ secretKeyRef: { name: "demo-alerts", key } });
+  return JSON.stringify({
+    alerts: {
+      channels: ALERT_CHANNELS.map((name) => ({
+        name,
+        type: "webhook",
+        url: ref("url"),
+        signingKey: ref("signing-key"),
+      })),
+    },
+  });
 }
 
 async function waitJournal(count: number) {
   kind.say(`waiting for ${count} calls in the journal`);
   let rows = 0;
   for (let i = 0; i < 120; i++) {
-    rows = Number((await kind.psql("SELECT count(*) FROM journal_event WHERE caller_kind = 'virtual_key'"))[0][0]);
+    rows = Number((await kind.psql("SELECT count(*) FROM journal_event"))[0][0]);
     if (rows >= count) return;
     await sleep(1000);
   }
@@ -303,7 +465,7 @@ function logRecord(at: Date, attributes: Record<string, string | number>): numbe
   ];
 }
 
-async function lastMonth(): Promise<number> {
+async function history(): Promise<number> {
   const rows = await kind.psql(
     "SELECT DISTINCT ON (model) model, unpriced, cost_eur, cost_output_eur, cost_cache_read_eur, cost_cache_write_eur, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens FROM journal_event WHERE caller_kind = 'virtual_key' ORDER BY model, occurred_at DESC",
   );
@@ -314,11 +476,19 @@ async function lastMonth(): Promise<number> {
     ]),
   );
   const now = new Date();
-  const start = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1);
-  const days = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 0)).getUTCDate();
+  const thisMonth = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1);
+  const previousMonth = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1);
+  const previousDays = Math.round((thisMonth - previousMonth) / 86400_000);
+  const daysBeforeToday = Math.floor((now.getTime() - thisMonth) / 86400_000);
   const records: number[][] = [];
-  KEYS.forEach((key, k) => {
-    key.calls.forEach(([model, count], m) => {
+  const add = (
+    k: number,
+    calls: [string, number][],
+    attributes: Record<string, string | number>,
+    start: number,
+    days: number,
+  ) => {
+    calls.forEach(([model, count], m) => {
       const call = priced.get(model);
       if (!call) throw new Error(`no journal row of ${model} to copy its price from`);
       const cost = call.cost;
@@ -335,34 +505,68 @@ async function lastMonth(): Promise<number> {
               ...(cost ? Object.fromEntries(COST_ATTRIBUTES.map((name, j) => [name, cost[j]])) : {}),
               ...Object.fromEntries(TOKEN_ATTRIBUTES.map((name, j) => [name, call.tokens[j]])),
               "http.response.status_code": 200,
-              caller_kind: "virtual_key",
-              virtual_key: key.name,
-              cost_center: key.cost_center,
-              user_agent: key.client,
+              ...attributes,
             }),
           );
         }
       }
     });
+  };
+  KEYS.forEach((key, k) => {
+    const tags = Object.fromEntries(
+      Object.entries(key.metadata).map(([name, value]) => [`portal.tags.${name}`, value]),
+    );
+    add(
+      k,
+      key.calls,
+      {
+        caller_kind: "virtual_key",
+        virtual_key: key.name,
+        cost_center: key.cost_center,
+        user_agent: key.client,
+        ...tags,
+      },
+      previousMonth,
+      previousDays,
+    );
   });
-  kind.say(`sending ${records.length} calls of the previous month to the journal's OTLP intake`);
-  const intake = await kind.forward("agentgateway-portal", "agentgateway-portal-otlp", 4318, await freePort());
-  const body = Uint8Array.from(
-    message(
-      1,
-      message(
-        2,
-        records.flatMap((record) => message(2, record)),
-      ),
-    ),
+  CALLERS.forEach((caller, c) => {
+    const attributes = {
+      caller_kind: caller.kind,
+      "jwt.sub": caller.subject,
+      "portal.caller_name": caller.name,
+      ...(caller.cost_center ? { cost_center: caller.cost_center } : {}),
+      user_agent: caller.client,
+    };
+    add(KEYS.length + c, caller.calls, attributes, previousMonth, previousDays);
+    add(KEYS.length + c, caller.calls, attributes, thisMonth, daysBeforeToday);
+  });
+  kind.say(
+    `sending ${records.length} calls to the journal's OTLP intake: the keys' of the previous month, and people's and applications' of this month and the previous one`,
   );
-  const response = await fetch(`${intake}/v1/logs`, {
-    method: "POST",
-    headers: { "content-type": "application/x-protobuf" },
-    body,
-  });
-  kind.stopForwards();
-  if (!response.ok) throw new Error(`POST /v1/logs: ${response.status} ${await response.text()}`);
+  const intake = await kind.forward("agentgateway-portal", "agentgateway-portal-otlp", 4318, await freePort());
+  try {
+    for (let at = 0; at < records.length; at += 1000) {
+      const batch = records.slice(at, at + 1000);
+      const body = Uint8Array.from(
+        message(
+          1,
+          message(
+            2,
+            batch.flatMap((record) => message(2, record)),
+          ),
+        ),
+      );
+      const response = await fetch(`${intake}/v1/logs`, {
+        method: "POST",
+        headers: { "content-type": "application/x-protobuf" },
+        body,
+      });
+      if (!response.ok) throw new Error(`POST /v1/logs: ${response.status} ${await response.text()}`);
+    }
+  } finally {
+    kind.stopForwards();
+  }
   return records.length;
 }
 
@@ -424,7 +628,8 @@ async function up(): Promise<number> {
         (error: Error) => error,
       )
     : undefined;
-  await kind.installPortal(source, PORTAL_URL, ISSUER_URL, [`gateway.baseURL=${GATEWAY_URL}/v1`]);
+  await alertChannels();
+  await kind.installPortal(source, PORTAL_URL, ISSUER_URL, [`gateway.baseURL=${GATEWAY_URL}/v1`], alertValues);
 
   const portal = new Portal(PORTAL_URL, `http://127.0.0.1:${ISSUER_PORT}`);
   await until(
@@ -439,7 +644,7 @@ async function up(): Promise<number> {
   } else {
     const live = await seed(portal);
     await waitJournal(live);
-    await waitJournal(live + (await lastMonth()));
+    await waitJournal(live + (await history()));
   }
   if (installed) {
     kind.say("waiting for Superset");

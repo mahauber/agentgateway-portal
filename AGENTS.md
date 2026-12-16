@@ -287,13 +287,23 @@ was mapped serves the demo without `--superset` and refuses it with. The portal 
 URIs only (`portalClient` in `hack/kind.ts`, `supersetRedirectURI` in `hack/superset-kind.ts`); the provider's issuer URL is
 `http://issuer.localtest.me:31081` for the browser and the portal alike, through public DNS on the
 host and a `rewrite name exact` line in the cluster's CoreDNS that points the name at the Service
-`issuer`. On a new cluster it signs in as admin1 and seeds five keys through the API (an edit of
-`team-search`, a rotation of `ci-nightly` with overlap, the revocation of `catalog-labelling`,
-`support-triage` near its budget) and about 150 calls through the gateway, five of them by
-`bi-notebooks` to `chat-preview`, which has no price, waits until the journal
-has them, and then sends calls of the previous month for the same keys straight to the portal's OTLP
+`issuer`. Before the portal it writes the Secret `demo-alerts` and installs the portal with the
+webhook channels `search-team` and `service-desk`, whose URL
+`http://alert-receiver.agp-fixtures.svc.cluster.local/hook` does not exist, so every alert to them
+fails with a lookup error. On a new cluster it signs in as admin1 and seeds five keys through the API, each with
+`project` and `environment` metadata (an edit of
+`team-search`, owned by the group `employee` with a 30-day rotation interval and the channel `search-team`,
+a rotation of `ci-nightly` with overlap, the revocation of `catalog-labelling`,
+`support-triage` near its budget, owned by employee1 with the channel `service-desk`) and about 150 calls through the gateway, five of them by
+`bi-notebooks` to `chat-preview`, which has no price. It then moves the `issued` time in the newest
+Secret of `team-search` 35 days back, so that its rotation is due; the key page still shows the
+creation day as issued, from the revisions. It waits until the journal
+has the calls, and then sends calls of the previous month for the same keys, and calls of this month
+up to yesterday and of the previous month by five people (admin1, admin2 and employee1 under their
+subjects of the test provider, two invented ones) and two applications (`caller_kind` `machine`),
+straight to the portal's OTLP
 intake through a port-forward, with the cost and tokens the journal recorded per model and without a cost for `chat-preview`, because the
-cost page opens on the previous month. Those records did not pass the gateway, and they predate the
+cost page opens on the previous month and the pages Usage and Mine need people. Those records did not pass the gateway, and the keys' records predate the
 keys' creation. On a cluster that has the key `team-search` it seeds nothing. With `--superset` it
 installs Superset with `installSuperset`, `createReader` and `importAssets` of
 `hack/superset-kind.ts` while the portal is seeded, with the demo's issuer URL, so the browser signs

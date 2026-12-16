@@ -198,6 +198,8 @@ export class Portal {
     throttle_requests_per_minute?: number;
     owner?: { kind: "person" | "group" | "subject"; email?: string; group?: string; subject?: string; name?: string };
     metadata?: Record<string, string>;
+    alerts?: { channel: string };
+    rotation_interval_days?: number;
   }): Promise<string> {
     const { days, ...body } = key;
     const expires = new Date(Date.now() + days * 86400_000).toISOString().slice(0, 10);

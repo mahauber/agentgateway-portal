@@ -177,8 +177,11 @@ mise run demo -- --release 0.1.0
 
 `--release` installs the published chart and image of that version after verifying both with
 cosign; without it the portal is built from the working tree. The task seeds a few keys (one
-rotated, one revoked, one near its budget) and model calls through the gateway, adds calls of the
-previous month for the cost page straight to the journal, then prints the URLs: the portal at
+rotated, one revoked, one near its budget, one owned by a group and due for rotation, all with
+metadata) and model calls through the gateway, defines two alert channels that point at an address
+that does not exist, so that their alerts show as failed, adds calls of the previous month for the
+cost page and calls of people and applications for the pages Usage and Mine straight to the
+journal, then prints the URLs: the portal at
 `http://localhost:31080`, where you sign in as `admin1` on the test provider's page without a
 password, and the gateway at `http://localhost:31082/v1`. The provider runs at
 `http://issuer.localtest.me:31081`, so the machine needs public DNS for `localtest.me`, and the
