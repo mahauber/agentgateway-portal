@@ -114,7 +114,9 @@ plugin. Cilium, for one, matches neither pods nor nodes by CIDR unless its
 
 There is no `get`, `watch` or `patch` on Secrets: the portal lists them by label and never reads
 one by name. `list` still returns every Secret of the namespace with its data, so the portal's
-service account can read whatever else lives there. Anyone who can write Secrets in the keys
+service account can read whatever else lives there: no other credentials belong in the keys
+namespace. The portal keeps no Secret or ConfigMap in a cache; it reads them from the API server
+when it needs them. Anyone who can write Secrets in the keys
 namespace can create keys the gateway accepts; keep that right to the portal and cluster admins.
 
 A gateway in another cluster (`gateways` with `kubeconfigSecret`) gets its rights there from a

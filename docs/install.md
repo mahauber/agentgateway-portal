@@ -25,9 +25,9 @@ Lease, a ClusterRole that reads AgentgatewayModels, AgentgatewayPolicies and HTT
 ValidatingAdmissionPolicy (`admissionPolicy.enabled`, Kubernetes 1.30 or later) that lets it write
 only its own key Secrets and revisions. Anyone who can write Secrets in the keys namespace can
 create keys the gateway accepts; keep that right to the portal and cluster admins. The portal's
-`list` on Secrets reads every Secret of the keys namespace: keep the Gateway's TLS certificate in
-another namespace and reference it through a ReferenceGrant (see the chart's
-[README](../charts/agentgateway-portal/README.md#tls-certificates-in-another-namespace)).
+`list` on Secrets reads every Secret of the keys namespace: no other credentials belong there. Keep
+the Gateway's TLS certificate in another namespace and reference it through a ReferenceGrant (see
+the chart's [README](../charts/agentgateway-portal/README.md#tls-certificates-in-another-namespace)).
 
 ## Steps
 
