@@ -68,6 +68,13 @@ without it.
 - The edit form checks the expiry against `keys.maxLifetime` only when it changes, as the API
   always did: a key beyond the limit, or an expired key, can be edited without moving its expiry.
 
+### Fixed
+
+- The Superset dataset `usage_monthly` lacked the view's columns `gateway` and `tags` (#134). It
+  now offers both and the calculated column `key_metadata`, each set of key metadata as JSON text,
+  and the dashboard `FOCUS costs` gains the filters Gateway and Key metadata
+  ([docs/superset.md](docs/superset.md)). Import the assets again to get them.
+
 ## [0.2.0] - 2026-12-14
 
 Several gateways in one portal, a call log, soft and throttled budgets, revoking the previous key

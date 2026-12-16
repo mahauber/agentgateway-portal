@@ -26,14 +26,26 @@ and PostgreSQL 19 ([supported-versions.md](supported-versions.md)).
 | Cost per key | table | cost and tokens per `caller` of the rows whose `caller_kind` is `virtual_key` |
 | Calls without a price | table | tokens and cost per caller and model of the monthly sums with at least one call to a model without a price, which the journal records at 0 |
 
-The charts read `usage_monthly`, the journal summed per month, caller, cost centre, model, upstream
-model and client and kept exact with every write
+The charts read `usage_monthly`, the journal summed per month, caller kind, caller, cost centre,
+model, upstream model, client, gateway and set of key metadata and kept exact with every write
 ([compatibility.md](compatibility.md#monthly-sums)), and not the FOCUS view: at 100,000 people a
 chart over 13 months of `focus_v1_5` took 14 s to over a minute, over `usage_monthly` under a second
 ([scale.md](scale.md)). Their sums of cost and tokens equal those of `focus_v1_5`. The dashboard
-filters by month and cost centre; a time range counts whole months whose first day lies in it. The
-dataset `usage_monthly` offers the metrics `cost` (`SUM(cost)`), `tokens` (`SUM(input_tokens +
-output_tokens)`), `calls` and `unpriced_calls` and every column of the view. The dataset
+filters by month, cost centre, gateway and key metadata; a time range counts whole months whose
+first day lies in it. The dataset `usage_monthly` offers the metrics `cost` (`SUM(cost)`), `tokens`
+(`SUM(input_tokens + output_tokens)`), `calls` and `unpriced_calls`, every column of the view, and
+the calculated column `key_metadata` (`tags::text`).
+
+`tags` holds a key's metadata as one `jsonb` object of names to values, `{}` for calls without any,
+and is part of the monthly sums' key. A filter in Superset compares a column with the values picked
+(`IN`), so the filter Key metadata works on `key_metadata`, each set of metadata as JSON text such as
+`{"project": "search", "environment": "prod"}` (Postgres writes the names of a `jsonb` object
+shortest first). It lists the sets that have calls; to see every set that holds one value, type the
+value into the filter, which searches all values, and pick the sets it finds. Each row belongs to
+one set, so the sums stay exact whatever is picked. A chart per metadata name needs a calculated
+column such as `tags ->> 'project'`; add it to
+`superset/assets/datasets/agentgateway-portal/usage_monthly.yaml` before packing, since the next
+import overwrites a column added in Superset's UI. The dataset
 `focus_v1_5` stays for charts of your own on the FOCUS rows: it offers the metrics `cost`
 (`SUM("BilledCost")`) and `tokens` (`SUM("ConsumedQuantity")`), every column of the view, and the
 calculated columns `caller`, `caller_kind`, `cost_center`, `client`, `unpriced`, `model_id` and
@@ -215,7 +227,8 @@ dataset or a chart overrides it for them.
 `SQL_MAX_ROW` (100,000); a chart's own `row_limit` is lower (100 to 10,000 in the shipped charts),
 and a native filter loads at most `NATIVE_FILTER_DEFAULT_ROW_LIMIT` values (1,000); with 10,000 cost
 centres the shipped cost centre filter therefore searches all values as you type (`searchAllOptions:
-true`, "Dynamically search all filter values" in the filter's settings). A row limit bounds what
+true`, "Dynamically search all filter values" in the filter's settings), and so does the filter Key
+metadata. A row limit bounds what
 Superset receives, not what Postgres reads: the role's `statement_timeout` is what stops a query
 that reads too much. SQL Lab's own timeout (`SQLLAB_TIMEOUT`, 30 seconds) and the web server's
 (`SUPERSET_WEBSERVER_TIMEOUT`, 60 seconds) cut the request, not the query; keep `statement_timeout`

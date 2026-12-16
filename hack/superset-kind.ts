@@ -345,13 +345,63 @@ export class Superset {
     return (JSON.parse(res.text) as { result: { id: number; slice_name: string }[] }).result;
   }
 
-  async chartData(id: number): Promise<{ status: number; rows: Record<string, unknown>[]; text: string }> {
-    const res = await this.get(`/api/v1/chart/${id}/data/`);
+  async post(path: string, body: unknown): Promise<{ status: number; text: string }> {
+    const response = await fetch(`${this.base}${path}`, {
+      method: "POST",
+      headers: { cookie: this.cookie(), "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    return { status: response.status, text: await response.text() };
+  }
+
+  async filters(): Promise<NativeFilter[]> {
+    const res = await this.get(`/api/v1/dashboard/${DASHBOARD}`);
+    if (res.status !== 200) throw new Error(`dashboard ${DASHBOARD}: HTTP ${res.status} ${res.text.slice(0, 200)}`);
+    const metadata = JSON.parse(
+      (JSON.parse(res.text) as { result: { json_metadata: string } }).result.json_metadata,
+    ) as {
+      native_filter_configuration: NativeFilter[];
+    };
+    return metadata.native_filter_configuration;
+  }
+
+  private static data(res: { status: number; text: string }): ChartData {
     if (res.status !== 200) return { status: res.status, rows: [], text: res.text };
     const body = JSON.parse(res.text) as { result: { data: Record<string, unknown>[] }[] };
     return { status: res.status, rows: body.result[0]?.data ?? [], text: res.text };
   }
+
+  async chartData(id: number, filters: QueryFilter[] = []): Promise<ChartData> {
+    if (filters.length === 0) return Superset.data(await this.get(`/api/v1/chart/${id}/data/`));
+    const chart = await this.get(`/api/v1/chart/${id}`);
+    if (chart.status !== 200) return { status: chart.status, rows: [], text: chart.text };
+    const context = JSON.parse(
+      (JSON.parse(chart.text) as { result: { query_context: string } }).result.query_context,
+    ) as {
+      queries: { filters: QueryFilter[] }[];
+    };
+    context.queries[0].filters.push(...filters);
+    return Superset.data(await this.post("/api/v1/chart/data", context));
+  }
+
+  async filterValues(filter: NativeFilter): Promise<ChartData> {
+    const target = filter.targets[0];
+    const column = target.column.name;
+    return Superset.data(
+      await this.post("/api/v1/chart/data", {
+        datasource: { id: target.datasetId, type: "table" },
+        force: false,
+        queries: [{ columns: [column], metrics: [], orderby: [[column, true]], row_limit: 1000 }],
+        result_format: "json",
+        result_type: "full",
+      }),
+    );
+  }
 }
+
+type NativeFilter = { id: string; name: string; targets: { column: { name: string }; datasetId: number }[] };
+type QueryFilter = { col: string; op: string; val: unknown };
+type ChartData = { status: number; rows: Record<string, unknown>[]; text: string };
 
 type Check = (name: string, body: () => Promise<[boolean, string]>) => Promise<void>;
 
@@ -386,7 +436,17 @@ function rows(output: string): string[][] {
     .map((line) => line.split("|"));
 }
 
-export async function supersetChecks(kind: Kind, check: Check, superset: () => Superset, prefix: string) {
+function sameEntries(a: Record<string, string>, b: Record<string, string>): boolean {
+  return Object.keys(a).length === Object.keys(b).length && Object.entries(a).every(([k, v]) => b[k] === v);
+}
+
+export async function supersetChecks(
+  kind: Kind,
+  check: Check,
+  superset: () => Superset,
+  prefix: string,
+  want: { gateway: string; metadata: Record<string, string> },
+) {
   await check("focus_reader reads the FOCUS views and usage_monthly and not the journal", async () => {
     const counts = await asReader(
       kind,
@@ -425,14 +485,14 @@ export async function supersetChecks(kind: Kind, check: Check, superset: () => S
     return [charts.length === 5 && answers.every((a) => a.includes("HTTP 200")), answers.join("; ")];
   });
 
-  await check("chart Cost per key on usage_monthly equals the FOCUS rows of the test data", async () => {
+  const costPerKey = async (filters: QueryFilter[], where: string): Promise<[boolean, string]> => {
     const chart = charts.find((c) => c.slice_name === "Cost per key");
     if (!chart) return [false, "no chart Cost per key on the dashboard"];
-    const data = await admin.chartData(chart.id);
+    const data = await admin.chartData(chart.id, filters);
     if (data.status !== 200) return [false, `HTTP ${data.status} ${data.text.slice(0, 200)}`];
     const result = await asReader(
       kind,
-      `SELECT "Tags" ->> 'agentgateway/caller', sum("BilledCost"), sum("ConsumedQuantity") FROM focus_v1_5 WHERE "Tags" ->> 'agentgateway/caller_kind' = 'virtual_key' GROUP BY 1`,
+      `SELECT "Tags" ->> 'agentgateway/caller', sum("BilledCost"), sum("ConsumedQuantity") FROM focus_v1_5 WHERE "Tags" ->> 'agentgateway/caller_kind' = 'virtual_key'${where} GROUP BY 1`,
     );
     if (result.code !== 0) return [false, result.output.trim()];
     const view = rows(result.output);
@@ -454,7 +514,47 @@ export async function supersetChecks(kind: Kind, check: Check, superset: () => S
         ? problems.join("; ")
         : `${got.size} keys equal the view; this run: ${ours.map((c) => `${c} ${got.get(c)?.[0]}`).join(", ")}`,
     ];
+  };
+
+  await check("chart Cost per key on usage_monthly equals the FOCUS rows of the test data", () => costPerKey([], ""));
+
+  let filters: NativeFilter[] = [];
+  const target = (name: string) => filters.find((f) => f.name === name)?.targets[0]?.column.name ?? "";
+  const sql = (value: string) => `'${value.replaceAll("'", "''")}'`;
+  let metadataValue = "";
+  await check("the dashboard's filters Gateway and Key metadata list the gateway and the key metadata", async () => {
+    filters = await admin.filters();
+    const listed = async (name: string) => {
+      const filter = filters.find((f) => f.name === name);
+      if (!filter) return [];
+      const data = await admin.filterValues(filter);
+      if (data.status !== 200) throw new Error(`values of ${name}: HTTP ${data.status} ${data.text.slice(0, 200)}`);
+      return data.rows.map((r) => String(r[filter.targets[0].column.name]));
+    };
+    const gateways = await listed("Gateway");
+    const metadata = await listed("Key metadata");
+    metadataValue = metadata.find((m) => sameEntries(JSON.parse(m), want.metadata)) ?? "";
+    return [
+      gateways.includes(want.gateway) && metadataValue !== "" && metadata.includes("{}"),
+      `Gateway (${target("Gateway")}): ${gateways.join(", ")}; Key metadata (${target("Key metadata")}): ${metadata.join(", ")}`,
+    ];
   });
+
+  await check(`chart Cost per key filtered by the gateway ${want.gateway} equals its FOCUS rows`, () =>
+    costPerKey(
+      [{ col: target("Gateway"), op: "IN", val: [want.gateway] }],
+      ` AND "Tags" ->> 'agentgateway/gateway' = ${sql(want.gateway)}`,
+    ),
+  );
+
+  await check("chart Cost per key filtered by key metadata equals the FOCUS rows with that metadata", () =>
+    costPerKey(
+      [{ col: target("Key metadata"), op: "IN", val: [metadataValue] }],
+      Object.entries(want.metadata)
+        .map(([name, value]) => ` AND "Tags" ->> ${sql(`agentgateway/${name}`)} = ${sql(value)}`)
+        .join(""),
+    ),
+  );
 
   await check("chart Calls without a price on usage_monthly equals the unpriced FOCUS rows of the test data", async () => {
     const chart = charts.find((c) => c.slice_name === "Calls without a price");
