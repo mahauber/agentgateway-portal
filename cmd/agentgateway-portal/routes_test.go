@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/mahauber/agentgateway-portal/internal/alertsapi"
+	"github.com/mahauber/agentgateway-portal/internal/budgetsapi"
 	"github.com/mahauber/agentgateway-portal/internal/callsapi"
 	"github.com/mahauber/agentgateway-portal/internal/costsapi"
 	"github.com/mahauber/agentgateway-portal/internal/identity"
@@ -129,12 +130,13 @@ func uiHandler() http.Handler {
 	log := slog.New(slog.DiscardHandler)
 	public, _ := url.Parse(testOrigin)
 	routes := apis{
-		keys:   keysapi.Deps{Log: log},
-		costs:  costsapi.New(nil, nil, nil, log),
-		calls:  callsapi.New(nil, callsapi.Options{}, log),
-		alerts: alertsapi.New(nil, log),
-		mine:   meapi.New(emptyJournal{}, []meapi.Gateway{{Name: "default", Keys: noKeys{}}}, log),
-		usage:  usageapi.New(nil, nil, log),
+		keys:    keysapi.Deps{Log: log},
+		costs:   costsapi.New(nil, nil, nil, log),
+		calls:   callsapi.New(nil, callsapi.Options{}, log),
+		alerts:  alertsapi.New(nil, log),
+		mine:    meapi.New(emptyJournal{}, []meapi.Gateway{{Name: "default", Keys: noKeys{}}}, nil, log),
+		usage:   usageapi.New(nil, nil, nil, log),
+		budgets: budgetsapi.New(nil, []string{"default"}, nil, log),
 	}
 
 	return server.Handler(server.Options{PublicURL: public, Log: log, Metrics: server.NewMetrics()}, testAuth{}, routes.register,

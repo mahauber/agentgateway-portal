@@ -130,8 +130,24 @@ messages may change in any release.
 
 The routes `GET /usage` and `GET /usage.csv` were added in 0.3.0. The values of `by` and `sort` are
 documented enumerations; the `cursor` of `GET /usage` is opaque as that of `GET /calls`, and
-`/usage.csv` adds columns only at the end. A person's `budget` and a cost centre's stay null until
-budgets for them exist (#62); a client must expect either to turn into an object.
+`/usage.csv` adds columns only at the end. A person's `budget` and a cost centre's stay null; their
+budgets beyond keys come in the row field `budgets`, and the organisation budget in `organisation`
+(#62, unreleased).
+
+The routes `GET /budgets` and `PUT /budgets/amounts` (#62, unreleased) are admin-only. The values of
+an amount's `source` (`portal`, `default`) and `state` (`saved`, `active`, `not_confirmed`,
+`not_applied`) and of an entry's `field` (`caller`, `cost_center`, `model`, `tier`,
+`organisation`, empty) are documented enumerations. `GET /audit` and `/audit.csv` return rows of
+`kind` `amount` beside the revisions of keys (`kind` `key`) unless `kind=key` asks for revisions
+only; a client that reads revisions alone filters by `kind`. `/audit.csv` adds the columns `kind`,
+`budget`, `values`, `month`, `amount` and `previous_amount` at the end. `GET /me/usage` gains
+`budgets`.
+
+The ConfigMaps of budgets ([budgets.md](budgets.md#the-configmaps)) are contracts like the key
+Secrets: `amounts.yaml`, a list of `descriptor`, `values` and `units`, in
+`budget-amounts-<gateway>` and `budget-defaults-<gateway>` keeps its format within a major version and
+gains fields only; the rendered `budget-ratelimit-<gateway>` is the rate limit service's format, and
+its status annotation is not a contract.
 
 The routes `GET /me/usage` and `GET /me/keys` (RFC #48) were added in 0.3.0 and are the
 first besides `GET /me` that a signed-in person who is not an admin may read; every other route
@@ -251,7 +267,9 @@ or meaning is a major change.
   and `last_call_at` and `caller_name` in `journal_daily` and `journal_monthly`, outside their keys,
   the triggers of `journal_monthly` again to keep the last two, and the last call of each monthly
   sum from the single calls kept at the upgrade. A release before it writes neither column; its
-  sums keep the time and name they had, and the triggers keep the monthly sums exact.
+  sums keep the time and name they had, and the triggers keep the monthly sums exact. 020 (unreleased)
+  the column `journal_event.budget_tier`, 021 (unreleased) the table `budget_audit` of the changes of
+  budget amounts, append-only by trigger ([budgets.md](budgets.md)).
 - A binary refuses to start on a database whose schema is newer than its own migrations
   ("schema is at version N, newer than the M migrations of this binary"). A downgrade across a
   release that added a migration therefore needs the database restored from before the upgrade.
@@ -284,6 +302,10 @@ it, and an empty value leaves it out.
 `database.migrationTimeout` (0.3.0, `DATABASE_MIGRATION_TIMEOUT`) bounds the migrations at start,
 one hour by default; before, they shared the one-minute start timeout, so every upgrade that
 finished then finishes now.
+
+`budgets`, `gateways[].budgets`, `networkPolicy.egress.rateLimit` and
+`gatewayPolicy.rateLimit.organisationBudget` (unreleased) control nothing by default: `budgets.enabled`
+and `organisationBudget.enabled` are false.
 
 `oidc.groupsClaim` (0.3.0) defaults to `groups`; it only adds keys of a person's groups to the
 page My usage and changes nothing an admin sees.

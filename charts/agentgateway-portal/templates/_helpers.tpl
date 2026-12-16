@@ -121,3 +121,58 @@ hard
 {{- end -}}
 {{- join "," .Values.keys.rotationIntervalDays -}}
 {{- end }}
+
+{{- define "agp.budgetGateway" -}}
+{{- $b := .budgets }}
+{{- $root := .root }}
+{{- $ns := default .keysNamespace $b.namespace }}
+{{- $policies := list }}
+{{- range $b.policies }}{{ $policies = append $policies (dict "namespace" .namespace "name" .name) }}{{ end }}
+{{- $entries := dict }}
+{{- range $name, $e := $b.entries }}{{ $_ := set $entries $name (dict "journal" (default "" $e.journal) "label" (default "" $e.label)) }}{{ end }}
+{{- $org := $root.Values.gatewayPolicy.rateLimit.organisationBudget }}
+{{- if and (eq .gateway "default") $root.Values.gatewayPolicy.enabled $org.enabled }}
+{{- $policies = append $policies (dict "namespace" .keysNamespace "name" $root.Values.gateway.policyName) }}
+{{- if not (hasKey $entries $org.descriptor) }}{{ $_ := set $entries $org.descriptor (dict "journal" "organisation" "label" "Organisation") }}{{ end }}
+{{- end }}
+{{- if not $policies }}
+{{- fail (printf "budgets of gateway %s: policies must name at least one AgentgatewayPolicy" .gateway) }}
+{{- end }}
+{{- $defaults := list }}
+{{- range $b.defaults }}
+{{- $units := round (mulf (float64 .amount) (float64 $root.Values.keys.unitsPerEuro)) 0 | int64 }}
+{{- if gt $units 4294967295 }}
+{{- fail (printf "budgets.defaults: the amount %v is more than the largest counter, 4294967295 units at keys.unitsPerEuro" .amount) }}
+{{- end }}
+{{- $defaults = append $defaults (dict "descriptor" .descriptor "values" (default list .values) "units" (printf "%d" $units)) }}
+{{- end }}
+{{- $rl := dict "namespace" (default .keysNamespace $b.rateLimit.namespace) "configMap" (printf "budget-ratelimit-%s" .gateway) }}
+{{- with $b.rateLimit.address }}{{ $_ := set $rl "address" . }}{{ end }}
+{{- $managed := true }}
+{{- if hasKey $b "portalManaged" }}{{ $managed = $b.portalManaged }}{{ end }}
+{{- toJson (dict "gateway" .gateway "namespace" $ns "portalManaged" $managed "policies" $policies "entries" $entries "rateLimit" $rl "defaults" $defaults) }}
+{{- end }}
+
+{{- define "agp.budgetGateways" -}}
+{{- $out := list }}
+{{- if .Values.budgets.enabled }}
+{{- $out = append $out (include "agp.budgetGateway" (dict "budgets" .Values.budgets "gateway" "default" "keysNamespace" (include "agp.keysNamespace" .) "root" .) | fromJson) }}
+{{- end }}
+{{- range .Values.gateways }}
+{{- if and .budgets .budgets.enabled }}
+{{- if .kubeconfigSecret }}
+{{- fail (printf "gateways %s: budgets are controlled in the portal's own cluster only" .name) }}
+{{- end }}
+{{- $out = append $out (include "agp.budgetGateway" (dict "budgets" .budgets "gateway" .name "keysNamespace" .keysNamespace "root" $) | fromJson) }}
+{{- end }}
+{{- end }}
+{{- toJson $out }}
+{{- end }}
+
+{{- define "agp.budgetsJSON" -}}
+{{- $out := list }}
+{{- range include "agp.budgetGateways" . | fromJsonArray }}
+{{- $out = append $out (omit . "defaults") }}
+{{- end }}
+{{- toPrettyJson $out }}
+{{- end }}

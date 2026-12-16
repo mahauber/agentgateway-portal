@@ -28,12 +28,13 @@ type Mapping struct {
 	UserAgent      []string
 	Gateway        []string
 	CallerName     []string
+	BudgetTier     []string
 	MetadataNames  []string
 }
 
 // DefaultMapping returns the attribute names that agentgateway 1.8 writes into its access log,
-// with the caller attributes, the cost per direction and the gateway's name that the gateway
-// policy adds (docs/gateway.md), and no metadata names. In 1.8 the input tokens include the tokens
+// with the caller attributes, the cost per direction, the gateway's name and the budget tier that
+// the gateway policy adds (docs/gateway.md), and no metadata names. In 1.8 the input tokens include the tokens
 // read from and written to the prompt cache, which are logged once more on their own.
 func DefaultMapping() Mapping {
 	return Mapping{
@@ -60,5 +61,6 @@ func DefaultMapping() Mapping {
 		UserAgent:  []string{"user_agent"},
 		Gateway:    []string{"portal.gateway"},
 		CallerName: []string{"portal.caller_name"},
+		BudgetTier: []string{"portal.budget_tier"},
 	}
 }

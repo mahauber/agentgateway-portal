@@ -18,6 +18,7 @@ import (
 
 	"github.com/mahauber/agentgateway-portal/internal/alerts"
 	"github.com/mahauber/agentgateway-portal/internal/budget"
+	"github.com/mahauber/agentgateway-portal/internal/budgets"
 	"github.com/mahauber/agentgateway-portal/internal/callsapi"
 	"github.com/mahauber/agentgateway-portal/internal/focus"
 	"github.com/mahauber/agentgateway-portal/internal/gateway"
@@ -64,6 +65,10 @@ type Config struct {
 	// Gateways lists every gateway whose keys the portal manages, the default gateway in the
 	// portal's own cluster first, then those of GATEWAYS_FILE in its order.
 	Gateways []Gateway
+
+	// Budgets are the budget settings of the gateways whose budgets the portal controls, from
+	// BUDGETS_FILE; none without it.
+	Budgets []budgets.Settings
 
 	JournalRetention journal.Retention
 	JournalIntake    journal.Limits
@@ -164,6 +169,7 @@ func Load(getenv func(string) string, readFile func(string) ([]byte, error)) (Co
 		Keys:        cfg.Keys,
 		Check:       cfg.Gateway,
 	}}, r.gateways(cfg.Keys, cfg.Gateway)...)
+	cfg.Budgets = r.budgets(cfg.Gateways)
 	cfg.Calls = callsapi.Options{TraceURL: r.getenv("TRACE_URL_TEMPLATE"), Retention: cfg.JournalRetention}
 
 	if cfg.Calls.TraceURL != "" {

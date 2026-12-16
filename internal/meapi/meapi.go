@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/mahauber/agentgateway-portal/internal/budget"
+	"github.com/mahauber/agentgateway-portal/internal/budgets"
 	"github.com/mahauber/agentgateway-portal/internal/identity"
 	"github.com/mahauber/agentgateway-portal/internal/keys"
 	"github.com/mahauber/agentgateway-portal/internal/money"
@@ -55,13 +56,15 @@ type Gateway struct {
 type API struct {
 	journal  Journal
 	gateways []Gateway
+	budgets  []*budgets.Usage
 	log      *slog.Logger
 	now      func() time.Time
 }
 
-// New returns the routes on j and the keys of gateways, the default gateway first, logging to log.
-func New(j Journal, gateways []Gateway, log *slog.Logger) *API {
-	return &API{journal: j, gateways: gateways, log: log, now: time.Now}
+// New returns the routes on j, the keys of gateways, the default gateway first, and the budgets of
+// the gateways that control them, logging to log.
+func New(j Journal, gateways []Gateway, b []*budgets.Usage, log *slog.Logger) *API {
+	return &API{journal: j, gateways: gateways, budgets: b, log: log, now: time.Now}
 }
 
 // Register adds GET /api/v1/me/usage, GET /api/v1/me/keys and the owner's actions on a key to mux.
@@ -135,6 +138,8 @@ type usageJSON struct {
 	CacheWrite    int64       `json:"cache_write"`
 	ByModel       []modelJSON `json:"by_model"`
 	ByDay         []dayJSON   `json:"by_day"`
+	// Budgets are the person's budgets of the month; null when they cannot be read.
+	Budgets []budgets.JSON `json:"budgets"`
 }
 
 func modelsJSON(in []usage.ModelSpend) []modelJSON {
@@ -178,6 +183,12 @@ func (a *API) usage(w http.ResponseWriter, r *http.Request, actor identity.Actor
 
 	for _, mo := range months {
 		out.Months = append(out.Months, mo.Format(monthLayout))
+	}
+
+	if found, err := budgets.Of(r.Context(), a.budgets, month, budgets.Caller, []string{actor.Subject}); err != nil {
+		a.log.WarnContext(r.Context(), "own budgets unavailable", "subject", actor.Subject, "error", err)
+	} else {
+		out.Budgets = append([]budgets.JSON{}, found[actor.Subject]...)
 	}
 
 	for _, d := range m.Days {

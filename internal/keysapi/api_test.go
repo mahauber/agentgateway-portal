@@ -128,6 +128,7 @@ type server struct {
 	c       client.Client
 	ns      string
 	staging string
+	budgets *fakeBudgetAudit
 }
 
 func newServer(t *testing.T) *server {
@@ -165,12 +166,12 @@ func newServerWithLimit(t *testing.T, maxBudget money.Units) *server {
 		gateways = append(gateways, Gateway{Name: g.name, DisplayName: g.display, Keys: svc, Checker: checker})
 	}
 
-	s := &server{mux: http.NewServeMux(), logs: &syncBuffer{}, usage: &fakeUsage{totals: map[string]usage.Total{}}, c: c, ns: ns, staging: staging}
+	s := &server{mux: http.NewServeMux(), logs: &syncBuffer{}, usage: &fakeUsage{totals: map[string]usage.Total{}}, c: c, ns: ns, staging: staging, budgets: &fakeBudgetAudit{}}
 	log := slog.New(slog.NewJSONHandler(s.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	s.deps = Deps{
 		Gateways: gateways, Usage: s.usage, Log: log, DefaultMonthlyBudget: 250 * money.PerEuro,
 		DefaultThrottleRequestsPerMinute: 2, BudgetWarnings: budget.Thresholds{80, 100},
-		AlertBudgetThresholds: budget.Thresholds{75, 100}, Now: now,
+		AlertBudgetThresholds: budget.Thresholds{75, 100}, BudgetAudit: s.budgets, UnitsPerEuro: 100_000, Now: now,
 	}
 	Register(s.mux, s.deps)
 

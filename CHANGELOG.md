@@ -11,9 +11,33 @@ without it.
 
 ## [Unreleased]
 
+### Added
+
+- Budgets beyond keys (RFC #62, ADR-016, docs/budgets.md): the portal reads the budget descriptors
+  of the AgentgatewayPolicies `budgets.policies` names, admins set the monthly amounts of tiers per
+  person, cost centres, models and the organisation on the new page Budgets under Access, and
+  `budgets.defaults` sets amounts from Git, which an amount set in the portal overrides. The leader
+  renders them into the rate limit service's ConfigMap `budget-ratelimit-<gateway>`, which the
+  service reloads without a restart, sets back any change of it, and confirms each amount by asking
+  every replica with `hits_addend` 0; the page shows it as saved, active or not confirmed. The
+  amounts live in the ConfigMap `budget-amounts-<gateway>`; a valid hand edit is taken over and
+  audited, an invalid one keeps the last configuration. Off by default (`budgets.enabled`); the
+  rate limit service needs the setup of docs/budgets.md, and the portal egress to its gRPC port
+  (`networkPolicy.egress.rateLimit`).
+- Usage shows the budgets of people, applications, cost centres and models of the current month,
+  with "Used up since", and the organisation budget; My usage shows the person's own budgets.
+- The audit log lists the changes of budget amounts with actor, reason, old and new amount beside
+  the revisions of keys, and filters by kind; `/audit.csv` adds the columns `kind`, `budget`,
+  `values`, `month`, `amount` and `previous_amount`.
+- The journal records each call's budget tier from the access log attribute `portal.budget_tier`
+  (migration 020, a column without a rewrite).
+- An optional organisation-wide budget, an emergency cap on every call through the key policy
+  (`gatewayPolicy.rateLimit.organisationBudget`).
+- Migrations 020 and 021 are new: a downgrade to 0.3.0 needs the database from before the upgrade.
+
 ### Changed
 
-- The sidebar groups its pages into sections with headings (#169): Access (Keys), Usage and costs
+- The sidebar groups its pages into sections with headings (#169): Access (Keys, Budgets), Usage and costs
   (Usage, Calls, Cost data), Governance (Alerts, Audit log) and Personal (My usage). People who
   are not admins still see My usage alone; the collapsed sidebar shows a line between the sections.
 - The page Mine is called My usage, and its address is `/my-usage` (#169). `/mine` answers 404,

@@ -317,6 +317,33 @@ func TestMappingDecide_callerName(t *testing.T) {
 	}
 }
 
+func TestMappingDecide_budgetTier(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		rec      *logspb.LogRecord
+		expected string
+	}{
+		{name: "none", rec: personCall()},
+		{name: "a tier", rec: personCall(str("portal.budget_tier", "large")), expected: "large"},
+		{name: "not a string", rec: personCall(num("portal.budget_tier", 2))},
+		{name: "blank", rec: personCall(str("portal.budget_tier", " "))},
+		{name: "too long", rec: personCall(str("portal.budget_tier", strings.Repeat("a", 256)))},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := DefaultMapping().Decide(tt.rec, &resourcepb.Resource{}, testWindow)
+			if got.Reason != "" || got.Entry.BudgetTier != tt.expected {
+				t.Errorf("Decide() = %q with tier %q, want %q", got.Reason, got.Entry.BudgetTier, tt.expected)
+			}
+		})
+	}
+}
+
 func TestMappingDecide_unpriced(t *testing.T) {
 	t.Parallel()
 

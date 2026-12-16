@@ -6,6 +6,7 @@
   import SortHeader from "../components/SortHeader.svelte";
   import Status from "../components/Status.svelte";
   import { api, errorMessage } from "../lib/api";
+  import { budgetLabel, tightest } from "../lib/budgets";
   import { formatCount, formatRecent, formatTokens, monthLabel } from "../lib/format";
   import { gatewayLabel, keyHref } from "../lib/gateways";
   import { gateways } from "../lib/gateways.svelte";
@@ -222,6 +223,19 @@
 
 {#if first.data && valid}
   {@const table = first.data}
+  {#each table.organisation as org (org.gateway)}
+    <section class="card orgbudget" aria-label="Organisation budget{gateways.several ? ` of ${gatewayLabel(gateways.list, org.gateway)}` : ""}">
+      <div>
+        <strong>Organisation budget</strong>{#if gateways.several}{" · "}{gatewayLabel(gateways.list, org.gateway)}{/if}
+        <div class="small muted">Every call through the gateway counts on it this month.</div>
+      </div>
+      <div class="orgbar">
+        <Bar percent={org.percent} />
+        <div class="small muted">{formatEuro(org.used)} of {formatEuro(org.amount)} · {formatEuro(org.remaining)} left</div>
+        {#if org.blocked_since}<div class="small tone-bad">Used up since {formatRecent(org.blocked_since, now)}</div>{/if}
+      </div>
+    </section>
+  {/each}
   {#if bars.length}
     <section class="card titled" aria-labelledby="u-top">
       <h2 id="u-top" class="card-head">
@@ -289,10 +303,17 @@
               {#if topModel}<td class="mono nowrap">{row.top_model ?? "–"}</td>{/if}
               <td class="nowrap">{row.last_call ? formatRecent(row.last_call, now) : "–"}</td>
               {#if budget}
+                {@const b = tightest(row.budgets)}
                 <td>
                   {#if row.budget}
                     <Bar percent={row.budget.percent} />
                     <div class="small muted">{formatEuro(row.budget.used)} of {formatEuro(row.budget.limit)}</div>
+                  {:else if b}
+                    <Bar percent={b.percent} />
+                    <div class="small muted" title={row.budgets.map((x) => `${budgetLabel(x)}: ${formatEuro(x.used)} of ${formatEuro(x.amount)}`).join("\n")}>
+                      {formatEuro(b.used)} of {formatEuro(b.amount)} · {budgetLabel(b)}{#if row.budgets.length > 1}{" "}(+{row.budgets.length - 1}){/if}
+                    </div>
+                    {#if b.blocked_since}<div class="small tone-bad">Used up since {formatRecent(b.blocked_since, now)}</div>{/if}
                   {:else}
                     <span class="muted">–</span>
                   {/if}
@@ -327,6 +348,18 @@
 {/if}
 
 <style>
+  .orgbudget {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+
+  .orgbar {
+    min-width: 240px;
+  }
+
   .w170 {
     width: 170px;
   }

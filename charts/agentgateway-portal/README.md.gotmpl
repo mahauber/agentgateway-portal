@@ -190,6 +190,10 @@ target `gateway.name`, listener `gateway.listener`, and a third while `throttle`
   `keys.budgetModes` offers `throttle`, two more descriptors of unit `Requests` throttle a key in
   that mode once its budget is used up: `gatewayPolicy.rateLimit.throttleDescriptor` per minute
   with the key's `throttle_requests_per_minute`, and the budget descriptor again with a cost of 0.
+  With `gatewayPolicy.rateLimit.organisationBudget.enabled`, a descriptor with one fixed value
+  (`<organisationBudget.descriptor> = "all"`, unit `Tokens`, the same cost, no override) counts
+  every call on the organisation-wide budget, whose amount the portal renders
+  (`budgets`, `docs/budgets.md`); the template then adds the policy to `budgets.policies`.
 - `<gateway.policyName>-retry-after`: in the phase `PreRouting`, a response transformation that
   sets `Retry-After` of a throttled key's 429 to `x-ratelimit-reset`, the end of the minute;
   agentgateway 1.8 would say the end of the month. Every other answer keeps its header. It owns
@@ -232,6 +236,12 @@ Rules that come with them:
   model added to the listener later, priced or not.
 - The rate limit service must know the domain and the descriptors; the per-key limits come from
   `limitOverride`.
+- With `budgets.enabled`, the portal writes the ConfigMaps `budget-amounts-<gateway>` and
+  `budget-ratelimit-<gateway>`, which the chart grants it by name and its admission policy admits
+  with the portal's managed-by label only; the chart renders `budget-defaults-<gateway>` from
+  `budgets.defaults`. Neither of the portal's ConfigMaps belongs in Git: an Argo CD or Flux
+  application of this chart must not prune them. The rate limit service mounts
+  `budget-ratelimit-<gateway>` as `docs/budgets.md` describes.
 - Budget modes (`keys.budgetModes`, by default all three while this template is on): `soft` works
   with any rate limit service. `throttle` needs
   envoyproxy/ratelimit from commit `e91c104` (2026-11-21) on, with `quota_mode: true` on the

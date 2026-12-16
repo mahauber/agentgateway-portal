@@ -95,7 +95,7 @@ func key(name string, budget money.Units, owner identity.Contact) keys.Key {
 
 func newMux(j *fakeJournal, gateways ...Gateway) *http.ServeMux {
 	mux := http.NewServeMux()
-	a := New(j, gateways, slog.New(slog.DiscardHandler))
+	a := New(j, gateways, nil, slog.New(slog.DiscardHandler))
 	a.now = func() time.Time { return testNow }
 	a.Register(mux)
 
@@ -190,11 +190,11 @@ func TestUsage_page(t *testing.T) {
 	}
 
 	want := `{"by":"person","from":"2026-12","next_cursor":"eyJ2IjoiMSIsImkiOiJzdWItYm9iIiwiZyI6IiJ9","previous_from":"2026-11",` +
-		`"previous_to":"2026-11","rows":[{"budget":null,"cost":"2.00",` +
+		`"previous_to":"2026-11","rows":[{"budget":null,"budgets":[],"cost":"2.00",` +
 		`"gateway":null,"id":"sub-ada","last_call":"2026-12-03T10:00:00Z","name":"Ada Testperson","previous_cost":"1.00",` +
-		`"requests":2,"tokens":220,"top_model":"high"},{"budget":null,"cost":"1.00","gateway":null,"id":"sub-bob",` +
+		`"requests":2,"tokens":220,"top_model":"high"},{"budget":null,"budgets":[],"cost":"1.00","gateway":null,"id":"sub-bob",` +
 		`"last_call":null,"name":null,"previous_cost":"3.00","requests":1,"tokens":110,"top_model":"low"}],` +
-		`"to":"2026-12","total":{"cost":"3.25","requests":4,"rows":3,"tokens":440}}`
+		`"organisation":[],"to":"2026-12","total":{"cost":"3.25","requests":4,"rows":3,"tokens":440}}`
 
 	var got, expected any
 	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {

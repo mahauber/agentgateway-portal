@@ -26,6 +26,13 @@ and chart are named `agentgateway-portal`.
 - **Budgets and limits per key.** A key names its models, expiry and cost centre, a monthly budget
   in euro and optional requests and tokens per minute. The gateway enforces them with its rate
   limit service; the portal shows each key's spend against its budget.
+- **Budgets beyond keys.** The budgets of people per tier or cost centre, of cost centres, models
+  and the whole organisation are the rate limit descriptors of the gateway's policies. Admins set
+  their monthly amounts on the page Budgets, amounts from Git come from the chart values, and the
+  portal renders both into the rate limit service's configuration, which reloads without a restart,
+  and confirms each amount at the service. Usage and My usage show what each budget allows this
+  month; the audit log records every change ([docs/budgets.md](docs/budgets.md),
+  [ADR-016](docs/decisions/ADR-016-budget-amounts-in-configmaps-rendered-for-the-rate-limit-service.md)).
 - **A journal from the access log.** The portal receives the gateway's access log over OTLP/HTTP
   and records every priced model call in PostgreSQL with its exact cost per token direction
   (input, output, cache read, cache write), for virtual keys, people, applications and agents.
@@ -122,7 +129,11 @@ The screenshots show invented sample data. `mise run screenshots` renders them a
 
 ### Usage
 
-![The usage page of December: tabs for people, applications, cost centres, keys, agents and models, the range and a search, a top-10 chart of the people by cost, and the table with each person's name and subject, cost, change against November, tokens, requests, top model and last call](docs/images/usage.webp)
+![The usage page of December: tabs for people, applications, cost centres, keys, agents and models, the range and a search, the organisation budget, a top-10 chart of the people by cost, and the table with each person's name and subject, cost, change against November, tokens, requests, top model, last call and tier budget](docs/images/usage.webp)
+
+### Budgets
+
+![The page Budgets: the tier budget per person with the large tier from Git and the small tier set in the portal, overriding Git's €20.00; the cost centres with a default from Git and a pot for CC-1001 saved and waiting for the rate limit service; the organisation budget not confirmed, with what the rate limit service answers](docs/images/budgets.webp)
 
 ### Cost data and FOCUS export
 
@@ -449,6 +460,7 @@ exits. The chart sets every variable from its values, each described in
 | `FOCUS_PROVIDER_NAME` | `focus.providerName` | `agentgateway` | provider and invoice issuer names |
 | `FOCUS_MAX_RANGE_DAYS` | `focus.maxRangeDays` | `92` | longest range of days of one export |
 | `FOCUS_MAX_CONCURRENT_EXPORTS` | `focus.maxConcurrentExports` | `2` | exports running at once per pod, not counting previews; more get 429; keep it below the database pool size |
+| `BUDGETS_FILE` | `budgets`, `gateways[].budgets` | none, no budgets beyond keys | JSON list of the budget settings of the gateways in the portal's own cluster whose budgets the portal controls ([docs/budgets.md](docs/budgets.md)) |
 | `LEADER_ELECTION_ID` | `leaderElectionId` | `agentgateway-portal` | name of the Lease in the keys namespace |
 | `LISTEN_ADDR` | `service.httpPort` | `:8080` | UI, API and sign-in |
 | `OTLP_LISTEN_ADDR` | `service.otlpPort` | `:4318` | OTLP/HTTP `/v1/logs` |
@@ -519,6 +531,7 @@ Every pull request closes an issue. A change to a contract of
 - [docs/gateway.md](docs/gateway.md): what the gateway's access log must carry for the journal
 - [docs/remote-gateways.md](docs/remote-gateways.md): one portal for several gateways and clusters
 - [docs/alerts.md](docs/alerts.md): alert channels and rules, the signed webhook, Slack and Teams
+- [docs/budgets.md](docs/budgets.md): budgets beyond keys, their amounts and the rate limit service's setup
 - [docs/compatibility.md](docs/compatibility.md): what stays stable between releases
 - [docs/supported-versions.md](docs/supported-versions.md): agentgateway, Kubernetes and
   PostgreSQL versions

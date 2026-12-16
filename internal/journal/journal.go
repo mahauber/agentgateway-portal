@@ -24,22 +24,22 @@ WITH incoming AS (
         $1::timestamptz[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[],
         $8::bigint[], $9::bigint[], $10::text[], $11::bigint[], $12::text[], $13::bigint[], $14::bigint[],
         $15::text[], $16::text[], $17::text[], $18::text[], $19::boolean[], $20::bigint[], $21::text[],
-        $22::text[], $23::text[]
+        $22::text[], $23::text[], $24::text[]
     ) AS i (occurred_at, request_id, caller_kind, caller_id, cost_center, model, real_model,
             input_tokens, output_tokens, cost_eur, http_status, client, cache_read_tokens, cache_write_tokens,
             cost_input_eur, cost_output_eur, cost_cache_read_eur, cost_cache_write_eur, unpriced, duration_ms, gateway,
-            tags, caller_name)
+            tags, caller_name, budget_tier)
 ),
 inserted AS (
     INSERT INTO journal_event (occurred_at, input_tokens, output_tokens, http_status, request_id,
         caller_kind, caller_id, cost_center, model, real_model, cost_eur, client, cache_read_tokens, cache_write_tokens,
         cost_input_eur, cost_output_eur, cost_cache_read_eur, cost_cache_write_eur, unpriced, duration_ms, gateway, tags,
-        caller_name)
+        caller_name, budget_tier)
     SELECT occurred_at, input_tokens, output_tokens, nullif(http_status, 0)::smallint, request_id,
         caller_kind, caller_id, cost_center, model, real_model, cost_eur::numeric, client,
         cache_read_tokens, cache_write_tokens, cost_input_eur::numeric, cost_output_eur::numeric,
         cost_cache_read_eur::numeric, cost_cache_write_eur::numeric, unpriced, duration_ms, gateway, tags::jsonb,
-        caller_name
+        caller_name, budget_tier
     FROM incoming
     ORDER BY occurred_at, request_id
     ON CONFLICT DO NOTHING
@@ -144,11 +144,15 @@ func (s *Store) Write(ctx context.Context, entries []Entry) (int, error) {
 	client, cacheRead, cacheWrite := make([]string, n), make([]int64, n), make([]int64, n)
 	costIn, costOut, costRead, costWrite := make([]string, n), make([]string, n), make([]string, n), make([]string, n)
 	unpriced, gateway := make([]bool, n), make([]string, n)
-	took, tags, name := make([]*int64, n), make([]*string, n), make([]*string, n)
+	took, tags, name, tier := make([]*int64, n), make([]*string, n), make([]*string, n), make([]*string, n)
 
 	for i, e := range entries {
 		if e.CallerName != "" {
 			name[i] = &e.CallerName
+		}
+
+		if e.BudgetTier != "" {
+			tier[i] = &e.BudgetTier
 		}
 
 		at[i], id[i], kind[i], caller[i] = e.OccurredAt, e.RequestID, string(e.CallerKind), e.CallerID
@@ -178,7 +182,7 @@ func (s *Store) Write(ctx context.Context, entries []Entry) (int, error) {
 	var inserted int
 	if err := s.pool.QueryRow(ctx, writeSQL,
 		at, id, kind, caller, cc, model, realModel, in, out, cost, status, client, cacheRead, cacheWrite,
-		costIn, costOut, costRead, costWrite, unpriced, took, gateway, tags, name,
+		costIn, costOut, costRead, costWrite, unpriced, took, gateway, tags, name, tier,
 	).Scan(&inserted); err != nil {
 		return 0, fmt.Errorf("journal: write %d entries: %w", n, err)
 	}
