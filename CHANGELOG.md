@@ -35,7 +35,7 @@ without it.
   the open page is the one marked (#183): Quick start, Try it locally, Install and Environment
   variables moved from the README to `docs/quick-start.md`, `docs/try-locally.md`,
   `docs/install.md` and `docs/configuration.md`, and the chart README is one entry, Helm chart,
-  under Configuration reference.
+  under Configuration reference. The site shows the portal's logo as its logo and favicon.
 
 ## [0.3.0] - 2026-12-16
 

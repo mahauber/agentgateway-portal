@@ -40,8 +40,8 @@ nav = [
 
 [project.theme]
 language = "en"
-logo = "assets/logo.svg"
-favicon = "assets/favicon.svg"
+logo = "assets/icon.svg"
+favicon = "assets/icon.svg"
 font = false
 features = [
   "content.code.copy",

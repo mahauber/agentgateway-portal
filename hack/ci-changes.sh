@@ -12,7 +12,7 @@ changed between the merge base of <base> and <head> (default HEAD), in the forma
 - *.md (also under charts/), docs/, website/, hack/docs-stage.sh and
   .github/workflows/pages.yml set docs.
 - LICENSE and issue templates set nothing.
-- frontend/ sets frontend.
+- frontend/ sets frontend; frontend/public/icon.svg, the site's logo and favicon, sets docs too.
 - charts/ (README.md.gotmpl too, unlike the README.md that helm-docs generates from it),
   hack/validate-chart.sh, hack/crd-schemas.ts, hack/test-kind.ts and hack/kind.ts set chart.
 - superset/, hack/superset-*.ts and test/kind/superset*.yaml set superset.
@@ -55,6 +55,10 @@ main() {
         continue
         ;;
       website/* | hack/docs-stage.sh | .github/workflows/pages.yml) docs=true ;;
+      frontend/public/icon.svg)
+        frontend=true
+        docs=true
+        ;;
       frontend/*) frontend=true ;;
       charts/* | hack/validate-chart.sh | hack/crd-schemas.ts | hack/test-kind.ts | hack/kind.ts) chart=true ;;
       superset/* | hack/superset-*.ts | test/kind/superset*.yaml) superset=true ;;

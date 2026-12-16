@@ -57,9 +57,10 @@ The site is built with Zensical, pinned exactly in mise (`pipx:zensical`, its Py
 locked by mise in `.mise/locks/pipx-zensical/`), and checked with lychee, pinned the same way.
 
 - **One source.** `website/` holds only what the site adds: `zensical.toml`, the landing page
-  `index.md`, `assets/logo.svg`, `assets/favicon.svg` and `assets/extra.css`. `hack/docs-stage.sh`
-  links the repository's Markdown and images into `website/stage` in the layout they have in the
-  repository, the README as `overview.md`, and writes an index of the ADRs; Zensical refuses a
+  `index.md` and `assets/extra.css`. `hack/docs-stage.sh` links the repository's Markdown and
+  images into `website/stage` in the layout they have in the repository, the README as
+  `overview.md` and the portal's icon `frontend/public/icon.svg` as `assets/icon.svg`, and writes
+  an index of the ADRs; Zensical refuses a
   `docs_dir` outside the folder of its config. `stage/` and `build/` are not committed.
 - **Changes to the Markdown.** The links to files that are not pages of the site became absolute
   GitHub URLs (README, `docs/superset.md`, ADR-002), and the two `<details>` blocks of the README
@@ -67,7 +68,7 @@ locked by mise in `.mise/locks/pipx-zensical/`), and checked with lychee, pinned
   before. No page got front matter.
 - **Look.** The `modern` variant with the portal's colours from `frontend/src/app.css` in
   `extra.css`, the system font (no web font, as in the portal), light and dark following the
-  system with a toggle, the key logo and favicon from one SVG file each, the GitHub repository
+  system with a toggle, the portal's own icon as logo and favicon, the GitHub repository
   with its latest release in the header, a table of contents per page, copy buttons on code,
   tabs and grid cards on the landing page, GitHub-style alerts (`> [!NOTE]`) as admonitions,
   and a frame around the screenshots.
