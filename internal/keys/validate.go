@@ -216,6 +216,10 @@ func checkOwnerInput(o identity.Contact) []string {
 		p = append(p, "owner takes no bound_at")
 	}
 
+	if !o.AmbiguousSince.IsZero() {
+		p = append(p, "owner takes no ambiguous_since")
+	}
+
 	return p
 }
 

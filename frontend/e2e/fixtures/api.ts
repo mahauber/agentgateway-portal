@@ -113,7 +113,11 @@ export class MockApi {
       }
     }
     if (scenario.ambiguousOwner) {
-      for (const k of this.keys) if (k.name === "demo") k.owner_ambiguous = true;
+      for (const k of this.keys) {
+        if (k.name !== "demo" || !k.owner) continue;
+        k.owner = { ...k.owner, ambiguous_since: "2026-12-10T08:00:00Z" };
+        k.owner_ambiguous = true;
+      }
     }
     this.revisions = scenario.empty ? [] : data.revisions();
     this.budgetPage = data.budgets();

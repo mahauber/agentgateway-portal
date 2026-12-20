@@ -37,15 +37,18 @@ const (
 // kind group. Group is the group as the identity provider's groups claim carries it (a name, a
 // path, an ID, DOMAIN\group or an e-mail address), for the kind group; groups from before it have
 // an Email only. Subject and Issuer are set for the kind subject, and for a person once the person
-// is bound to a sign-in, at BoundAt. Name is shown for it and may be empty.
+// is bound to a sign-in, at BoundAt. AmbiguousSince is when sign-ins of several people were found
+// with the e-mail address of a person not bound, which then is bound to none of them. Name is shown
+// for it and may be empty.
 type Contact struct {
-	Kind    ContactKind `json:"kind"`
-	Email   string      `json:"email,omitempty"`
-	Group   string      `json:"group,omitempty"`
-	Subject string      `json:"subject,omitempty"`
-	Issuer  string      `json:"issuer,omitempty"`
-	Name    string      `json:"name,omitempty"`
-	BoundAt time.Time   `json:"bound_at,omitzero"`
+	Kind           ContactKind `json:"kind"`
+	Email          string      `json:"email,omitempty"`
+	Group          string      `json:"group,omitempty"`
+	Subject        string      `json:"subject,omitempty"`
+	Issuer         string      `json:"issuer,omitempty"`
+	Name           string      `json:"name,omitempty"`
+	BoundAt        time.Time   `json:"bound_at,omitzero"`
+	AmbiguousSince time.Time   `json:"ambiguous_since,omitzero"`
 }
 
 // IsZero reports whether c names no one.
@@ -56,6 +59,12 @@ func (c Contact) IsZero() bool {
 // Bound reports whether c is a person bound to the subject and issuer of a sign-in.
 func (c Contact) Bound() bool {
 	return c.Kind == ContactPerson && (c.Subject != "" || c.Issuer != "" || !c.BoundAt.IsZero())
+}
+
+// Ambiguous reports whether c is a person not bound to a sign-in whose e-mail address sign-ins of
+// several people were found with.
+func (c Contact) Ambiguous() bool {
+	return c.Kind == ContactPerson && !c.Bound() && !c.AmbiguousSince.IsZero()
 }
 
 // Unbound returns c without the binding of a person to a sign-in; any other contact as it is.

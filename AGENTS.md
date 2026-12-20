@@ -33,7 +33,7 @@ FOCUS 1.5 or 1.4. One Go binary with an embedded Svelte 5 frontend.
 | `superset/` | `focus-reader.sql`, the read-only role `focus_reader` (psql variables `password`, `schema`, `connection_limit` and `statement_timeout`), and `assets/`, the Superset dashboard as code in the format of Superset's asset import: the connection without a password, the datasets on `usage_monthly` (read by the charts) and `focus_v1_5` (for charts of one's own), five charts with their saved queries and the dashboard `focus-costs` ([docs/superset.md](docs/superset.md), ADR-002) |
 | `charts/agentgateway-portal/` | the Helm chart; `ci/*-values.yaml` are the values the chart check renders; `README.md` describes the optional AgentgatewayPolicies and what they own; helm-docs generates it from `README.md.gotmpl`, so edit the template, and its values table from the `# --` comment that every key of `values.yaml` needs, kept in step with the `description` in `values.schema.json` |
 | `internal/` | the packages of the binary, one per component of the design; `identity` (the signed-in actor, and `Contact.Includes`, the one place that decides whether a person owns a key; a person owner bound to a sign-in, `Contact.Bound`, matches by subject and issuer only), `money` (euro as units of €0.00001), `usage` (what the journal reports per caller, and the rules and query filter of key metadata) and `budget` (the budget modes `hard`, `soft` and `throttle`, and the warning thresholds) are shared by the others |
-| `internal/keys/` | virtual keys as labelled Secrets `vk-<name>-<generation>` and their revision ConfigMaps `vk-<name>.v<N>` (ADR-001): validation, the alert channel and thresholds (`Alerts` in the annotation `agentgateway-portal.dev/alerts`), the owner (`identity.Contact` in the annotation `agentgateway-portal.dev/owner`, the creator of the newest `created` revision for keys from before owners, `WithOwners`) and the metadata (`tags` in the entry), create, edit, rotate, revoke of the previous generations (`RevokePrevious`), revoke, the owner's checked variant of the last four (`AsOwner`), status, the rotation interval and when a rotation falls due (`Key.RotationDue`), keys beyond the maximum lifetime (`BeyondMaxLifetime`), the keys that have no Secret any more (`Ended`, `GetEnded`), the binding of person owners to a sign-in (`binding.go`: `UnbindOwner`, `MarkAmbiguousOwners`, the `SignIns` source that `main.go` takes from `auth.Sessions.SignedIn`, RFC #192, ADR-019), and the leader-elected `Cleaner` that marks expiry and due rotations, removes long-expired generations, binds person owners or records them as ambiguous, and trims revisions |
+| `internal/keys/` | virtual keys as labelled Secrets `vk-<name>-<generation>` and their revision ConfigMaps `vk-<name>.v<N>` (ADR-001): validation, the alert channel and thresholds (`Alerts` in the annotation `agentgateway-portal.dev/alerts`), the owner (`identity.Contact` in the annotation `agentgateway-portal.dev/owner`, the creator of the newest `created` revision for keys from before owners, `WithOwners`) and the metadata (`tags` in the entry), create, edit, rotate, revoke of the previous generations (`RevokePrevious`), revoke, the owner's checked variant of the last four (`AsOwner`), status, the rotation interval and when a rotation falls due (`Key.RotationDue`), keys beyond the maximum lifetime (`BeyondMaxLifetime`), the keys that have no Secret any more (`Ended`, `GetEnded`), the binding of person owners to a sign-in (`binding.go`: `UnbindOwner`, the leader's binding and marking of ambiguous owners in the owner annotation, the `SignIns` source that `main.go` takes from `auth.Sessions.SignedIn`, RFC #192, ADR-019), and the leader-elected `Cleaner` that marks expiry and due rotations, removes long-expired generations, binds person owners or records them as ambiguous, and trims revisions |
 | `internal/gateway/` | reads the AgentgatewayPolicy status, the AgentgatewayModels on the configured listener and the AgentgatewayPolicies on the listener's HTTPRoutes that override the key policy (unstructured, no generated types); `testdata/crds/` holds the agentgateway 1.8.0 CRDs and the Gateway API v1.7.0 `HTTPRoute` CRD for envtest |
 | `internal/keysapi/` | `net/http` handlers of `/api/v1/gateways`, `/keys…` (with `POST /keys/{name}/owner/unbind`), `/audit`, `/audit.csv`, `/models` and `/gateway`, each but the first on the gateway of the query parameter `gateway` (`Deps.Gateways`, the default first); `Register(mux, Deps)`; `WarningCollector`, the gauge `keys_budget_warning` per gateway; `RotationCollector`, the gauge `keys_rotation_due` per gateway |
 | `internal/kubetest/` | starts envtest for the tests of the packages above; `ClientAs` impersonates a ServiceAccount, so RBAC and admission policies apply |
@@ -546,10 +546,7 @@ package cannot be made private again.
   key's metadata from the access log and the journal until it is set again.
 - The key list reads every revision once when a managed key has no owner (`WithOwners`), to show
   the creator; it stops once every key has been edited or rotated. Keys whose created revision is
-  gone or names no subject keep causing that read. The admin key list also reads every revision
-  once while a managed key has a person owner that is not bound to a sign-in
-  (`MarkAmbiguousOwners`), to show ambiguous owners; a person owner who never signs in keeps
-  causing it. `GET /me/keys` does not mark ambiguity and never reads them for it.
+  gone or names no subject keep causing that read.
 - `biome check --write` on a folder formats the `.svelte` files in it too and moves their script
   blocks to the left margin; the hook passes only `.ts`, `.js` and `.json` files. Give biome those
   files, not `frontend/src`.
@@ -913,21 +910,25 @@ package cannot be made private again.
   sessions of `auth_session` with the configured `OIDC_ISSUER`, never from the journal's subjects
   (Entra ID's `sub` is pairwise per application), and never at sign-in. Once bound it matches by
   `subject` and `issuer` only (`identity.Contact.Bound`); `subject`, `issuer` or `bound_at` alone
-  makes it bound and then it matches nobody without both. No create or edit accepts them on a
-  person (`keys.checkOwnerInput` on the request's owner, not on the stored one, which
-  `checkSettings` checks and which may be bound); an edit that names a person owner of the bound
-  address keeps the binding (`keptBinding`). The frontend's `sameContact` leaves the binding of a
-  person out, or every edit of another field would send the owner as well.
-- An owner is ambiguous while an `owner_ambiguous` revision follows the newest done `updated`
-  revision whose owner differs before and after (`ambiguityOf`); the loop binds such a key to no
-  one, also when only one of the sign-ins is left, and writes a new `owner_ambiguous` revision only
-  for a set of subjects not recorded since that edit. A binding that meets a changed Secret deletes
-  its pending revision instead of recording a refusal, so passes of the loop that lose a race leave
-  nothing behind; the revisions of the binding take the actor `portal`, the rest of the loop
-  `system`.
+  makes it bound and then it matches nobody without both. No create or edit accepts them, or
+  `ambiguous_since`, on a person (`keys.checkOwnerInput` on the request's owner, not on the stored
+  one, which `checkSettings` checks and which may be bound); an edit that names a person owner of
+  the bound address keeps the binding (`keptBinding`). The frontend's `sameContact` leaves the
+  binding and `ambiguous_since` of a person out, or every edit of another field would send the
+  owner as well and clear the ambiguity.
+- An owner is ambiguous while its annotation carries `ambiguous_since` (`identity.Contact.Ambiguous`),
+  which the loop writes with the first `owner_ambiguous` revision and which only an edit that names
+  the owner removes; the key list and the key page read it from the annotation, never from the
+  revisions. The loop binds such a key to no one, also when only one of the sign-ins is left. It
+  writes a further `owner_ambiguous` revision, without touching the Secrets, only for a set of
+  subjects not recorded since the owner's last edit (`ambiguityOf` over the revisions it reads
+  anyway). A binding or marking that meets a changed Secret deletes its pending revision instead
+  of recording a refusal, so passes of the loop that lose a race leave nothing behind; the
+  revisions of the binding take the actor `portal`, the rest of the loop `system`.
 - Release 0.3.0 checks a stored person owner with `subject` or `issuer` as invalid, so after a
   downgrade it refuses any edit of a bound key that leaves the owner alone; an edit that names the
-  owner again works and drops the binding.
+  owner again works and drops the binding. The owner accepted this downgrade break before 1.0.0
+  (PR #196); the binding stays in the owner annotation, not in an annotation of its own.
 - An AgentgatewayPolicy targets a Gateway of its own namespace and reads key Secrets of that
   namespace only, so the chart's policy template needs `gateway.namespace` equal to the keys
   namespace. The config does not check that, since the portal only reads the policy.

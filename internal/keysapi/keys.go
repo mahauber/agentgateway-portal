@@ -143,7 +143,7 @@ func (h *handler) keyJSON(k keys.Key, total usage.Total, known bool) keyJSON {
 		Name:              k.Name,
 		Status:            keys.StatusOf(k, total.Spend, known, now),
 		Managed:           k.Managed,
-		OwnerAmbiguous:    k.OwnerAmbiguous,
+		OwnerAmbiguous:    k.OwnerAmbiguous(),
 		Metadata:          map[string]string{},
 		Purpose:           k.Purpose,
 		CostCenter:        k.CostCenter,
@@ -262,10 +262,6 @@ func (h *handler) listKeys(w http.ResponseWriter, r *http.Request, _ identity.Ac
 	list, err := h.gw.Keys.List(r.Context())
 	if err == nil {
 		err = h.gw.Keys.WithOwners(r.Context(), list)
-	}
-
-	if err == nil {
-		err = h.gw.Keys.MarkAmbiguousOwners(r.Context(), list)
 	}
 
 	if err != nil {

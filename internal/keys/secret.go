@@ -56,10 +56,6 @@ type Key struct {
 	// when none did.
 	Ended   Action
 	EndedAt time.Time
-	// OwnerAmbiguous reports that the cleanup loop found sign-ins of two or more people with the
-	// e-mail address of the key's person owner and bound none, and that the owner has not been
-	// edited since. Only Get and MarkAmbiguousOwners set it.
-	OwnerAmbiguous bool
 }
 
 // Generation is one Secret of a key.

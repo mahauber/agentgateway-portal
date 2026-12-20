@@ -121,6 +121,53 @@ func TestService_bindOwner(t *testing.T) {
 	expectError(t, "bind a missing key", s.bindOwner(ctx, "no-key", "1", jane), ErrNotFound)
 }
 
+func TestService_markOwnerAmbiguous(t *testing.T) {
+	t.Parallel()
+
+	s, _, _ := envService(t)
+	ctx := t.Context()
+	pair := []SignIn{{Subject: jane.Subject, Issuer: testIssuer}, {Subject: janeTwin.Subject, Issuer: testIssuer}}
+
+	createOwned(t, s, "jane-key", janeOwner())
+
+	k, _, err := s.Rotate(ctx, admin1, "jane-key", RotateInput{Overlap: 7 * day, Reason: "two generations"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	expectError(t, "with a stale resource version", s.markOwnerAmbiguous(ctx, "jane-key", "1", pair), ErrConflict)
+
+	if err := s.markOwnerAmbiguous(ctx, "jane-key", k.ResourceVersion, pair); err != nil {
+		t.Fatal(err)
+	}
+
+	expect(t, "every generation", ownersOf(t, s, "jane-key"), []identity.Contact{ambiguousJane(), ambiguousJane()})
+
+	k, _, err = s.Get(ctx, "jane-key")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	expectError(t, "mark an ambiguous owner again", s.markOwnerAmbiguous(ctx, "jane-key", k.ResourceVersion, pair), ErrConflict)
+	expectError(t, "bind an ambiguous owner", s.bindOwner(ctx, "jane-key", k.ResourceVersion, jane), ErrConflict)
+
+	in := ambiguousJane()
+	_, err = s.Edit(ctx, admin1, "jane-key", k.ResourceVersion, EditInput{Owner: &in, Reason: "set by hand"})
+	expectInvalid(t, "an edit that sends ambiguous_since", err)
+
+	if k, err = s.Edit(ctx, admin1, "jane-key", k.ResourceVersion, EditInput{Purpose: new("other"), Reason: "not the owner"}); err != nil {
+		t.Fatal(err)
+	}
+
+	expect(t, "after an edit of another field", k.Owner, ambiguousJane())
+
+	if k, err = s.Edit(ctx, admin1, "jane-key", k.ResourceVersion, EditInput{Owner: new(janeOwner()), Reason: "checked"}); err != nil {
+		t.Fatal(err)
+	}
+
+	expect(t, "after an edit of the owner", []any{k.Owner, ownersOf(t, s, "jane-key")}, []any{janeOwner(), []identity.Contact{janeOwner(), janeOwner()}})
+}
+
 func outsiderActor() identity.Actor {
 	return identity.Actor{Name: "outsider", Subject: "sub-outsider", Issuer: testIssuer, Email: "outsider@example.org"}
 }
@@ -285,26 +332,24 @@ func (f *signInSource) count() int {
 func ambiguousOf(t *testing.T, s *Service, name string) bool {
 	t.Helper()
 
-	k, _, err := s.Get(t.Context(), name)
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	list, err := s.List(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if err := s.MarkAmbiguousOwners(t.Context(), list); err != nil {
-		t.Fatal(err)
-	}
-
 	i := slices.IndexFunc(list, func(l Key) bool { return l.Name == name })
-	if list[i].OwnerAmbiguous != k.OwnerAmbiguous {
-		t.Errorf("%s: MarkAmbiguousOwners = %v, Get = %v", name, list[i].OwnerAmbiguous, k.OwnerAmbiguous)
+	if i < 0 {
+		t.Fatalf("%s is not listed", name)
 	}
 
-	return k.OwnerAmbiguous
+	return list[i].Owner.Ambiguous()
+}
+
+func ambiguousJane() identity.Contact {
+	o := janeOwner()
+	o.AmbiguousSince = testNow
+
+	return o
 }
 
 func TestCleaner_bindsOwners(t *testing.T) {
@@ -366,17 +411,18 @@ func TestCleaner_ambiguousOwner(t *testing.T) {
 			src.set(jane, janeTwin, jane)
 			runTwice(t, c, concurrently)
 
-			expect(t, "owner", ownersOf(t, s, "jane-key"), []identity.Contact{janeOwner()})
+			expect(t, "owner", ownersOf(t, s, "jane-key"), []identity.Contact{ambiguousJane()})
 			expect(t, "revisions", actionsOf(revisionsOf(t, s, "jane-key")), []string{"created done admin1", "owner_ambiguous done portal"})
 			expect(t, "ambiguous", ambiguousOf(t, s, "jane-key"), true)
 
 			revs := revisionsOf(t, s, "jane-key")
 			pair := []SignIn{{Subject: jane.Subject, Issuer: testIssuer, Name: jane.Name}, {Subject: janeTwin.Subject, Issuer: testIssuer, Name: janeTwin.Name}}
-			expect(t, "recorded sign-ins", []any{revs[1].Change.After.SignIns, *revs[1].Change.After.Owner}, []any{pair, janeOwner()})
+			expect(t, "recorded sign-ins", []any{revs[1].Change.After.SignIns, *revs[1].Change.Before.Owner, *revs[1].Change.After.Owner},
+				[]any{pair, janeOwner(), ambiguousJane()})
 
 			src.set(jane)
 			runTwice(t, c, concurrently)
-			expect(t, "one sign-in left", []any{ownersOf(t, s, "jane-key"), len(revisionsOf(t, s, "jane-key"))}, []any{[]identity.Contact{janeOwner()}, 2})
+			expect(t, "one sign-in left", []any{ownersOf(t, s, "jane-key"), len(revisionsOf(t, s, "jane-key"))}, []any{[]identity.Contact{ambiguousJane()}, 2})
 
 			src.set(janeTwin, jane)
 			runTwice(t, c, concurrently)
@@ -410,11 +456,13 @@ func TestCleaner_ambiguousOwner(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			expect(t, "ambiguous after an edit of the owner", ambiguousOf(t, s, "jane-key"), false)
+			expect(t, "ambiguous after an edit of the owner", []any{ambiguousOf(t, s, "jane-key"), ownersOf(t, s, "jane-key")},
+				[]any{false, []identity.Contact{named}})
 
 			src.set(jane, janeTwin)
 			runTwice(t, c, concurrently)
-			expect(t, "the first pair after the edit", countRevisions(revisionsOf(t, s, "jane-key"), ActionOwnerAmbiguous), 3)
+			expect(t, "the first pair after the edit", []any{countRevisions(revisionsOf(t, s, "jane-key"), ActionOwnerAmbiguous), ambiguousOf(t, s, "jane-key")},
+				[]any{3, true})
 
 			if k, _, err = s.Get(t.Context(), k.Name); err != nil {
 				t.Fatal(err)

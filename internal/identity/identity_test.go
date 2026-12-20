@@ -59,6 +59,17 @@ func TestContact_Unbound(t *testing.T) {
 	if got := subject.Unbound(); got != subject {
 		t.Errorf("Unbound() of a subject = %+v, want it unchanged", got)
 	}
+
+	ambiguous := unbound
+	ambiguous.AmbiguousSince = at
+
+	if !ambiguous.Ambiguous() || unbound.Ambiguous() || bound.Ambiguous() {
+		t.Errorf("Ambiguous = %v, %v, %v; want true, false, false", ambiguous.Ambiguous(), unbound.Ambiguous(), bound.Ambiguous())
+	}
+
+	if !ambiguous.Includes(Actor{Email: "Employee1@example.org"}) {
+		t.Error("an ambiguous owner does not match by e-mail address")
+	}
 }
 
 func TestContact_Includes(t *testing.T) {

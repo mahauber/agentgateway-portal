@@ -148,7 +148,7 @@ func (c *Cleaner) runKey(ctx context.Context, gens []generation, revs []Revision
 		}
 	}
 
-	if removed || !mayBeAmbiguous(k) {
+	if removed || !unboundPerson(k) {
 		return errs
 	}
 
@@ -163,29 +163,39 @@ func (c *Cleaner) bindOwner(ctx context.Context, k Key, revs []Revision, signIns
 	holders := holdersOf(signIns, k.Owner.Email)
 	amb := ambiguityOf(revs)
 
+	var err error
+
 	switch {
+	case len(holders) > 1 && !k.Owner.Ambiguous():
+		err = c.s.markOwnerAmbiguous(ctx, k.Name, k.ResourceVersion, signInsOf(holders))
 	case len(holders) > 1:
-		set := make([]SignIn, 0, len(holders))
-		for _, h := range holders {
-			set = append(set, signInOf(h))
+		set := signInsOf(holders)
+		if !slices.ContainsFunc(amb.sets, func(s []SignIn) bool { return sameSignIns(s, set) }) {
+			err = c.markAmbiguous(ctx, k, set, amb.since)
 		}
-
-		if slices.ContainsFunc(amb.sets, func(s []SignIn) bool { return sameSignIns(s, set) }) {
-			return nil
-		}
-
-		return c.markAmbiguous(ctx, k, set, amb.since)
-	case len(holders) == 1 && len(amb.sets) == 0:
-		if err := c.s.bindOwner(ctx, k.Name, k.ResourceVersion, holders[0]); err != nil && !errors.Is(err, ErrConflict) {
-			return err
-		}
+	case len(holders) == 1 && !k.Owner.Ambiguous():
+		err = c.s.bindOwner(ctx, k.Name, k.ResourceVersion, holders[0])
 	}
 
-	return nil
+	if errors.Is(err, ErrConflict) {
+		return nil
+	}
+
+	return err
+}
+
+func signInsOf(holders []identity.Actor) []SignIn {
+	set := make([]SignIn, 0, len(holders))
+	for _, h := range holders {
+		set = append(set, signInOf(h))
+	}
+
+	return set
 }
 
 func (c *Cleaner) markAmbiguous(ctx context.Context, k Key, set []SignIn, since int) error {
 	rev := c.s.newRevision(portalActor, k.Name, ActionOwnerAmbiguous, "")
+	rev.Change.Before = &State{Owner: ownerState(k.Owner)}
 	rev.Change.After = &State{Owner: ownerState(k.Owner), SignIns: set}
 
 	return c.mark(ctx, rev, func(r Revision) bool {

@@ -56,10 +56,13 @@ AgentgatewayPolicy; operators write those expressions against the names below (A
   owner is changed;
 - for an owner of the kind `person`, the optional `subject`, `issuer` and `bound_at` (RFC #192,
   ADR-019, after 0.3.0) bind it to the sign-in the portal's background loop found for its e-mail
-  address; such an owner matches by `subject` and `issuer` only. Release 0.3.0 ignores them and
-  matches the owner by e-mail address again; it refuses an edit of such a key that leaves the
-  owner alone (`owner of kind person takes no subject or issuer`), and an edit that names the
-  owner again drops the binding;
+  address; such an owner matches by `subject` and `issuer` only. The optional `ambiguous_since`
+  of a person owner not bound records that sign-ins of several people held its address; it stays
+  until an edit names the owner. This is a breaking change for a downgrade, allowed before 1.0.0
+  (owner decision on PR #196): release 0.3.0 ignores these fields and matches the owner by e-mail
+  address again, but refuses an edit of a bound key that leaves the owner alone (`owner of kind
+  person takes no subject or issuer`); an edit there that names the owner again drops the binding
+  and `ambiguous_since`;
 - one data entry, key `<name>`, whose value is the JSON
   `{"keyHash":"sha256:<hex>","metadata":{…}}`, with the metadata keys `name`, `models`, `issued`,
   `expires`, `cost_center`, `monthly_budget_units`, `requests_per_minute`, `tokens_per_minute`,
@@ -111,8 +114,9 @@ creator), `GET /me` answers with `contact`, calls answer with `metadata`, and `G
 an exact value of a key's metadata. An owner carries the optional field `group`, which
 `POST` and `PATCH /keys` require for an owner of the kind `group`; `email` stays an e-mail
 address and is optional for a group. After 0.3.0 (RFC #192) an owner of the kind `person` answers
-with the read-only fields `subject`, `issuer` and `bound_at` once it is bound to a sign-in, which
-`POST` and `PATCH /keys` refuse (400); keys answer with `owner_ambiguous`; and the admin route
+with the read-only fields `subject`, `issuer` and `bound_at` once it is bound to a sign-in, and
+`ambiguous_since` while it is ambiguous, which `POST` and `PATCH /keys` refuse (400); keys answer
+with `owner_ambiguous`; and the admin route
 `POST /keys/{name}/owner/unbind` (`{reason}` with `If-Match`) removes the binding.
 The query parameter `gateway` of the key, audit, model and gateway routes selects a
 gateway and defaults to the gateway `default`, so a client that does not send it keeps talking

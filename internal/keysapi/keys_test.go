@@ -466,6 +466,87 @@ func TestKeys_ownerAndMetadata(t *testing.T) {
 	expect(t, "detail", []any{got.Owner.Email, got.Metadata}, []any{"jane@example.org", map[string]string{"project": "search-relaunch"}})
 }
 
+type countingReader struct {
+	client.Reader
+
+	mu         sync.Mutex
+	revisionLs int
+}
+
+func (c *countingReader) List(ctx context.Context, list client.ObjectList, opts ...client.ListOption) error {
+	if _, ok := list.(*corev1.ConfigMapList); ok {
+		c.mu.Lock()
+		c.revisionLs++
+		c.mu.Unlock()
+	}
+
+	return c.Reader.List(ctx, list, opts...)
+}
+
+func (c *countingReader) reset() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	n := c.revisionLs
+	c.revisionLs = 0
+
+	return n
+}
+
+func TestListKeys_ambiguousOwnerFromTheAnnotation(t *testing.T) {
+	t.Parallel()
+
+	c, ns := env.Client(t)
+	reads := &countingReader{Reader: c}
+
+	svc, err := keys.New(c, reads, keys.Options{Namespace: ns, MaxMonthlyBudget: 500 * money.PerEuro, Now: func() time.Time { return testNow }})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	mux := http.NewServeMux()
+	Register(mux, Deps{
+		Gateways: []Gateway{{Name: "default", Keys: svc}}, Usage: &fakeUsage{totals: map[string]usage.Total{}},
+		Log: slog.New(slog.DiscardHandler), Now: func() time.Time { return testNow },
+	})
+
+	for _, owner := range []string{"twin", "jane"} {
+		in := keys.CreateInput{
+			Name:    owner + "-key",
+			Owner:   identity.Contact{Kind: identity.ContactPerson, Email: owner + "@example.org"},
+			Purpose: "p", CostCenter: "CC-1", Models: []string{"low"}, MonthlyBudget: money.PerEuro, Expires: testNow.AddDate(0, 1, 0),
+		}
+		if _, _, err := svc.Create(t.Context(), *admin, in); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	signIns := []identity.Actor{
+		{Name: "twin", Subject: "sub-twin-1", Issuer: "https://id.example", Email: "twin@example.org"},
+		{Name: "twin", Subject: "sub-twin-2", Issuer: "https://id.example", Email: "twin@example.org"},
+	}
+
+	if err := keys.NewCleaner(svc, func(context.Context) ([]identity.Actor, error) { return signIns, nil }, slog.New(slog.DiscardHandler)).RunOnce(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	reads.reset()
+
+	type key struct {
+		Name           string `json:"name"`
+		OwnerAmbiguous bool   `json:"owner_ambiguous"`
+		Owner          struct {
+			AmbiguousSince time.Time `json:"ambiguous_since"`
+		} `json:"owner"`
+	}
+
+	w := do(t, mux, call{method: http.MethodGet, path: "/api/v1/keys", actor: admin})
+	list := decodeBody[struct{ Keys []key }](t, w).Keys
+	expect(t, "list", []any{w.Code, list[0].Name, list[0].OwnerAmbiguous, list[1].Name, list[1].OwnerAmbiguous, list[1].Owner.AmbiguousSince},
+		[]any{http.StatusOK, "jane-key", false, "twin-key", true, testNow})
+	expect(t, "revision lists for the key list", reads.reset(), 0)
+}
+
 func TestKeys_ownerBinding(t *testing.T) {
 	t.Parallel()
 

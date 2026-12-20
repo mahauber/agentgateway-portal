@@ -43,10 +43,9 @@ without it.
   signed in with the address, nothing is bound and the key list's attention box shows the owner
   as ambiguous until an admin edits it. The key list and the key page show whether an owner is
   bound; admins unbind it on the key page (`POST /api/v1/keys/{name}/owner/unbind`). The owner
-  object gains the read-only fields `subject`, `issuer` and `bound_at`, keys gain
-  `owner_ambiguous`, and the revisions `owner_bound`, `owner_unbound` and `owner_ambiguous` are
-  new. After a downgrade to 0.3.0 such owners match by e-mail address again, and 0.3.0 refuses an
-  edit of a bound key that leaves the owner alone; an edit that names the owner drops the binding.
+  object gains the read-only fields `subject`, `issuer`, `bound_at` and `ambiguous_since`, keys
+  gain `owner_ambiguous`, and the revisions `owner_bound`, `owner_unbound` and `owner_ambiguous`
+  are new.
 - A documentation site at <https://mahauber.github.io/agentgateway-portal/>, built from the
   Markdown of the repository with search, navigation by task and a light and dark theme (#178).
 - The UI and API listener sends a `Permissions-Policy` header that turns off browser features the
@@ -54,6 +53,13 @@ without it.
 
 ### Changed
 
+- A person owner matches by the subject and issuer of the sign-in it is bound to, no longer by
+  e-mail address, once the portal has bound it (RFC #192, ADR-019); a person whose subject changes
+  at the identity provider no longer owns the key until an admin unbinds it. The binding and the
+  ambiguity live in the owner annotation `agentgateway-portal.dev/owner`, which breaks a downgrade:
+  0.3.0 matches such owners by e-mail address again but refuses every edit of a bound key that
+  leaves the owner alone (`owner of kind person takes no subject or issuer`); an edit there that
+  names the owner again drops the binding.
 - FOCUS 1.5 (`focus_v1_5`, and `GET /api/v1/focus` without `version` or with `version=1.5`) gains
   `SubAccountId` (the gateway's name), `SubAccountName` (its display name from `gateway.displayName`,
   `gateways[].displayName` or `GATEWAY_DISPLAY_NAME`, its name when none is set) and

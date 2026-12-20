@@ -83,6 +83,26 @@ func (s *Service) UnbindOwner(ctx context.Context, actor identity.Actor, name, r
 }
 
 func (s *Service) bindOwner(ctx context.Context, name, resourceVersion string, to identity.Actor) error {
+	return s.writeLeaderOwner(ctx, name, resourceVersion, ActionOwnerBound, []SignIn{signInOf(to)}, func(o identity.Contact) (identity.Contact, error) {
+		if !strings.EqualFold(o.Email, to.Email) {
+			return identity.Contact{}, conflict("the owner is not a person of that e-mail address")
+		}
+
+		o.Subject, o.Issuer, o.BoundAt = to.Subject, to.Issuer, s.now()
+
+		return o, nil
+	})
+}
+
+func (s *Service) markOwnerAmbiguous(ctx context.Context, name, resourceVersion string, set []SignIn) error {
+	return s.writeLeaderOwner(ctx, name, resourceVersion, ActionOwnerAmbiguous, set, func(o identity.Contact) (identity.Contact, error) {
+		o.AmbiguousSince = s.now()
+
+		return o, nil
+	})
+}
+
+func (s *Service) writeLeaderOwner(ctx context.Context, name, resourceVersion string, action Action, signIns []SignIn, change func(identity.Contact) (identity.Contact, error)) error {
 	gens, err := s.managedGenerations(ctx, name)
 	if err != nil {
 		return err
@@ -93,15 +113,22 @@ func (s *Service) bindOwner(ctx context.Context, name, resourceVersion string, t
 	}
 
 	cur := s.managedKey(gens)
+	if cur.ResourceVersion != resourceVersion {
+		return conflict("the key was changed by someone else")
+	}
 
-	bound, err := s.boundTo(cur, resourceVersion, to)
+	if o := cur.Owner; o.Kind != identity.ContactPerson || o.Bound() || o.Ambiguous() {
+		return conflict("the owner is not a person that is neither bound nor ambiguous")
+	}
+
+	next, err := change(cur.Owner)
 	if err != nil {
 		return err
 	}
 
-	rev := s.newRevision(portalActor, name, ActionOwnerBound, "")
+	rev := s.newRevision(portalActor, name, action, "")
 	rev.Change.Before = &State{Owner: ownerState(cur.Owner)}
-	rev.Change.After = &State{Owner: ownerState(bound), SignIns: []SignIn{signInOf(to)}}
+	rev.Change.After = &State{Owner: ownerState(next), SignIns: signIns}
 
 	ctx, cancel, err := s.detach(ctx)
 	if err != nil {
@@ -113,30 +140,15 @@ func (s *Service) bindOwner(ctx context.Context, name, resourceVersion string, t
 		return err
 	}
 
-	if _, err := s.updateGeneration(ctx, gens[len(gens)-1], ownerTo(bound)); err != nil {
+	if _, err := s.updateGeneration(ctx, gens[len(gens)-1], ownerTo(next)); err != nil {
 		return s.dropOrFail(ctx, rev, err)
 	}
 
-	if err := s.updateOlder(ctx, name, gens[len(gens)-1].number, ownerTo(bound)); err != nil {
+	if err := s.updateOlder(ctx, name, gens[len(gens)-1].number, ownerTo(next)); err != nil {
 		return s.fail(ctx, rev, ResultFailed, err)
 	}
 
 	return s.finish(ctx, rev, ResultDone, nil)
-}
-
-func (s *Service) boundTo(cur Key, resourceVersion string, to identity.Actor) (identity.Contact, error) {
-	if cur.ResourceVersion != resourceVersion {
-		return identity.Contact{}, conflict("the key was changed by someone else")
-	}
-
-	o := cur.Owner
-	if o.Kind != identity.ContactPerson || o.Bound() || !strings.EqualFold(o.Email, to.Email) {
-		return identity.Contact{}, conflict("the owner is not an unbound person of that e-mail address")
-	}
-
-	o.Subject, o.Issuer, o.BoundAt = to.Subject, to.Issuer, s.now()
-
-	return o, nil
 }
 
 func (s *Service) dropOrFail(ctx context.Context, rev *Revision, err error) error {
@@ -169,7 +181,13 @@ func signInOf(a identity.Actor) SignIn {
 	return SignIn{Subject: a.Subject, Issuer: a.Issuer, Name: a.Name}
 }
 
-func mayBeAmbiguous(k Key) bool {
+// OwnerAmbiguous reports whether k is a managed key with a Secret whose person owner its owner
+// annotation marks as ambiguous (identity.Contact.Ambiguous).
+func (k Key) OwnerAmbiguous() bool {
+	return k.Managed && k.Ended == "" && k.Owner.Ambiguous()
+}
+
+func unboundPerson(k Key) bool {
 	return k.Managed && k.Ended == "" && k.Owner.Kind == identity.ContactPerson && !k.Owner.Bound()
 }
 
@@ -229,29 +247,4 @@ func holdersOf(signIns []identity.Actor, email string) []identity.Actor {
 
 func sameSignIns(a, b []SignIn) bool {
 	return slices.EqualFunc(a, b, func(x, y SignIn) bool { return x.Subject == y.Subject && x.Issuer == y.Issuer })
-}
-
-// MarkAmbiguousOwners sets OwnerAmbiguous on each managed key in list whose person owner is not
-// bound to a sign-in and was found ambiguous since its last edit. It reads the revisions only when
-// such an owner is in list.
-func (s *Service) MarkAmbiguousOwners(ctx context.Context, list []Key) error {
-	if !slices.ContainsFunc(list, mayBeAmbiguous) {
-		return nil
-	}
-
-	revs, err := s.listRevisions(ctx, "")
-	if err != nil {
-		return err
-	}
-
-	byName := map[string][]Revision{}
-	for _, r := range revs {
-		byName[r.Key] = append(byName[r.Key], r)
-	}
-
-	for i := range list {
-		list[i].OwnerAmbiguous = mayBeAmbiguous(list[i]) && len(ambiguityOf(byName[list[i].Name]).sets) > 0
-	}
-
-	return nil
 }

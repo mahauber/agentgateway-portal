@@ -81,6 +81,12 @@ describe("contacts", () => {
     };
     expect(sameContact({ kind: "person", email: "a@example.org" }, bound)).toBe(true);
     expect(sameContact({ kind: "person", email: "b@example.org" }, bound)).toBe(false);
+    expect(
+      sameContact(
+        { kind: "person", email: "a@example.org" },
+        { kind: "person", email: "a@example.org", ambiguous_since: "2026-12-20T09:00:00Z" },
+      ),
+    ).toBe(true);
     expect(sameContact({ kind: "subject", subject: "s1" }, { kind: "subject", subject: "s2" })).toBe(false);
     expect(isBound(bound)).toBe(true);
     expect(isBound({ kind: "person", email: "a@example.org" })).toBe(false);

@@ -39,11 +39,18 @@ owners to the subject and issuer of the portal's own sign-in. The owner accepted
   generation through the key service, with the `resourceVersion` it read and a revision
   `owner_bound` (actor `portal`, with the name of the session it bound from). Sign-in itself
   writes nothing.
-- **Two or more subjects with the address at once bind nothing.** The loop writes one revision
-  `owner_ambiguous` per set of subjects; the key list's attention box and the key page show the
-  key as "owner ambiguous" until an admin edits its owner, and the loop does not bind it before.
+- **Two or more subjects with the address at once bind nothing.** The loop writes
+  `ambiguous_since` into the owner annotation of every generation, with a revision
+  `owner_ambiguous`, and one more such revision per further set of subjects. The key list's
+  attention box and the key page show the key as "owner ambiguous", read from the annotation,
+  until an admin edits its owner, which drops `ambiguous_since`; the loop does not bind it before
+  (owner decision on PR #196).
+- **Binding and ambiguity live in the owner annotation**, not in an annotation of their own, and
+  the revisions are the audit record only (owner decision on PR #196): before 1.0.0 the downgrade
+  break below is acceptable, and reading the annotation spares the key list a read of all
+  revisions.
 - **No write accepts the binding**: create and edit refuse `subject` and `issuer` on a person
-  owner and `bound_at` on any, so no admin can enter a subject for a person. An edit that keeps
+  owner and `bound_at` and `ambiguous_since` on any, so no admin can enter a subject for a person. An edit that keeps
   the owner's address keeps the binding; one that changes it drops it.
 - **Admins unbind** with `POST /api/v1/keys/{name}/owner/unbind` (`If-Match`, a reason, revision
   `owner_unbound`), for example after a provider migration changed the subjects.
@@ -77,13 +84,12 @@ owners to the subject and issuer of the portal's own sign-in. The owner accepted
 - A person whose subject changes at the provider loses access to their keys on My usage until an
   admin unbinds them.
 - The leader reads the sessions table once a minute per gateway while a key has an unbound person
-  owner; the key list reads the revisions on each load while such a key exists, to show
-  ambiguous owners.
+  owner. The key list reads no revisions for ambiguity.
 - A binding is a write to the key Secrets and a revision, as every other write of the loop, and
   runs to its end under `context.WithoutCancel`; a key changed between the read and the write is
   left for the next pass.
 - The owner annotation, the `owner` object of `/api/v1/keys` and `/api/v1/me/keys`, the route
   `POST /keys/{name}/owner/unbind` and the revision actions `owner_bound`, `owner_unbound` and
-  `owner_ambiguous` are contracts of [compatibility.md](../compatibility.md), all additive.
-  Release 0.3.0 ignores the binding and matches by e-mail address again, and refuses an edit of a
-  bound key that leaves the owner alone.
+  `owner_ambiguous` are contracts of [compatibility.md](../compatibility.md). They are additive
+  for clients, but a downgrade breaks: release 0.3.0 ignores the binding and matches by e-mail
+  address again, and refuses an edit of a bound key that leaves the owner alone.

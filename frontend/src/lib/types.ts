@@ -8,6 +8,7 @@ export interface Contact {
   issuer?: string;
   name?: string;
   bound_at?: string;
+  ambiguous_since?: string;
 }
 
 export type Metadata = Record<string, string>;
