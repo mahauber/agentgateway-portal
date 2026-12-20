@@ -244,6 +244,12 @@ columns before them keep their positions, and a consumer that reads the CSV by c
 takes the three new columns at the end into account or reads columns by their header. `focus_v1_4`
 is unchanged.
 
+Known deviation from FOCUS: `SubAccountName` is the display name in the portal's configuration at
+the time of the export, as `BillingAccountName` and the provider names are. A changed display name
+therefore shows in the rows of past months too, while FOCUS StringHandling asks that records of a
+period before a change keep the earlier value. When past months must keep the earlier display
+name, set up the gateway under the new display name as a new gateway, with a `name` of its own.
+
 ### Monthly sums
 
 The view `usage_monthly` (migration 010) is the journal summed per calendar month in UTC, caller

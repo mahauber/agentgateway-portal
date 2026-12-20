@@ -5,6 +5,7 @@ package focus
 import (
 	"math/big"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -128,7 +129,7 @@ func TestView_settings(t *testing.T) {
 		set_config('agentgateway_portal.billing_account_id', 'acct-1', true),
 		set_config('agentgateway_portal.billing_account_name', 'Example Ltd', true),
 		set_config('agentgateway_portal.provider_name', 'Example IT', true),
-		set_config('agentgateway_portal.gateway_display_names', '{"default": "Production"}', true)`); err != nil {
+		set_config('agentgateway_portal.gateway_display_names', '{"default": "Production", "staging": "Staging"}', true)`); err != nil {
 		t.Fatal(err)
 	}
 
@@ -136,13 +137,19 @@ func TestView_settings(t *testing.T) {
 		checkSettings(t, tx, view)
 	}
 
-	var id, name, kind string
-	if err := tx.QueryRow(t.Context(), `SELECT DISTINCT "SubAccountId", "SubAccountName", "SubAccountType" FROM focus_v1_5`).Scan(&id, &name, &kind); err != nil {
+	rows, err := tx.Query(t.Context(), `SELECT format('%s, %s, %s: %s', "SubAccountId", "SubAccountName", "SubAccountType", count(*))
+		FROM focus_v1_5 GROUP BY "SubAccountId", "SubAccountName", "SubAccountType" ORDER BY 1`)
+	if err != nil {
 		t.Fatal(err)
 	}
 
-	if id != "default" || name != "Production" || kind != "Gateway" {
-		t.Errorf("focus_v1_5: sub account gave %s, %s, %s", id, name, kind)
+	subAccounts, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if want := []string{"default, Production, Gateway: 13", "staging, Staging, Gateway: 1"}; !slices.Equal(subAccounts, want) {
+		t.Errorf("focus_v1_5: sub accounts %q, want %q", subAccounts, want)
 	}
 
 	if _, err := tx.Exec(t.Context(), "SET LOCAL TimeZone = 'Pacific/Kiritimati'"); err != nil {
