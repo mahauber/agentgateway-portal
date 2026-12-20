@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mahauber/agentgateway-portal/internal/config"
 	"github.com/mahauber/agentgateway-portal/internal/intake"
@@ -48,6 +49,19 @@ func TestCheckAudience(t *testing.T) {
 	kind := func(context.Context) (string, error) { return "https://kubernetes.default.svc.cluster.local", nil }
 	eks := func(context.Context) (string, error) { return "https://oidc.example.org/id/abc/", nil }
 	down := func(context.Context) (string, error) { return "", errors.New("forbidden") }
+	hangs := func(ctx context.Context) (string, error) {
+		<-ctx.Done()
+
+		return "", ctx.Err()
+	}
+	slowRemote := func(ctx context.Context) (string, error) {
+		select {
+		case <-time.After(500 * time.Millisecond):
+			return "https://oidc.example.org/id/abc", nil
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+	}
 
 	tests := []struct {
 		name     string
@@ -59,13 +73,14 @@ func TestCheckAudience(t *testing.T) {
 		{name: "the portal cluster's issuer", audience: "https://kubernetes.default.svc.cluster.local", issuers: map[string]func(context.Context) (string, error){"": kind}, refused: "of the portal"},
 		{name: "a remote cluster's issuer", audience: "https://oidc.example.org/id/abc", issuers: map[string]func(context.Context) (string, error){"": kind, "staging": eks}, refused: "of the gateway staging"},
 		{name: "issuer not readable", audience: "https://oidc.example.org/id/abc", issuers: map[string]func(context.Context) (string, error){"staging": down}},
+		{name: "a hanging cluster leaves the others their time", audience: "https://oidc.example.org/id/abc", issuers: map[string]func(context.Context) (string, error){"": hangs, "staging": slowRemote}, refused: "of the gateway staging"},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			err := checkAudience(t.Context(), tt.audience, tt.issuers, slog.New(slog.DiscardHandler))
+			err := checkAudience(t.Context(), tt.audience, tt.issuers, time.Second, slog.New(slog.DiscardHandler))
 			if (err != nil) != (tt.refused != "") || (err != nil && !strings.Contains(err.Error(), tt.refused)) {
 				t.Errorf("checkAudience() = %v, want a refusal naming %q", err, tt.refused)
 			}

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	authenticationv1 "k8s.io/api/authentication/v1"
@@ -79,7 +80,7 @@ func intakeHandler(ctx context.Context, mgr manager.Manager, cfg config.Config, 
 			issuers[c.Cluster] = issuer(clusters[c.Cluster].config)
 		}
 
-		if err := checkAudience(ctx, a.Audience, issuers, log); err != nil {
+		if err := checkAudience(ctx, a.Audience, issuers, issuerTimeout, log); err != nil {
 			return nil, err
 		}
 
@@ -97,14 +98,28 @@ func intakeHandler(ctx context.Context, mgr manager.Manager, cfg config.Config, 
 	return guard.Wrap(ingest), nil
 }
 
-func checkAudience(ctx context.Context, audience string, issuers map[string]func(context.Context) (string, error), log *slog.Logger) error {
-	ctx, cancel := context.WithTimeout(ctx, issuerTimeout)
-	defer cancel()
+func checkAudience(ctx context.Context, audience string, issuers map[string]func(context.Context) (string, error), timeout time.Duration, log *slog.Logger) error {
+	clusters := slices.Sorted(maps.Keys(issuers))
+	found := make([]string, len(clusters))
+	errs := make([]error, len(clusters))
 
-	for _, cluster := range slices.Sorted(maps.Keys(issuers)) {
+	var wg sync.WaitGroup
+
+	for i, cluster := range clusters {
+		wg.Go(func() {
+			ctx, cancel := context.WithTimeout(ctx, timeout)
+			defer cancel()
+
+			found[i], errs[i] = issuers[cluster](ctx)
+		})
+	}
+
+	wg.Wait()
+
+	for i, cluster := range clusters {
 		name := clusterLabel(cluster)
 
-		iss, err := issuers[cluster](ctx)
+		iss, err := found[i], errs[i]
 		if err != nil {
 			log.WarnContext(ctx, "OTLP_TOKEN_AUDIENCE not compared with the cluster's issuer", "cluster", name, "error", err)
 
