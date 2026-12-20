@@ -221,6 +221,11 @@ target `gateway.name`, listener `gateway.listener`, and a third while `throttle`
   that backend and carries the default gateway's token for the OTLP intake (`journal.intake.auth`,
   [Sender credentials](https://github.com/mahauber/agentgateway-portal/blob/main/docs/gateway.md#sender-credentials)).
   The Secret, with the token under the key `Authorization`, comes from `hack/otlp-token.ts`.
+  Before `journal.intake.auth.enabled`, set `AGW_BACKEND_REF_GRANT_MODE=route-and-policy` on the
+  agentgateway controller: under its default `route`, a policy of another namespace may reference
+  that backend without a ReferenceGrant. Under `route-and-policy`, a policy reference to another
+  namespace needs one, so the access log without `tokenSecret` and a rate limit Service in another
+  namespace need a ReferenceGrant there.
 
 Rules that come with them:
 
@@ -462,7 +467,7 @@ and runs `promtool test rules` against series that rise, stay flat or belong to 
 | journal.dailyRetentionMonths | int | `13` | Months the daily sums are kept (`JOURNAL_DAILY_RETENTION_MONTHS`). |
 | journal.intake | object | see below | Limits of the OTLP intake `/v1/logs` and the check of who sends to it. |
 | journal.intake.auth | object | see below | Who may send to the intake (docs/gateway.md, "Sender credentials"). With `tokenHashesSecret` or `collectors` set and `enabled` false, the portal checks every request's bearer token, counts the requests without a known one and the calls of a gateway the credential may not write for, but takes and writes them all. |
-| journal.intake.auth.enabled | bool | `false` | Refuse requests without a known credential with 401 and every model call of a gateway the credential may not write for (`OTLP_AUTH_ENABLED`); needs `tokenHashesSecret` or `collectors`. |
+| journal.intake.auth.enabled | bool | `false` | Refuse requests without a known credential with 401 and every model call of a gateway the credential may not write for (`OTLP_AUTH_ENABLED`); needs `tokenHashesSecret` or `collectors`, and `AGW_BACKEND_REF_GRANT_MODE=route-and-policy` on the agentgateway controller of every gateway that sends a token (docs/gateway.md, "A gateway's token"). |
 | journal.intake.auth.tokenHashesSecret | string | `""` | Secret in the release namespace with one key per gateway, named after it (`default` for `gateway`), each line the SHA-256 of one token in lowercase hex; mounted and read again every ten seconds (`OTLP_TOKEN_HASHES_DIR`). `hack/otlp-token.ts` writes it. |
 | journal.intake.auth.collectors | list | `[]` | OpenTelemetry Collectors that relay the access log, each with a `name` (1 to 32 characters of a-z, 0-9 and `-`), the `namespace` and `serviceAccount` whose projected token it sends, `gateways`, the gateways whose calls it may write, and `cluster`, the name of a gateway of `gateways` with a `kubeconfigSecret` in whose cluster it runs, empty for this cluster (`OTLP_COLLECTORS_FILE`). The portal checks the token with a TokenReview there; for this cluster the chart grants it `tokenreviews` `create`. |
 | journal.intake.auth.tokenAudience | string | `"agentgateway-portal"` | Audience the collectors' tokens must carry (`OTLP_TOKEN_AUDIENCE`). |

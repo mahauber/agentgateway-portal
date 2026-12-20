@@ -96,8 +96,9 @@ const { values } = parseArgs({
 });
 
 const version = values["agentgateway-version"];
-const kind = new Kind(values.cluster, "test-kind");
-const second = values["second-cluster"] ? new Kind(`${values.cluster}-2`, "test-kind-2") : undefined;
+const grantMode = values.release ? undefined : "route-and-policy";
+const kind = new Kind(values.cluster, "test-kind", grantMode);
+const second = values["second-cluster"] ? new Kind(`${values.cluster}-2`, "test-kind-2", grantMode) : undefined;
 const logs = values.logs ?? join(tmpdir(), `agp-kind-${values.cluster}-logs`);
 
 function createKey(
@@ -1010,7 +1011,7 @@ async function gatewaysOf(caller: string, count: number): Promise<string[]> {
   return rows.map((r) => r[0]);
 }
 
-async function intakeChecks(portal: Portal, gateway: string, run: string) {
+async function intakeChecks(portal: Portal, gateway: string, remoteGateway: string, run: string) {
   const target = second ?? kind;
   const intake = await kind.forward("agentgateway-portal", "agentgateway-portal-otlp", 4318, await freePort());
 
@@ -1172,6 +1173,86 @@ async function intakeChecks(portal: Portal, gateway: string, run: string) {
       `the gateway switched to ${id}: ${switched}; ${ok} calls answered 200, ${refused} otherwise, ${rows[0][0]} journal rows; tokens left ${left.join(",")}, retired ${old.join(",")}`,
     ];
   });
+
+  if (!second) await grantChecks(remoteGateway);
+}
+
+const ACCESS_LOG_POLICY = "agentgateway-portal-keys-access-log";
+
+async function patchAccessLog(otlp: Record<string, unknown>) {
+  await kind.kubectl(
+    "patch",
+    "agentgatewaypolicy",
+    ACCESS_LOG_POLICY,
+    "--namespace",
+    REMOTE.NAMESPACE,
+    "--type",
+    "merge",
+    "--patch",
+    JSON.stringify({ spec: { frontend: { accessLog: { otlp } } } }),
+  );
+}
+
+async function accessLogStatus(): Promise<string> {
+  return kind.kubectl(
+    "get",
+    "agentgatewaypolicy",
+    ACCESS_LOG_POLICY,
+    "--namespace",
+    REMOTE.NAMESPACE,
+    "--output",
+    "jsonpath={.status.ancestors[*].conditions[*].message}",
+  );
+}
+
+function exported(texts: string[]): number {
+  return metric(texts, "journal_records_ignored_total", { reason: "no_cost" });
+}
+
+async function grantChecks(remoteGateway: string) {
+  await check("an access log policy of another namespace cannot send through a gateway's token backend", async () => {
+    const def = (await tokenIDs("default")).at(-1) ?? "";
+    const remote = (await tokenIDs(REMOTE.GATEWAY)).at(-1) ?? "";
+    const send = async () => {
+      for (let i = 0; i < 5; i++) await chat(remoteGateway, "not-a-key", "stub-priced");
+    };
+    let status = "";
+    let crossed = 0;
+    let control = 0;
+    let remoteUsed = false;
+    try {
+      await patchAccessLog({ backendRef: { namespace: "ai-gateway" }, filter: "true" });
+      for (let i = 0; i < 30 && !status.includes("ReferenceGrant"); i++) {
+        await sleep(1000);
+        status = await accessLogStatus();
+      }
+      await sleep(3000);
+      const before = await portalMetrics();
+      await send();
+      await sleep(15_000);
+      const after = await portalMetrics();
+      crossed = exported(after) - exported(before);
+      const defaultUsed = lastUsed(after, "default", def) > lastUsed(before, "default", def);
+
+      await patchAccessLog({ backendRef: { namespace: null }, filter: "true" });
+      await sleep(5000);
+      const base = await portalMetrics();
+      await send();
+      for (let i = 0; i < 30 && control < 5; i++) {
+        await sleep(1000);
+        const now = await portalMetrics();
+        control = exported(now) - exported(base);
+        remoteUsed = lastUsed(now, REMOTE.GATEWAY, remote) > lastUsed(base, REMOTE.GATEWAY, remote);
+      }
+      if (defaultUsed) crossed = Math.max(crossed, 1);
+    } finally {
+      await patchAccessLog({ backendRef: { namespace: null }, filter: "has(llm.requestModel)" });
+    }
+    return [
+      status.includes("ReferenceGrant") && crossed === 0 && control >= 5 && remoteUsed,
+      `policy status: ${status.trim() || "none"}; records through the other namespace's backend: ${crossed}; through its own backend: ${control}, its token used: ${remoteUsed}`,
+    ];
+  });
 }
 
 async function cleanup() {
@@ -1321,7 +1402,7 @@ async function main(): Promise<number> {
       kind.say(`running the checks of the gateway ${REMOTE.GATEWAY}${second ? ` in ${second.cluster}` : ""}`);
       await remoteChecks(portal, gateway, remoteGateway, prefix.slice("e2e-".length, -1));
       kind.say("running the checks of the OTLP intake's credentials");
-      await intakeChecks(portal, gateway, prefix.slice("e2e-".length, -1));
+      await intakeChecks(portal, gateway, remoteGateway, prefix.slice("e2e-".length, -1));
     }
     if (superset) {
       kind.say("waiting for Superset");

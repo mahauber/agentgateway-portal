@@ -221,6 +221,11 @@ target `gateway.name`, listener `gateway.listener`, and a third while `throttle`
   that backend and carries the default gateway's token for the OTLP intake (`journal.intake.auth`,
   [Sender credentials](https://github.com/mahauber/agentgateway-portal/blob/main/docs/gateway.md#sender-credentials)).
   The Secret, with the token under the key `Authorization`, comes from `hack/otlp-token.ts`.
+  Before `journal.intake.auth.enabled`, set `AGW_BACKEND_REF_GRANT_MODE=route-and-policy` on the
+  agentgateway controller: under its default `route`, a policy of another namespace may reference
+  that backend without a ReferenceGrant. Under `route-and-policy`, a policy reference to another
+  namespace needs one, so the access log without `tokenSecret` and a rate limit Service in another
+  namespace need a ReferenceGrant there.
 
 Rules that come with them:
 

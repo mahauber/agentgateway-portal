@@ -267,6 +267,7 @@ export class Kind {
   constructor(
     readonly cluster: string,
     readonly tag: string,
+    readonly backendRefGrantMode?: "route-and-policy",
   ) {
     this.work = join(tmpdir(), `agp-kind-${cluster}`);
     this.kubeconfig = join(this.work, "kubeconfig");
@@ -497,6 +498,9 @@ export class Kind {
       "podSecurityContext.seccompProfile.type=RuntimeDefault",
       "--set-string",
       "resources.limits.memory=512Mi",
+      ...(this.backendRefGrantMode
+        ? ["--set-string", `controller.extraEnv.AGW_BACKEND_REF_GRANT_MODE=${this.backendRefGrantMode}`]
+        : []),
       "--wait",
       "--timeout",
       "5m",

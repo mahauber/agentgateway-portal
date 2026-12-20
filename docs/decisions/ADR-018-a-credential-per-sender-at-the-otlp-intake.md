@@ -108,11 +108,17 @@ The owner decided the design on 2026-12-16 and 2026-12-17.
   in its namespace: the agentgateway controller reads every Secret of the cluster, and a policy
   author there can attach the token to any route to the OTLP port. A gateway can still claim any
   caller or cost; the credential only fixes which gateway it speaks for.
-- With the agentgateway controller's default `BACKEND_REF_GRANT_MODE` (`route`), a policy in any
-  namespace may name the AgentgatewayBackend of another namespace without a ReferenceGrant, and its
-  calls carry that gateway's token (tried on kind with 1.8.0 on 2026-12-20 with an access log
-  policy); `AGW_BACKEND_REF_GRANT_MODE=route-and-policy` closes that (read in
-  `controller/api/settings/settings.go` at v1.8.0, not tried).
+- Under the agentgateway controller's default `AGW_BACKEND_REF_GRANT_MODE` `route`, a policy in
+  any namespace may reference the AgentgatewayBackend of another namespace without a ReferenceGrant,
+  and the token on that backend goes with its calls (tried on kind with 1.8.0 on 2026-12-20 with an
+  access log policy). `route-and-policy` requires a ReferenceGrant for such a reference, so it is a
+  prerequisite before `journal.intake.auth.enabled` in every cluster whose gateways send a token.
+  Tried on kind with 1.8.0 and 1.8.1 on 2026-12-20: the reference is refused (the policy's status
+  names the missing ReferenceGrant) and nothing is sent, while the chart's policies, which reference
+  backends of their own namespace, keep working; `mise run test:kind` checks both. The mode covers
+  every policy reference to another namespace, a Service included: the access log to the portal's
+  OTLP Service without `gatewayPolicy.accessLog.tokenSecret` (tried) and a rate limit Service in
+  another namespace then need a ReferenceGrant there.
 - The portal can read the default gateway's token Secret through its own RBAC in the keys
   namespace; it writes the journal anyway.
 - Hashes and Collectors are per installation, not per pod: every replica loads the same Secret and

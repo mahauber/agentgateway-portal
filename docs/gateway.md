@@ -133,6 +133,16 @@ token. For a gateway in another cluster, the backend's `host` and `port` are tho
 that terminates TLS in front of the portal's OTLP Service; the token travels in a header and must
 not cross a network in plain text.
 
+Before turning `enabled` on, set `AGW_BACKEND_REF_GRANT_MODE=route-and-policy` on the agentgateway
+controller of every cluster whose gateways send a token (with its Helm chart:
+`controller.extraEnv.AGW_BACKEND_REF_GRANT_MODE`). Under the default `route`, an AgentgatewayPolicy
+of any namespace may reference an AgentgatewayBackend of another namespace without a ReferenceGrant,
+and the token on that backend goes with its calls; `route-and-policy` requires a ReferenceGrant in
+the backend's namespace. The chart's policies reference the backend of their own namespace and need
+none. Any other policy that references a Service or backend of another namespace needs one under
+that mode, such as the access log to the portal's OTLP Service without
+`gatewayPolicy.accessLog.tokenSecret` or a rate limit Service in another namespace.
+
 `hack/otlp-token.ts` issues and rotates the tokens:
 
 ```bash
@@ -151,7 +161,8 @@ while a portal pod has accepted that token within `--idle` seconds (default 300)
 what `issue` would change.
 
 To turn the check on: issue a token per gateway, set `gatewayPolicy.accessLog.tokenSecret` and the
-policies of the other gateways, set `tokenHashesSecret` with `enabled: false`, and once every
+policies of the other gateways, set `route-and-policy` on the controllers, set `tokenHashesSecret`
+with `enabled: false`, and once every
 sender's last-use gauge moves and `journal_intake_unauthenticated_total` and
 `journal_records_gateway_mismatch_observed_total` stay still, set `enabled: true`.
 

@@ -257,7 +257,13 @@ Secret, and checks that a key issued with `?gateway=remote` lives in that namesp
 that gateway and gets 401 at the default one, that `/gateway` and `/models` answer for that gateway
 and an unknown name gets 404, that its calls reach the journal under `remote` while the other keys'
 are under `default`, that the FOCUS export filtered by `remote` carries its tag and the summary
-lists both gateways, and that its revoke takes effect. `--second-cluster` puts that gateway into
+lists both gateways, and that its revoke takes effect. With both gateways' tokens and two
+Collectors configured and enforced, it checks the OTLP intake: each gateway's token in use on every
+pod, 401 without a known token, a record of another gateway refused alone, Collectors of both
+clusters checked by TokenReview, a token rotation under continuous calls without a lost record, and,
+without `--second-cluster`, that an access log policy of another namespace cannot use a gateway's
+token backend under `AGW_BACKEND_REF_GRANT_MODE=route-and-policy`, which the controller gets in
+this run. `--second-cluster` puts that gateway into
 a second kind cluster `<name>-2` (default `agp-e2e-2`), created, reused, kept and deleted with the
 first; the portal reaches its API server at the node's address on port 6443, and its proxy sends the
 access log to the NodePort 31318 of the portal's OTLP port (`externalTrafficPolicy: Local`, so the
@@ -738,7 +744,11 @@ package cannot be made private again.
   portal's OTLP Service attaches to every Gateway that sends to the Service, and an access log policy
   of another namespace may name that backend without a ReferenceGrant under the controller's default
   `AGW_BACKEND_REF_GRANT_MODE=route`; both then send the token (tried on kind with 1.8.0). Never move
-  the token policy onto the Service.
+  the token policy onto the Service. `route-and-policy` refuses the second (tried with 1.8.0 and
+  1.8.1), but also every other policy reference to another namespace, a Service included: under it
+  the chart's access log without `tokenSecret` needs a ReferenceGrant, so `hack/kind.ts` sets the
+  mode (`Kind`'s `backendRefGrantMode`) only for `test:kind` without `--release`, whose stack sends
+  tokens, and not for `--release` or the demo.
 - `TestIngestServeHTTP_gzipBomb` and `TestIngestServeHTTP_largestAccepted` read
   `runtime.MemStats.TotalAlloc`, which counts every goroutine, so they do not run in parallel.
   Under `-race` reading the body allocates about twice as much (20 MiB instead of 10 MiB for a

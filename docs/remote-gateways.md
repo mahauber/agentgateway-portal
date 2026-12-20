@@ -188,7 +188,9 @@ FOCUS without the keys' metadata. Add the [caller name attribute](gateway.md#cal
 page Usage shows the people of that gateway by subject. With `journal.intake.auth`, add the
 AgentgatewayBackend and the token policy of [A gateway's token](gateway.md#a-gateways-token) in
 that gateway's namespace, send the access log to the backend, and issue the gateway's token with
-`hack/otlp-token.ts issue --gateway staging` against both clusters.
+`hack/otlp-token.ts issue --gateway staging` against both clusters. Set
+`AGW_BACKEND_REF_GRANT_MODE=route-and-policy` on that cluster's agentgateway controller before
+enforcing ([A gateway's token](gateway.md#a-gateways-token)).
 
 The access log goes to the portal's OTLP port. Give every gateway a token of its own, or let an
 OpenTelemetry Collector in its cluster relay the log with its ServiceAccount token, and turn on

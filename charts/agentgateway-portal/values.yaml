@@ -254,7 +254,8 @@ journal:
     auth:
       # -- Refuse requests without a known credential with 401 and every model call of a gateway
       # the credential may not write for (`OTLP_AUTH_ENABLED`); needs `tokenHashesSecret` or
-      # `collectors`.
+      # `collectors`, and `AGW_BACKEND_REF_GRANT_MODE=route-and-policy` on the agentgateway
+      # controller of every gateway that sends a token (docs/gateway.md, "A gateway's token").
       enabled: false
       # enabled: true
       # -- Secret in the release namespace with one key per gateway, named after it (`default`

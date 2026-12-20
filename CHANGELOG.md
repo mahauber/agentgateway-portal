@@ -25,7 +25,8 @@ without it.
   known credential gets 401 and a call of a gateway the credential may not write for is refused
   alone and counted as `gateway_mismatch`; without it both are only counted. `hack/otlp-token.ts` issues, rotates and retires the tokens
   without losing records; `hack/remote-gateway.sh --token-review` lets the portal check Collectors
-  in another cluster. While the check is not enforced and more than one gateway is configured, the
+  in another cluster. Enforcing needs `AGW_BACKEND_REF_GRANT_MODE=route-and-policy` on the
+  agentgateway controller of every gateway that sends a token (docs/gateway.md). While the check is not enforced and more than one gateway is configured, the
   gateway check and the log at start warn.
 
 ### Changed
