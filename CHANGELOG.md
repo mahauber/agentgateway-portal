@@ -54,7 +54,9 @@ without it.
   `focus_v1_5` ([docs/superset.md](docs/superset.md)), and restore the database from before the
   upgrade to downgrade across migration 020. A display name longer than 255 bytes or with a NUL
   now stops the start with the other configuration problems, and the chart's schema refuses one
-  longer than 255 characters.
+  longer than 255 characters. `SubAccountName` is the display name configured at the time of the
+  export, also for past months, unlike what FOCUS asks for a renamed value
+  ([docs/compatibility.md](docs/compatibility.md#focus-export)).
 - The sidebar groups its pages into sections with headings (#169): Access (Keys, Budgets), Usage and costs
   (Usage, Calls, Cost data), Governance (Alerts, Audit log) and Personal (My usage). People who
   are not admins still see My usage alone; the collapsed sidebar shows a line between the sections.
