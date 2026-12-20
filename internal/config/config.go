@@ -167,9 +167,15 @@ func Load(getenv func(string) string, readFile func(string) ([]byte, error)) (Co
 	cfg.DefaultThrottleRequestsPerMinute = int64(r.integer("KEYS_DEFAULT_THROTTLE_REQUESTS_PER_MINUTE", 2, 1, keys.MaxThrottleRequestsPerMinute))
 	cfg.BudgetWarnings = r.thresholds("KEYS_BUDGET_WARNINGS", "80,100")
 	cfg.Gateway = r.gateway(cfg.Keys)
+	displayName := r.text("GATEWAY_DISPLAY_NAME", usage.DefaultGateway)
+
+	if !focus.ValidText(displayName) {
+		r.fail("GATEWAY_DISPLAY_NAME", errDisplayName)
+	}
+
 	cfg.Gateways = append([]Gateway{{
 		Name:        usage.DefaultGateway,
-		DisplayName: r.text("GATEWAY_DISPLAY_NAME", usage.DefaultGateway),
+		DisplayName: displayName,
 		Keys:        cfg.Keys,
 		Check:       cfg.Gateway,
 	}}, r.gateways(cfg.Keys, cfg.Gateway)...)
@@ -331,6 +337,8 @@ type gatewayEntry struct {
 
 const gatewaysFile = "GATEWAYS_FILE"
 
+var errDisplayName = fmt.Errorf("must be UTF-8 text of at most %d bytes without NUL", focus.MaxTextBytes)
+
 func (r *reader) gateways(k keys.Options, g gateway.Options) []Gateway {
 	path := r.getenv(gatewaysFile)
 	if path == "" {
@@ -408,6 +416,10 @@ func gatewayOf(e gatewayEntry, k keys.Options, g gateway.Options) (Gateway, []st
 
 	if e.BaseURL != "" && !absolute(e.BaseURL) {
 		problems = append(problems, "baseURL must be an absolute http or https URL")
+	}
+
+	if e.DisplayName != "" && !focus.ValidText(e.DisplayName) {
+		problems = append(problems, "displayName "+errDisplayName.Error())
 	}
 
 	slices.Sort(problems)

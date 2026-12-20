@@ -42,6 +42,7 @@ exits. The chart sets every variable from its values, each described in
 | `GATEWAY_LISTENER` | `gateway.listener` | empty, the whole Gateway | listener (`sectionName`) whose models are offered |
 | `GATEWAY_MODEL_NAMESPACE` | `gateway.modelNamespace` | empty, every namespace | namespace of the AgentgatewayModels offered to keys |
 | `GATEWAY_BASE_URL` | `gateway.baseURL` | none | public OpenAI base URL of the gateway, shown with a new key |
+| `GATEWAY_DISPLAY_NAME` | `gateway.displayName` | `default` | name of the default gateway in the UI's gateway switch and in `SubAccountName` of the FOCUS 1.5 export; at most 255 bytes of UTF-8 without NUL |
 | `JOURNAL_EVENT_RETENTION_MONTHS` | `journal.eventRetentionMonths` | `1` | calendar months (UTC) of single calls kept before the current one; at 1 the current and the previous month ([design](design.md#journal-and-focus)) |
 | `JOURNAL_DAILY_RETENTION_MONTHS` | `journal.dailyRetentionMonths` | `13` | months the daily sums are kept |
 | `OTLP_MAX_BODY_MIB` | `journal.intake.maxBodyMiB` | `4` | largest body of one OTLP request in MiB, compressed and decoded; larger ones get 413 |

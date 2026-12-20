@@ -52,7 +52,9 @@ without it.
   takes the three new columns at the end into account or reads columns by their header.
   `focus_v1_4` is unchanged. Import the Superset assets again for the new columns of the dataset
   `focus_v1_5` ([docs/superset.md](docs/superset.md)), and restore the database from before the
-  upgrade to downgrade across migration 020.
+  upgrade to downgrade across migration 020. A display name longer than 255 bytes or with a NUL
+  now stops the start with the other configuration problems, and the chart's schema refuses one
+  longer than 255 characters.
 - The sidebar groups its pages into sections with headings (#169): Access (Keys, Budgets), Usage and costs
   (Usage, Calls, Cost data), Governance (Alerts, Audit log) and Personal (My usage). People who
   are not admins still see My usage alone; the collapsed sidebar shows a line between the sections.

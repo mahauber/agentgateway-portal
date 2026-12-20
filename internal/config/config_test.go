@@ -12,6 +12,7 @@ import (
 
 	"github.com/mahauber/agentgateway-portal/internal/budget"
 	"github.com/mahauber/agentgateway-portal/internal/budgets"
+	"github.com/mahauber/agentgateway-portal/internal/focus"
 	"github.com/mahauber/agentgateway-portal/internal/money"
 )
 
@@ -48,6 +49,11 @@ var files = map[string]string{
 		{"name": "twice", "keysNamespace": "b", "gatewayNamespace": "b", "gatewayName": "b"}
 	]`,
 	"/run/gateways-unknown.json": `[{"name": "x", "cluster": "elsewhere"}]`,
+	"/run/gateways-display.json": `[
+		{"name": "long", "displayName": "` + strings.Repeat("ä", 128) + `", "keysNamespace": "a", "gatewayNamespace": "a", "gatewayName": "a"},
+		{"name": "nul", "displayName": "Prod\u0000", "keysNamespace": "b", "gatewayNamespace": "b", "gatewayName": "b"},
+		{"name": "longest", "displayName": "` + strings.Repeat("ä", 127) + `a", "keysNamespace": "c", "gatewayNamespace": "c", "gatewayName": "c"}
+	]`,
 	"/run/budgets.json": `[
 		{"gateway": "default", "namespace": "ai-keys", "policies": [{"namespace": "ai-gateway", "name": "people"}],
 		 "entries": {"tier": {"journal": "tier", "label": "Tier"}, "user": {"journal": "caller"}, "project": {}},
@@ -396,6 +402,17 @@ func TestLoad_focusDisplayNames(t *testing.T) {
 	if !maps.Equal(cfg.FOCUS.GatewayDisplayNames, map[string]string{"default": "default", "staging": "Staging", "lab": "lab"}) {
 		t.Errorf("FOCUS gateway display names = %v, want every gateway's display name", cfg.FOCUS.GatewayDisplayNames)
 	}
+
+	longest := strings.Repeat("ä", 127) + "a"
+
+	cfg, err = load(t, with(map[string]string{"GATEWAY_DISPLAY_NAME": longest}))
+	if err != nil {
+		t.Fatalf("Load() of a display name of 255 bytes = %v", err)
+	}
+
+	if _, err := focus.New(nil, cfg.FOCUS); err != nil {
+		t.Errorf("focus.New() = %v, want the display names config.Load accepts", err)
+	}
 }
 
 func TestLoad_rejectsGateways(t *testing.T) {
@@ -417,6 +434,10 @@ func TestLoad_rejectsGateways(t *testing.T) {
 			"GATEWAYS_FILE: gateway 2: keysNamespace must be set",
 			"GATEWAYS_FILE: gateway 2: gatewayName must be set",
 			`GATEWAYS_FILE: gateway 4: name "twice" is taken`,
+		}},
+		{"display names", "/run/gateways-display.json", []string{
+			"GATEWAYS_FILE: gateway 1: displayName must be UTF-8 text of at most 255 bytes without NUL",
+			"GATEWAYS_FILE: gateway 2: displayName must be UTF-8 text of at most 255 bytes without NUL",
 		}},
 	}
 
@@ -491,6 +512,8 @@ func TestLoad_rejects(t *testing.T) {
 		{"policy namespace", map[string]string{"GATEWAY_POLICY_NAMESPACE": "other"}, "GATEWAY_POLICY_NAMESPACE: must be KEYS_NAMESPACE"},
 		{"policy", map[string]string{"GATEWAY_POLICY_NAME": ""}, "GATEWAY_POLICY_NAME"},
 		{"base url", map[string]string{"GATEWAY_BASE_URL": "/v1"}, "GATEWAY_BASE_URL"},
+		{"display name too long", map[string]string{"GATEWAY_DISPLAY_NAME": strings.Repeat("ä", 128)}, "GATEWAY_DISPLAY_NAME: must be UTF-8 text of at most 255 bytes without NUL"},
+		{"display name not UTF-8", map[string]string{"GATEWAY_DISPLAY_NAME": "Prod\xff"}, "GATEWAY_DISPLAY_NAME: must be UTF-8 text"},
 		{"journal", map[string]string{"JOURNAL_EVENT_RETENTION_MONTHS": "x"}, "JOURNAL_EVENT_RETENTION_MONTHS"},
 		{"focus range", map[string]string{"FOCUS_MAX_RANGE_DAYS": "0"}, "FOCUS_MAX_RANGE_DAYS"},
 		{"focus exports", map[string]string{"FOCUS_MAX_CONCURRENT_EXPORTS": "0"}, "FOCUS_MAX_CONCURRENT_EXPORTS"},

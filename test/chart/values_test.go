@@ -93,6 +93,58 @@ func TestValues_budgetDefaultValues(t *testing.T) {
 	}
 }
 
+func TestValues_displayNameLength(t *testing.T) {
+	t.Parallel()
+
+	helm, err := exec.LookPath("helm")
+	if err != nil {
+		t.Skip("helm missing: run the tests through mise, for example with `mise run test`")
+	}
+
+	gateways := func(displayName string) string {
+		b, err := json.Marshal([]map[string]string{{
+			"name": "staging", "displayName": displayName, "keysNamespace": "staging", "gatewayNamespace": "staging", "gatewayName": "agw",
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return "gateways=" + string(b)
+	}
+
+	tests := []struct {
+		name    string
+		set     []string
+		refused string
+	}{
+		{name: "default gateway at the limit", set: []string{"--set", "gateway.displayName=" + strings.Repeat("a", 255)}},
+		{name: "default gateway beyond it", set: []string{"--set", "gateway.displayName=" + strings.Repeat("a", 256)}, refused: "at '/gateway/displayName'"},
+		{name: "further gateway at the limit", set: []string{"--set-json", gateways(strings.Repeat("a", 255))}},
+		{name: "further gateway beyond it", set: []string{"--set-json", gateways(strings.Repeat("a", 256))}, refused: "at '/gateways/0/displayName'"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			args := append([]string{"template", release, chartDir, "-f", chartDir + "/ci/minimal-values.yaml"}, tt.set...)
+
+			var out bytes.Buffer
+
+			cmd := exec.CommandContext(t.Context(), helm, args...)
+			cmd.Stdout, cmd.Stderr = &out, &out
+			err := cmd.Run()
+
+			switch {
+			case tt.refused == "" && err != nil:
+				t.Errorf("helm template = %v, %s; want it rendered", err, out.String())
+			case tt.refused != "" && (err == nil || !strings.Contains(out.String(), tt.refused)):
+				t.Errorf("helm template = %v, %s; want a refusal %s", err, out.String(), tt.refused)
+			}
+		})
+	}
+}
+
 func TestValues_rotationIntervalWithinLifetime(t *testing.T) {
 	t.Parallel()
 
