@@ -314,8 +314,18 @@ func (d *Discovery) add(ref PolicyRef, desc []descriptorEntry, entries map[strin
 }
 
 func fixedValue(expression string) string {
+	s := strings.TrimSpace(expression)
+
+	if len(s) >= 2 && s[0] == '\'' && s[len(s)-1] == '\'' {
+		if inner := s[1 : len(s)-1]; !strings.ContainsAny(inner, `'\`) {
+			return inner
+		}
+
+		return ""
+	}
+
 	var v string
-	if err := json.Unmarshal([]byte(strings.TrimSpace(expression)), &v); err != nil {
+	if err := json.Unmarshal([]byte(s), &v); err != nil {
 		return ""
 	}
 

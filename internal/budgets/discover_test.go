@@ -178,3 +178,32 @@ func TestDiscoverLeavesOutTwoPersonEntries(t *testing.T) {
 		t.Fatalf("dimensions = %+v", d.Dimensions)
 	}
 }
+
+func TestDiscoverReadsTheValueOfAStringLiteral(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		expression, want string
+	}{
+		{`"all"`, "all"},
+		{`'all'`, "all"},
+		{` 'all' `, "all"},
+		{`"a\"b"`, `a"b`},
+		{`'a\'b'`, ""},
+		{`'all`, ""},
+		{`"all" + ""`, ""},
+		{`jwt.org`, ""},
+	} {
+		t.Run(tt.expression, func(t *testing.T) {
+			t.Parallel()
+
+			d := descriptor("Tokens", "c", "", "org")
+			d["entries"] = []any{map[string]any{"name": "org", "expression": tt.expression}}
+
+			found, err := Discover(t.Context(), policies{"ns/a": global("budgets", "ratelimit", d)}, []PolicyRef{{"ns", "a"}}, map[string]Mapping{"org": {Field: Organisation}})
+			if err != nil || len(found.Dimensions) != 1 || found.Dimensions[0].Entries[0].Value != tt.want {
+				t.Fatalf("Discover() = %+v, %v; want the value %q", found.Dimensions, err, tt.want)
+			}
+		})
+	}
+}
