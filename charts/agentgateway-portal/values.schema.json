@@ -374,7 +374,8 @@
       "properties": {
         "displayName": {
           "type": "string",
-          "description": "Name of the default gateway in the UI's gateway switch, which shows with more than one gateway (GATEWAY_DISPLAY_NAME); empty shows default."
+          "maxLength": 255,
+          "description": "Name of the default gateway in the UI's gateway switch, which shows with more than one gateway, and in SubAccountName of the FOCUS 1.5 export (GATEWAY_DISPLAY_NAME); empty shows default. At most 255 bytes of UTF-8, checked at start; the schema counts 255 characters."
         },
         "policyName": {
           "type": "string",
@@ -403,14 +404,14 @@
     },
     "gateways": {
       "type": "array",
-      "description": "Further gateways beside gateway, in this cluster or in another one (docs/remote-gateways.md). Each has a name (1 to 32 characters of a-z, 0-9 and -, not default; it names the gateway in the API, in the journal and in the FOCUS tag agentgateway/gateway, so keep it), a displayName, keysNamespace, gatewayNamespace, gatewayName, and optionally listener, modelNamespace, baseURL, policyName (default gateway.policyName) and kubeconfigSecret (name and key, default kubeconfig), a Secret in the release namespace with the kubeconfig of another cluster; without it the gateway is in this cluster and the chart grants the portal its keys namespace. Its access log policy adds the attribute portal.gateway with the gateway's name. Key settings, the selector and the limits are those of keys. A gateway in this cluster may carry budgets with the keys of the top-level budgets, its namespaces defaulting to its keysNamespace.",
+      "description": "Further gateways beside gateway, in this cluster or in another one (docs/remote-gateways.md). Each has a name (1 to 32 characters of a-z, 0-9 and -, not default; it names the gateway in the API, in the journal and in the FOCUS tag agentgateway/gateway, so keep it), a displayName (the gateway switch and SubAccountName of FOCUS 1.5, at most 255 bytes, its name when empty), keysNamespace, gatewayNamespace, gatewayName, and optionally listener, modelNamespace, baseURL, policyName (default gateway.policyName) and kubeconfigSecret (name and key, default kubeconfig), a Secret in the release namespace with the kubeconfig of another cluster; without it the gateway is in this cluster and the chart grants the portal its keys namespace. Its access log policy adds the attribute portal.gateway with the gateway's name. Key settings, the selector and the limits are those of keys. A gateway in this cluster may carry budgets with the keys of the top-level budgets, its namespaces defaulting to its keysNamespace.",
       "items": {
         "type": "object",
         "additionalProperties": false,
         "required": ["name", "keysNamespace", "gatewayNamespace", "gatewayName"],
         "properties": {
           "name": { "type": "string", "pattern": "^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$", "not": { "const": "default" } },
-          "displayName": { "type": "string" },
+          "displayName": { "type": "string", "maxLength": 255 },
           "kubeconfigSecret": {
             "type": "object",
             "additionalProperties": false,
@@ -531,17 +532,20 @@
         "billingAccountId": {
           "type": "string",
           "minLength": 1,
-          "description": "BillingAccountId (FOCUS_BILLING_ACCOUNT_ID)."
+          "maxLength": 255,
+          "description": "BillingAccountId (FOCUS_BILLING_ACCOUNT_ID). At most 255 bytes of UTF-8, checked at start; the schema counts 255 characters."
         },
         "billingAccountName": {
           "type": "string",
           "minLength": 1,
-          "description": "BillingAccountName (FOCUS_BILLING_ACCOUNT_NAME)."
+          "maxLength": 255,
+          "description": "BillingAccountName (FOCUS_BILLING_ACCOUNT_NAME). At most 255 bytes of UTF-8, checked at start; the schema counts 255 characters."
         },
         "providerName": {
           "type": "string",
           "minLength": 1,
-          "description": "Provider and invoice issuer names (FOCUS_PROVIDER_NAME)."
+          "maxLength": 255,
+          "description": "Provider and invoice issuer names (FOCUS_PROVIDER_NAME). At most 255 bytes of UTF-8, checked at start; the schema counts 255 characters."
         },
         "maxRangeDays": {
           "type": "integer",

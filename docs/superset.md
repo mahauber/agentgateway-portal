@@ -87,7 +87,9 @@ from session settings that the portal sets for its export. A query by any other 
 defaults (`EUR`, `agentgateway`). `SubAccountName` of `focus_v1_5` is the gateway's display name
 from the portal's configuration; a query by any other client sees the gateway's name there until
 the role sets `agentgateway_portal.gateway_display_names` to a JSON object of gateway names and
-display names. When the portal's `focus.*` values differ, set them on the role:
+display names. The setting must be valid JSON: with anything else every query on `focus_v1_5`
+that reads `SubAccountName`, `SELECT *` included, fails with `invalid input syntax for type json`.
+When the portal's `focus.*` values differ, set them on the role:
 
 ```sql
 ALTER ROLE focus_reader SET agentgateway_portal.billing_currency = 'USD';
@@ -96,6 +98,12 @@ ALTER ROLE focus_reader SET agentgateway_portal.billing_account_name = '<focus.b
 ALTER ROLE focus_reader SET agentgateway_portal.provider_name = '<focus.providerName>';
 ALTER ROLE focus_reader SET agentgateway_portal.gateway_display_names = '{"default": "Production"}';
 ```
+
+These settings apply to every row a query returns, past months included: a changed display name
+shows as `SubAccountName` of earlier months too, as a changed billing account or provider name
+does, while FOCUS StringHandling asks to keep the earlier value there (a known deviation,
+[compatibility.md](compatibility.md#focus-export)). When past months must keep the earlier display
+name, set up the gateway under the new display name as a new gateway, with a `name` of its own.
 
 Superset must reach the database: a NetworkPolicy in front of Postgres has to admit Superset's web
 server and, if you use them, its Celery workers.
