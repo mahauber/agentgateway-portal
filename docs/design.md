@@ -538,8 +538,9 @@ else null), `cost`, `tokens` (input and output), `requests`, `previous_cost` (th
 months right before `from`, named by `previous_from` and `previous_to`), `top_model` (the model of
 the highest cost, null for models), `last_call` (null when the journal does not know it) and
 `budget` (`{used, limit, percent}` for a key with a budget and a range of one month, null
-otherwise) and `budgets` (for a range of the current month, a model's budgets on the tab of models, in the
-format of `/me/usage`; empty otherwise). For a range of the current month, `budgets` holds the
+otherwise) and `budgets` (for a range of the current month, the budgets of a person, application, cost centre or
+model in the format of `/me/usage`, tightest first, asked for the rows of the page in one request;
+empty otherwise). For a range of the current month, `budgets` holds the
 budgets of the person or application that `caller` names, else of the cost centre that
 `cost_center` names, on each gateway whose budgets the portal controls, as the rate limit service
 counts them; `organisation` the organisation budget of each such gateway; `budgets_unavailable` is
@@ -640,8 +641,9 @@ the values or "Every other" and the first entry's label (such as "Every other co
 or Git), this month's use of a pot, and the state with how many replicas of the rate limit service have not
 loaded the amount yet (their answers in a tooltip); Set
 amount, Change and Remove (portal amounts only) open a dialog with the values, the amount and a
-reason. Usage shows the organisation budget above the chart, a model's tightest budget of the
-current month in the Budget column, and the card "Budgets this month" for an opened person,
+reason. Usage shows the organisation budget above the chart, the tightest budget of the
+current month of each person, application, cost centre or model in the Budget column ("Not
+available right now" when the service does not answer), and the card "Budgets this month" for an opened person,
 application or cost centre; My usage shows the card "My budgets this month". Both cards say under
 the table that the use is the gateway's counter and can differ by cents from the sum of the calls,
 and "Budget not available right now" when the rate limit service does not answer. The audit

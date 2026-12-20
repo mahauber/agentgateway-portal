@@ -73,9 +73,10 @@ the scale at "max max max 500" cost centres, a handful of tiers and models.
   and `RUNTIME_IGNOREDOTFILES=true`; the service reloads it without a restart. Neither ConfigMap is
   ever in Git, so an Argo CD or Flux application must not manage or prune them.
 - **The portal confirms each amount** by asking every address of the service, a headless Service's
-  replicas, for the amount's limit with `hits_addend` 0. The UI shows an amount as saved, active
-  once every replica answers it, or not confirmed after two minutes; an unreachable service keeps
-  it not confirmed and the portal asks again.
+  replicas, for the amount's limit with `hits_addend` 0, every amount in one request per replica
+  and render. The UI shows an amount as saved, active once every replica answers it, or not
+  confirmed after two minutes; an unreachable service keeps it not confirmed and the portal asks
+  again.
 - **Writes are optimistic.** A change reads the amounts, checks that the amount the admin saw is the
   one stored, and writes with the resourceVersion; a conflict caused by a change of another amount
   is tried again, a change of the same amount answers 409.
@@ -97,8 +98,9 @@ the scale at "max max max 500" cost centres, a handful of tiers and models.
   remains, the number the gateway decides by. A person's tier is the tier whose counter the person
   used this month, found by asking for each tier value that has an amount of its own; a person
   without use of a tier shows none, and after a tier change each tier with use shows. My usage asks
-  for the person's own budgets; Usage asks only for the person or cost centre that is opened, and
-  for the models of its tab Models, never for a whole list of people. Past months show no budgets.
+  for the person's own budgets; Usage asks for the rows of the page it shows, people, applications,
+  cost centres or models, in one request with a descriptor per row and budget, and for an opened
+  person or cost centre. Past months show no budgets.
   When the service does not answer, the pages show the journal's costs and that the budget is not
   available right now. Decided by the owner on 2026-12-16; it replaced a tier attribute in the
   access log, which repeated the descriptor's tier rule and could drift from it.
@@ -171,5 +173,6 @@ Confirmed by the owner on 2026-12-16:
   a later slice, a person whose tier changes mid-month starts a new counter at zero.
 - The use shown is the counter's, which rounds each call and is debited after the response; it can
   differ by cents from the journal's sum of the calls, and the pages say so under the bar.
-- Opening a person costs one gRPC call per budget dimension and tier value; a list of people asks
-  nothing.
+- A page of Usage costs one query of the people's newest cost centres and one request to the
+  service with a descriptor per row, budget dimension and tier value, at most 1,000 a request;
+  [scale.md](../scale.md) has what it costs.

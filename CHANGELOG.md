@@ -24,8 +24,9 @@ without it.
   audited, an invalid one keeps the last configuration. Off by default (`budgets.enabled`); the
   rate limit service needs the setup of docs/budgets.md, and the portal egress to its gRPC port
   (`networkPolicy.egress.rateLimit`).
-- Usage shows the budgets of the current month of an opened person, application or cost centre, of
-  each model, and the organisation budget; My usage shows the person's own budgets. Amount, use and
+- Usage shows the budgets of the current month of the people, applications, cost centres and
+  models of a page, asked in one request, of an opened person, application or cost centre, and the
+  organisation budget; My usage shows the person's own budgets. Amount, use and
   the person's tier come from the rate limit service, asked without counting; when it does not
   answer, the pages show the journal's costs and that the budget is not available right now.
 - The audit log lists the changes of budget amounts with actor, reason, old and new amount beside

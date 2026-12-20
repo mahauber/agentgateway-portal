@@ -88,8 +88,13 @@ groups gets no `groups` claim at all (group overage). App roles avoid both:
 3. The token then carries `"roles": ["budget-large"]`, a readable name, whatever the number of
    groups.
 
-The tier entry reads it with `'"budget-large" in default(jwt.roles, []) ? "large" : "small"'`. Role
-claims of Keycloak or AD FS work the same way.
+The tier entry reads it with `'"budget-large" in default(jwt.roles, []) ? "large" : "small"'`.
+Other providers carry roles under other claims. Keycloak puts realm roles into `realm_access.roles`
+of the access token (`default(jwt.realm_access.roles, [])`) unless a mapper writes them to a claim
+of their own. AD FS issues the role claim type its claim rules map
+(`http://schemas.microsoft.com/ws/2008/06/identity/claims/role`); decode an access token to see the
+claim's name in the JWT and whether a single role comes as a list, since `in` needs a list (not
+tried here).
 
 ### The rate limit service
 
@@ -149,7 +154,8 @@ gives each person of the large tier that amount, `cost_center = CC-1` is the pot
 `cost_center = CC-1, user` each person in CC-1. No values is the descriptor's default for every value
 without an amount of its own; the page Budgets calls it "Every other" and the first entry's label, such as
 "Every other cost centre". A person gets more only through a raise or another tier in the identity
-provider.
+provider. A value has 1 to 255 bytes of UTF-8 without `*`, control characters or Unicode
+non-characters such as U+FFFE; the page, a hand edit and `budgets.defaults` are checked alike.
 
 The page Budgets lists each budget with its amounts. An amount holds for the current month at once;
 there are no future amounts and no history in the ConfigMaps. The audit log keeps every change.
@@ -220,17 +226,22 @@ decides by: the portal asks it with `hits_addend` 0, which counts nothing, and t
 limit less what remains. The counter rounds each call to a unit and is debited after the response,
 so it can differ by cents from the journal's sum of the calls; the pages say so under the bar.
 
-- My usage shows the person's own budgets. Usage asks the service only for the person, application
-  or cost centre that is opened, and for each model on the tab Models; the organisation budget shows
-  at the top.
+- My usage shows the person's own budgets. Usage shows in its Budget column the tightest budget of
+  each person, application, cost centre and model of the page, asked in one request for the page's
+  rows ([scale.md](scale.md) has what it costs), the budgets of an opened person, application or
+  cost centre in a card, and the organisation budget at the top. When the service does not answer,
+  the column, the card and the page Budgets say "not available right now".
 - A person's tier is the tier whose counter the person used this month: the portal asks for each
   tier with an amount of its own. A person without use of a tier shows no tier; after a tier change
   the page shows each tier with use. A tier that only a default covers is not asked.
 - A person's budgets per cost centre take the cost centre of the person's newest call in the
-  journal.
+  journal. After a cost centre is renamed in the identity provider, new calls count on the new
+  name's counter and amount, and the page shows them from the person's first call under the new
+  name; earlier calls stay under the old name in the journal and the FOCUS export, and the old
+  name's counter keeps its use for the month.
 - Past months show no budgets; the counters hold the current month only.
-- When the service does not answer, the pages show the journal's costs and "Budget not available
-  right now".
+- When the service does not answer within a second, the pages show the journal's costs and "Budget
+  not available right now".
 
 ## The organisation-wide budget
 

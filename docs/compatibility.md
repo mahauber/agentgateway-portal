@@ -131,8 +131,8 @@ messages may change in any release.
 The routes `GET /usage` and `GET /usage.csv` were added in 0.3.0. The values of `by` and `sort` are
 documented enumerations; the `cursor` of `GET /usage` is opaque as that of `GET /calls`, and
 `/usage.csv` adds columns only at the end. A person's `budget` and a cost centre's stay null. Budgets
-beyond keys (#62, unreleased) come, for the current month, in the row field `budgets` of a model, in
-the page's `budgets` for the person or cost centre the filter names, and in `organisation`;
+beyond keys (#62, unreleased) come, for the current month, in the row field `budgets` of a person, an
+application, a cost centre and a model, in the page's `budgets` for the person or cost centre the filter names, and in `organisation`;
 `budgets_unavailable` says the rate limit service did not answer.
 
 The routes `GET /budgets` and `PUT /budgets/amounts` (#62, unreleased) are admin-only. The values of
