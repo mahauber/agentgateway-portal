@@ -7,6 +7,7 @@ import (
 	"encoding/csv"
 	"errors"
 	"io"
+	"maps"
 	"math/big"
 	"os"
 	"path/filepath"
@@ -139,8 +140,8 @@ func TestExport_parquet(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if len(rows14) != 13 || len(rows15) != 13 {
-		t.Fatalf("read %d and %d rows, want 13 each", len(rows14), len(rows15))
+	if len(rows14) != 14 || len(rows15) != 14 {
+		t.Fatalf("read %d and %d rows, want 14 each", len(rows14), len(rows15))
 	}
 
 	csv14, err := csv.NewReader(bytes.NewReader(export(t, e, november(), Version14, CSV))).ReadAll()
@@ -199,14 +200,15 @@ func TestExport_filters(t *testing.T) {
 		filter   Filter
 		expected int
 	}{
-		{name: "all", filter: november(), expected: 13},
+		{name: "all", filter: november(), expected: 14},
 		{name: "virtual keys", filter: Filter{From: date("2026-11-01"), To: date("2026-11-30"), CallerKind: usage.VirtualKey}, expected: 9},
 		{name: "cost centre", filter: Filter{From: date("2026-11-01"), To: date("2026-11-30"), CostCenter: "4711"}, expected: 2},
 		{name: "one day", filter: Filter{From: date("2026-11-03"), To: date("2026-11-03")}, expected: 4},
 		{name: "last day", filter: Filter{From: date("2026-11-30"), To: date("2026-11-30")}, expected: 3},
 		{name: "nothing", filter: Filter{From: date("2026-10-01"), To: date("2026-10-31")}, expected: 0},
 		{name: "default gateway", filter: Filter{From: date("2026-11-01"), To: date("2026-11-30"), Gateway: "default"}, expected: 13},
-		{name: "another gateway", filter: Filter{From: date("2026-11-01"), To: date("2026-11-30"), Gateway: "staging"}, expected: 0},
+		{name: "another gateway", filter: Filter{From: date("2026-11-01"), To: date("2026-11-30"), Gateway: "staging"}, expected: 1},
+		{name: "a gateway without calls", filter: Filter{From: date("2026-11-01"), To: date("2026-11-30"), Gateway: "lab"}, expected: 0},
 	}
 
 	e, err := New(openFocus(t), Options{MaxConcurrent: 2 * len(tests)})
@@ -260,7 +262,7 @@ func TestExport_metadata(t *testing.T) {
 		metadata map[string]string
 		expected int64
 	}{
-		{nil, 15},
+		{nil, 16},
 		{map[string]string{"project": "search"}, 2},
 		{map[string]string{"project": "search", "environment": "prod"}, 2},
 		{map[string]string{"project": "other"}, 0},
@@ -301,12 +303,39 @@ func TestExporterCount(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if n, err := e.Count(t.Context(), november()); err != nil || n != 13 {
-		t.Errorf("Count() = %d, %v; want 13", n, err)
+	if n, err := e.Count(t.Context(), november()); err != nil || n != 14 {
+		t.Errorf("Count() = %d, %v; want 14", n, err)
 	}
 
-	if n, err := e.Count(t.Context(), Filter{From: date("2000-01-01"), To: date("2999-12-31")}); err != nil || n != 13 {
-		t.Errorf("Count() of a millennium = %d, %v; want 13", n, err)
+	if n, err := e.Count(t.Context(), Filter{From: date("2000-01-01"), To: date("2999-12-31")}); err != nil || n != 14 {
+		t.Errorf("Count() of a millennium = %d, %v; want 14", n, err)
+	}
+}
+
+type subAccount struct {
+	principal, id, name, kind string
+}
+
+func checkSubAccounts(t *testing.T, source string, got []subAccount, names map[string]string) {
+	t.Helper()
+
+	perGateway := map[string]int{}
+
+	for i, s := range got {
+		perGateway[s.id]++
+
+		id := "default"
+		if s.principal == "machine:eval-runner" {
+			id = "staging"
+		}
+
+		if s.id != id || s.name != names[id] || s.kind != "Gateway" {
+			t.Errorf("%s row %d of %s: sub account %q, %q, %q; want %q, %q, Gateway", source, i, s.principal, s.id, s.name, s.kind, id, names[id])
+		}
+	}
+
+	if want := map[string]int{"default": 13, "staging": 1}; !maps.Equal(perGateway, want) {
+		t.Errorf("%s: rows per SubAccountId %v, want %v", source, perGateway, want)
 	}
 }
 
@@ -315,41 +344,78 @@ func TestExport_subAccounts(t *testing.T) {
 
 	pool := openFocus(t)
 
-	e, err := New(pool, Options{GatewayDisplayNames: map[string]string{"default": "Production", "staging": "Staging", "lab": ""}})
-	if err != nil {
-		t.Fatal(err)
+	tests := []struct {
+		name     string
+		opts     Options
+		expected map[string]string
+	}{
+		{
+			name:     "display names",
+			opts:     Options{GatewayDisplayNames: map[string]string{"default": "Production", "staging": "Staging", "lab": "Lab"}},
+			expected: map[string]string{"default": "Production", "staging": "Staging"},
+		},
+		{
+			name:     "an empty display name",
+			opts:     Options{GatewayDisplayNames: map[string]string{"default": "Production", "staging": ""}},
+			expected: map[string]string{"default": "Production", "staging": "staging"},
+		},
+		{
+			name:     "no display names",
+			expected: map[string]string{"default": "default", "staging": "staging"},
+		},
 	}
 
-	rows, err := e.Preview(t.Context(), november(), Version15, 1)
-	if err != nil || len(rows) != 1 {
-		t.Fatalf("Preview() = %d rows, %v; want 1", len(rows), err)
-	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	if rows[0].SubAccountID != "default" || rows[0].SubAccountName != "Production" || rows[0].SubAccountType != "Gateway" {
-		t.Errorf("sub account = %q, %q, %q", rows[0].SubAccountID, rows[0].SubAccountName, rows[0].SubAccountType)
-	}
+			e, err := New(pool, tt.opts)
+			if err != nil {
+				t.Fatal(err)
+			}
 
-	records, err := csv.NewReader(bytes.NewReader(export(t, e, november(), Version15, CSV))).ReadAll()
-	if err != nil {
-		t.Fatal(err)
-	}
+			rows, err := e.Preview(t.Context(), november(), Version15, MaxPreviewRows)
+			if err != nil {
+				t.Fatal(err)
+			}
 
-	if got := records[1][36:]; !slices.Equal(got, []string{"default", "Production", "Gateway"}) {
-		t.Errorf("CSV sub account columns = %q", got)
-	}
+			preview := make([]subAccount, 0, len(rows))
+			for _, r := range rows {
+				preview = append(preview, subAccount{*r.PrincipalID, r.SubAccountID, r.SubAccountName, r.SubAccountType})
+			}
 
-	plain, err := New(pool, Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
+			checkSubAccounts(t, "preview", preview, tt.expected)
 
-	rows, err = plain.Preview(t.Context(), november(), Version15, 1)
-	if err != nil || len(rows) != 1 {
-		t.Fatalf("Preview() = %d rows, %v; want 1", len(rows), err)
-	}
+			records, err := csv.NewReader(bytes.NewReader(export(t, e, november(), Version15, CSV))).ReadAll()
+			if err != nil {
+				t.Fatal(err)
+			}
 
-	if rows[0].SubAccountID != "default" || rows[0].SubAccountName != "default" || rows[0].SubAccountType != "Gateway" {
-		t.Errorf("sub account without display names = %q, %q, %q", rows[0].SubAccountID, rows[0].SubAccountName, rows[0].SubAccountType)
+			if !slices.Equal(records[0][36:], []string{"SubAccountId", "SubAccountName", "SubAccountType"}) {
+				t.Fatalf("CSV header ends with %q", records[0][36:])
+			}
+
+			fromCSV := make([]subAccount, 0, len(records)-1)
+			for _, r := range records[1:] {
+				fromCSV = append(fromCSV, subAccount{r[34], r[36], r[37], r[38]})
+			}
+
+			checkSubAccounts(t, "CSV", fromCSV, tt.expected)
+
+			out := export(t, e, november(), Version15, Parquet)
+
+			parquetRows, err := parquet.Read[parquetRow15](bytes.NewReader(out), int64(len(out)))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			fromParquet := make([]subAccount, 0, len(parquetRows))
+			for _, p := range parquetRows {
+				fromParquet = append(fromParquet, subAccount{*p.PrincipalID, p.SubAccountID, p.SubAccountName, p.SubAccountType})
+			}
+
+			checkSubAccounts(t, "Parquet", fromParquet, tt.expected)
+		})
 	}
 }
 
@@ -461,8 +527,8 @@ func TestExporterPreview(t *testing.T) {
 		{name: "first caller", filter: november(), limit: 2, expected: 2},
 		{name: "first four", filter: november(), limit: 4, expected: 4},
 		{name: "past the first day", filter: november(), limit: 7, expected: 7},
-		{name: "up to the last day", filter: november(), limit: 13, expected: 13},
-		{name: "more than there are", filter: november(), limit: MaxPreviewRows, expected: 13},
+		{name: "up to the last day", filter: november(), limit: 14, expected: 14},
+		{name: "more than there are", filter: november(), limit: MaxPreviewRows, expected: 14},
 		{name: "virtual keys", filter: Filter{From: date("2026-11-01"), To: date("2026-11-30"), CallerKind: usage.VirtualKey}, limit: 3, expected: 3},
 		{name: "cost centre", filter: Filter{From: date("2026-11-01"), To: date("2026-11-30"), CostCenter: "4711"}, limit: 10, expected: 2},
 		{name: "nothing", filter: Filter{From: date("2026-10-01"), To: date("2026-10-31")}, limit: 4, expected: 0},
