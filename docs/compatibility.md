@@ -54,6 +54,12 @@ AgentgatewayPolicy; operators write those expressions against the names below (A
   them. A release before `group` ignores the field: it shows such a key's owner by its `email`
   or name, or nothing, and refuses an edit of a key whose group owner has no `email` until the
   owner is changed;
+- for an owner of the kind `person`, the optional `subject`, `issuer` and `bound_at` (RFC #192,
+  ADR-019, after 0.3.0) bind it to the sign-in the portal's background loop found for its e-mail
+  address; such an owner matches by `subject` and `issuer` only. Release 0.3.0 ignores them and
+  matches the owner by e-mail address again; it refuses an edit of such a key that leaves the
+  owner alone (`owner of kind person takes no subject or issuer`), and an edit that names the
+  owner again drops the binding;
 - one data entry, key `<name>`, whose value is the JSON
   `{"keyHash":"sha256:<hex>","metadata":{…}}`, with the metadata keys `name`, `models`, `issued`,
   `expires`, `cost_center`, `monthly_budget_units`, `requests_per_minute`, `tokens_per_minute`,
@@ -83,7 +89,9 @@ changes; a release must show a revision with an unknown value as it is, not fail
 downgrade keeps the audit log readable. The action `previous_revoked`, written by
 `POST /api/v1/keys/{name}/revoke-previous` since 0.2.0, is such a value: 0.1.0
 shows it as it is. So is `rotation_due`, which the background loop writes since 0.3.0, with the
-state fields `rotation_interval_days` and `rotation_due`. A release before `count` shows a refused revision that
+state fields `rotation_interval_days` and `rotation_due`. So are `owner_bound` and
+`owner_ambiguous` (actor `portal`, the background loop) and `owner_unbound` (the admin) of
+RFC #192, after 0.3.0, with the state field `sign_ins` (`[{"subject","issuer","name"}]`). A release before `count` shows a refused revision that
 stands for several refusals as one.
 
 ### HTTP API
@@ -102,7 +110,10 @@ creator), `GET /me` answers with `contact`, calls answer with `metadata`, and `G
 `/costs/summary`, `/focus` and `/focus/preview` take the query parameters `metadata.<name>`, each
 an exact value of a key's metadata. An owner carries the optional field `group`, which
 `POST` and `PATCH /keys` require for an owner of the kind `group`; `email` stays an e-mail
-address and is optional for a group.
+address and is optional for a group. After 0.3.0 (RFC #192) an owner of the kind `person` answers
+with the read-only fields `subject`, `issuer` and `bound_at` once it is bound to a sign-in, which
+`POST` and `PATCH /keys` refuse (400); keys answer with `owner_ambiguous`; and the admin route
+`POST /keys/{name}/owner/unbind` (`{reason}` with `If-Match`) removes the binding.
 The query parameter `gateway` of the key, audit, model and gateway routes selects a
 gateway and defaults to the gateway `default`, so a client that does not send it keeps talking
 to the gateway it always did; the cost routes and `GET /calls` take it as a filter over all
@@ -163,7 +174,9 @@ open to every signed-in person for the keys that person owns; `GET /me/keys` gai
 `alerts`, `previous_expires`, `resource_version` and `gateways` with them. A key the person does
 not own answers 404 on every one of them; the fields an owner may change are the alert channel
 only, and adding one is a minor change named in `CHANGELOG.md`. The revisions these routes write
-are those of the admin routes, with the owner as actor.
+are those of the admin routes, with the owner as actor. Since RFC #192 (after 0.3.0) a person
+owner bound to a sign-in owns the key by subject and issuer only, not by e-mail address, on these
+routes and on `GET /me/keys`, whose `owner` shows `subject`, `issuer` and `bound_at`.
 
 The OTLP intake `/v1/logs` follows the OTLP/HTTP specification. The health endpoints and the names
 and labels of the metrics are stable within a major version; new metrics are minor changes, such as

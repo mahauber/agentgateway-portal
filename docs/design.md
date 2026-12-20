@@ -127,13 +127,15 @@ Name `vk-<name>-<generation>`, generation starting at 1.
   without control characters or space at either end. A key keeps a pair whose name has left the
   allow list until an edit changes that pair. The gateway sees them as `apiKey.tags`.
 - **Owner** (issue #92): who answers for the key and receives its notices, as the JSON object
-  `{"kind":"person"|"group"|"subject","email":"…","group":"…","subject":"…","issuer":"…","name":"…"}`:
+  `{"kind":"person"|"group"|"subject","email":"…","group":"…","subject":"…","issuer":"…","name":"…","bound_at":"…"}`:
   `email` an e-mail address, a person's (required) or a group's contact address (optional);
   `group` for a group, the group as the identity provider's groups claim carries it (a name, a
   path, an ID, `DOMAIN\group` or an e-mail address; 1 to 256 characters without control characters
   or space at either end), required whenever a create or an edit names a group owner; `subject` and
   `issuer` of the OIDC provider for a person known only by subject, `name` the optional name
-  shown. A group owner from before `group` (RFC #48) has an `email` only; it stays valid until an
+  shown. A person owner bound to a sign-in (RFC #192, ADR-019) also carries the `subject` and
+  `issuer` of that sign-in and `bound_at`, the time of the binding; no create or edit accepts
+  these three for a person, nor `bound_at` for any owner (see "Owner binding" below). A group owner from before `group` (RFC #48) has an `email` only; it stays valid until an
   edit names the owner again. A new key's owner defaults to its creator: the
   e-mail address of the sign-in (the ID token's `email` when `oidc.emailVerifiedClaim`, default
   `email_verified`, is `true` or `"true"`, or, with `oidc.trustUnverifiedEmail`, missing), else
@@ -142,7 +144,8 @@ Name `vk-<name>-<generation>`, generation starting at 1.
   of its newest `created` revision with result `done`, by subject and issuer, and an edit or a
   rotation stores that; a key whose created revision is gone or names no subject shows none until
   an edit names one. A signed-in person owns a key (the page My usage) when its owner is of the kind
-  `person` with the e-mail address of the sign-in, of the kind `group` whose `group` equals one of
+  `person` bound to the subject and issuer of the sign-in, of the kind `person` not bound and with
+  the e-mail address of the sign-in, of the kind `group` whose `group` equals one of
   the values of the person's groups claim (a group owner without `group`: whose `email` does, as
   before), or of the kind `subject` with the subject and issuer
   of the sign-in; a person's e-mail address compares without regard to case, a group exactly, case
@@ -155,6 +158,27 @@ Name `vk-<name>-<generation>`, generation starting at 1.
   may rotate it, revoke its previous key, revoke it and choose its alert channel on My usage, and
   nothing else; the key service checks it on the key as it reads it for the action (see API,
   "Owner actions").
+- **Owner binding** (RFC #192, ADR-019): an e-mail address is no stable name of a person, so the
+  background loop binds every person owner that is not bound to the sign-in that holds its
+  address. Once a minute it reads the sessions that have not ended and carry an e-mail address
+  (`auth_session`: subject and the address the portal counts for the sign-in, see Owner above)
+  with the configured issuer; for a person owner whose address (without regard to case) belongs to
+  exactly one subject among them it writes `subject`, `issuer` and `bound_at` into the owner
+  annotation of every generation through the key service, with the `resourceVersion` it read and
+  an `owner_bound` revision (actor `portal`, `change.after.sign_ins` the sign-in with the name of
+  its newest session); a key changed in between is left for the next pass. Two or more subjects
+  with that address at once bind nothing: the loop writes one `owner_ambiguous` revision (actor
+  `portal`, `change.after.sign_ins` all of them) per set of subjects, and the key shows
+  `owner_ambiguous` in the API, the attention box of the key list and on its page, and is not bound,
+  until an edit changes its owner (an `updated` revision whose owner differs before and after). The
+  subjects the journal records from the gateway's tokens are never a source: Entra ID issues
+  pairwise subjects per application. Until a key is bound its owner matches by e-mail address as
+  before; sign-in itself writes nothing. An edit that names a person owner with the bound
+  address (without regard to case) keeps the binding; one that changes the address or the kind
+  drops it. A rotation copies it. An admin removes it with `POST /keys/{name}/owner/unbind`
+  (revision `owner_unbound`, the admin as actor), for example after a provider migration changed
+  the subjects; the loop binds it again on its next pass with exactly one sign-in of the address. A person whose subject changes
+  at the provider no longer owns the key until an admin unbinds it.
 
 Life cycle:
 
@@ -208,21 +232,26 @@ Name `vk-<name>.v<N>`; no selector label, no hash.
 - data `revision.json`:
 
   ```json
-  {"revision":N,"time":"…","actor":"admin1","actor_subject":"…","actor_issuer":"https://…","action":"created|updated|rotated|previous_revoked|revoked|expired|removed|rotation_due","result":"pending|done|refused|failed","change":{"before":{…},"after":{…}},"reason":"…","message":"…","count":N,"last_time":"…"}
+  {"revision":N,"time":"…","actor":"admin1","actor_subject":"…","actor_issuer":"https://…","action":"created|updated|rotated|previous_revoked|revoked|expired|removed|rotation_due|owner_bound|owner_unbound|owner_ambiguous","result":"pending|done|refused|failed","change":{"before":{…},"after":{…}},"reason":"…","message":"…","count":N,"last_time":"…"}
   ```
 
   `message` says why an action was refused or failed. `actor` is the name shown for the person
   (the claim `oidc.nameClaim`, the subject without it); `actor_subject` and `actor_issuer` are the
   ID token's `sub` and `iss` and identify the person, also when the name changes or is not unique.
-  Both are missing in revisions of the background loop (actor `system`) and in revisions written
-  before they were recorded; such a revision shows its `actor` alone. `count` and `last_time` are
+  Both are missing in revisions of the background loop (actor `system`, and `portal` for
+  `owner_bound` and `owner_ambiguous`) and in revisions written before they were recorded; such a
+  revision shows its `actor` alone. `count` and `last_time` are
   set on refused revisions only, see below.
   `previous_revoked` records a revoke of the previous key: `change.before` and `change.after` hold
   the newest `generation` and `old_key_expires`, the latest expiry of the older generations before
   and now after. `rotation_due` (actor `system`, result `done`) records that the rotation of a
   generation fell due: `change.after` holds that `generation`, `rotation_interval_days` and
   `rotation_due`, the time it fell due. The state of `created` and `updated` revisions carries
-  `rotation_interval_days`, 0 for none.
+  `rotation_interval_days`, 0 for none. `owner_bound` (actor `portal`, result `done`) holds the
+  owner before and after the binding and in `change.after.sign_ins` the sign-in
+  (`{"subject","issuer","name"}`) it was bound to; `owner_unbound` the owner before and after;
+  `owner_ambiguous` (actor `portal`, result `done`) the owner and in `change.after.sign_ins` the
+  sign-ins that share its e-mail address (see Key Secret, Owner binding).
 - Order of writes: the revision first (result `pending`), then the Secret, then the revision
   updated to `done` or `failed`. The key value is returned only when all of them succeeded.
   From the first write on, the sequence no longer follows the request: a client that goes away
@@ -244,6 +273,9 @@ Runs on the leader only:
   past (revision `removed`, actor `system`);
 - write an `expired` revision once when a key passes its expiry;
 - write a `rotation_due` revision once per generation when its rotation falls due;
+- bind person owners to the one sign-in of their e-mail address, or record that several share
+  it (revisions `owner_bound` and `owner_ambiguous`, actor `portal`; see Key Secret, Owner
+  binding); the sessions are read only while a key has a person owner that is not bound;
 - trim revisions older than `keys.auditRetentionMonths` (default 13 months), but keep the newest
   revision and the newest `done` revision of each name, so that a revoked name stays taken.
 
@@ -448,12 +480,13 @@ name of a gateway; without it the default gateway answers, and an unknown name a
 | `POST /me/keys/{name}/revoke` | `{reason, confirm_name}` | `{name, revoked: true}` |
 | `PATCH /me/keys/{name}` | `{alerts: {channel}, reason}` with `If-Match` = `resource_version`; `channel` one of `alert_channels` or `""` for none; any other field answers 400 | 200 `{key}` with the `ETag`; the key keeps its budget thresholds; 428 without `If-Match`; 409 when changed meanwhile |
 | `GET /gateways` | | `{gateways: [{name, display_name, default}]}`, the default gateway first |
-| `GET /keys?revoked=` | `revoked` (`true` or `false`, default `false`) | `{gateway, namespace, limits, keys, spend_month, revoked_spend_month}`; `limits`: `max_monthly_budget` (null without a limit), `default_monthly_budget`, `max_lifetime_days`, `remove_after_days`, `rotation_overlaps`, `rotation_intervals`, `budget_modes`, `default_throttle_requests_per_minute`, `budget_warnings`, `metadata_names`, `alert_channels` (the names a key may choose), `alert_budget_thresholds` (the default thresholds); each key: `name`, `owner` (null without one), `metadata` (an object, empty without any), `alerts` (`{channel, budget_thresholds}`, thresholds absent for the defaults; null without a channel), `status` (`active`, `budget_used`, `over_budget` (a soft budget used up), `throttled` (a throttled key's budget used up), `rotating`, `expiring`, `expired`, `foreign`, and with `revoked=true` `revoked` or `removed`), `managed` (bool), `purpose`, `cost_center`, `models`, `monthly_budget`, `budget_mode` (`hard`, `soft` or `throttle`), `throttle_requests_per_minute` (with `throttle` only), `budget_warning` (the highest threshold of `keys.budgetWarnings` the month's spend reached, null when none or unknown), `requests_per_minute`, `tokens_per_minute`, `issued`, `expires`, `beyond_max_lifetime` (bool: a key with a Secret, from the portal or not, that expires later than `keys.maxLifetime` from now), `rotation_interval_days` (absent without an interval), `rotation_due_at` (when the newest generation's rotation falls due, absent without an interval), `rotation_due` (bool: due now and not expired), `created_by`, `generations` `[{generation, expires, secret}]`, `spend_month`, `used_percent`, `last_call` (the last three null when the journal cannot be read), `resource_version`, `revoked_at`; `spend_month` at the top is the journal's spend of every virtual key in the month and `revoked_spend_month` the part of names without a key Secret, both null when the journal cannot be read. See "Revoked keys" below |
+| `GET /keys?revoked=` | `revoked` (`true` or `false`, default `false`) | `{gateway, namespace, limits, keys, spend_month, revoked_spend_month}`; `limits`: `max_monthly_budget` (null without a limit), `default_monthly_budget`, `max_lifetime_days`, `remove_after_days`, `rotation_overlaps`, `rotation_intervals`, `budget_modes`, `default_throttle_requests_per_minute`, `budget_warnings`, `metadata_names`, `alert_channels` (the names a key may choose), `alert_budget_thresholds` (the default thresholds); each key: `name`, `owner` (null without one; a person owner bound to a sign-in with `subject`, `issuer` and `bound_at`), `owner_ambiguous` (bool: the background loop found sign-ins of several people with the e-mail address of the key's person owner, and the owner was not edited since), `metadata` (an object, empty without any), `alerts` (`{channel, budget_thresholds}`, thresholds absent for the defaults; null without a channel), `status` (`active`, `budget_used`, `over_budget` (a soft budget used up), `throttled` (a throttled key's budget used up), `rotating`, `expiring`, `expired`, `foreign`, and with `revoked=true` `revoked` or `removed`), `managed` (bool), `purpose`, `cost_center`, `models`, `monthly_budget`, `budget_mode` (`hard`, `soft` or `throttle`), `throttle_requests_per_minute` (with `throttle` only), `budget_warning` (the highest threshold of `keys.budgetWarnings` the month's spend reached, null when none or unknown), `requests_per_minute`, `tokens_per_minute`, `issued`, `expires`, `beyond_max_lifetime` (bool: a key with a Secret, from the portal or not, that expires later than `keys.maxLifetime` from now), `rotation_interval_days` (absent without an interval), `rotation_due_at` (when the newest generation's rotation falls due, absent without an interval), `rotation_due` (bool: due now and not expired), `created_by`, `generations` `[{generation, expires, secret}]`, `spend_month`, `used_percent`, `last_call` (the last three null when the journal cannot be read), `resource_version`, `revoked_at`; `spend_month` at the top is the journal's spend of every virtual key in the month and `revoked_spend_month` the part of names without a key Secret, both null when the journal cannot be read. See "Revoked keys" below |
 | `POST /keys` | `{name, owner?, metadata?, alerts? ({channel, budget_thresholds?}; a channel not in alert_channels answers 400), purpose, cost_center, models, monthly_budget (decimal string), expires (date), requests_per_minute?, tokens_per_minute?, budget_mode? (default hard), throttle_requests_per_minute? (required with throttle), rotation_interval_days? (one of rotation_intervals, 0 or absent for none)}`; a mode not in `budget_modes` or a metadata name not in `metadata_names` answers 400; without `owner` the creator owns the key | 201 `{key, secret: "vk-…"}`; 409 `name_taken` |
 | `GET /keys/{name}?revoked=` | `revoked` as for `GET /keys` | `{key, usage, revisions[]}` with `ETag` = `resource_version` for managed keys that have a Secret; with `revoked=true` a name without a key Secret that has a revision with result `done` or calls in the month answers as a revoked key instead of 404; `usage` is the month `{spend, calls, tokens_in, tokens_out, cache_read, cache_write, by_model[{model, real_model, calls, tokens, cost, unpriced_calls}], last_client, last_call}`, null when the journal cannot be read; `by_model[].unpriced_calls` counts the calls of that model without a price, recorded at 0 and included in `calls`; `usage.price_losses` lists the price losses (see "Price losses" below) whose calls without a price include calls of this key, with `unpriced_calls` counting only those |
 | `PATCH /keys/{name}` | `{owner?, metadata? (replaces every pair; {} removes them), alerts? (replaces them; {"channel": ""} stops them), purpose?, models?, monthly_budget?, budget_mode?, throttle_requests_per_minute?, expires?, cost_center?, limits?: {requests_per_minute, tokens_per_minute}, rotation_interval_days? (0 ends it), reason}` with `If-Match` = `resource_version`; a change of the mode writes an `updated` revision with `budget_mode` before and after | 200 `{key}` with the new `ETag`; 428 without `If-Match`; 409 when changed meanwhile or not from the portal |
 | `POST /keys/{name}/rotate` | `{overlap_days?, reason}` | `{key, secret}` |
 | `POST /keys/{name}/revoke-previous` | `{reason}` with `If-Match` = `resource_version` | 200 `{key}` with the `ETag`; 428 without `If-Match`; 409 when changed meanwhile, not from the portal, or without an older generation that still works |
+| `POST /keys/{name}/owner/unbind` | `{reason}` with `If-Match` = `resource_version` | 200 `{key}` with the `ETag`; removes the binding of the key's person owner to a sign-in from every generation (revision `owner_unbound`); 428 without `If-Match`; 409 when changed meanwhile, not from the portal, or when the owner is not bound |
 | `POST /keys/{name}/revoke` | `{reason, confirm_name}` | `{name, revoked: true}` |
 | `GET /audit?kind=&month=YYYY-MM&action=&actor=&key=` | | revisions (`kind` `key`) and changes of budget amounts (`kind` `amount`), newest first; a revision with its key `name` and the fields of `revision.json`, an amount change with `time`, `actor`, `actor_subject`, `actor_issuer`, `action` (`amount_set` or `amount_removed`), `result` `done`, `reason` and `budget: {dimension, values, month, amount, previous_amount}`; `kind` keeps one of them, `key` keeps revisions only; `actor` matches the display name |
 | `GET /audit.csv` | same filters | revisions as CSV with the columns `time`, `key`, `revision`, `actor`, `action`, `result`, `reason`, `change`, `actor_subject`, `actor_issuer`, `count` (1 for a single action), `last_time`, `kind`, `budget`, `values` (joined by `/`), `month`, `amount` and `previous_amount` |
@@ -628,6 +661,11 @@ at 100 %; the key list shows a soft or throttled key's mode below its budget. Th
 the rotation reminder (none or one of `rotation_intervals`); the key list marks a key whose
 rotation is due beside its status and one beyond the maximum lifetime below its expiry, the key
 page shows both as notices and the reminder in its details, and the attention box lists both.
+A person owner shows "bound to a sign-in on" and the date of the binding, or "not yet bound" below the owner in the key
+list and beside it on the key page; a key with `owner_ambiguous` shows "owner ambiguous" in the
+key list instead, a notice on its page and an entry in the attention box. The key page of a bound owner
+offers admins "Unbind owner", a dialog that says the owner matches by its e-mail address again and
+asks for a reason; a 409 closes it and says that the key was changed meanwhile.
 While `alert_channels` names any, the key forms offer the alert channel (none or one of them, by
 name) and, with a channel, the key's own thresholds in percent (empty takes
 `alert_budget_thresholds`); the key page shows both in its details. The page Usage, first under Usage and

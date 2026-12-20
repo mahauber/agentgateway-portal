@@ -69,15 +69,17 @@ const METADATA: Record<string, Metadata> = {
 type KeyData = Omit<Key, "resource_version" | "managed" | "generations" | "budget_mode" | "budget_warning"> &
   Partial<Pick<Key, "budget_mode" | "budget_warning">> & { generations: [number, string][] };
 
+function personOwner(name: string): Contact {
+  const owner: Contact = { kind: "person", email: `${name}@example.org`, name };
+  if (name !== "admin1") return owner;
+  return { ...owner, subject: "0b6f3c1e-admin1", issuer: "https://id.example.org", bound_at: "2026-11-03T08:12:00Z" };
+}
+
 function key(k: KeyData, i: number): Key {
   return {
     budget_mode: "hard",
     budget_warning: null,
-    owner: OWNERS[k.name] ?? {
-      kind: "person",
-      email: `${k.created_by ?? "admin1"}@example.org`,
-      name: k.created_by ?? "admin1",
-    },
+    owner: OWNERS[k.name] ?? personOwner(k.created_by ?? "admin1"),
     metadata: METADATA[k.name] ?? {},
     ...k,
     managed: true,

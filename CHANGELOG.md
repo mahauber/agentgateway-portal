@@ -36,6 +36,17 @@ without it.
   (`gatewayPolicy.rateLimit.organisationBudget`).
 - Migration 021 is new, the table `budget_audit`: a downgrade to 0.3.0 needs the database from
   before the upgrade.
+- Key owners of the kind `person` are bound to the subject and issuer of their sign-in (RFC #192,
+  ADR-019): once a person with the owner's e-mail address has signed in, the leader binds the key
+  to that sign-in within a minute, and from then on the owner matches by subject and issuer only,
+  so an address that moves to someone else no longer carries the key. When several people are
+  signed in with the address, nothing is bound and the key list's attention box shows the owner
+  as ambiguous until an admin edits it. The key list and the key page show whether an owner is
+  bound; admins unbind it on the key page (`POST /api/v1/keys/{name}/owner/unbind`). The owner
+  object gains the read-only fields `subject`, `issuer` and `bound_at`, keys gain
+  `owner_ambiguous`, and the revisions `owner_bound`, `owner_unbound` and `owner_ambiguous` are
+  new. After a downgrade to 0.3.0 such owners match by e-mail address again, and 0.3.0 refuses an
+  edit of a bound key that leaves the owner alone; an edit that names the owner drops the binding.
 - A documentation site at <https://mahauber.github.io/agentgateway-portal/>, built from the
   Markdown of the repository with search, navigation by task and a light and dark theme (#178).
 - The UI and API listener sends a `Permissions-Policy` header that turns off browser features the
