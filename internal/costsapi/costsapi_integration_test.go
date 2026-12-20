@@ -118,8 +118,8 @@ func TestRoutes_endToEnd(t *testing.T) {
 		query        string
 		expectedLast string
 	}{
-		{query: "", expectedLast: "RequesterDetails"},
-		{query: "&version=1.5", expectedLast: "RequesterDetails"},
+		{query: "", expectedLast: "SubAccountType"},
+		{query: "&version=1.5", expectedLast: "SubAccountType"},
 		{query: "&version=1.4", expectedLast: "Tags"},
 	} {
 		checkExport(t, mux, tt.query, tt.expectedLast)
@@ -139,6 +139,9 @@ func checkPreview(t *testing.T, mux *http.ServeMux) {
 			BilledCost      string            `json:"BilledCost"`
 			BillingCurrency string            `json:"BillingCurrency"`
 			PrincipalID     string            `json:"PrincipalId"`
+			SubAccountID    string            `json:"SubAccountId"`
+			SubAccountName  string            `json:"SubAccountName"`
+			SubAccountType  string            `json:"SubAccountType"`
 			Tags            map[string]string `json:"Tags"`
 		} `json:"rows"`
 	}
@@ -150,7 +153,8 @@ func checkPreview(t *testing.T, mux *http.ServeMux) {
 	for _, r := range out.Rows {
 		costs = append(costs, r.BilledCost)
 
-		if r.BillingCurrency != "EUR" || r.PrincipalID != "virtual_key:team-a" || r.Tags["agentgateway/caller"] != "team-a" {
+		if r.BillingCurrency != "EUR" || r.PrincipalID != "virtual_key:team-a" || r.Tags["agentgateway/caller"] != "team-a" ||
+			r.SubAccountID != "default" || r.SubAccountName != "default" || r.SubAccountType != "Gateway" {
 			t.Errorf("preview row %+v", r)
 		}
 	}

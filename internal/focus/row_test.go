@@ -17,6 +17,9 @@ func TestRecord(t *testing.T) {
 		SkuPriceDetails:   `{"ModelId": "claude-sonnet"}`,
 		Tags:              `{}`,
 		PrincipalID:       &principal,
+		SubAccountID:      "default",
+		SubAccountName:    "Production",
+		SubAccountType:    "Gateway",
 	}
 
 	tests := []struct {
@@ -25,7 +28,7 @@ func TestRecord(t *testing.T) {
 		expectedColumns int
 	}{
 		{name: "1.4", version: Version14, expectedColumns: 33},
-		{name: "1.5", version: Version15, expectedColumns: 36},
+		{name: "1.5", version: Version15, expectedColumns: 39},
 	}
 
 	for _, tt := range tests {
@@ -49,6 +52,9 @@ func TestRecord(t *testing.T) {
 				expected["PrincipalId"] = "virtual_key:team-a"
 				expected["CredentialId"] = nil
 				expected["RequesterDetails"] = nil
+				expected["SubAccountId"] = "default"
+				expected["SubAccountName"] = "Production"
+				expected["SubAccountType"] = "Gateway"
 			}
 
 			for column, value := range expected {

@@ -373,6 +373,28 @@ func TestLoad_gateways(t *testing.T) {
 	}
 }
 
+func TestLoad_focusDisplayNames(t *testing.T) {
+	t.Parallel()
+
+	single, err := load(t, with(map[string]string{"GATEWAY_DISPLAY_NAME": "Production"}))
+	if err != nil {
+		t.Fatalf("Load() = %v", err)
+	}
+
+	if !maps.Equal(single.FOCUS.GatewayDisplayNames, map[string]string{"default": "Production"}) {
+		t.Errorf("FOCUS gateway display names = %v, want the default gateway's display name", single.FOCUS.GatewayDisplayNames)
+	}
+
+	cfg, err := load(t, with(map[string]string{"GATEWAYS_FILE": "/run/gateways.json"}))
+	if err != nil {
+		t.Fatalf("Load() = %v", err)
+	}
+
+	if !maps.Equal(cfg.FOCUS.GatewayDisplayNames, map[string]string{"default": "default", "staging": "Staging", "lab": "lab"}) {
+		t.Errorf("FOCUS gateway display names = %v, want every gateway's display name", cfg.FOCUS.GatewayDisplayNames)
+	}
+}
+
 func TestLoad_rejectsGateways(t *testing.T) {
 	t.Parallel()
 

@@ -33,9 +33,11 @@ gateways:
     gatewayName: agentgateway
 ```
 
-- `name` identifies the gateway in the API (`?gateway=staging`), the journal and the FOCUS tag
-  `agentgateway/gateway`. It is 1 to 32 characters of `a-z`, `0-9` and `-`, not `default`. Keep it:
-  the journal's rows keep the name they were recorded under.
+- `name` identifies the gateway in the API (`?gateway=staging`), the journal, the FOCUS tag
+  `agentgateway/gateway` and the FOCUS 1.5 column `SubAccountId`. It is 1 to 32 characters of
+  `a-z`, `0-9` and `-`, not `default`. Keep it: the journal's rows keep the name they were recorded
+  under. `displayName` fills `SubAccountName` (and the gateway switch); without it the name is
+  shown.
 - Without `kubeconfigSecret` the gateway is in the portal's cluster. The chart adds a Role and
   RoleBinding for its keys namespace; the cluster-wide reads and the admission policy are those of
   the default gateway.

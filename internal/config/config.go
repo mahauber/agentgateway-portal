@@ -189,6 +189,12 @@ func Load(getenv func(string) string, readFile func(string) ([]byte, error)) (Co
 		Check:       cfg.Gateway,
 	}}, r.gateways(cfg.Keys, cfg.Gateway)...)
 	cfg.IntakeAuth = r.intakeAuth(cfg.Gateways)
+	cfg.FOCUS.GatewayDisplayNames = make(map[string]string, len(cfg.Gateways))
+
+	for _, g := range cfg.Gateways {
+		cfg.FOCUS.GatewayDisplayNames[g.Name] = g.DisplayName
+	}
+
 	cfg.Calls = callsapi.Options{TraceURL: r.getenv("TRACE_URL_TEMPLATE"), Retention: cfg.JournalRetention}
 
 	if cfg.Calls.TraceURL != "" {
