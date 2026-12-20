@@ -158,7 +158,7 @@ func TestLoad_defaults(t *testing.T) {
 		{"gateway selector", cfg.Gateway.SelectorKey, "agentgateway-portal.dev/key"},
 		{"journal", []int{cfg.JournalRetention.EventMonths, cfg.JournalRetention.DailyMonths}, []int{1, 13}},
 		{"intake", []int{cfg.JournalIntake.MaxBodyBytes, cfg.JournalIntake.MaxRecords, cfg.JournalIntake.MaxConcurrent}, []int{4 << 20, 2048, 4}},
-		{"currency", []string{cfg.Currency, cfg.FOCUS.Currency}, []string{"USD", "USD"}},
+		{"currency", []string{cfg.Currency, cfg.FOCUS.Currency, cfg.Alerts.Currency}, []string{"USD", "USD", "USD"}},
 		{"focus", []int{cfg.FOCUS.MaxRangeDays, cfg.FOCUS.MaxConcurrent}, []int{92, 2}},
 		{"lease", cfg.LeaderElectionID, "agentgateway-portal"},
 		{"trace url", cfg.Calls.TraceURL, ""},
@@ -284,7 +284,7 @@ func TestLoad_values(t *testing.T) {
 		{"listener", cfg.Gateway.ListenerName, "direct"},
 		{"intake", []int{cfg.JournalIntake.MaxBodyBytes, cfg.JournalIntake.MaxRecords, cfg.JournalIntake.MaxConcurrent}, []int{8 << 20, 512, 2}},
 		{"exports", cfg.FOCUS.MaxConcurrent, 1},
-		{"currency", []string{cfg.Currency, cfg.FOCUS.Currency}, []string{"JPY", "JPY"}},
+		{"currency", []string{cfg.Currency, cfg.FOCUS.Currency, cfg.Alerts.Currency}, []string{"JPY", "JPY", "JPY"}},
 		{"units", cfg.Keys.UnitsPerCurrencyUnit, int64(100)},
 		{"trace url", cfg.Calls.TraceURL, "https://tempo.example.org/trace/{traceId}"},
 	}

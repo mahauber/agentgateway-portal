@@ -191,9 +191,10 @@ exact body with the channel's signing key. Any 2xx answer counts as delivered.
   "channel": "finops",
   "threshold": 80,
   "month": "2026-12",
-  "text": "Key team-a on gateway default has used 80% of its monthly budget: €8.00 of €10.00 in December 2026.",
+  "text": "Key team-a on gateway default has used 80% of its monthly budget: 8.00 USD of 10.00 USD in December 2026.",
   "url": "https://portal.example.org/keys/team-a",
   "spend": "8.00",
+  "currency": "USD",
   "monthly_budget": "10.00",
   "sent_at": "2026-12-16T10:00:00Z"
 }
@@ -211,7 +212,8 @@ exact body with the channel's signing key. Any 2xx answer counts as delivered.
 | `month` | all | the month the alert counts for, `YYYY-MM` |
 | `text` | all | the message in English |
 | `url` | all | the page of the portal it is about |
-| `spend`, `monthly_budget` | `budget` | euro as decimal strings |
+| `spend`, `monthly_budget` | `budget` | decimal strings in `currency` |
+| `currency` | `budget` | the ISO 4217 code of the installation's currency (`currency`, `CURRENCY`), which the texts also name after each amount |
 | `expires` | `expiry`, `rotation_overlap` | when the key or the previous value stops working, RFC 3339 |
 | `due_at`, `rotation_interval_days` | `rotation_due` | when the rotation fell due, RFC 3339, and the key's rotation interval |
 | `last_priced`, `first_unpriced`, `unpriced_calls` | `price_loss` | the last call with a price, the first without, and how many followed |

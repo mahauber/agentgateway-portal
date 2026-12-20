@@ -125,7 +125,8 @@ create and edit were added in 0.3.0. The values of an alert's `rule` (`budget`, 
 `rotation_overlap`, `rotation_due`, `price_loss`, `test`) and `status` (`sent`, `failed`) are documented
 enumerations; a channel's `type` gains `email` in 0.3.0. The body of a signed webhook ([alerts.md](alerts.md#signed-webhook)), its signature
 header `X-Portal-Signature-256` and the HMAC-SHA256 over the exact body follow the same rules as
-`/api/v1`: fields are only added, and a receiver ignores fields it does not know. The texts of the
+`/api/v1`: fields are only added, and a receiver ignores fields it does not know. The rule `budget`
+gains `currency` (RFC #189, unreleased) next to `spend` and `monthly_budget`. The texts of the
 messages may change in any release.
 
 The routes `GET /usage` and `GET /usage.csv` were added in 0.3.0. The values of `by` and `sort` are

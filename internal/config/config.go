@@ -171,6 +171,7 @@ func Load(getenv func(string) string, readFile func(string) ([]byte, error)) (Co
 	cfg.OIDC = r.oidc(cfg.PublicURL)
 	cfg.Keys, cfg.DefaultMonthlyBudget = r.keys()
 	cfg.Alerts = r.alerts()
+	cfg.Alerts.Currency = cfg.Currency
 	cfg.Keys.AlertChannels = cfg.Alerts.KeyChannels()
 	cfg.DefaultThrottleRequestsPerMinute = int64(r.integer("KEYS_DEFAULT_THROTTLE_REQUESTS_PER_MINUTE", 2, 1, keys.MaxThrottleRequestsPerMinute))
 	cfg.BudgetWarnings = r.thresholds("KEYS_BUDGET_WARNINGS", "80,100")

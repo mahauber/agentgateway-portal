@@ -40,6 +40,9 @@ without it.
   symbol and fraction digits ("$12.50", "€12.50", "¥1,250"): the budget field is labelled
   "Monthly budget (USD)", calls without a price are "recorded at $0", and a budget may be typed with
   the currency's symbol or code in front (RFC #189).
+- Alert texts carry the ISO code of `currency` after each amount ("8.00 USD of 10.00 USD",
+  "recorded at 0 USD") instead of a euro sign, and the signed webhook body of the rule `budget`
+  gains `currency` next to `spend` and `monthly_budget` (RFC #189).
 - A documentation site at <https://mahauber.github.io/agentgateway-portal/>, built from the
   Markdown of the repository with search, navigation by task and a light and dark theme (#178).
 - The UI and API listener sends a `Permissions-Policy` header that turns off browser features the
