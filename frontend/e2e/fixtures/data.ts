@@ -178,7 +178,7 @@ export function budgetPage(): BudgetPage {
   return {
     gateway: "default",
     portal_managed: true,
-    units_per_euro: 100000,
+    units_per_currency_unit: 100000,
     max_amount: "42949.67295",
     domain: "agentgateway-portal",
     writable: true,

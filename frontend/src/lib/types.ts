@@ -599,7 +599,7 @@ export interface BudgetAmount {
 export interface BudgetPage {
   gateway: string;
   portal_managed: boolean;
-  units_per_euro: number;
+  units_per_currency_unit: number;
   max_amount: string;
   domain: string;
   writable: boolean;

@@ -17,9 +17,9 @@ import (
 )
 
 const (
-	budgetDomain       = "agentgateway-portal"
-	budgetUnitsPerEuro = 100_000
-	budgetPots         = 500
+	budgetDomain               = "agentgateway-portal"
+	budgetUnitsPerCurrencyUnit = 100_000
+	budgetPots                 = 500
 )
 
 var budgetEntries = map[string]budgets.Mapping{
@@ -61,8 +61,8 @@ func (budgetCluster) List(context.Context, client.ObjectList, ...client.ListOpti
 func budgetSettings(address string) budgets.Settings {
 	return budgets.Settings{
 		Gateway: usage.DefaultGateway, Policies: []budgets.PolicyRef{{Namespace: "scale", Name: "people"}}, Entries: budgetEntries,
-		UnitsPerEuro: budgetUnitsPerEuro,
-		RateLimit:    budgets.RateLimit{Namespace: "scale", Name: "budget-ratelimit-default", Address: address},
+		UnitsPerCurrencyUnit: budgetUnitsPerCurrencyUnit,
+		RateLimit:            budgets.RateLimit{Namespace: "scale", Name: "budget-ratelimit-default", Address: address},
 	}
 }
 
@@ -74,16 +74,16 @@ func budgetConfig(ctx context.Context) ([]byte, error) {
 		return nil, err
 	}
 
-	euro := func(n int64) int64 { return n * budgetUnitsPerEuro }
+	whole := func(n int64) int64 { return n * budgetUnitsPerCurrencyUnit }
 	amounts := []budgets.Amount{
-		{Descriptor: []string{"tier", "user"}, Values: []string{"small"}, Units: euro(20)},
-		{Descriptor: []string{"tier", "user"}, Values: []string{"large"}, Units: euro(100)},
-		{Descriptor: []string{"cost_center"}, Values: []string{}, Units: euro(1_000)},
-		{Descriptor: []string{"cost_center", "user"}, Values: []string{}, Units: euro(50)},
+		{Descriptor: []string{"tier", "user"}, Values: []string{"small"}, Units: whole(20)},
+		{Descriptor: []string{"tier", "user"}, Values: []string{"large"}, Units: whole(100)},
+		{Descriptor: []string{"cost_center"}, Values: []string{}, Units: whole(1_000)},
+		{Descriptor: []string{"cost_center", "user"}, Values: []string{}, Units: whole(50)},
 	}
 
 	for i := range budgetPots {
-		amounts = append(amounts, budgets.Amount{Descriptor: []string{"cost_center"}, Values: []string{fmt.Sprintf("cc-%05d", i)}, Units: euro(5_000)})
+		amounts = append(amounts, budgets.Amount{Descriptor: []string{"cost_center"}, Values: []string{fmt.Sprintf("cc-%05d", i)}, Units: whole(5_000)})
 	}
 
 	cfg, _ := budgets.Render(d.Domain, d.Dimensions, nil, amounts)

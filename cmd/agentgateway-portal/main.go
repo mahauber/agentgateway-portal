@@ -291,7 +291,7 @@ func start(ctx context.Context, cfg config.Config, log *slog.Logger, p probes) e
 	keyDeps := keysapi.Deps{
 		Gateways: gateways, Usage: store, Log: log, DefaultMonthlyBudget: cfg.DefaultMonthlyBudget,
 		DefaultThrottleRequestsPerMinute: cfg.DefaultThrottleRequestsPerMinute, BudgetWarnings: cfg.BudgetWarnings,
-		AlertBudgetThresholds: cfg.Alerts.Rules.BudgetThresholds, BudgetAudit: budgetLog, UnitsPerEuro: cfg.Keys.UnitsPerEuro,
+		AlertBudgetThresholds: cfg.Alerts.Rules.BudgetThresholds, BudgetAudit: budgetLog, UnitsPerCurrencyUnit: cfg.Keys.UnitsPerCurrencyUnit,
 	}
 	p.metrics.MustRegister(keysapi.NewWarningCollector(keyDeps), keysapi.NewRotationCollector(keyDeps))
 

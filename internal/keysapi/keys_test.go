@@ -63,8 +63,8 @@ func TestListKeys(t *testing.T) {
 	s := newServer(t)
 	s.create(t, "team-a")
 	s.create(t, "team-b")
-	s.usage.totals["team-a"] = usage.Total{Spend: 15 * money.PerEuro, Calls: 3, LastCall: testNow.Add(-time.Hour)}
-	s.usage.totals["team-b"] = usage.Total{Spend: 3 * money.PerEuro}
+	s.usage.totals["team-a"] = usage.Total{Spend: 15 * money.PerUnit, Calls: 3, LastCall: testNow.Add(-time.Hour)}
+	s.usage.totals["team-b"] = usage.Total{Spend: 3 * money.PerUnit}
 
 	type list struct {
 		Namespace string `json:"namespace"`

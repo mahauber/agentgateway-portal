@@ -143,13 +143,13 @@ func TestLoad_defaults(t *testing.T) {
 		{"session", cfg.SessionMaxAge, 10 * time.Hour},
 		{"selector", []string{cfg.Keys.SelectorKey, cfg.Keys.SelectorValue}, []string{"agentgateway-portal.dev/key", "true"}},
 		{"max budget", cfg.Keys.MaxMonthlyBudget, money.Units(0)},
-		{"default budget", cfg.DefaultMonthlyBudget, 500 * money.PerEuro},
+		{"default budget", cfg.DefaultMonthlyBudget, 500 * money.PerUnit},
 		{"lifetime", cfg.Keys.MaxLifetime, 8760 * time.Hour},
 		{"overlaps", cfg.Keys.RotationOverlaps, []time.Duration{0, day, 7 * day, 14 * day}},
 		{"intervals", cfg.Keys.RotationIntervals, []time.Duration{30 * day, 90 * day, 180 * day}},
 		{"remove after", cfg.Keys.RemoveAfter, 720 * time.Hour},
 		{"audit retention", cfg.Keys.AuditRetentionMonths, 13},
-		{"units", cfg.Keys.UnitsPerEuro, int64(100_000)},
+		{"units", cfg.Keys.UnitsPerCurrencyUnit, int64(100_000)},
 		{"budget modes", cfg.Keys.BudgetModes, []budget.Mode{budget.Hard}},
 		{"metadata names", cfg.Keys.MetadataNames, []string(nil)},
 		{"throttle rate", cfg.DefaultThrottleRequestsPerMinute, int64(2)},
@@ -158,7 +158,8 @@ func TestLoad_defaults(t *testing.T) {
 		{"gateway selector", cfg.Gateway.SelectorKey, "agentgateway-portal.dev/key"},
 		{"journal", []int{cfg.JournalRetention.EventMonths, cfg.JournalRetention.DailyMonths}, []int{1, 13}},
 		{"intake", []int{cfg.JournalIntake.MaxBodyBytes, cfg.JournalIntake.MaxRecords, cfg.JournalIntake.MaxConcurrent}, []int{4 << 20, 2048, 4}},
-		{"focus", []any{cfg.FOCUS.Currency, cfg.FOCUS.MaxRangeDays, cfg.FOCUS.MaxConcurrent}, []any{"EUR", 92, 2}},
+		{"currency", []string{cfg.Currency, cfg.FOCUS.Currency}, []string{"USD", "USD"}},
+		{"focus", []int{cfg.FOCUS.MaxRangeDays, cfg.FOCUS.MaxConcurrent}, []int{92, 2}},
 		{"lease", cfg.LeaderElectionID, "agentgateway-portal"},
 		{"trace url", cfg.Calls.TraceURL, ""},
 		{"call log retention", cfg.Calls.Retention, cfg.JournalRetention},
@@ -248,6 +249,8 @@ func TestLoad_values(t *testing.T) {
 		"OTLP_MAX_RECORDS":                          "512",
 		"OTLP_MAX_CONCURRENT_REQUESTS":              "2",
 		"FOCUS_MAX_CONCURRENT_EXPORTS":              "1",
+		"CURRENCY":                                  "JPY",
+		"BUDGET_UNITS_PER_CURRENCY_UNIT":            "100",
 		"TRACE_URL_TEMPLATE":                        "https://tempo.example.org/trace/{traceId}",
 	}))
 	if err != nil {
@@ -270,7 +273,7 @@ func TestLoad_values(t *testing.T) {
 		{"trust unverified email", cfg.OIDC.TrustUnverifiedEmail, true},
 		{"selector", []string{cfg.Keys.SelectorKey, cfg.Keys.SelectorValue, cfg.Gateway.SelectorValue}, []string{"team.example/key", "yes", "yes"}},
 		{"metadata names", cfg.Keys.MetadataNames, []string{"project", "environment"}},
-		{"max budget", cfg.Keys.MaxMonthlyBudget, 1000 * money.PerEuro},
+		{"max budget", cfg.Keys.MaxMonthlyBudget, 1000 * money.PerUnit},
 		{"default budget", cfg.DefaultMonthlyBudget, money.Units(1_250_000)},
 		{"overlaps", cfg.Keys.RotationOverlaps, []time.Duration{0, 3 * day}},
 		{"intervals", cfg.Keys.RotationIntervals, []time.Duration{90 * day, 365 * day}},
@@ -281,6 +284,8 @@ func TestLoad_values(t *testing.T) {
 		{"listener", cfg.Gateway.ListenerName, "direct"},
 		{"intake", []int{cfg.JournalIntake.MaxBodyBytes, cfg.JournalIntake.MaxRecords, cfg.JournalIntake.MaxConcurrent}, []int{8 << 20, 512, 2}},
 		{"exports", cfg.FOCUS.MaxConcurrent, 1},
+		{"currency", []string{cfg.Currency, cfg.FOCUS.Currency}, []string{"JPY", "JPY"}},
+		{"units", cfg.Keys.UnitsPerCurrencyUnit, int64(100)},
 		{"trace url", cfg.Calls.TraceURL, "https://tempo.example.org/trace/{traceId}"},
 	}
 
@@ -364,7 +369,7 @@ func TestLoad_gateways(t *testing.T) {
 		{"gateway", []string{staging.Check.GatewayNamespace, staging.Check.GatewayName, staging.Check.ListenerName}, []string{"gw", "agw", "keys"}},
 		{"models", staging.Check.ModelNamespace, "models"},
 		{"base url", staging.Check.BaseURL, "https://staging.example.org/v1"},
-		{"shared key limits", staging.Keys.MaxMonthlyBudget, 1000 * money.PerEuro},
+		{"shared key limits", staging.Keys.MaxMonthlyBudget, 1000 * money.PerUnit},
 		{"shared selector", []string{staging.Keys.SelectorKey, staging.Check.SelectorValue}, []string{"agentgateway-portal.dev/key", "true"}},
 		{"default unchanged", cfg.Gateways[0].Keys.Namespace, "ai-keys"},
 	}
@@ -487,7 +492,11 @@ func TestLoad_rejects(t *testing.T) {
 		{"throttle rate", map[string]string{"KEYS_DEFAULT_THROTTLE_REQUESTS_PER_MINUTE": "0"}, "KEYS_DEFAULT_THROTTLE_REQUESTS_PER_MINUTE"},
 		{"remove after", map[string]string{"KEYS_REMOVE_AFTER": "-1h"}, "KEYS_REMOVE_AFTER"},
 		{"retention", map[string]string{"AUDIT_RETENTION_MONTHS": "0"}, "AUDIT_RETENTION_MONTHS"},
-		{"units", map[string]string{"BUDGET_UNITS_PER_EURO": "0"}, "BUDGET_UNITS_PER_EURO"},
+		{"units", map[string]string{"BUDGET_UNITS_PER_CURRENCY_UNIT": "0"}, "BUDGET_UNITS_PER_CURRENCY_UNIT"},
+		{"currency lower case", map[string]string{"CURRENCY": "usd"}, "CURRENCY: must be an ISO 4217 code"},
+		{"currency name", map[string]string{"CURRENCY": "EURO"}, "CURRENCY: must be an ISO 4217 code"},
+		{"old currency", map[string]string{"FOCUS_BILLING_CURRENCY": "EUR"}, "FOCUS_BILLING_CURRENCY: was renamed to CURRENCY"},
+		{"old units", map[string]string{"BUDGET_UNITS_PER_EURO": "100000"}, "BUDGET_UNITS_PER_EURO: was renamed to BUDGET_UNITS_PER_CURRENCY_UNIT"},
 		{"policy namespace", map[string]string{"GATEWAY_POLICY_NAMESPACE": "other"}, "GATEWAY_POLICY_NAMESPACE: must be KEYS_NAMESPACE"},
 		{"policy", map[string]string{"GATEWAY_POLICY_NAME": ""}, "GATEWAY_POLICY_NAME"},
 		{"base url", map[string]string{"GATEWAY_BASE_URL": "/v1"}, "GATEWAY_BASE_URL"},
@@ -540,7 +549,7 @@ func TestLoad_reportsEveryProblem(t *testing.T) {
 func TestLoad_budgets(t *testing.T) {
 	t.Parallel()
 
-	cfg, err := load(t, with(map[string]string{"GATEWAYS_FILE": "/run/gateways.json", "BUDGETS_FILE": "/run/budgets.json", "BUDGET_UNITS_PER_EURO": "10000"}))
+	cfg, err := load(t, with(map[string]string{"GATEWAYS_FILE": "/run/gateways.json", "BUDGETS_FILE": "/run/budgets.json", "BUDGET_UNITS_PER_CURRENCY_UNIT": "10000"}))
 	if err != nil {
 		t.Fatalf("Load() = %v", err)
 	}
@@ -558,7 +567,7 @@ func TestLoad_budgets(t *testing.T) {
 	}{
 		{"gateways", []string{def.Gateway, lab.Gateway}, []string{"default", "lab"}},
 		{"portal managed", []bool{def.PortalManaged, lab.PortalManaged}, []bool{true, false}},
-		{"units", def.UnitsPerEuro, int64(10000)},
+		{"units", def.UnitsPerCurrencyUnit, int64(10000)},
 		{"policy", def.Policies, []budgets.PolicyRef{{Namespace: "ai-gateway", Name: "people"}}},
 		{"entries", def.Entries, map[string]budgets.Mapping{"tier": {Field: budgets.Tier, Label: "Tier"}, "user": {Field: budgets.Caller}, "project": {}}},
 		{"rate limit", def.RateLimit, budgets.RateLimit{Namespace: "ai-gateway", Name: "budget-ratelimit-default"}},

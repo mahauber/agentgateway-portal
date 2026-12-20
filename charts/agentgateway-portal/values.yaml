@@ -30,6 +30,13 @@ imagePullSecrets: []
 publicURL: ""
 # publicURL: https://portal.example.org
 
+# -- ISO 4217 code of the currency of every gateway's price catalog, in capital letters
+# (`CURRENCY`). Costs, budgets, alerts and `BillingCurrency` of the FOCUS export are in it; nothing
+# is converted, and the currency is not stored with the data, so a change relabels past months.
+# Choose it once at installation. `USD` matches agentgateway's built-in model catalog.
+currency: USD
+# currency: EUR
+
 # -- Log format (`LOG_FORMAT`): `json` or `text`.
 logFormat: json
 
@@ -127,10 +134,10 @@ keys:
   # expiry; keys that expire later, as after lowering it, are listed in the key list's attention
   # box (`KEYS_MAX_LIFETIME`).
   maxLifetime: 8760h
-  # -- Monthly budget in euro that the new-key dialog suggests, a decimal string; positive and
+  # -- Monthly budget in `currency` that the new-key dialog suggests, a decimal string; positive and
   # not above `maxMonthlyBudget` (`KEYS_DEFAULT_MONTHLY_BUDGET`).
   defaultMonthlyBudget: "500"
-  # -- Highest monthly budget of a key in euro, a decimal string; empty sets no limit
+  # -- Highest monthly budget of a key in `currency`, a decimal string; empty sets no limit
   # (`KEYS_MAX_MONTHLY_BUDGET`).
   maxMonthlyBudget: ""
   # maxMonthlyBudget: "1000"
@@ -175,10 +182,10 @@ keys:
   # -- Months revisions are kept; the newest revision of each key name and its newest successful
   # one stay (`AUDIT_RETENTION_MONTHS`).
   auditRetentionMonths: 13
-  # -- Budget units per euro in the key metadata and the rate limit cost expression
-  # (`BUDGET_UNITS_PER_EURO`). A key stores its budget in units, so a change rescales the euro
+  # -- Budget units per unit of `currency` in the key metadata and the rate limit cost expression
+  # (`BUDGET_UNITS_PER_CURRENCY_UNIT`). A key stores its budget in units, so a change rescales the
   # budgets of existing keys.
-  unitsPerEuro: 100000
+  unitsPerCurrencyUnit: 100000
 
 # -- The Gateway, listener and AgentgatewayPolicy whose keys the portal manages: the default
 # gateway, named `default` in the API, the journal and FOCUS, in the portal's own cluster.
@@ -265,7 +272,7 @@ budgets:
   #   user: {journal: caller, label: Person}
   #   cost_center: {journal: cost_center, label: Cost centre}
   # -- Amounts from Git, each a `descriptor` (its entry names), `values` (of its first entries,
-  # none for every value) and `amount` in euro, rendered into the ConfigMap
+  # none for every value) and `amount` in `currency`, rendered into the ConfigMap
   # `budget-defaults-default`; an amount set in the portal for the same descriptor and values
   # takes precedence.
   defaults: []
@@ -311,8 +318,6 @@ journal:
 # -- Columns and limits of the FOCUS export.
 # @default -- see below
 focus:
-  # -- ISO 4217 code of `BillingCurrency` (`FOCUS_BILLING_CURRENCY`).
-  billingCurrency: EUR
   # -- `BillingAccountId` (`FOCUS_BILLING_ACCOUNT_ID`).
   billingAccountId: agentgateway
   # -- `BillingAccountName` (`FOCUS_BILLING_ACCOUNT_NAME`).
@@ -682,8 +687,8 @@ gatewayPolicy:
     # -- Descriptor entry name of the per-minute counter of keys in the budget mode `throttle`;
     # rendered while `keys.budgetModes` offers `throttle`.
     throttleDescriptor: virtual_key_throttle
-    # -- CEL expression of a call's cost in euro; the chart multiplies it by `keys.unitsPerEuro`
-    # and rounds.
+    # -- CEL expression of a call's cost in `currency`; the chart multiplies it by
+    # `keys.unitsPerCurrencyUnit` and rounds.
     costExpression: llm.cost.total
     # -- The organisation-wide budget, an emergency cap that every call through the key policy
     # counts on: a descriptor with one fixed value, whose amount the portal renders as

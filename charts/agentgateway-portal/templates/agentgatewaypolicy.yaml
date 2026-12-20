@@ -6,7 +6,7 @@
 {{- end }}
 {{- $target := dict "group" "gateway.networking.k8s.io" "kind" "Gateway" "name" (required "gateway.name is required" .Values.gateway.name) }}
 {{- with .Values.gateway.listener }}{{ $_ := set $target "sectionName" . }}{{ end }}
-{{- $cost := printf "int(math.round(%s * %d.0))" $p.rateLimit.costExpression (int64 .Values.keys.unitsPerEuro) }}
+{{- $cost := printf "int(math.round(%s * %d.0))" $p.rateLimit.costExpression (int64 .Values.keys.unitsPerCurrencyUnit) }}
 {{- $sel := .Values.keys.selector }}
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayPolicy

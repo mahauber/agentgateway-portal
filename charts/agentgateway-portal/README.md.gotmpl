@@ -202,7 +202,7 @@ target `gateway.name`, listener `gateway.listener`, and a third while `throttle`
   `gatewayPolicy.apiKeyMode`, default `Strict`), the authorization rule with the action `Require`
   `("*" in apiKey.models || llm.requestModel in apiKey.models) && request.startTime < timestamp(apiKey.expires)`,
   and a global rate limit with the descriptor `virtual_key = apiKey.name`, unit `Tokens`, cost
-  `int(math.round(llm.cost.total * <keys.unitsPerEuro>.0))` and a `limitOverride` of the key's
+  `int(math.round(llm.cost.total * <keys.unitsPerCurrencyUnit>.0))` and a `limitOverride` of the key's
   `monthly_budget_units` per month, or of 4,294,967,295 units for a key whose `budget_mode` is
   `soft` or `throttle`. Optional descriptors count requests and tokens per minute with the key's
   `requests_per_minute` and `tokens_per_minute`; a key without them gets `unlimited`. While

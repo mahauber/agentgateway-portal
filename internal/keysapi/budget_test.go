@@ -36,9 +36,9 @@ func TestBudgetModesAndWarnings(t *testing.T) {
 		strings.Replace(fmt.Sprintf(createBody, "team-t"), "}", `,"budget_mode":"throttle","throttle_requests_per_minute":2}`, 1), nil)
 	expect(t, "create throttle, not offered", []any{w.Code, strings.Contains(w.Body.String(), "not offered")}, []any{http.StatusBadRequest, true})
 
-	s.usage.totals["team-a"] = usage.Total{Spend: 12 * money.PerEuro}
-	s.usage.totals["team-b"] = usage.Total{Spend: 3 * money.PerEuro}
-	s.usage.totals["team-s"] = usage.Total{Spend: 20 * money.PerEuro}
+	s.usage.totals["team-a"] = usage.Total{Spend: 12 * money.PerUnit}
+	s.usage.totals["team-b"] = usage.Total{Spend: 3 * money.PerUnit}
+	s.usage.totals["team-s"] = usage.Total{Spend: 20 * money.PerUnit}
 
 	type list struct {
 		Limits struct {

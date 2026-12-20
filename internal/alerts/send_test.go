@@ -77,7 +77,7 @@ func testSender(t *testing.T) *Sender {
 
 var budgetAlert = Alert{
 	Rule: RuleBudget, Gateway: "default", Subject: "team-a", Threshold: 80, Month: monthOf(testNow), Channel: "team",
-	Spend: 8 * money.PerEuro, Budget: 10 * money.PerEuro,
+	Spend: 8 * money.PerUnit, Budget: 10 * money.PerUnit,
 }
 
 func TestSign(t *testing.T) {

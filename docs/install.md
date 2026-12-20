@@ -140,7 +140,7 @@ With `gatewayPolicy.enabled: true` the chart renders, in the keys namespace:
 
 - `<gateway.policyName>` (default `agentgateway-portal-keys`): `apiKeyAuthentication` with the
   key selector, the rule that admits a key's models until its expiry, and a global rate limit
-  that counts each key's monthly budget in units of `keys.unitsPerEuro` and, when enabled, its
+  that counts each key's monthly budget in units of `keys.unitsPerCurrencyUnit` and, when enabled, its
   requests and tokens per minute. Set `gatewayPolicy.rateLimit.backendRef.name` and
   `gatewayPolicy.rateLimit.domain` to the rate limit service; that service must know the domain
   and the descriptors, the per-key limits come from the key's metadata.

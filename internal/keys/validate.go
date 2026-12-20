@@ -376,8 +376,8 @@ func checkText(s string, limit int) string {
 
 func (s *Service) budgetUnits(m money.Units) (int64, bool) {
 	r := new(big.Rat).SetFrac(
-		new(big.Int).Mul(big.NewInt(int64(m)), big.NewInt(s.opts.UnitsPerEuro)),
-		big.NewInt(int64(money.PerEuro)),
+		new(big.Int).Mul(big.NewInt(int64(m)), big.NewInt(s.opts.UnitsPerCurrencyUnit)),
+		big.NewInt(int64(money.PerUnit)),
 	)
 	if !r.IsInt() || !r.Num().IsInt64() {
 		return 0, false
@@ -387,7 +387,7 @@ func (s *Service) budgetUnits(m money.Units) (int64, bool) {
 }
 
 func (s *Service) budgetMoney(units int64) money.Units {
-	m, err := money.FromRat(big.NewRat(units, s.opts.UnitsPerEuro))
+	m, err := money.FromRat(big.NewRat(units, s.opts.UnitsPerCurrencyUnit))
 	if err != nil {
 		return 0
 	}

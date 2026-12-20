@@ -56,7 +56,7 @@ func testKey(name string) keys.Key {
 	expires := testNow.Add(90 * day)
 
 	k := keys.Key{Name: name, Managed: true, Generations: []keys.Generation{{Number: 1, Expires: expires}}}
-	k.MonthlyBudget, k.Expires, k.Alerts = 100*money.PerEuro, expires, keys.Alerts{Channel: "team"}
+	k.MonthlyBudget, k.Expires, k.Alerts = 100*money.PerUnit, expires, keys.Alerts{Channel: "team"}
 
 	return k
 }
@@ -94,9 +94,9 @@ func TestKeyAlerts_budget(t *testing.T) {
 	revoked.Ended = keys.ActionRevoked
 
 	list := []keys.Key{testKey("below"), testKey("eighty"), testKey("over"), own, silent, foreign, revoked}
-	spend := func(euro int64) usage.Total { return usage.Total{Spend: money.Units(euro) * money.PerEuro} }
+	spend := func(whole int64) usage.Total { return usage.Total{Spend: money.Units(whole) * money.PerUnit} }
 	totals := map[string]usage.Total{
-		"below": {Spend: 80*money.PerEuro - 1}, "eighty": spend(80), "over": spend(130),
+		"below": {Spend: 80*money.PerUnit - 1}, "eighty": spend(80), "over": spend(130),
 		"own": spend(60), "silent": spend(200), "foreign": spend(200), "revoked": spend(200),
 	}
 
@@ -169,7 +169,7 @@ func TestAlert_TextAndLink(t *testing.T) {
 		link  string
 	}{
 		{
-			alert: Alert{Rule: RuleBudget, Gateway: "default", Subject: "team-a", Threshold: 80, Month: monthOf(testNow), Spend: 8 * money.PerEuro, Budget: 10 * money.PerEuro},
+			alert: Alert{Rule: RuleBudget, Gateway: "default", Subject: "team-a", Threshold: 80, Month: monthOf(testNow), Spend: 8 * money.PerUnit, Budget: 10 * money.PerUnit},
 			text:  "Key team-a on gateway default has used 80% of its monthly budget: €8.00 of €10.00 in December 2026.",
 			link:  "https://portal.example.org/keys/team-a",
 		},

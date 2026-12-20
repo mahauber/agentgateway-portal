@@ -89,6 +89,19 @@ without it.
   `oidc.emailVerifiedClaim: xms_edov`; for AD FS: emit a verification claim with a claim rule, or
   set `oidc.trustUnverifiedEmail: true` where only admins set the `mail` attribute. Without either,
   people of such providers no longer match key owners of the kind `person` by e-mail address.
+- **Breaking**: one setting, `currency` (`CURRENCY`, ISO 4217, default `USD`), names the currency
+  of every gateway's price catalog for the whole installation (RFC #189). It replaces
+  `focus.billingCurrency` (`FOCUS_BILLING_CURRENCY`, default `EUR`), and
+  `keys.unitsPerCurrencyUnit` (`BUDGET_UNITS_PER_CURRENCY_UNIT`) replaces `keys.unitsPerEuro`
+  (`BUDGET_UNITS_PER_EURO`); budgets of keys and beyond keys are amounts in `currency`. Nothing is
+  converted, and the currency is not stored with the data: a change of `currency` relabels past
+  months. The chart's schema refuses the old keys, and the binary refuses to start while an old
+  variable is set. Steps: 1. rename `focus.billingCurrency` to `currency` and `keys.unitsPerEuro`
+  to `keys.unitsPerCurrencyUnit` (without the chart: `FOCUS_BILLING_CURRENCY` to `CURRENCY`,
+  `BUDGET_UNITS_PER_EURO` to `BUDGET_UNITS_PER_CURRENCY_UNIT`); 2. if your price catalogs are in
+  EUR, set `currency: EUR`: the default is now `USD`, the currency of agentgateway's built-in model
+  catalog. A downgrade needs the old keys back in the values. No journal migration, and the FOCUS
+  views keep their columns.
 
 ## [0.3.0] - 2026-12-16
 

@@ -98,7 +98,7 @@ type Options struct {
 	AlertChannels        []string
 	RemoveAfter          time.Duration
 	AuditRetentionMonths int
-	UnitsPerEuro         int64
+	UnitsPerCurrencyUnit int64
 	CleanupInterval      time.Duration
 	WriteTimeout         time.Duration
 	Now                  func() time.Time
@@ -151,7 +151,7 @@ func (o Options) withDefaults() (Options, error) {
 
 	orDefault(&o.RemoveAfter, 720*time.Hour)
 	orDefault(&o.AuditRetentionMonths, 13)
-	orDefault(&o.UnitsPerEuro, int64(money.PerEuro))
+	orDefault(&o.UnitsPerCurrencyUnit, int64(money.PerUnit))
 	orDefault(&o.CleanupInterval, time.Minute)
 	orDefault(&o.WriteTimeout, 30*time.Second)
 
@@ -187,7 +187,7 @@ func (o Options) validate() error {
 		errs = append(errs, errors.New("selector value is required"))
 	}
 
-	if o.MaxMonthlyBudget < 0 || o.MaxLifetime < 0 || o.RemoveAfter < 0 || o.AuditRetentionMonths < 0 || o.UnitsPerEuro < 0 || o.CleanupInterval < 0 || o.WriteTimeout < 0 {
+	if o.MaxMonthlyBudget < 0 || o.MaxLifetime < 0 || o.RemoveAfter < 0 || o.AuditRetentionMonths < 0 || o.UnitsPerCurrencyUnit < 0 || o.CleanupInterval < 0 || o.WriteTimeout < 0 {
 		errs = append(errs, errors.New("limits must not be negative"))
 	}
 

@@ -315,6 +315,13 @@ it, and an empty value leaves it out.
 one hour by default; before, they shared the one-minute start timeout, so every upgrade that
 finished then finishes now.
 
+`currency` replaced `focus.billingCurrency`, and `keys.unitsPerCurrencyUnit` replaced
+`keys.unitsPerEuro`, before 1.0.0 without deprecation (RFC #189, ADR-020), as a pre-1.0 breaking
+change named under `Changed` in `CHANGELOG.md`: the chart's schema refuses the old keys, so values
+that still set them fail `helm upgrade` until they are renamed. `currency` defaults to `USD`, where
+the export's `BillingCurrency` was `EUR` by default; an installation whose price catalogs are in
+euro sets `currency: EUR`.
+
 `budgets`, `gateways[].budgets`, `networkPolicy.egress.rateLimit` and
 `gatewayPolicy.rateLimit.organisationBudget` (unreleased) control nothing by default: `budgets.enabled`
 and `organisationBudget.enabled` are false.
@@ -332,6 +339,10 @@ no longer match key owners of the kind `person`. Stored owners do not change.
 ### Configuration
 
 Environment variables and flags of the binary follow the rules of the Helm values.
+`CURRENCY` and `BUDGET_UNITS_PER_CURRENCY_UNIT` replaced `FOCUS_BILLING_CURRENCY` and
+`BUDGET_UNITS_PER_EURO` with the Helm values above; the binary refuses to start while either old
+variable is set and names the new one, so an installation without the chart does not switch to
+`USD` unnoticed.
 
 ## Not covered
 

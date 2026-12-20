@@ -181,7 +181,7 @@ func (u *fakeUsage) PriceLosses(context.Context, time.Time, string, usage.Caller
 	return slices.Clone(u.losses), u.err
 }
 
-func (u *fakeUsage) spend(gateway, key string, euro int64) {
+func (u *fakeUsage) spend(gateway, key string, whole int64) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 
@@ -189,7 +189,7 @@ func (u *fakeUsage) spend(gateway, key string, euro int64) {
 		u.totals[gateway] = map[string]usage.Total{}
 	}
 
-	u.totals[gateway][key] = usage.Total{Spend: money.Units(euro) * money.PerEuro}
+	u.totals[gateway][key] = usage.Total{Spend: money.Units(whole) * money.PerUnit}
 }
 
 type keyList []keys.Key

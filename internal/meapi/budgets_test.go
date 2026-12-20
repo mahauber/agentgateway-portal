@@ -119,7 +119,7 @@ func ownBudgets(t *testing.T, service *rateLimitService) (ownUsage, int) {
 	service.cfg = cfg
 
 	u := budgets.NewUsage(budgets.Settings{
-		Gateway: "default", Policies: []budgets.PolicyRef{{Namespace: "ns", Name: "p"}}, UnitsPerEuro: 100_000,
+		Gateway: "default", Policies: []budgets.PolicyRef{{Namespace: "ns", Name: "p"}}, UnitsPerCurrencyUnit: 100_000,
 		Entries: map[string]budgets.Mapping{"tier": {Field: budgets.Tier, Label: "Tier"}, "user": {Field: budgets.Caller}},
 	}, tierCluster{}, tierCluster{}, noFacts{}, service).WithClock(func() time.Time { return now })
 

@@ -224,7 +224,7 @@ func TestCleaner_Start(t *testing.T) {
 	c, ns := env.Client(t)
 	clk := &clock{t: testNow}
 
-	s, err := New(c, c, Options{Namespace: ns, MaxMonthlyBudget: 500 * money.PerEuro, CleanupInterval: 10 * time.Millisecond, Now: clk.Now})
+	s, err := New(c, c, Options{Namespace: ns, MaxMonthlyBudget: 500 * money.PerUnit, CleanupInterval: 10 * time.Millisecond, Now: clk.Now})
 	if err != nil {
 		t.Fatal(err)
 	}

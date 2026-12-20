@@ -52,7 +52,7 @@ spec:
             cost: 'int(math.round(llm.cost.total * 100000.0))'
 ```
 
-- The factor of the cost expression must be `keys.unitsPerEuro` (default 100,000): the portal converts
+- The factor of the cost expression must be `keys.unitsPerCurrencyUnit` (default 100,000): the portal converts
   amounts in euro with it. At 100,000 the largest amount is €42,949.67295 a counter and month, the
   largest `uint32`; an installation with larger pots sets 10,000 (largest €429,496.72, smallest debit
   €0.0001). The portal refuses an amount above the largest.
@@ -203,7 +203,7 @@ the top of the page; the rate limit service keeps the last configuration.
 | ConfigMap | Written by | Content |
 |---|---|---|
 | `budget-amounts-<gateway>` in `budgets.namespace` | the portal | `amounts.yaml`: a list of `descriptor`, `values`, `units`, with the checksum annotation `agentgateway-portal.dev/checksum` |
-| `budget-defaults-<gateway>` in `budgets.namespace` | Helm, from `budgets.defaults` | the same format, in units of `keys.unitsPerEuro` |
+| `budget-defaults-<gateway>` in `budgets.namespace` | Helm, from `budgets.defaults` | the same format, in units of `keys.unitsPerCurrencyUnit` |
 | `budget-ratelimit-<gateway>` in `budgets.rateLimit.namespace` | the portal, rendered | the rate limit configuration of the domain, with the status annotation `agentgateway-portal.dev/status` |
 
 The portal's ConfigMaps are never in Git. An Argo CD or Flux application that renders the chart must
