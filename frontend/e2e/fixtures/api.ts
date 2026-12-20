@@ -33,6 +33,9 @@ import {
   stagingKeys,
 } from "./data.ts";
 
+export const TOKEN_REFERENCE =
+  "the AgentgatewayPolicy shared/access-log references the AgentgatewayBackend ai-gateway/agentgateway-portal-otlp, which carries this gateway's token for the OTLP intake; it gets the token unless the agentgateway controller runs with AGW_BACKEND_REF_GRANT_MODE=route-and-policy and no ReferenceGrant admits the reference";
+
 export const INTAKE_UNCHECKED =
   "the OTLP intake does not check who sends: anything that reaches its port can write model calls for every gateway (journal.intake.auth in the chart, docs/gateway.md)";
 
@@ -45,6 +48,7 @@ export interface Scenario {
   noBudgetLimit?: boolean;
   routeOverride?: boolean;
   intakeUnchecked?: boolean;
+  tokenReference?: boolean;
   priceLoss?: boolean;
   gateways?: boolean;
   callsDown?: boolean;
@@ -241,7 +245,11 @@ export class MockApi {
           }
         : this.data.gateway;
       return route.fulfill({
-        json: this.scenario.intakeUnchecked ? { ...gateway, intake_warning: INTAKE_UNCHECKED } : gateway,
+        json: {
+          ...gateway,
+          ...(this.scenario.intakeUnchecked ? { intake_warning: INTAKE_UNCHECKED } : {}),
+          ...(this.scenario.tokenReference ? { token_reference_warnings: [TOKEN_REFERENCE] } : {}),
+        },
       });
     }
     if (path === "/audit") return route.fulfill({ json: this.audit(url.searchParams) });

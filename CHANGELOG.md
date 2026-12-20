@@ -27,7 +27,8 @@ without it.
   without losing records; `hack/remote-gateway.sh --token-review` lets the portal check Collectors
   in another cluster. Enforcing needs `AGW_BACKEND_REF_GRANT_MODE=route-and-policy` on the
   agentgateway controller of every gateway that sends a token (docs/gateway.md). While the check is not enforced and more than one gateway is configured, the
-  gateway check and the log at start warn.
+  gateway check and the log at start warn; the gateway check also names AgentgatewayPolicies of
+  other namespaces that reference the backend carrying a gateway's token.
 
 ### Changed
 

@@ -1,4 +1,4 @@
-import { INTAKE_UNCHECKED } from "./fixtures/api.ts";
+import { INTAKE_UNCHECKED, TOKEN_REFERENCE } from "./fixtures/api.ts";
 import { NEW_KEY } from "./fixtures/data.ts";
 import { expect, nav, openKeys, test } from "./helpers.ts";
 
@@ -324,11 +324,21 @@ test.describe("with several gateways and an unchecked journal intake", () => {
   });
 });
 
+test.describe("with a policy of another namespace on the intake token's backend", () => {
+  test.use({ scenario: { tokenReference: true } });
+
+  test("the key list names the policy", async ({ page }) => {
+    await openKeys(page);
+    await expect(page.getByText(`Intake token: ${TOKEN_REFERENCE}`)).toBeVisible();
+  });
+});
+
 test.describe("with a checked journal intake", () => {
   test("the key list shows no intake warning", async ({ page }) => {
     await openKeys(page);
     await expect(page.getByText("Gateway: policy")).toBeVisible();
     await expect(page.getByText("Journal intake:")).toHaveCount(0);
+    await expect(page.getByText("Intake token:")).toHaveCount(0);
   });
 });
 

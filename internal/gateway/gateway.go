@@ -114,7 +114,11 @@ type Ancestor struct {
 // BudgetDescriptor names the rate limit descriptor entry that counts budgets per key. Warnings
 // name the AgentgatewayPolicies on HTTPRoutes of the listener that replace or widen the
 // policy's key check, authorization or rate limits for their route; there are none when the
-// policy sets strategy.inheritance to Override.
+// policy sets strategy.inheritance to Override. TokenReferences name the AgentgatewayPolicies of
+// other namespaces that reference a backend of the gateway's namespace that the gateway's access
+// log goes to and on which a policy of that namespace sets backend.auth, the way the gateway's
+// token for the OTLP intake travels; such a reference sends the token along unless the agentgateway
+// controller requires a ReferenceGrant for it and none admits it.
 type Status struct {
 	Policy           string     `json:"policy"`
 	Found            bool       `json:"found"`
@@ -132,6 +136,7 @@ type Status struct {
 	BaseURL          string     `json:"base_url,omitempty"`
 	Ancestors        []Ancestor `json:"ancestors"`
 	Warnings         []string   `json:"warnings"`
+	TokenReferences  []string   `json:"token_reference_warnings"`
 }
 
 type parentRef struct {
@@ -203,15 +208,16 @@ type policy struct {
 func (c *Checker) Status(ctx context.Context) (Status, error) {
 	selector := map[string]string{c.opts.SelectorKey: c.opts.SelectorValue}
 	st := Status{
-		Policy:       c.opts.PolicyName,
-		Gateway:      c.opts.GatewayNamespace + "/" + c.opts.GatewayName,
-		Listener:     c.opts.ListenerName,
-		Selector:     c.opts.SelectorKey + "=" + c.opts.SelectorValue,
-		BaseURL:      c.opts.BaseURL,
-		Ancestors:    []Ancestor{},
-		Warnings:     []string{},
-		ModeWarnings: []string{},
-		CheckedAt:    c.opts.Now().UTC(),
+		Policy:          c.opts.PolicyName,
+		Gateway:         c.opts.GatewayNamespace + "/" + c.opts.GatewayName,
+		Listener:        c.opts.ListenerName,
+		Selector:        c.opts.SelectorKey + "=" + c.opts.SelectorValue,
+		BaseURL:         c.opts.BaseURL,
+		Ancestors:       []Ancestor{},
+		Warnings:        []string{},
+		ModeWarnings:    []string{},
+		TokenReferences: []string{},
+		CheckedAt:       c.opts.Now().UTC(),
 	}
 
 	var secrets corev1.SecretList
@@ -223,10 +229,17 @@ func (c *Checker) Status(ctx context.Context) (Status, error) {
 		st.KeyEntries += len(secrets.Items[i].Data)
 	}
 
+	refs, err := c.tokenReferences(ctx)
+	if err != nil {
+		return Status{}, err
+	}
+
+	st.TokenReferences = refs
+
 	u := &unstructured.Unstructured{}
 	u.SetGroupVersionKind(policyKind)
 
-	err := c.r.Get(ctx, client.ObjectKey{Namespace: c.opts.PolicyNamespace, Name: c.opts.PolicyName}, u)
+	err = c.r.Get(ctx, client.ObjectKey{Namespace: c.opts.PolicyNamespace, Name: c.opts.PolicyName}, u)
 	if apierrors.IsNotFound(err) || meta.IsNoMatchError(err) {
 		st.Message = fmt.Sprintf("the AgentgatewayPolicy %s/%s does not exist", c.opts.PolicyNamespace, c.opts.PolicyName)
 
@@ -268,6 +281,134 @@ func (c *Checker) Status(ctx context.Context) (Status, error) {
 	}
 
 	return st, nil
+}
+
+type backendKey struct {
+	kind string
+	name string
+}
+
+func (c *Checker) tokenReferences(ctx context.Context) ([]string, error) {
+	policies := &unstructured.UnstructuredList{}
+	policies.SetGroupVersionKind(policyListKind)
+
+	if err := c.r.List(ctx, policies); err != nil {
+		return nil, fmt.Errorf("gateway: list policies: %w", err)
+	}
+
+	ns := c.opts.GatewayNamespace
+	carrying := tokenBackends(policies.Items, ns)
+	out := []string{}
+
+	for i := range policies.Items {
+		other := policies.Items[i].GetNamespace()
+		if other == ns {
+			continue
+		}
+
+		for k := range references(policies.Items[i].Object["spec"], ns, other) {
+			if carrying[k] {
+				out = append(out, fmt.Sprintf("the AgentgatewayPolicy %s/%s references the %s %s/%s, which carries this gateway's token for the OTLP intake; "+
+					"it gets the token unless the agentgateway controller runs with AGW_BACKEND_REF_GRANT_MODE=route-and-policy and no ReferenceGrant admits the reference",
+					other, policies.Items[i].GetName(), k.kind, ns, k.name))
+			}
+		}
+	}
+
+	slices.Sort(out)
+
+	return slices.Compact(out), nil
+}
+
+func tokenBackends(items []unstructured.Unstructured, ns string) map[backendKey]bool {
+	logged := map[backendKey]bool{}
+	authed := map[backendKey]bool{}
+
+	for i := range items {
+		if items[i].GetNamespace() != ns {
+			continue
+		}
+
+		u := items[i].Object
+		if ref, ok, _ := unstructured.NestedMap(u, "spec", "frontend", "accessLog", "otlp", "backendRef"); ok {
+			if k, inNS := refKey(ref, ns, ns); inNS {
+				logged[k] = true
+			}
+		}
+
+		if _, ok, _ := unstructured.NestedMap(u, "spec", "backend", "auth"); !ok {
+			continue
+		}
+
+		targetRefs, _, _ := unstructured.NestedSlice(u, "spec", "targetRefs")
+		for _, t := range targetRefs {
+			if m, ok := t.(map[string]any); ok {
+				if k, inNS := refKey(m, ns, ns); inNS {
+					authed[k] = true
+				}
+			}
+		}
+	}
+
+	out := map[backendKey]bool{}
+
+	for k := range logged {
+		if authed[k] {
+			out[k] = true
+		}
+	}
+
+	return out
+}
+
+func refKey(ref map[string]any, ns, policyNS string) (backendKey, bool) {
+	name, _ := ref["name"].(string)
+	if name == "" {
+		return backendKey{}, false
+	}
+
+	kind, _ := ref["kind"].(string)
+	if kind == "" {
+		kind = "Service"
+	}
+
+	refNS, _ := ref["namespace"].(string)
+	if refNS == "" {
+		refNS = policyNS
+	}
+
+	return backendKey{kind: kind, name: name}, refNS == ns
+}
+
+func references(v any, ns, policyNS string) map[backendKey]bool {
+	out := map[backendKey]bool{}
+
+	var walk func(any)
+
+	walk = func(v any) {
+		switch t := v.(type) {
+		case map[string]any:
+			if _, named := t["name"].(string); named {
+				if _, hasNS := t["namespace"].(string); hasNS {
+					if k, inNS := refKey(t, ns, policyNS); inNS {
+						out[k] = true
+					}
+				}
+			}
+
+			for _, child := range t {
+				walk(child)
+			}
+		case []any:
+			for _, child := range t {
+				walk(child)
+			}
+		}
+	}
+
+	walk(v)
+
+	return out
 }
 
 func (st *Status) readAncestors(p policy) []string {

@@ -159,7 +159,7 @@ refused with an OTLP partial success. It added the reason `gateway_mismatch` of
 `journal_records_ignored_total` and the metrics `journal_records_gateway_mismatch_observed_total`,
 `journal_intake_auth_mode`, `journal_intake_unauthenticated_total`,
 `journal_intake_review_errors_total`, `journal_intake_credential_last_used_timestamp_seconds` and
-`journal_intake_token_hashes`, the field `intake_warning` of
+`journal_intake_token_hashes`, the fields `intake_warning` and `token_reference_warnings` of
 `GET /api/v1/gateway`, and the values under `journal.intake.auth` and
 `gatewayPolicy.accessLog.tokenSecret`, all minor changes. The layout of the token hash Secret
 (one key per gateway, one SHA-256 in lowercase hex per line) is stable within a major version.

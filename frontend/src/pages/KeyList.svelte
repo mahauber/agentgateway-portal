@@ -194,6 +194,12 @@
             Journal intake: {g.intake_warning}
           </div>
         {/if}
+        {#each g.token_reference_warnings ?? [] as warning (warning)}
+          <div class="okline">
+            <TriangleAlert size={16} class="tone-warn" />
+            Intake token: {warning}
+          </div>
+        {/each}
       {/if}
       {#if models.data}
         <div class="okline">

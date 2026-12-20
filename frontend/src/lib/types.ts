@@ -380,6 +380,7 @@ export interface Gateway {
   warnings?: string[];
   budget_mode_warnings?: string[];
   intake_warning?: string;
+  token_reference_warnings?: string[];
 }
 
 export interface GatewayInfo {

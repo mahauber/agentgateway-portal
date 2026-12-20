@@ -137,6 +137,11 @@ and in the access log policy:
           name: agentgateway-portal-otlp
 ```
 
+The gateway check (`GET /api/v1/gateway` and the key list) names every AgentgatewayPolicy of another
+namespace that references the backend carrying a gateway's token (`token_reference_warnings`), whatever
+the controller's grant mode; a reference that `route-and-policy` refuses stays listed until it is
+removed.
+
 Do not put the policy on the portal's OTLP Service instead: a policy on a Service applies to every
 proxy that calls it, so another gateway that sends to the same Service would send this gateway's
 token. For a gateway in another cluster, the backend's `host` and `port` are those of the ingress

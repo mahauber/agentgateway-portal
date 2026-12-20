@@ -295,6 +295,61 @@ func TestChecker_Status_routeOverrides(t *testing.T) {
 	expect(t, "warnings with inheritance Override", len(st.Warnings), 0)
 }
 
+func TestChecker_Status_tokenReferences(t *testing.T) {
+	t.Parallel()
+
+	c, ns := env.Client(t)
+	_, other := env.Client(t)
+
+	ch, err := New(c, Options{
+		PolicyNamespace: ns, PolicyName: "virtual-keys", GatewayNamespace: ns, GatewayName: "ai",
+		SelectorKey: "agentgateway-portal.dev/key", SelectorValue: "true", Now: func() time.Time { return testNow },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	gatewayRef := []any{map[string]any{"group": gatewayGroup, "kind": "Gateway", "name": "ai"}}
+	backend := func(name, namespace string) map[string]any {
+		ref := map[string]any{"group": group, "kind": "AgentgatewayBackend", "name": name}
+		if namespace != "" {
+			ref["namespace"] = namespace
+		}
+
+		return ref
+	}
+	accessLog := func(ref map[string]any) map[string]any {
+		return map[string]any{"accessLog": map[string]any{"otlp": map[string]any{"backendRef": ref, "protocol": "HTTP", "path": "/v1/logs"}}}
+	}
+	token := func(target string) map[string]any {
+		return map[string]any{
+			"targetRefs": []any{map[string]any{"group": group, "kind": "AgentgatewayBackend", "name": target}},
+			"backend":    map[string]any{"auth": map[string]any{"secretRef": map[string]any{"name": "token"}}},
+		}
+	}
+
+	for _, p := range []*unstructured.Unstructured{
+		object(t, "AgentgatewayPolicy", ns, "access-log", map[string]any{"targetRefs": gatewayRef, "frontend": accessLog(backend("portal-otlp", ""))}),
+		object(t, "AgentgatewayPolicy", ns, "otlp-token", token("portal-otlp")),
+		object(t, "AgentgatewayPolicy", ns, "provider-key", token("provider")),
+		object(t, "AgentgatewayPolicy", other, "borrowed-log", map[string]any{"targetRefs": gatewayRef, "frontend": accessLog(backend("portal-otlp", ns))}),
+		object(t, "AgentgatewayPolicy", other, "own-log", map[string]any{"targetRefs": gatewayRef, "frontend": accessLog(backend("portal-otlp", ""))}),
+		object(t, "AgentgatewayPolicy", other, "provider-log", map[string]any{"targetRefs": gatewayRef, "frontend": accessLog(backend("provider", ns))}),
+	} {
+		create(t, c, p)
+	}
+
+	st, err := ch.Status(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	expect(t, "token reference warnings", st.TokenReferences, []string{
+		"the AgentgatewayPolicy " + other + "/borrowed-log references the AgentgatewayBackend " + ns + "/portal-otlp, which carries this gateway's token for the OTLP intake; " +
+			"it gets the token unless the agentgateway controller runs with AGW_BACKEND_REF_GRANT_MODE=route-and-policy and no ReferenceGrant admits the reference",
+	})
+}
+
 func TestChecker_Models(t *testing.T) {
 	t.Parallel()
 
