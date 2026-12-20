@@ -72,7 +72,7 @@ spec:
 | `cost_center` | the cost centre, as in the journal's attribute `cost_center` | a cost centre's pot; for a person's budget, the cost centre of the person's newest call in the journal |
 | `model` | the model the caller named | a model's budget |
 | `tier` | a budget tier, such as `small` or `large` | the amount of each tier; the portal asks the rate limit service for every tier that has an amount of its own to find the person's |
-| `organisation` | one fixed value, a string literal such as `'"all"'` | the organisation-wide budget, which counts every call |
+| `organisation` | one fixed value, a CEL string literal in double or single quotes, such as `'"all"'` in YAML | the organisation-wide budget, which counts every call |
 
 An entry without a mapping still gets amounts; the portal shows no use for its budgets.
 
@@ -147,6 +147,13 @@ A change of the ConfigMap reaches a pod with the kubelet's sync, within about a 
 service reloads it without a restart (spike of 2026-12-14). Restart the replicas only for an image or
 environment change, one by one with `maxUnavailable: 0`.
 
+The service's image, a commit of envoyproxy/ratelimit, must contain `ce84dae` (2026-08-19), which
+added `USE_CALENDAR_MONTH_RATE_LIMIT`; check it as [gateway.md](gateway.md#checking-the-rate-limit-service) shows for
+`e91c104`, which contains it. It also has the `hits_addend` per descriptor of `38500fe`
+(2024-12-27) that the portal's reads rely on: a service before it takes the request's `hits_addend`,
+for which 0 means 1, and counts every read of the portal as a call (read in its source, not
+tried).
+
 ## Amounts
 
 An amount names values for the first entries of a descriptor, never the person's: `tier = large`
@@ -184,7 +191,7 @@ limit service looks below the value's entry only.
 |---|---|
 | Saved | written; the rate limit service has not answered it yet |
 | Active | every address of the service answers the amount, asked with `hits_addend` 0, which counts nothing |
-| Not confirmed | not answered for more than two minutes; the page says how many replicas have not loaded it, and its tooltip what each answers. The portal keeps asking |
+| Not confirmed | not answered for more than two minutes, or an active amount no longer answered for more than two minutes; the page says how many replicas have not loaded it, or that the service cannot be reached, and its tooltip what each answers. The portal keeps asking |
 | Not applied | not rendered: no budget descriptor has these entries, the amount names a person, or it is invalid |
 
 The leader renders every 15 seconds, so a change reaches the rendered ConfigMap within 15 seconds,
@@ -227,10 +234,12 @@ limit less what remains. The counter rounds each call to a unit and is debited a
 so it can differ by cents from the journal's sum of the calls; the pages say so under the bar.
 
 - My usage shows the person's own budgets. Usage shows in its Budget column the tightest budget of
-  each person, application, cost centre and model of the page, asked in one request for the page's
-  rows, about 5 ms a page load ([scale.md](scale.md#budgets-beyond-keys-rfc-62)), the budgets of an opened person, application or
-  cost centre in a card, and the organisation budget at the top. When the service does not answer,
-  the column, the card and the page Budgets say "not available right now".
+  each person, application, cost centre and model of the page, the budgets of an opened person,
+  application or cost centre in a card, and the organisation budget at the top, all asked in one
+  request a page, about 5 ms a page load ([scale.md](scale.md#budgets-beyond-keys-rfc-62)). When the
+  service does not answer, the column, the card and the page Budgets say "not available right now".
+- Each replica of the portal keeps the policies, the rendered configuration and the service's
+  addresses for 15 seconds; a page asks one address and the next when it fails.
 - A person's tier is the tier whose counter the person used this month: the portal asks for each
   tier with an amount of its own. A person without use of a tier shows no tier; after a tier change
   the page shows each tier with use. A tier that only a default covers is not asked.

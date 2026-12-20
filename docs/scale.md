@@ -442,7 +442,14 @@ Measured at the full size of the setup above on 2026-12-20 on the Apple M4 Max i
 | The same page with the pots of its 49 cost centres | 510 ms | 608 ms |
 
 The Budget column costs about 5 ms a page load beside the page's own query, well within the 2 s of a
-month's tab, and runs only for a range of the current month. A rate limit service that does not
+month's tab, and runs only for a range of the current month. The load test reads the rendered
+configuration from memory, so these numbers leave out what a replica of the portal does once every
+15 seconds, when it reads the policies, the ConfigMap `budget-ratelimit-<gateway>` through the API
+server and the service's addresses from DNS again: parsing the configuration took 0.5 ms at 500
+cost centres (95 KB) and 1.9 ms at 2,000 (380 KB) on the same machine
+(`BenchmarkParseRendered`); the read of the ConfigMap was not measured. Since that run a page
+asks the service once for its rows, the opened person or cost centre and the organisation budget;
+the run above asked for the organisation budget in a request of its own. A rate limit service that does not
 answer costs at most one second (`budgets.AskWithin`) before the page shows "not available right
 now". The rest of the run: migrations 010 to 021 339 s, history 689 s, FOCUS 1.5 export of one
 month 88 s (CSV) and 85 s (Parquet), writes 2,645 entries a second alone and 1,655 with two
