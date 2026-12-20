@@ -271,7 +271,12 @@ async function retire(o: Options) {
   if (!o.senderNamespace) throw new UsageError("retire needs --sender-namespace");
   const sender = await readSecret(o.sender, o.senderNamespace, o.senderSecret);
   const sent = sender?.data.Authorization;
-  if (sent !== undefined && tokenID(createHash("sha256").update(sent).digest("hex")) === o.token) {
+  if (sent === undefined) {
+    throw new Error(
+      `${o.senderNamespace}/${o.senderSecret} ${sender ? "has no key Authorization" : "does not exist"}; name the Secret the gateway's AgentgatewayPolicy reads with --sender-namespace and --sender-secret`,
+    );
+  }
+  if (tokenID(createHash("sha256").update(sent).digest("hex")) === o.token) {
     throw new Error(
       `${o.senderNamespace}/${o.senderSecret} still holds the token ${o.token}; issue a new one and let the gateway take it first`,
     );

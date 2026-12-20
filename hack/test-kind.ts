@@ -1178,24 +1178,27 @@ async function intakeChecks(portal: Portal, gateway: string, remoteGateway: stri
       ]);
     }
     const left = await tokenIDs("default");
-    const current = await kind.run("bun", [
-      "run",
-      join(root, "hack/otlp-token.ts"),
-      "retire",
-      "--gateway",
-      "default",
-      "--token",
-      id,
-      "--sender-namespace",
-      "ai-gateway",
-      "--idle",
-      "0",
-      "--confirm",
-      "--portal-kubeconfig",
-      kind.kubeconfig,
-      "--portal-secret",
-      INTAKE.portalSecret,
-    ]);
+    const retireCurrent = (senderNamespace: string) =>
+      kind.run("bun", [
+        "run",
+        join(root, "hack/otlp-token.ts"),
+        "retire",
+        "--gateway",
+        "default",
+        "--token",
+        id,
+        "--sender-namespace",
+        senderNamespace,
+        "--idle",
+        "0",
+        "--confirm",
+        "--portal-kubeconfig",
+        kind.kubeconfig,
+        "--portal-secret",
+        INTAKE.portalSecret,
+      ]);
+    const current = await retireCurrent("ai-gateway");
+    const elsewhere = await retireCurrent("agp-fixtures");
     const kept = (await tokenIDs("default")).join(",") === id;
     return [
       switched &&
@@ -1205,8 +1208,10 @@ async function intakeChecks(portal: Portal, gateway: string, remoteGateway: stri
         left.join(",") === id &&
         current.code !== 0 &&
         current.output.includes("still holds") &&
+        elsewhere.code !== 0 &&
+        elsewhere.output.includes("does not exist") &&
         kept,
-      `the gateway switched to ${id}: ${switched}; ${ok} calls answered 200, ${refused} otherwise, ${rows[0][0]} journal rows; tokens left ${left.join(",")}, retired ${old.join(",")}; retiring the token the gateway holds: exit ${current.code}, kept: ${kept}`,
+      `the gateway switched to ${id}: ${switched}; ${ok} calls answered 200, ${refused} otherwise, ${rows[0][0]} journal rows; tokens left ${left.join(",")}, retired ${old.join(",")}; retiring the token the gateway holds: exit ${current.code}, with a namespace without the sender's Secret: exit ${elsewhere.code}, kept: ${kept}`,
     ];
   });
 
