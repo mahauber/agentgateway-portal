@@ -297,7 +297,7 @@
                 {#if key.owner}<br /><span class="small owner" title={contactDetail(key.owner)}
                     >{contactLabel(key.owner)}</span
                   >{/if}
-                {#if key.managed && !ended(key) && ownerBinding(key.owner)}<br /><span class="small muted"
+                {#if key.managed && !ended(key) && ownerBinding(key.owner)}<br /><span class="small muted binding"
                     >{key.owner_ambiguous ? "owner ambiguous" : ownerBinding(key.owner)}</span
                   >{/if}
               </td>
@@ -408,6 +408,10 @@
 
   .name .chip {
     margin-left: 4px;
+  }
+
+  .binding {
+    white-space: nowrap;
   }
 
   .owner {
