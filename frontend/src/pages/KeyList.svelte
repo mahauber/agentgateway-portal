@@ -30,7 +30,7 @@
   import { gateways } from "../lib/gateways.svelte";
   import { keyPath } from "../lib/links";
   import { contactDetail, contactLabel } from "../lib/metadata";
-  import { amountOrder, compareAmounts, formatEuro } from "../lib/money";
+  import { amountOrder, compareAmounts, formatAmount } from "../lib/money";
   import { Resource } from "../lib/resource.svelte";
   import { router } from "../lib/router.svelte";
   import { nextSort, parseSort, type SortKeys, sortParams, sortRows } from "../lib/sort";
@@ -108,7 +108,7 @@
         : key.expires
           ? `until ${formatDate(key.expires)}`
           : "";
-    return [owner, key.cost_center || "–", formatEuro(key.monthly_budget), until].filter(Boolean).join(" · ");
+    return [owner, key.cost_center || "–", formatAmount(key.monthly_budget), until].filter(Boolean).join(" · ");
   }
 
   function set(name: string, value: string) {
@@ -309,7 +309,7 @@
               </td>
               <td>
                 {#if ended(key)}
-                  <span class="muted">{key.spend_month === null ? "not available" : `${formatEuro(key.spend_month)} spent`}</span>
+                  <span class="muted">{key.spend_month === null ? "not available" : `${formatAmount(key.spend_month)} spent`}</span>
                 {:else if spendKnown(key)}
                   <Bar percent={key.used_percent} />
                 {:else}
@@ -317,7 +317,7 @@
                 {/if}
               </td>
               <td class="num">
-                {formatEuro(key.monthly_budget)}{#if !ended(key) && modeShort(key)}<br /><span class="small"
+                {formatAmount(key.monthly_budget)}{#if !ended(key) && modeShort(key)}<br /><span class="small"
                     >{modeShort(key)}</span
                   >{/if}
               </td>
@@ -352,7 +352,7 @@
             </span>
           </div>
           {#if ended(key)}
-            <span class="muted small">{key.spend_month === null ? "spend not available" : `${formatEuro(key.spend_month)} spent`}</span>
+            <span class="muted small">{key.spend_month === null ? "spend not available" : `${formatAmount(key.spend_month)} spent`}</span>
           {:else if spendKnown(key)}
             <Bar percent={key.used_percent} />
           {:else}

@@ -306,7 +306,8 @@ func start(ctx context.Context, cfg config.Config, log *slog.Logger, p probes) e
 	}
 
 	ui := server.Handler(server.Options{
-		PublicURL: cfg.PublicURL, FormOrigin: signIn.LogoutOrigin(), HSTSMaxAge: cfg.HSTSMaxAge, Log: log, Metrics: p.metrics,
+		PublicURL: cfg.PublicURL, FormOrigin: signIn.LogoutOrigin(), HSTSMaxAge: cfg.HSTSMaxAge, Currency: cfg.Currency,
+		Log: log, Metrics: p.metrics,
 	}, signIn, routes.register, server.SPA(files))
 	mapping := journal.DefaultMapping()
 	mapping.MetadataNames = cfg.Keys.MetadataNames

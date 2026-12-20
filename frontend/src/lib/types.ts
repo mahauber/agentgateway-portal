@@ -53,6 +53,7 @@ export interface Me {
   name: string;
   admin: boolean;
   contact?: Contact;
+  currency: string;
 }
 
 export type KeyStatus =

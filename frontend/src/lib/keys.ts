@@ -1,6 +1,6 @@
 import { addDays, formatDate, formatDayMonth, formatTokens, monthName, nextMonthStart } from "./format";
 import { contactLabel, metadataText } from "./metadata";
-import { compareAmounts, formatEuro } from "./money";
+import { compareAmounts, formatAmount } from "./money";
 import type {
   BudgetMode,
   Generation,
@@ -46,9 +46,9 @@ export function ended(key: Key): boolean {
 
 export function spendSummary(list: KeyList): string {
   if (list.spend_month === null) return "spend not available";
-  const total = `spend ${formatEuro(list.spend_month)}`;
+  const total = `spend ${formatAmount(list.spend_month)}`;
   const revoked = list.revoked_spend_month ?? "0";
-  return compareAmounts(revoked, "0") > 0 ? `${total}, of it ${formatEuro(revoked)} by revoked keys` : total;
+  return compareAmounts(revoked, "0") > 0 ? `${total}, of it ${formatAmount(revoked)} by revoked keys` : total;
 }
 
 export function statusLabel(status: KeyStatus): string {
@@ -298,7 +298,7 @@ function limitText(value: number | null | undefined): string {
 function summary(fields: KeyFields): Segment[] {
   const parts: Segment[][] = [];
   if (fields.models?.length) parts.push(codes(fields.models));
-  if (fields.monthly_budget) parts.push([formatEuro(fields.monthly_budget)]);
+  if (fields.monthly_budget) parts.push([formatAmount(fields.monthly_budget)]);
   if (fields.budget_mode && fields.budget_mode !== "hard")
     parts.push([modeText(fields.budget_mode, fields.throttle_requests_per_minute)]);
   if (fields.expires) parts.push([`until ${formatDate(fields.expires)}`]);
@@ -355,7 +355,7 @@ function fieldChange(field: Field, before: KeyFields, after: KeyFields): Describ
       const raised = compareAmounts(to, from) > 0;
       return {
         title: raised ? "Budget raised" : "Budget lowered",
-        detail: [`${formatEuro(before.monthly_budget)} → ${formatEuro(after.monthly_budget)}`],
+        detail: [`${formatAmount(before.monthly_budget)} → ${formatAmount(after.monthly_budget)}`],
       };
     }
     case "models": {

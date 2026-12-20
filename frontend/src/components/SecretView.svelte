@@ -3,7 +3,7 @@
   import { onMount } from "svelte";
   import { formatDate } from "../lib/format";
   import { maskSecret } from "../lib/keys";
-  import { formatEuro } from "../lib/money";
+  import { formatAmount } from "../lib/money";
   import type { Shown } from "../lib/types";
 
   let {
@@ -44,7 +44,7 @@ export OPENAI_API_KEY={maskSecret(issued.secret)}</pre>
 <div class="small">
   Active at the gateway in about a second · models
   {#each issued.key.models as model, i (model)}{i ? ", " : ""}<code>{model}</code>{/each}
-  {#if issued.key.monthly_budget}· {formatEuro(issued.key.monthly_budget)} per month{/if}
+  {#if issued.key.monthly_budget}· {formatAmount(issued.key.monthly_budget)} per month{/if}
   {#if issued.key.expires}· until {formatDate(issued.key.expires)}{/if}
 </div>
 <div class="actions">

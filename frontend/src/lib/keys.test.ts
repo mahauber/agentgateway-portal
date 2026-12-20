@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import {
   attention,
   barLevel,
@@ -20,6 +20,7 @@ import {
   tokenParts,
   tokenTotal,
 } from "./keys";
+import { setCurrency } from "./money";
 import type { Key, KeyList, Revision, Usage } from "./types";
 
 const NOW = new Date("2026-12-11T14:10:00Z");
@@ -60,6 +61,8 @@ function rev(over: Partial<Revision>): Revision {
     ...over,
   };
 }
+
+beforeAll(() => setCurrency("EUR"));
 
 describe("nameError mirrors the server's name rule", () => {
   it.each(["a", "demo", "opencode-team-alpha", "a1", "x".repeat(42), "a-b-c"])("accepts %s", (name) => {

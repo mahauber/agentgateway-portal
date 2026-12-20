@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import {
   budgetHint,
   channelChoices,
@@ -13,6 +13,7 @@ import {
   toPatch,
   validate,
 } from "./keyform";
+import { setCurrency } from "./money";
 import type { Key, KeyLimits } from "./types";
 
 const NOW = new Date("2026-12-11T14:10:00Z");
@@ -71,6 +72,8 @@ const KEY: Key = {
   resource_version: "41",
 };
 
+beforeAll(() => setCurrency("EUR"));
+
 describe("expiry", () => {
   it("defaults to six months and names the longest lifetime", () => {
     expect(defaultExpiry(NOW, LIMITS)).toBe("2027-06-11");
@@ -89,6 +92,12 @@ describe("budget", () => {
 
   it("accepts any budget without a limit", () => {
     expect(validate({ ...FORM, budget: "100000" }, NOW, { ...LIMITS, max_monthly_budget: null }, true)).toEqual({});
+  });
+
+  it("names the currency in the budget's error", () => {
+    expect(validate({ ...FORM, budget: "ten" }, NOW, LIMITS, true).budget).toBe(
+      "An amount in EUR above zero, such as 15.00.",
+    );
   });
 });
 

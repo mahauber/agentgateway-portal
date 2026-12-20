@@ -45,8 +45,10 @@ type Options struct {
 	FormOrigin string
 	// HSTSMaxAge sets Strict-Transport-Security when positive.
 	HSTSMaxAge time.Duration
-	Log        *slog.Logger
-	Metrics    *Metrics
+	// Currency is the ISO 4217 code of every amount, which GET /api/v1/me reports.
+	Currency string
+	Log      *slog.Logger
+	Metrics  *Metrics
 }
 
 // Handler returns the handler of the UI and API listener. register adds the API routes under
@@ -54,7 +56,7 @@ type Options struct {
 func Handler(o Options, auth Authenticator, register func(*http.ServeMux), spa http.Handler) http.Handler {
 	api := http.NewServeMux()
 	register(api)
-	api.HandleFunc("GET /api/v1/me", me)
+	api.HandleFunc("GET /api/v1/me", me(o.Currency))
 	api.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "No such route.")
 	})
@@ -70,19 +72,22 @@ func Handler(o Options, auth Authenticator, register func(*http.ServeMux), spa h
 	return recoverer(o.Log, securityHeaders(o, limits(sameOrigin(o.PublicURL.String(), o.Metrics.instrument(mux)))))
 }
 
-func me(w http.ResponseWriter, r *http.Request) {
-	a, ok := identity.ActorFrom(r.Context())
-	if !ok || a.Name == "" {
-		writeError(w, http.StatusUnauthorized, "unauthenticated", "Sign in first.")
+func me(currency string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		a, ok := identity.ActorFrom(r.Context())
+		if !ok || a.Name == "" {
+			writeError(w, http.StatusUnauthorized, "unauthenticated", "Sign in first.")
 
-		return
+			return
+		}
+
+		writeJSON(w, http.StatusOK, struct {
+			Name     string           `json:"name"`
+			Admin    bool             `json:"admin"`
+			Contact  identity.Contact `json:"contact"`
+			Currency string           `json:"currency"`
+		}{a.Name, a.Admin, a.Contact(), currency})
 	}
-
-	writeJSON(w, http.StatusOK, struct {
-		Name    string           `json:"name"`
-		Admin   bool             `json:"admin"`
-		Contact identity.Contact `json:"contact"`
-	}{a.Name, a.Admin, a.Contact()})
 }
 
 func securityHeaders(o Options, next http.Handler) http.Handler {

@@ -18,6 +18,7 @@ test("a person without the admin role sees My usage only and can sign out", asyn
     name: "employee1",
     admin: false,
     contact: { kind: "person", email: "employee1@example.org", name: "employee1" },
+    currency: "USD",
   });
   expect((await page.request.get("/api/v1/keys")).status()).toBe(403);
   await signOut(page);

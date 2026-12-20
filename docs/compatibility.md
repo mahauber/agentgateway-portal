@@ -142,7 +142,8 @@ an amount's `source` (`portal`, `default`) and `state` (`saved`, `active`, `not_
 `kind` `amount` beside the revisions of keys (`kind` `key`) unless `kind=key` asks for revisions
 only; a client that reads revisions alone filters by `kind`. `/audit.csv` adds the columns `kind`,
 `budget`, `values`, `month`, `amount` and `previous_amount` at the end. `GET /me/usage` gains
-`budgets` and `budgets_unavailable`.
+`budgets` and `budgets_unavailable`. `GET /me` gains `currency` (RFC #189, unreleased), the ISO 4217
+code of every amount; amounts stay decimal strings without a currency in every other route.
 
 The ConfigMaps of budgets ([budgets.md](budgets.md#the-configmaps)) are contracts like the key
 Secrets: `amounts.yaml`, a list of `descriptor`, `values` and `units`, in

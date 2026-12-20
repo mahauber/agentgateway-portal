@@ -36,6 +36,10 @@ without it.
   (`gatewayPolicy.rateLimit.organisationBudget`).
 - Migration 021 is new, the table `budget_audit`: a downgrade to 0.3.0 needs the database from
   before the upgrade.
+- `GET /api/v1/me` answers `currency`, and the UI formats every amount in it with the currency's
+  symbol and fraction digits ("$12.50", "€12.50", "¥1,250"): the budget field is labelled
+  "Monthly budget (USD)", calls without a price are "recorded at $0", and a budget may be typed with
+  the currency's symbol or code in front (RFC #189).
 - A documentation site at <https://mahauber.github.io/agentgateway-portal/>, built from the
   Markdown of the repository with search, navigation by task and a light and dark theme (#178).
 - The UI and API listener sends a `Permissions-Policy` header that turns off browser features the
