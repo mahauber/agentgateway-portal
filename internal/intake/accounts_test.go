@@ -5,9 +5,11 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -229,5 +231,196 @@ func TestServiceAccounts_Verify_caches(t *testing.T) {
 		if n := own.count(); n != st.reviews {
 			t.Errorf("step %d (%s after %s): %d reviews, want %d", i, st.token, st.after, n, st.reviews)
 		}
+	}
+}
+
+func TestServiceAccounts_Verify_cachesRefusals(t *testing.T) {
+	t.Parallel()
+
+	own := &fakeCluster{valid: map[string]authenticationv1.TokenReviewStatus{}}
+	s := newAccounts(t, own, &fakeCluster{})
+	now := testNow
+	s.now = func() time.Time { return now }
+	forged := saToken(t, "otel", "collector", time.Time{}, "forged")
+
+	for i, after := range []time.Duration{0, 30 * time.Second, 61 * time.Second} {
+		now = testNow.Add(after)
+
+		if _, ok, err := s.Verify(t.Context(), forged); ok || err != nil {
+			t.Fatalf("step %d: Verify() = %v, %v; want a refusal", i, ok, err)
+		}
+	}
+
+	if n := own.count(); n != 2 {
+		t.Errorf("%d reviews, want 2: one refusal cached for a minute", n)
+	}
+}
+
+func accountsWith(t *testing.T, own Reviewer) *ServiceAccounts {
+	t.Helper()
+
+	s, err := NewServiceAccounts("agentgateway-portal", collectors, map[string]Reviewer{"": own, "staging": (&fakeCluster{}).review})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return s
+}
+
+type peak struct {
+	inFlight atomic.Int32
+	most     atomic.Int32
+}
+
+func (p *peak) enter() {
+	n := p.inFlight.Add(1)
+
+	for {
+		m := p.most.Load()
+		if n <= m || p.most.CompareAndSwap(m, n) {
+			return
+		}
+	}
+}
+
+func (p *peak) leave() {
+	p.inFlight.Add(-1)
+}
+
+type blockingCluster struct {
+	peak
+
+	release chan struct{}
+	started chan struct{}
+}
+
+func (b *blockingCluster) review(ctx context.Context, r *authenticationv1.TokenReview) error {
+	b.enter()
+	defer b.leave()
+
+	b.started <- struct{}{}
+
+	select {
+	case <-b.release:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+
+	r.Status = authenticationv1.TokenReviewStatus{}
+
+	return nil
+}
+
+func TestServiceAccounts_Verify_busyAtOnce(t *testing.T) {
+	t.Parallel()
+
+	own := &blockingCluster{release: make(chan struct{}), started: make(chan struct{}, maxReviews)}
+	s := accountsWith(t, own.review)
+
+	var wg sync.WaitGroup
+
+	for i := range maxReviews {
+		wg.Go(func() {
+			_, _, _ = s.Verify(t.Context(), saToken(t, "otel", "collector", time.Time{}, fmt.Sprint("held-", i)))
+		})
+	}
+
+	for range maxReviews {
+		<-own.started
+	}
+
+	start := time.Now()
+	_, ok, err := s.Verify(t.Context(), saToken(t, "otel", "collector", time.Time{}, "late"))
+
+	if ok || !errors.Is(err, ErrBusy) || time.Since(start) > time.Second {
+		t.Errorf("Verify() with every slot taken = %v, %v after %s; want ErrBusy at once", ok, err, time.Since(start))
+	}
+
+	close(own.release)
+	wg.Wait()
+}
+
+func TestServiceAccounts_Verify_timeout(t *testing.T) {
+	t.Parallel()
+
+	own := &blockingCluster{release: make(chan struct{}), started: make(chan struct{}, 1)}
+	s := accountsWith(t, own.review)
+
+	s.timeout = 50 * time.Millisecond
+
+	_, ok, err := s.Verify(t.Context(), saToken(t, "otel", "collector", time.Time{}, "hangs"))
+	if ok || !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("Verify() of a review that never answers = %v, %v; want the deadline", ok, err)
+	}
+}
+
+type floodCluster struct {
+	peak
+
+	genuine string
+}
+
+func (f *floodCluster) review(_ context.Context, r *authenticationv1.TokenReview) error {
+	f.enter()
+	defer f.leave()
+
+	time.Sleep(time.Millisecond)
+
+	if r.Spec.Token == f.genuine {
+		r.Status = passed("system:serviceaccount:otel:collector", "agentgateway-portal")
+	}
+
+	return nil
+}
+
+func TestServiceAccounts_Verify_flood(t *testing.T) {
+	t.Parallel()
+
+	genuine := saToken(t, "otel", "collector", time.Time{}, "genuine")
+	own := &floodCluster{genuine: genuine}
+	s := accountsWith(t, own.review)
+
+	ctx, stop := context.WithCancel(t.Context())
+
+	var wg sync.WaitGroup
+
+	for w := range 32 {
+		wg.Go(func() {
+			for i := 0; ctx.Err() == nil; i++ {
+				_, _, _ = s.Verify(ctx, saToken(t, "otel", "collector", time.Time{}, fmt.Sprintf("forged-%d-%d", w, i)))
+			}
+		})
+	}
+
+	deadline := time.Now().Add(5 * time.Second)
+
+	var (
+		ok    bool
+		tries int
+		err   error
+	)
+
+	for !ok && time.Now().Before(deadline) {
+		tries++
+
+		_, ok, err = s.Verify(t.Context(), genuine)
+		if err != nil && !errors.Is(err, ErrBusy) {
+			t.Fatalf("Verify() of the collector's token = %v", err)
+		}
+
+		if !ok {
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+
+	stop()
+	wg.Wait()
+
+	if !ok {
+		t.Errorf("the collector was not reviewed within 5 s of retries under the flood (%d tries)", tries)
+	}
+
+	if n := own.most.Load(); n > maxReviews {
+		t.Errorf("%d reviews ran at once, want at most %d", n, maxReviews)
 	}
 }

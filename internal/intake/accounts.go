@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -18,9 +19,13 @@ const (
 	maxTokenBytes  = 16 << 10
 	reviewCacheTTL = time.Minute
 	reviewCacheMax = 1024
+	reviewTimeout  = 5 * time.Second
 	maxReviews     = 4
 	saPrefix       = "system:serviceaccount:"
 )
+
+// ErrBusy is returned when every TokenReview slot is taken; the sender should try again.
+var ErrBusy = errors.New("token review: every review slot is taken")
 
 // Collector is an OpenTelemetry Collector that relays the access log of Gateways and proves itself
 // with a projected token of the ServiceAccount Namespace/ServiceAccount in Cluster, the name of a
@@ -37,17 +42,21 @@ type Collector struct {
 type Reviewer func(ctx context.Context, review *authenticationv1.TokenReview) error
 
 // ServiceAccounts checks the projected ServiceAccount tokens of collectors with a TokenReview in the
-// collector's cluster, for the audience Audience. It caches a passed review for a minute, never
-// beyond the token's expiry. Create it with NewServiceAccounts.
+// collector's cluster, for the audience Audience. At most four reviews run at once, each for at most
+// five seconds; a token that finds no free slot gets ErrBusy at once. It caches a passed review for
+// a minute, never beyond the token's expiry, and a refused one for a minute, each in a cache of its
+// own. Create it with NewServiceAccounts.
 type ServiceAccounts struct {
 	audience   string
 	collectors []Collector
 	reviewers  map[string]Reviewer
 	now        func() time.Time
+	timeout    time.Duration
 	slots      chan struct{}
 
-	mu    sync.Mutex
-	cache map[[sha256.Size]byte]cached
+	mu      sync.Mutex
+	passed  map[[sha256.Size]byte]cached
+	refused map[[sha256.Size]byte]cached
 }
 
 type cached struct {
@@ -66,13 +75,14 @@ func NewServiceAccounts(audience string, collectors []Collector, reviewers map[s
 
 	return &ServiceAccounts{
 		audience: audience, collectors: slices.Clone(collectors), reviewers: reviewers, now: time.Now,
-		slots: make(chan struct{}, maxReviews), cache: map[[sha256.Size]byte]cached{},
+		timeout: reviewTimeout, slots: make(chan struct{}, maxReviews),
+		passed: map[[sha256.Size]byte]cached{}, refused: map[[sha256.Size]byte]cached{},
 	}, nil
 }
 
 // Verify returns the credential of the collector whose ServiceAccount token is token. It returns
 // false without asking a cluster when the token names none of the collectors' ServiceAccounts, and
-// an error when a TokenReview could not be made.
+// an error, ErrBusy among them, when a TokenReview could not be made.
 func (s *ServiceAccounts) Verify(ctx context.Context, token string) (Credential, bool, error) {
 	sub, exp, ok := unverifiedClaims(token)
 	if !ok {
@@ -87,8 +97,12 @@ func (s *ServiceAccounts) Verify(ctx context.Context, token string) (Credential,
 	}
 
 	key := sha256.Sum256([]byte(token))
-	if c, ok := s.cached(key); ok {
+	if c, ok := s.cached(s.passed, key); ok {
 		return c, true, nil
+	}
+
+	if _, ok := s.cached(s.refused, key); ok {
+		return Credential{}, false, nil
 	}
 
 	for _, c := range candidates {
@@ -99,11 +113,13 @@ func (s *ServiceAccounts) Verify(ctx context.Context, token string) (Credential,
 
 		if passed {
 			cred := c.credential()
-			s.remember(key, cred, exp)
+			s.remember(s.passed, key, cred, exp)
 
 			return cred, true, nil
 		}
 	}
+
+	s.remember(s.refused, key, Credential{}, time.Time{})
 
 	return Credential{}, false, nil
 }
@@ -128,9 +144,12 @@ func (s *ServiceAccounts) review(ctx context.Context, c Collector, token, sub st
 	select {
 	case s.slots <- struct{}{}:
 		defer func() { <-s.slots }()
-	case <-ctx.Done():
-		return false, fmt.Errorf("token review: %w", ctx.Err())
+	default:
+		return false, ErrBusy
 	}
+
+	ctx, cancel := context.WithTimeout(ctx, s.timeout)
+	defer cancel()
 
 	r := &authenticationv1.TokenReview{Spec: authenticationv1.TokenReviewSpec{Token: token, Audiences: []string{s.audience}}}
 	if err := s.reviewers[c.Cluster](ctx, r); err != nil {
@@ -142,11 +161,11 @@ func (s *ServiceAccounts) review(ctx context.Context, c Collector, token, sub st
 	return st.Authenticated && st.User.Username == sub && slices.Contains(st.Audiences, s.audience), nil
 }
 
-func (s *ServiceAccounts) cached(key [sha256.Size]byte) (Credential, bool) {
+func (s *ServiceAccounts) cached(cache map[[sha256.Size]byte]cached, key [sha256.Size]byte) (Credential, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	c, ok := s.cache[key]
+	c, ok := cache[key]
 	if !ok || !s.now().Before(c.until) {
 		return Credential{}, false
 	}
@@ -154,7 +173,7 @@ func (s *ServiceAccounts) cached(key [sha256.Size]byte) (Credential, bool) {
 	return c.credential, true
 }
 
-func (s *ServiceAccounts) remember(key [sha256.Size]byte, cred Credential, exp time.Time) {
+func (s *ServiceAccounts) remember(cache map[[sha256.Size]byte]cached, key [sha256.Size]byte, cred Credential, exp time.Time) {
 	now := s.now()
 
 	until := now.Add(reviewCacheTTL)
@@ -165,16 +184,16 @@ func (s *ServiceAccounts) remember(key [sha256.Size]byte, cred Credential, exp t
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if len(s.cache) >= reviewCacheMax {
-		for k, c := range s.cache {
+	if len(cache) >= reviewCacheMax {
+		for k, c := range cache {
 			if !now.Before(c.until) {
-				delete(s.cache, k)
+				delete(cache, k)
 			}
 		}
 	}
 
-	if len(s.cache) < reviewCacheMax {
-		s.cache[key] = cached{credential: cred, until: until}
+	if len(cache) < reviewCacheMax {
+		cache[key] = cached{credential: cred, until: until}
 	}
 }
 

@@ -66,14 +66,16 @@ Off by default, the intake takes every request that reaches its port. With
   listed in `journal.intake.auth.collectors` with its ServiceAccount, its cluster (empty for the
   portal's, or a gateway of `gateways` with a `kubeconfigSecret`) and the gateways it relays. The
   portal checks the token with a TokenReview in that cluster and caches a passed one for a minute.
+  At most four reviews run at once, each for at most five seconds; a request that finds no free
+  review slot gets 503 at once, which the sender retries.
 - **Every credential writes only for its gateways.** A model call whose `portal.gateway` (`default`
   without it) is not one of them is refused alone and counted as
   `journal_records_ignored_total{reason="gateway_mismatch"}`; the request gets 200 with an OTLP
   partial success that counts the refused records, and the other records are written.
 - **A request without a known token gets 401**, which agentgateway does not retry: the batch is
   lost. It counts in `journal_intake_unauthenticated_total` (`reason` `missing` or `unknown`). A
-  TokenReview that fails gets 503, which the sender retries, and counts in
-  `journal_intake_review_errors_total`.
+  TokenReview that fails or finds no free slot gets 503, which the sender retries, and counts in
+  `journal_intake_review_errors_total` (`reason` `failed` or `busy`).
 - With `tokenHashesSecret` or `collectors` set and `enabled: false`, the portal checks and counts
   but takes every request and writes every call. A call whose gateway the credential may not write
   for counts in `journal_records_gateway_mismatch_observed_total` instead of being refused, and the

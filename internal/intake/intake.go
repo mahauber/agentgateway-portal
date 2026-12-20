@@ -5,6 +5,7 @@
 package intake
 
 import (
+	"errors"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -59,7 +60,8 @@ type Guard struct {
 	lastUsed     map[string]time.Time
 	missing      uint64
 	unknown      uint64
-	reviewErrors uint64
+	reviewFailed uint64
+	reviewBusy   uint64
 }
 
 // NewGuard returns a Guard over tokens and accounts, either of which may be nil.
@@ -111,8 +113,14 @@ func (g *Guard) check(r *http.Request) (Credential, int) {
 
 	if g.accounts != nil {
 		cred, ok, err := g.accounts.Verify(r.Context(), token)
+		if errors.Is(err, ErrBusy) {
+			g.count(&g.reviewBusy)
+
+			return Credential{}, http.StatusServiceUnavailable
+		}
+
 		if err != nil {
-			g.count(&g.reviewErrors)
+			g.count(&g.reviewFailed)
 			g.log.WarnContext(r.Context(), "export request not checked", "error", err)
 
 			return Credential{}, http.StatusServiceUnavailable
@@ -181,8 +189,8 @@ var (
 		"Export requests without a bearer token (missing) or with one that no credential matches (unknown); refused with 401 in the mode enforce.",
 		[]string{"reason"}, nil)
 	reviewErrorsDesc = prometheus.NewDesc("journal_intake_review_errors_total",
-		"Export requests whose ServiceAccount token could not be checked because a TokenReview failed; refused with 503 in the mode enforce.",
-		nil, nil)
+		"Export requests whose ServiceAccount token could not be checked, because a TokenReview failed or timed out (failed) or every review slot was taken (busy); refused with 503 in the mode enforce.",
+		[]string{"reason"}, nil)
 	lastUsedDesc = prometheus.NewDesc("journal_intake_credential_last_used_timestamp_seconds",
 		"Unix time this pod last accepted an export request with the credential, 0 before the first; one series per loaded token hash and configured collector.",
 		[]string{"kind", "name", "id"}, nil)
@@ -212,7 +220,7 @@ func (g *Guard) Collect(ch chan<- prometheus.Metric) {
 	}
 
 	g.mu.Lock()
-	missing, unknown, reviewErrors := g.missing, g.unknown, g.reviewErrors
+	missing, unknown, reviewFailed, reviewBusy := g.missing, g.unknown, g.reviewFailed, g.reviewBusy
 	last := make([]float64, len(creds))
 
 	for i, c := range creds {
@@ -226,7 +234,8 @@ func (g *Guard) Collect(ch chan<- prometheus.Metric) {
 		prometheus.MustNewConstMetric(modeDesc, prometheus.GaugeValue, 1, mode),
 		prometheus.MustNewConstMetric(unauthenticatedDesc, prometheus.CounterValue, float64(missing), "missing"),
 		prometheus.MustNewConstMetric(unauthenticatedDesc, prometheus.CounterValue, float64(unknown), "unknown"),
-		prometheus.MustNewConstMetric(reviewErrorsDesc, prometheus.CounterValue, float64(reviewErrors)),
+		prometheus.MustNewConstMetric(reviewErrorsDesc, prometheus.CounterValue, float64(reviewFailed), "failed"),
+		prometheus.MustNewConstMetric(reviewErrorsDesc, prometheus.CounterValue, float64(reviewBusy), "busy"),
 	} {
 		ch <- m
 	}

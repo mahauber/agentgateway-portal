@@ -231,9 +231,10 @@ journal_intake_credential_last_used_timestamp_seconds{id="` + hashOf("gw-default
 journal_intake_credential_last_used_timestamp_seconds{id="` + hashOf("gw-staging")[:12] + `",kind="token",name="staging"} ` + strconv.FormatInt(testNow.Unix(), 10) + `
 journal_intake_credential_last_used_timestamp_seconds{id="otel/collector",kind="serviceaccount",name="local"} 0
 journal_intake_credential_last_used_timestamp_seconds{id="otel/relay",kind="serviceaccount",name="staging"} 0
-# HELP journal_intake_review_errors_total Export requests whose ServiceAccount token could not be checked because a TokenReview failed; refused with 503 in the mode enforce.
+# HELP journal_intake_review_errors_total Export requests whose ServiceAccount token could not be checked, because a TokenReview failed or timed out (failed) or every review slot was taken (busy); refused with 503 in the mode enforce.
 # TYPE journal_intake_review_errors_total counter
-journal_intake_review_errors_total 1
+journal_intake_review_errors_total{reason="busy"} 0
+journal_intake_review_errors_total{reason="failed"} 1
 # HELP journal_intake_unauthenticated_total Export requests without a bearer token (missing) or with one that no credential matches (unknown); refused with 401 in the mode enforce.
 # TYPE journal_intake_unauthenticated_total counter
 journal_intake_unauthenticated_total{reason="missing"} 1
