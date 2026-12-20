@@ -1158,6 +1158,8 @@ async function intakeChecks(portal: Portal, gateway: string, remoteGateway: stri
         "default",
         "--token",
         retired,
+        "--sender-namespace",
+        "ai-gateway",
         "--idle",
         "15",
         "--confirm",
@@ -1168,9 +1170,35 @@ async function intakeChecks(portal: Portal, gateway: string, remoteGateway: stri
       ]);
     }
     const left = await tokenIDs("default");
+    const current = await kind.run("bun", [
+      "run",
+      join(root, "hack/otlp-token.ts"),
+      "retire",
+      "--gateway",
+      "default",
+      "--token",
+      id,
+      "--sender-namespace",
+      "ai-gateway",
+      "--idle",
+      "0",
+      "--confirm",
+      "--portal-kubeconfig",
+      kind.kubeconfig,
+      "--portal-secret",
+      INTAKE.portalSecret,
+    ]);
+    const kept = (await tokenIDs("default")).join(",") === id;
     return [
-      switched && ok > 0 && refused === 0 && Number(rows[0][0]) === ok && left.join(",") === id,
-      `the gateway switched to ${id}: ${switched}; ${ok} calls answered 200, ${refused} otherwise, ${rows[0][0]} journal rows; tokens left ${left.join(",")}, retired ${old.join(",")}`,
+      switched &&
+        ok > 0 &&
+        refused === 0 &&
+        Number(rows[0][0]) === ok &&
+        left.join(",") === id &&
+        current.code !== 0 &&
+        current.output.includes("still holds") &&
+        kept,
+      `the gateway switched to ${id}: ${switched}; ${ok} calls answered 200, ${refused} otherwise, ${rows[0][0]} journal rows; tokens left ${left.join(",")}, retired ${old.join(",")}; retiring the token the gateway holds: exit ${current.code}, kept: ${kept}`,
     ];
   });
 

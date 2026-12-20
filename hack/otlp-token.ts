@@ -3,7 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { parseArgs } from "node:util";
 
 const HELP = `Usage: bun run hack/otlp-token.ts issue --gateway <name> --sender-namespace <namespace> [options]
-       bun run hack/otlp-token.ts retire --gateway <name> --token <id> [--confirm] [options]
+       bun run hack/otlp-token.ts retire --gateway <name> --token <id> --sender-namespace <namespace> [--confirm] [options]
 
 Issues and retires the bearer tokens with which a gateway sends its access log to the portal's
 OTLP intake (docs/gateway.md, "Sender credentials"). The portal holds only their SHA-256 hashes,
@@ -18,9 +18,9 @@ Secret, so that no export request meets a portal that does not know it yet. Runn
 the rotation: the old token keeps working until it is retired. It prints the new token's id, the
 first twelve hex characters of its hash, on stdout; the token itself is never printed.
 
-retire removes the hash of the token --token from the portal's Secret. It refuses while any
-portal pod has accepted that token in the last --idle seconds, and refuses to remove a gateway's
-last hash. Without --confirm it only says what it would remove.
+retire removes the hash of the token --token from the portal's Secret. It refuses while the
+sender's Secret still holds that token, while any portal pod has accepted it in the last --idle
+seconds, and to remove a gateway's last hash. Without --confirm it only says what it would remove.
 
 Options:
   --gateway <name>             the gateway, a key of the portal's Secret (default for gateway)
@@ -29,7 +29,7 @@ Options:
   --portal-selector <labels>   label selector of the portal's pods (default app.kubernetes.io/name=agentgateway-portal)
   --portal-kubeconfig <file>   kubeconfig of the portal's cluster (default kubectl's)
   --portal-context <context>   its context (default the current one)
-  --sender-namespace <ns>      namespace of the gateway's AgentgatewayPolicy (issue)
+  --sender-namespace <ns>      namespace of the gateway's AgentgatewayPolicy
   --sender-secret <name>       the Secret it names (default agentgateway-portal-otlp-token)
   --sender-kubeconfig <file>   kubeconfig of the gateway's cluster (default --portal-kubeconfig)
   --sender-context <context>   its context (default --portal-context)
@@ -236,7 +236,7 @@ async function issue(o: Options) {
     );
     if (before.length) {
       say(
-        `retire the older tokens once the gateway uses ${id}: bun run hack/otlp-token.ts retire --gateway ${o.gateway} --token <id> --confirm`,
+        `retire the older tokens once the gateway uses ${id}: bun run hack/otlp-token.ts retire --gateway ${o.gateway} --token <id> --sender-namespace ${o.senderNamespace} --confirm`,
       );
     }
   }
@@ -268,6 +268,14 @@ async function waitLoaded(o: Options, id: string) {
 
 async function retire(o: Options) {
   if (!o.token) throw new UsageError("retire needs --token");
+  if (!o.senderNamespace) throw new UsageError("retire needs --sender-namespace");
+  const sender = await readSecret(o.sender, o.senderNamespace, o.senderSecret);
+  const sent = sender?.data.Authorization;
+  if (sent !== undefined && tokenID(createHash("sha256").update(sent).digest("hex")) === o.token) {
+    throw new Error(
+      `${o.senderNamespace}/${o.senderSecret} still holds the token ${o.token}; issue a new one and let the gateway take it first`,
+    );
+  }
   const current = await readSecret(o.portal, o.portalNamespace, o.portalSecret);
   const hashes = hashLines(current?.data[o.gateway]);
   const gone = hashes.filter((h) => tokenID(h) === o.token);

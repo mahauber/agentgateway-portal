@@ -166,8 +166,10 @@ bun run hack/otlp-token.ts issue --gateway staging \
 checks credentials has loaded it, and then writes the token into the gateway's Secret
 (`--sender-secret`, default `agentgateway-portal-otlp-token`, key `Authorization`). It prints the
 token's id; the token itself is never printed. Running it again is the rotation: both tokens work
-until `retire --gateway staging --token <old id> --confirm` removes the old hash, which it refuses
-while a portal pod has accepted that token within `--idle` seconds (default 300). `--dry-run` shows
+until `retire --gateway staging --token <old id> --sender-namespace ai-gateway --confirm` removes the
+old hash. It refuses while the gateway's Secret still holds that token, and while a portal pod has
+accepted it within `--idle` seconds (default 300); the last-use gauges live in memory, so an idle
+gateway or a restarted pod shows none, and the Secret is the check that holds then. `--dry-run` shows
 what `issue` would change.
 
 To turn the check on: issue a token per gateway, set `gatewayPolicy.accessLog.tokenSecret` and the
