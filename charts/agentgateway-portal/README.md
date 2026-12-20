@@ -111,6 +111,7 @@ plugin. Cilium, for one, matches neither pods nor nodes by CIDR unless its
 | ClusterRole | `agentgatewaymodels` | list | the models of the listener |
 | | `agentgatewaypolicies` | get, list | the status of the key policy; the policies on the listener's routes |
 | | `httproutes` (`gateway.networking.k8s.io`) | list | the routes of the listener |
+| | `tokenreviews` (`authentication.k8s.io`), only while `journal.intake.auth.collectors` lists one without `cluster` | create | the ServiceAccount tokens of OpenTelemetry Collectors at the OTLP intake |
 
 There is no `get`, `watch` or `patch` on Secrets: the portal lists them by label and never reads
 one by name. `list` still returns every Secret of the namespace with its data, so the portal's
@@ -214,6 +215,12 @@ target `gateway.name`, listener `gateway.listener`, and a third while `throttle`
   writes as the tag `agentgateway/<name>`. Unless `gatewayPolicy.accessLog.callerNameClaim` is
   empty, it adds `portal.caller_name` with that claim of the caller's token
   (`jwt["preferred_username"]` by default), the name the page Usage shows for each person and application.
+- With `gatewayPolicy.accessLog.tokenSecret`, the AgentgatewayBackend `<fullname>-otlp` in the keys
+  namespace, a static backend at the OTLP Service `<fullname>-otlp`, and the AgentgatewayPolicy
+  `<gateway.policyName>-otlp-token` with `backend.auth.secretRef` on it: the access log goes to
+  that backend and carries the default gateway's token for the OTLP intake (`journal.intake.auth`,
+  [Sender credentials](https://github.com/mahauber/agentgateway-portal/blob/main/docs/gateway.md#sender-credentials)).
+  The Secret, with the token under the key `Authorization`, comes from `hack/otlp-token.ts`.
 
 Rules that come with them:
 
@@ -453,7 +460,12 @@ and runs `promtool test rules` against series that rise, stay flat or belong to 
 | journal | object | see below | Retention of the journal and limits of its OTLP intake. |
 | journal.eventRetentionMonths | int | `1` | Calendar months (UTC) of single calls kept before the current one (`JOURNAL_EVENT_RETENTION_MONTHS`). At 1 the journal keeps the current and the whole previous month, the months it still accepts records for; within the first hour of a month the month before them is dropped. The call log reaches back no further. The daily and monthly sums, the FOCUS export and the dashboards do not read single calls and keep `dailyRetentionMonths`. More months cost disk and index space (docs/scale.md, "Sizing"). |
 | journal.dailyRetentionMonths | int | `13` | Months the daily sums are kept (`JOURNAL_DAILY_RETENTION_MONTHS`). |
-| journal.intake | object | see below | Limits of the OTLP intake `/v1/logs`. |
+| journal.intake | object | see below | Limits of the OTLP intake `/v1/logs` and the check of who sends to it. |
+| journal.intake.auth | object | see below | Who may send to the intake (docs/gateway.md, "Sender credentials"). With `tokenHashesSecret` or `collectors` set and `enabled` false, the portal checks every request's bearer token and counts the requests without a known one, but takes them all. |
+| journal.intake.auth.enabled | bool | `false` | Refuse requests without a known credential with 401 and every model call of a gateway the credential may not write for (`OTLP_AUTH_ENABLED`); needs `tokenHashesSecret` or `collectors`. |
+| journal.intake.auth.tokenHashesSecret | string | `""` | Secret in the release namespace with one key per gateway, named after it (`default` for `gateway`), each line the SHA-256 of one token in lowercase hex; mounted and read again every ten seconds (`OTLP_TOKEN_HASHES_DIR`). `hack/otlp-token.ts` writes it. |
+| journal.intake.auth.collectors | list | `[]` | OpenTelemetry Collectors that relay the access log, each with a `name` (1 to 32 characters of a-z, 0-9 and `-`), the `namespace` and `serviceAccount` whose projected token it sends, `gateways`, the gateways whose calls it may write, and `cluster`, the name of a gateway of `gateways` with a `kubeconfigSecret` in whose cluster it runs, empty for this cluster (`OTLP_COLLECTORS_FILE`). The portal checks the token with a TokenReview there; for this cluster the chart grants it `tokenreviews` `create`. |
+| journal.intake.auth.tokenAudience | string | `"agentgateway-portal"` | Audience the collectors' tokens must carry (`OTLP_TOKEN_AUDIENCE`). |
 | journal.intake.maxBodyMiB | int | `4` | Largest body of one export request in MiB, compressed and decoded; larger ones get 413 (`OTLP_MAX_BODY_MIB`). |
 | journal.intake.maxRecords | int | `2048` | Most log records in one export request, with at most 128 protobuf messages per record allowed; more get 413. Keep the sender's batch size below it (`OTLP_MAX_RECORDS`). |
 | journal.intake.maxConcurrentRequests | int | `4` | Most export requests read and written at once per pod; more get 503, which the sender retries (`OTLP_MAX_CONCURRENT_REQUESTS`). |
@@ -553,5 +565,6 @@ and runs `promtool test rules` against series that rise, stay flat or belong to 
 | gatewayPolicy.rateLimit.tokensPerMinute.unlimited | int | `1000000000000` | Limit of a key without `tokens_per_minute`. |
 | gatewayPolicy.accessLog | object | see below | The access log export to the portal's OTLP Service. |
 | gatewayPolicy.accessLog.filter | string | `"has(llm.requestModel)"` | CEL filter of the exported records; empty exports every record. |
+| gatewayPolicy.accessLog.tokenSecret | string | `""` | Secret in the keys namespace whose key `Authorization` holds the default gateway's token for the OTLP intake. Set, the chart renders the AgentgatewayBackend `<fullname>-otlp` in the keys namespace, sends the access log there instead of to the Service, and puts the token on it with an AgentgatewayPolicy `<gateway.policyName>-otlp-token` (`backend.auth.secretRef`). `hack/otlp-token.ts` writes it. |
 | gatewayPolicy.accessLog.callerNameClaim | string | `"preferred_username"` | Claim of the caller's token, or a dotted path to one, that the policy adds as the attribute `portal.caller_name`; the journal stores it with each call and the page Usage shows the newest one per person and application, the subject without it. Empty adds no attribute. |
 | gatewayPolicy.accessLog.attributes | list | the caller and cost attributes of docs/gateway.md, listed in values.yaml | Attributes added to every record, each a `name` and a CEL `expression`: the caller attributes and the cost per direction that the journal reads (docs/gateway.md). |

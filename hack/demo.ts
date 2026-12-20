@@ -3,7 +3,21 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { chat, freePort, Kind, NEWEST, Portal, portalClient, root, settle, sleep, until, VERSIONS } from "./kind.ts";
+import {
+  chat,
+  freePort,
+  Kind,
+  NEWEST,
+  otlpBody,
+  otlpRecord,
+  Portal,
+  portalClient,
+  root,
+  settle,
+  sleep,
+  until,
+  VERSIONS,
+} from "./kind.ts";
 import {
   createReader,
   importAssets,
@@ -432,39 +446,6 @@ const TOKEN_ATTRIBUTES = [
   "gen_ai.usage.cache_creation.input_tokens",
 ];
 
-function varint(value: number | bigint): number[] {
-  let n = BigInt(value);
-  const out: number[] = [];
-  while (n >= 0x80n) {
-    out.push(Number(n & 0x7fn) | 0x80);
-    n >>= 7n;
-  }
-  out.push(Number(n));
-  return out;
-}
-
-function message(field: number, body: ArrayLike<number>): number[] {
-  return [...varint((field << 3) | 2), ...varint(body.length), ...Array.from(body)];
-}
-
-function attribute(key: string, value: string | number): number[] {
-  const any =
-    typeof value === "number" ? [...varint(3 << 3), ...varint(value)] : message(1, new TextEncoder().encode(value));
-  return message(6, [...message(1, new TextEncoder().encode(key)), ...message(2, any)]);
-}
-
-function logRecord(at: Date, attributes: Record<string, string | number>): number[] {
-  const time = new Uint8Array(8);
-  new DataView(time.buffer).setBigUint64(0, BigInt(at.getTime()) * 1_000_000n, true);
-  return [
-    ...varint((1 << 3) | 1),
-    ...time,
-    ...Object.entries(attributes).flatMap(([key, value]) => attribute(key, value)),
-    ...message(9, randomBytes(16)),
-    ...message(10, randomBytes(8)),
-  ];
-}
-
 async function history(): Promise<number> {
   const rows = await kind.psql(
     "SELECT DISTINCT ON (model) model, unpriced, cost_eur, cost_output_eur, cost_cache_read_eur, cost_cache_write_eur, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens FROM journal_event WHERE caller_kind = 'virtual_key' ORDER BY model, occurred_at DESC",
@@ -500,7 +481,7 @@ async function history(): Promise<number> {
         for (let i = 0; i < n; i++) {
           const at = new Date(midnight + (8 + ((i * 37 + k * 11) % 10)) * 3600_000 + (i * 7 + m) * 60_000);
           records.push(
-            logRecord(at, {
+            otlpRecord(at, {
               "gen_ai.request.model": model,
               ...(cost ? Object.fromEntries(COST_ATTRIBUTES.map((name, j) => [name, cost[j]])) : {}),
               ...Object.fromEntries(TOKEN_ATTRIBUTES.map((name, j) => [name, call.tokens[j]])),
@@ -548,15 +529,7 @@ async function history(): Promise<number> {
   try {
     for (let at = 0; at < records.length; at += 1000) {
       const batch = records.slice(at, at + 1000);
-      const body = Uint8Array.from(
-        message(
-          1,
-          message(
-            2,
-            batch.flatMap((record) => message(2, record)),
-          ),
-        ),
-      );
+      const body = otlpBody(batch);
       const response = await fetch(`${intake}/v1/logs`, {
         method: "POST",
         headers: { "content-type": "application/x-protobuf" },

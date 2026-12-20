@@ -33,6 +33,9 @@ import {
   stagingKeys,
 } from "./data.ts";
 
+export const INTAKE_UNCHECKED =
+  "the OTLP intake does not check who sends: anything that reaches its port can write model calls for every gateway (journal.intake.auth in the chart, docs/gateway.md)";
+
 export interface Scenario {
   me?: Me | "signed-out";
   empty?: boolean;
@@ -41,6 +44,7 @@ export interface Scenario {
   journalDown?: boolean;
   noBudgetLimit?: boolean;
   routeOverride?: boolean;
+  intakeUnchecked?: boolean;
   priceLoss?: boolean;
   gateways?: boolean;
   callsDown?: boolean;
@@ -227,16 +231,17 @@ export class MockApi {
     if (path === "/keys" && method === "POST") return this.create(route, body as NewKey);
     if (path === "/models") return route.fulfill({ json: this.data.models });
     if (path === "/gateway") {
+      const gateway = this.scenario.routeOverride
+        ? {
+            ...this.data.gateway,
+            warnings: [this.data.routeOverride],
+            budget_mode_warnings: [
+              "throttle is offered, but no rate limit descriptor reads apiKey.throttle_requests_per_minute",
+            ],
+          }
+        : this.data.gateway;
       return route.fulfill({
-        json: this.scenario.routeOverride
-          ? {
-              ...this.data.gateway,
-              warnings: [this.data.routeOverride],
-              budget_mode_warnings: [
-                "throttle is offered, but no rate limit descriptor reads apiKey.throttle_requests_per_minute",
-              ],
-            }
-          : this.data.gateway,
+        json: this.scenario.intakeUnchecked ? { ...gateway, intake_warning: INTAKE_UNCHECKED } : gateway,
       });
     }
     if (path === "/audit") return route.fulfill({ json: this.audit(url.searchParams) });

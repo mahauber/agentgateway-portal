@@ -51,6 +51,143 @@ spec:
   `llm.cost.…` of a call the price catalog cannot price (`telemetry/log.rs`, lines 640 to 648).
   The journal treats a missing attribute as described in the tables.
 
+## Sender credentials
+
+Off by default, the intake takes every request that reaches its port. With
+`journal.intake.auth` it checks who sends (ADR-018):
+
+- **A gateway** sends a bearer token of its own. The portal holds only the token's SHA-256, in the
+  Secret `journal.intake.auth.tokenHashesSecret` of the release namespace: one key per gateway,
+  named after it (`default` for the gateway of `gateway`), one hash per line in lowercase hex. It
+  reads the Secret again every ten seconds; the kubelet updates a mounted Secret within about a
+  minute or two.
+- **An OpenTelemetry Collector** that relays the access log sends its projected ServiceAccount
+  token for the audience `journal.intake.auth.tokenAudience` (default `agentgateway-portal`). It is
+  listed in `journal.intake.auth.collectors` with its ServiceAccount, its cluster (empty for the
+  portal's, or a gateway of `gateways` with a `kubeconfigSecret`) and the gateways it relays. The
+  portal checks the token with a TokenReview in that cluster and caches a passed one for a minute.
+- **Every credential writes only for its gateways.** A model call whose `portal.gateway` (`default`
+  without it) is not one of them is refused alone and counted as
+  `journal_records_ignored_total{reason="gateway_mismatch"}`; the request gets 200 with an OTLP
+  partial success that counts the refused records, and the other records are written.
+- **A request without a known token gets 401**, which agentgateway does not retry: the batch is
+  lost. It counts in `journal_intake_unauthenticated_total` (`reason` `missing` or `unknown`). A
+  TokenReview that fails gets 503, which the sender retries, and counts in
+  `journal_intake_review_errors_total`.
+- With `tokenHashesSecret` or `collectors` set and `enabled: false`, the portal checks and counts
+  but takes every request. Use it to see that every sender's credential is accepted before turning
+  `enabled` on. `journal_intake_auth_mode` says which mode a pod is in, and
+  `journal_intake_credential_last_used_timestamp_seconds{kind, name, id}` when the pod last
+  accepted each loaded token (`id`: the first twelve hex characters of its hash) and each
+  Collector (`id`: `<namespace>/<serviceAccount>`), 0 before the first.
+
+### A gateway's token
+
+The gateway sends the token through an AgentgatewayPolicy with `backend.auth.secretRef` on an
+AgentgatewayBackend in its own namespace that points at the portal's OTLP Service, and its access
+log policy sends to that backend instead of to the Service. For the default gateway the chart
+renders both when `gatewayPolicy.accessLog.tokenSecret` names the Secret (key `Authorization`):
+
+```yaml
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayBackend
+metadata:
+  name: agentgateway-portal-otlp
+  namespace: ai-gateway
+spec:
+  static:
+    host: agentgateway-portal-otlp.agentgateway-portal.svc.cluster.local
+    port: 4318
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: agentgateway-portal-keys-otlp-token
+  namespace: ai-gateway
+spec:
+  targetRefs:
+    - group: agentgateway.dev
+      kind: AgentgatewayBackend
+      name: agentgateway-portal-otlp
+  backend:
+    auth:
+      secretRef:
+        name: agentgateway-portal-otlp-token
+```
+
+and in the access log policy:
+
+```yaml
+      otlp:
+        backendRef:
+          group: agentgateway.dev
+          kind: AgentgatewayBackend
+          name: agentgateway-portal-otlp
+```
+
+Do not put the policy on the portal's OTLP Service instead: a policy on a Service applies to every
+proxy that calls it, so another gateway that sends to the same Service would send this gateway's
+token. For a gateway in another cluster, the backend's `host` and `port` are those of the ingress
+that terminates TLS in front of the portal's OTLP Service; the token travels in a header and must
+not cross a network in plain text.
+
+`hack/otlp-token.ts` issues and rotates the tokens:
+
+```bash
+bun run hack/otlp-token.ts issue --gateway staging \
+  --portal-context production --portal-namespace agentgateway-portal \
+  --sender-context staging --sender-namespace ai-gateway
+```
+
+`issue` generates a token, adds its hash to the portal's Secret (`--portal-secret`, default
+`agentgateway-portal-otlp-tokens`) beside the ones there, waits until every running portal pod that
+checks credentials has loaded it, and then writes the token into the gateway's Secret
+(`--sender-secret`, default `agentgateway-portal-otlp-token`, key `Authorization`). It prints the
+token's id; the token itself is never printed. Running it again is the rotation: both tokens work
+until `retire --gateway staging --token <old id> --confirm` removes the old hash, which it refuses
+while a portal pod has accepted that token within `--idle` seconds (default 300). `--dry-run` shows
+what `issue` would change.
+
+To turn the check on: issue a token per gateway, set `gatewayPolicy.accessLog.tokenSecret` and the
+policies of the other gateways, set `tokenHashesSecret` with `enabled: false`, and once every
+sender's last-use gauge moves and `journal_intake_unauthenticated_total` stays still, set
+`enabled: true`.
+
+### A Collector's token
+
+A Collector sends its projected token with the extension `bearertokenauth`, which reads the file
+again when the kubelet renews it:
+
+```yaml
+extensions:
+  bearertokenauth:
+    filename: /var/run/secrets/portal/token
+exporters:
+  otlphttp/journal:
+    endpoint: https://portal-otlp.example.org
+    auth:
+      authenticator: bearertokenauth
+```
+
+with a projected volume in the Collector's pod:
+
+```yaml
+volumes:
+  - name: portal-token
+    projected:
+      sources:
+        - serviceAccountToken:
+            path: token
+            audience: agentgateway-portal
+            expirationSeconds: 3600
+```
+
+The portal needs `tokenreviews` `create` in the Collector's cluster: the chart grants it in its own
+cluster when a Collector without `cluster` is listed, and `hack/remote-gateway.sh --token-review`
+in a remote one. A Collector that receives the access log of gateways should itself admit only
+those gateways (its own receiver's NetworkPolicy or authentication), since it speaks for every
+gateway it lists.
+
 ## Attributes agentgateway writes itself
 
 | Attribute | Journal field | Note |

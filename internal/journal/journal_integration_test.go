@@ -672,6 +672,44 @@ func TestIngest_endToEnd(t *testing.T) {
 	}
 }
 
+func TestIngest_otherGateways(t *testing.T) {
+	t.Parallel()
+
+	j, pool := openJournal(t, Retention{EventMonths: 13, DailyMonths: 13}, time.Now())
+	h := NewIngest(j, DefaultMapping(), NewMetrics(), slog.New(slog.DiscardHandler), Limits{})
+
+	at := uint64(time.Now().Add(-time.Minute).UnixNano())
+	call := func(gateway string, span byte) *logspb.LogRecord {
+		rec := replaced(keyCall(), str("portal.gateway", gateway))
+		rec.ObservedTimeUnixNano = at
+		rec.SpanId = []byte{0, 0, 0, 0, 0, 0, 0, span}
+
+		return rec
+	}
+
+	w := postAs(WithGateways(t.Context(), "token/staging", []string{"staging"}), h,
+		export(t, call("staging", 1), call("default", 2), call("staging", 3), call("lab", 4)))
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", w.Code)
+	}
+
+	if n, _ := partialSuccessOf(t, w.Body.Bytes()); n != 2 {
+		t.Errorf("rejected_log_records = %d, want 2", n)
+	}
+
+	if rows := scalar[string](t, pool, "SELECT string_agg(gateway, ',') FROM journal_event"); rows != "staging,staging" {
+		t.Errorf("journal_event gateways = %s, want the two calls of staging only", rows)
+	}
+
+	if row := scalar[string](t, pool, "SELECT string_agg(concat_ws('|', gateway, requests), ',') FROM journal_daily"); row != "staging|2" {
+		t.Errorf("journal_daily = %s, want staging|2", row)
+	}
+
+	if n := h.Metrics.Ignored(ReasonGatewayMismatch); n != 2 {
+		t.Errorf("gateway_mismatch = %d, want 2", n)
+	}
+}
+
 func TestIngest_databaseDown(t *testing.T) {
 	t.Parallel()
 

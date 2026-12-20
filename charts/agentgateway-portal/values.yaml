@@ -243,9 +243,39 @@ journal:
   eventRetentionMonths: 1
   # -- Months the daily sums are kept (`JOURNAL_DAILY_RETENTION_MONTHS`).
   dailyRetentionMonths: 13
-  # -- Limits of the OTLP intake `/v1/logs`.
+  # -- Limits of the OTLP intake `/v1/logs` and the check of who sends to it.
   # @default -- see below
   intake:
+    # -- Who may send to the intake (docs/gateway.md, "Sender credentials"). With `tokenHashesSecret`
+    # or `collectors` set and `enabled` false, the portal checks every request's bearer token and
+    # counts the requests without a known one, but takes them all.
+    # @default -- see below
+    auth:
+      # -- Refuse requests without a known credential with 401 and every model call of a gateway
+      # the credential may not write for (`OTLP_AUTH_ENABLED`); needs `tokenHashesSecret` or
+      # `collectors`.
+      enabled: false
+      # enabled: true
+      # -- Secret in the release namespace with one key per gateway, named after it (`default`
+      # for `gateway`), each line the SHA-256 of one token in lowercase hex; mounted and read
+      # again every ten seconds (`OTLP_TOKEN_HASHES_DIR`). `hack/otlp-token.ts` writes it.
+      tokenHashesSecret: ""
+      # tokenHashesSecret: agentgateway-portal-otlp-tokens
+      # -- OpenTelemetry Collectors that relay the access log, each with a `name` (1 to 32
+      # characters of a-z, 0-9 and `-`), the `namespace` and `serviceAccount` whose projected
+      # token it sends, `gateways`, the gateways whose calls it may write, and `cluster`, the name
+      # of a gateway of `gateways` with a `kubeconfigSecret` in whose cluster it runs, empty for
+      # this cluster (`OTLP_COLLECTORS_FILE`). The portal checks the token with a TokenReview there;
+      # for this cluster the chart grants it `tokenreviews` `create`.
+      collectors: []
+      # collectors:
+      #   - name: staging-relay
+      #     cluster: staging
+      #     namespace: otel
+      #     serviceAccount: collector
+      #     gateways: [staging]
+      # -- Audience the collectors' tokens must carry (`OTLP_TOKEN_AUDIENCE`).
+      tokenAudience: agentgateway-portal
     # -- Largest body of one export request in MiB, compressed and decoded; larger ones get 413
     # (`OTLP_MAX_BODY_MIB`).
     maxBodyMiB: 4
@@ -642,6 +672,13 @@ gatewayPolicy:
   accessLog:
     # -- CEL filter of the exported records; empty exports every record.
     filter: has(llm.requestModel)
+    # -- Secret in the keys namespace whose key `Authorization` holds the default gateway's token
+    # for the OTLP intake. Set, the chart renders the AgentgatewayBackend `<fullname>-otlp` in the
+    # keys namespace, sends the access log there instead of to the Service, and puts the token on
+    # it with an AgentgatewayPolicy `<gateway.policyName>-otlp-token` (`backend.auth.secretRef`).
+    # `hack/otlp-token.ts` writes it.
+    tokenSecret: ""
+    # tokenSecret: agentgateway-portal-otlp-token
     # -- Claim of the caller's token, or a dotted path to one, that the policy adds as the attribute
     # `portal.caller_name`; the journal stores it with each call and the page Usage shows the
     # newest one per person and application, the subject without it. Empty adds no attribute.

@@ -17,6 +17,16 @@ without it.
   Markdown of the repository with search, navigation by task and a light and dark theme (#178).
 - The UI and API listener sends a `Permissions-Policy` header that turns off browser features the
   UI does not use, such as camera, microphone, geolocation, payment and USB.
+- The OTLP intake can check who sends (#114, ADR-018), off by default: each gateway sends a bearer
+  token of its own, whose SHA-256 the portal reads from a Secret without a restart
+  (`journal.intake.auth.tokenHashesSecret`, `gatewayPolicy.accessLog.tokenSecret`), and an
+  OpenTelemetry Collector its projected ServiceAccount token, checked with a TokenReview
+  (`journal.intake.auth.collectors`). A call of a gateway the credential may not write for is
+  refused alone and counted as `gateway_mismatch`; with `journal.intake.auth.enabled` a request
+  without a known credential gets 401. `hack/otlp-token.ts` issues, rotates and retires the tokens
+  without losing records; `hack/remote-gateway.sh --token-review` lets the portal check Collectors
+  in another cluster. While the check is not enforced and more than one gateway is configured, the
+  gateway check and the log at start warn.
 
 ### Changed
 

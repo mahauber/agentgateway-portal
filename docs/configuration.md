@@ -47,6 +47,10 @@ exits. The chart sets every variable from its values, each described in
 | `OTLP_MAX_BODY_MIB` | `journal.intake.maxBodyMiB` | `4` | largest body of one OTLP request in MiB, compressed and decoded; larger ones get 413 |
 | `OTLP_MAX_RECORDS` | `journal.intake.maxRecords` | `2048` | most log records in one OTLP request, with at most 128 protobuf messages per record; more get 413 |
 | `OTLP_MAX_CONCURRENT_REQUESTS` | `journal.intake.maxConcurrentRequests` | `4` | OTLP requests handled at once per pod; more get 503, which the sender retries |
+| `OTLP_AUTH_ENABLED` | `journal.intake.auth.enabled` | `false` | refuse OTLP requests without a known credential (401) and calls of a gateway the credential may not write for; needs `OTLP_TOKEN_HASHES_DIR` or `OTLP_COLLECTORS_FILE` ([Sender credentials](gateway.md#sender-credentials)) |
+| `OTLP_TOKEN_HASHES_DIR` | `journal.intake.auth.tokenHashesSecret` (mounted) | | folder with one file per gateway, named after it, each line the SHA-256 of one token in lowercase hex; read again every ten seconds |
+| `OTLP_COLLECTORS_FILE` | `journal.intake.auth.collectors` (rendered) | | JSON list of Collectors (`name`, `cluster`, `namespace`, `serviceAccount`, `gateways`) whose ServiceAccount tokens the portal checks with a TokenReview |
+| `OTLP_TOKEN_AUDIENCE` | `journal.intake.auth.tokenAudience` | `agentgateway-portal` | audience the Collectors' tokens must carry |
 | `FOCUS_BILLING_CURRENCY` | `focus.billingCurrency` | `EUR` | `BillingCurrency` of the export |
 | `FOCUS_BILLING_ACCOUNT_ID` | `focus.billingAccountId` | `agentgateway` | `BillingAccountId` |
 | `FOCUS_BILLING_ACCOUNT_NAME` | `focus.billingAccountName` | `agentgateway` | `BillingAccountName` |

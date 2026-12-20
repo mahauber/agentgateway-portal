@@ -188,6 +188,12 @@
             Route override: {warning}
           </div>
         {/each}
+        {#if g.intake_warning}
+          <div class="okline">
+            <TriangleAlert size={16} class="tone-warn" />
+            Journal intake: {g.intake_warning}
+          </div>
+        {/if}
       {/if}
       {#if models.data}
         <div class="okline">

@@ -224,9 +224,10 @@ func TestIngestServeHTTP_countsIgnored(t *testing.T) {
 		{Attributes: without(agentCall().GetAttributes(), "agent_namespace", "jwt.sub")},
 		old,
 		replaced(agentCall(), num("gen_ai.usage.output_tokens", 1_000_000_000_001)),
+		replaced(agentCall(), str("portal.gateway", "staging")),
 	}
 
-	if w := post(h, export(t, records...), nil); w.Code != http.StatusOK {
+	if w := postAs(WithGateways(t.Context(), "test", []string{"default"}), h, export(t, records...)); w.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", w.Code)
 	}
 

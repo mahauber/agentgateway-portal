@@ -1,0 +1,116 @@
+# ADR-018: A credential per sender at the OTLP intake
+
+## Status
+
+Accepted
+
+## Date
+
+2026-12-17
+
+## Context
+
+The journal takes the gateway's access log on the OTLP port `:4318/v1/logs` (ADR-004). Until now
+only the chart's NetworkPolicy kept others away: anything that reached the port could write model
+calls for any caller and any gateway, since a record names its gateway itself in the attribute
+`portal.gateway`. With gateways in other clusters (ADR-003) more networks reach the port.
+
+Issue [#114](https://github.com/mahauber/agentgateway-portal/issues/114) asked for authentication
+per gateway, so that the gateway a record claims must match the credential that sent it, with the
+mismatch refused and counted, rotation without a restart and without lost records, both the direct
+path (gateway to portal) and the path through an OpenTelemetry Collector, and off by default.
+
+What the senders can do, read in the source of agentgateway v1.8.1 and the CRDs of v1.8.0 on
+2026-12-16:
+
+- `frontend.accessLog.otlp` has no field for headers or TLS. Its export goes through the proxy's
+  own backend path (`PolicyOtelHttpClient`, `call_reference_with_policies_untraced`), so an
+  AgentgatewayPolicy with `backend.auth` or `backend.tls` on the `backendRef` (a Service or an
+  AgentgatewayBackend) applies to it. `url` instead of `backendRef` gets only TLS with the system
+  CAs.
+- `backend.auth.secretRef` reads a value from a Secret in the policy's namespace; the controller
+  resolves Secrets reactively and pushes the value to the proxies, so a changed Secret takes effect
+  without a restart. There is no source for a ServiceAccount token or a token file.
+- `backend.tls.mtlsCertificateRef` takes a client certificate from a Secret or, with kind `File`,
+  from files on the proxy pod, which it watches and reloads.
+- The exporter (`opentelemetry-otlp` 0.33.1 in both 1.8.0 and 1.8.1) retries 429, 502, 503, 504 and
+  failures without a response up to three times, and drops every other answer, 401 and 403
+  included: a refused credential loses its batch.
+- The Collector sends a bearer token from a file it watches (`bearertokenauth`, `filename`), such
+  as a projected, audience-bound ServiceAccount token.
+
+The owner decided the design on 2026-12-16 and 2026-12-17.
+
+## Decision
+
+- **A gateway proves itself with a bearer token of its own.** It sends the token through an
+  AgentgatewayPolicy with `backend.auth.secretRef` on an AgentgatewayBackend in its own namespace
+  that points at the portal's OTLP Service, so the token reaches the export of that gateway only;
+  the chart renders both for the default gateway (`gatewayPolicy.accessLog.tokenSecret`).
+- **The portal keeps only SHA-256 hashes** of the tokens, in a Secret with one key per gateway and
+  one hash per line (`journal.intake.auth.tokenHashesSecret`), mounted and read again every ten
+  seconds. It compares a presented token's hash with every loaded hash in constant time. A
+  malformed Secret is refused at start and, on a reload, leaves the previous hashes in place.
+- **A Collector proves itself with its projected ServiceAccount token** for the audience
+  `journal.intake.auth.tokenAudience`. The portal checks it with a TokenReview in the Collector's
+  cluster: its own, or the cluster of a remote gateway through that gateway's kubeconfig
+  (`hack/remote-gateway.sh --token-review` grants the remote ServiceAccount `tokenreviews` `create`).
+  A passed review is cached for a minute, never beyond the token's expiry; at most four reviews
+  run at once.
+- **Every credential maps to the gateways it may write for**: a token to its gateway, a Collector
+  to the gateways listed in `journal.intake.auth.collectors`. A model call whose `portal.gateway`
+  (`default` without it) is not among them is refused on its own, counted as
+  `journal_records_ignored_total{reason="gateway_mismatch"}`, and the request is answered 200 with
+  an OTLP partial success that counts the refused records; the rest of the request is written.
+- **A request without a known credential gets 401**, counted in
+  `journal_intake_unauthenticated_total` by `missing` and `unknown`; a TokenReview that fails gets
+  503, which the sender retries.
+- **Rotation keeps both tokens valid in between.** `hack/otlp-token.ts issue` adds the new hash,
+  waits until every portal pod has loaded it (read from the gauge
+  `journal_intake_credential_last_used_timestamp_seconds`, one series per loaded token), and only
+  then writes the token into the gateway's Secret; `retire` removes an old hash once no pod has
+  seen it for a while. The gateway never sends a token the portal does not know.
+- **Off by default.** With hashes or Collectors configured and `journal.intake.auth.enabled` false
+  the portal checks and counts but takes every request, so a setup can be watched before it is
+  enforced. While it is not enforced and more than one gateway is configured, the gateway check
+  (`GET /api/v1/gateway` and the UI) and the log at start warn.
+- **No TLS in the portal.** Inside the cluster the intake stays plain HTTP behind its
+  NetworkPolicy; a gateway or Collector in another cluster reaches it through an ingress that
+  terminates TLS.
+
+## Options considered
+
+- **Mutual TLS with a CA and allowed client names.** agentgateway can send a client certificate,
+  but the portal would have to serve TLS on 4318, every cluster would need a CA and an issuer, and
+  an ingress in between would have to pass TLS through. Not now.
+- **Pod certificates** (`podCertificate` projected volumes, stable in Kubernetes 1.37) through
+  `mtlsCertificateRef` of kind `File` and an overlay of `AgentgatewayParameters`. Kubernetes ships
+  no signer that issues client certificates, so it needs a signer of one's own, and it needs TLS at
+  the portal as well. A later option; nothing in the credential map stands in its way.
+- **Projected ServiceAccount tokens for gateways too.** agentgateway 1.8 cannot send one; copying
+  it into a Secret would be a workaround with its own rotation.
+- **`backend.auth.jwtSign`**, a JWT signed per request with a key from a Secret: no secret at the
+  portal, but its tokens expire after the TTL, and a Collector's queue that retries later would
+  send expired ones.
+- **One policy on the portal's OTLP Service** instead of an AgentgatewayBackend per gateway. A
+  policy on a Service applies to every proxy that calls that Service, so a second gateway in the
+  same cluster would send the first one's token.
+- **The remote issuer's JWKS** instead of a TokenReview for Collectors in other clusters. The
+  TokenReview goes through the kubeconfig and the egress the portal already has for that cluster,
+  needs no key cache, and also refuses a token whose pod or ServiceAccount is gone.
+
+## Consequences
+
+- A credential binds a gateway's name to whoever may read its Secret or write AgentgatewayPolicies
+  in its namespace: the agentgateway controller reads every Secret of the cluster, and a policy
+  author there can attach the token to any route to the OTLP port. A gateway can still claim any
+  caller or cost; the credential only fixes which gateway it speaks for.
+- With the agentgateway controller's default `BACKEND_REF_GRANT_MODE` (`route`), a policy in any
+  namespace may name the AgentgatewayBackend of another namespace without a ReferenceGrant, and its
+  calls would carry that gateway's token; `AGW_BACKEND_REF_GRANT_MODE=route-and-policy` closes that.
+- The portal can read the default gateway's token Secret through its own RBAC in the keys
+  namespace; it writes the journal anyway.
+- Hashes and Collectors are per installation, not per pod: every replica loads the same Secret and
+  keeps its own last-use gauge, so the gauge has to be read on every pod.
+- A rotation takes as long as the kubelet needs to update the mounted Secret, about a minute or
+  two, plus ten seconds.

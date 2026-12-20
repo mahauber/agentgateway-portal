@@ -119,6 +119,16 @@ spec:
               readOnly: true
             {{- end }}
             {{- end }}
+            {{- if .Values.journal.intake.auth.tokenHashesSecret }}
+            - name: otlp-tokens
+              mountPath: /etc/agentgateway-portal/otlp-tokens
+              readOnly: true
+            {{- end }}
+            {{- if .Values.journal.intake.auth.collectors }}
+            - name: otlp-collectors
+              mountPath: /etc/agentgateway-portal/otlp-collectors
+              readOnly: true
+            {{- end }}
             {{- if .Values.alerts.channels }}
             - name: alert-channels
               mountPath: /etc/agentgateway-portal/alert-channels
@@ -172,6 +182,16 @@ spec:
           secret:
             secretName: {{ .name }}
         {{- end }}
+        {{- end }}
+        {{- with .Values.journal.intake.auth.tokenHashesSecret }}
+        - name: otlp-tokens
+          secret:
+            secretName: {{ . }}
+        {{- end }}
+        {{- if .Values.journal.intake.auth.collectors }}
+        - name: otlp-collectors
+          configMap:
+            name: {{ include "agp.fullname" . }}-otlp-collectors
         {{- end }}
         {{- if .Values.alerts.channels }}
         - name: alert-channels

@@ -379,6 +379,7 @@ export interface Gateway {
   ancestors: Ancestor[];
   warnings?: string[];
   budget_mode_warnings?: string[];
+  intake_warning?: string;
 }
 
 export interface GatewayInfo {
