@@ -133,7 +133,11 @@ by the portal's service account only (`matchConditions` on
 
 - Secrets named `vk-<name>-<generation>` (`^vk-[a-z0-9-]+-[0-9]+$`) of type `Opaque` with the
   label `app.kubernetes.io/managed-by: agentgateway-portal`;
-- ConfigMaps named `vk-<name>.v<revision>` (`^vk-[a-z0-9-]+[.]v[0-9]+$`).
+- ConfigMaps named `vk-<name>.v<revision>` (`^vk-[a-z0-9-]+[.]v[0-9]+$`);
+- with `budgets.enabled`, the ConfigMaps `budget-amounts-<gateway>` and
+  `budget-ratelimit-<gateway>` in their namespaces, created or updated with the label
+  `app.kubernetes.io/managed-by: agentgateway-portal` and never deleted; on update only the new
+  object must pass, so that the portal takes over one made by hand or by Helm.
 
 On update both the old and the new object must pass, on delete the old one. A compromised portal
 can therefore not overwrite or delete the Gateway's TLS Secret or another Secret of the
@@ -142,7 +146,10 @@ for a ServiceAccount of the namespace. It still reads them (`list`) and still wr
 its own names. The policy needs Kubernetes 1.30 or later (`admissionregistration.k8s.io/v1`) and
 an installer that may create cluster-scoped admission objects; switch it off only where neither
 holds. `failurePolicy` is `Fail`: an expression that cannot be evaluated refuses the write.
-`test/chart` checks the refusals and runs the keys service against the rendered RBAC and policy in
+Switched off, only RBAC limits the portal: Kubernetes cannot limit `create` by name, so it may then
+create any Secret in the keys namespace and any ConfigMap there and in the namespaces of
+`budgets.namespace` and `budgets.rateLimit.namespace`, and update the budget ConfigMaps without the
+label; the budgets work as before. `test/chart` checks the refusals and runs the keys service against the rendered RBAC and policy in
 envtest.
 
 ### TLS certificates in another namespace
@@ -202,6 +209,10 @@ target `gateway.name`, listener `gateway.listener`, and a third while `throttle`
   `keys.budgetModes` offers `throttle`, two more descriptors of unit `Requests` throttle a key in
   that mode once its budget is used up: `gatewayPolicy.rateLimit.throttleDescriptor` per minute
   with the key's `throttle_requests_per_minute`, and the budget descriptor again with a cost of 0.
+  With `gatewayPolicy.rateLimit.organisationBudget.enabled`, a descriptor with one fixed value
+  (`<organisationBudget.descriptor> = "all"`, unit `Tokens`, the same cost, no override) counts
+  every call on the organisation-wide budget, whose amount the portal renders
+  (`budgets`, `docs/budgets.md`); the template then adds the policy to `budgets.policies`.
 - `<gateway.policyName>-retry-after`: in the phase `PreRouting`, a response transformation that
   sets `Retry-After` of a throttled key's 429 to `x-ratelimit-reset`, the end of the minute;
   agentgateway 1.8 would say the end of the month. Every other answer keeps its header. It owns
@@ -244,6 +255,12 @@ Rules that come with them:
   model added to the listener later, priced or not.
 - The rate limit service must know the domain and the descriptors; the per-key limits come from
   `limitOverride`.
+- With `budgets.enabled`, the portal writes the ConfigMaps `budget-amounts-<gateway>` and
+  `budget-ratelimit-<gateway>`, which the chart grants it by name and its admission policy admits
+  with the portal's managed-by label only; the chart renders `budget-defaults-<gateway>` from
+  `budgets.defaults`. Neither of the portal's ConfigMaps belongs in Git: an Argo CD or Flux
+  application of this chart must not prune them. The rate limit service mounts
+  `budget-ratelimit-<gateway>` as `docs/budgets.md` describes.
 - Budget modes (`keys.budgetModes`, by default all three while this template is on): `soft` works
   with any rate limit service. `throttle` needs
   envoyproxy/ratelimit from commit `e91c104` (2026-11-21) on, with `quota_mode: true` on the
@@ -449,7 +466,17 @@ and runs `promtool test rules` against series that rise, stay flat or belong to 
 | gateway.listener | string | `""` | Listener (`sectionName`) of the Gateway; empty means the whole Gateway (`GATEWAY_LISTENER`). |
 | gateway.modelNamespace | string | `""` | Namespace of the AgentgatewayModels offered to keys; empty lists every namespace (`GATEWAY_MODEL_NAMESPACE`). |
 | gateway.baseURL | string | `""` | Public OpenAI base URL of the gateway, shown with the keys; empty shows a placeholder (`GATEWAY_BASE_URL`). |
-| gateways | list | `[]` | Further gateways beside `gateway`, in this cluster or in another one (docs/remote-gateways.md). Each has a `name` (1 to 32 characters of a-z, 0-9 and `-`, not `default`; it names the gateway in the API, in the journal and in the FOCUS tag `agentgateway/gateway`, so keep it), a `displayName`, `keysNamespace`, `gatewayNamespace`, `gatewayName`, and optionally `listener`, `modelNamespace`, `baseURL`, `policyName` (default `gateway.policyName`) and `kubeconfigSecret` (`name` and `key`, default `kubeconfig`), a Secret in the release namespace with the kubeconfig of another cluster; without it the gateway is in this cluster and the chart grants the portal its keys namespace. Its access log policy adds the attribute `portal.gateway` with the gateway's name. Key settings, the selector and the limits are those of `keys`. |
+| gateways | list | `[]` | Further gateways beside `gateway`, in this cluster or in another one (docs/remote-gateways.md). Each has a `name` (1 to 32 characters of a-z, 0-9 and `-`, not `default`; it names the gateway in the API, in the journal and in the FOCUS tag `agentgateway/gateway`, so keep it), a `displayName`, `keysNamespace`, `gatewayNamespace`, `gatewayName`, and optionally `listener`, `modelNamespace`, `baseURL`, `policyName` (default `gateway.policyName`) and `kubeconfigSecret` (`name` and `key`, default `kubeconfig`), a Secret in the release namespace with the kubeconfig of another cluster; without it the gateway is in this cluster and the chart grants the portal its keys namespace. Its access log policy adds the attribute `portal.gateway` with the gateway's name. Key settings, the selector and the limits are those of `keys`. A gateway in this cluster may carry `budgets` with the keys of the top-level `budgets`, its namespaces defaulting to its `keysNamespace`. |
+| budgets | object | see below | Monthly budgets of people, cost centres, tiers, models and the organisation for the gateway `gateway`, beyond keys (ADR-016, docs/budgets.md): the portal reads the budget descriptors of `policies`, keeps the amounts set in it in the ConfigMap `budget-amounts-default` and renders them with `defaults` into the rate limit service's ConfigMap `budget-ratelimit-default` (`BUDGETS_FILE`). |
+| budgets.enabled | bool | `false` | Control the budgets. |
+| budgets.namespace | string | `""` | Namespace of the ConfigMaps `budget-amounts-default` and `budget-defaults-default`; empty is the keys namespace. |
+| budgets.portalManaged | bool | `true` | Let admins set amounts in the portal; false applies `defaults` only and shows every amount read-only. |
+| budgets.policies | list | `[]` | AgentgatewayPolicies, each a `namespace` and a `name`, whose global rate limit descriptors of unit `Tokens` with a `cost` and without a `limitOverride` are the budget dimensions; all must send to the same domain and rate limit service. At least one while `enabled` is true; `gatewayPolicy.rateLimit.organisationBudget` adds the key policy. |
+| budgets.entries | object | `{}` | What each descriptor entry name means: `journal`, what its value is (`caller` for the person's subject, `cost_center` as in the journal, `model`, `tier` or `organisation`), and `label` in the UI. The entry of `caller` is the person's: an amount never names it. |
+| budgets.defaults | list | `[]` | Amounts from Git, each a `descriptor` (its entry names), `values` (of its first entries, none for every value) and `amount` in euro, rendered into the ConfigMap `budget-defaults-default`; an amount set in the portal for the same descriptor and values takes precedence. |
+| budgets.rateLimit | object | see below | The rate limit service. |
+| budgets.rateLimit.namespace | string | `""` | Namespace of the rendered ConfigMap `budget-ratelimit-default`, the rate limit service's; empty is the keys namespace. |
+| budgets.rateLimit.address | string | `""` | gRPC address `host:port` at which the portal asks for the amounts it rendered; empty takes the policies' `backendRef`. Name a headless Service to ask every replica. |
 | journal | object | see below | Retention of the journal and limits of its OTLP intake. |
 | journal.eventRetentionMonths | int | `1` | Calendar months (UTC) of single calls kept before the current one (`JOURNAL_EVENT_RETENTION_MONTHS`). At 1 the journal keeps the current and the whole previous month, the months it still accepts records for; within the first hour of a month the month before them is dropped. The call log reaches back no further. The daily and monthly sums, the FOCUS export and the dashboards do not read single calls and keep `dailyRetentionMonths`. More months cost disk and index space (docs/scale.md, "Sizing"). |
 | journal.dailyRetentionMonths | int | `13` | Months the daily sums are kept (`JOURNAL_DAILY_RETENTION_MONTHS`). |
@@ -530,6 +557,9 @@ and runs `promtool test rules` against series that rise, stay flat or belong to 
 | networkPolicy.egress.alerts | object | see below | The endpoints of `alerts.channels`, such as Slack, Teams or an SMTP server; rendered while `alerts.channels` and `to` are not empty. The SMTP ports of `email` channels are added to `ports`. Without it every send fails and shows on the alerts page. |
 | networkPolicy.egress.alerts.to | list | `[]` | Peers of the channels' endpoints as NetworkPolicyPeer objects. |
 | networkPolicy.egress.alerts.ports | list | `[443]` | Ports of the channels' endpoints; the SMTP ports of `email` channels are added. |
+| networkPolicy.egress.rateLimit | object | see below | The rate limit service's gRPC port, which the portal asks for the budget amounts it rendered; rendered while budgets are enabled. |
+| networkPolicy.egress.rateLimit.to | list | `[]` | Peers of the rate limit service as NetworkPolicyPeer objects, at least one while budgets are enabled. |
+| networkPolicy.egress.rateLimit.ports | list | `[8081]` | Its gRPC port. |
 | gatewayPolicy | object | see below | Optional AgentgatewayPolicies for the listener: one with `apiKeyAuthentication`, authorization and the global rate limit, one with the OTLP access log to the portal. They own `traffic.apiKeyAuthentication`, `traffic.rateLimit` and `frontend.accessLog` of that listener; see the chart README. |
 | gatewayPolicy.enabled | bool | `false` | Render the policies; needs `gateway.namespace` to be the keys namespace. |
 | gatewayPolicy.apiKeyMode | string | `"Strict"` | Mode of `apiKeyAuthentication`: `Strict`, `Optional` or `Permissive`. |
@@ -543,6 +573,9 @@ and runs `promtool test rules` against series that rise, stay flat or belong to 
 | gatewayPolicy.rateLimit.budgetDescriptor | string | `"virtual_key"` | Descriptor entry name of the monthly budget per key; the portal's gateway check looks for it. |
 | gatewayPolicy.rateLimit.throttleDescriptor | string | `"virtual_key_throttle"` | Descriptor entry name of the per-minute counter of keys in the budget mode `throttle`; rendered while `keys.budgetModes` offers `throttle`. |
 | gatewayPolicy.rateLimit.costExpression | string | `"llm.cost.total"` | CEL expression of a call's cost in euro; the chart multiplies it by `keys.unitsPerEuro` and rounds. |
+| gatewayPolicy.rateLimit.organisationBudget | object | see below | The organisation-wide budget, an emergency cap that every call through the key policy counts on: a descriptor with one fixed value, whose amount the portal renders as "Organisation" (`budgets`); a policy of your own adds the same descriptor. |
+| gatewayPolicy.rateLimit.organisationBudget.enabled | bool | `false` | Render the descriptor. |
+| gatewayPolicy.rateLimit.organisationBudget.descriptor | string | `"organisation"` | Descriptor entry name. |
 | gatewayPolicy.rateLimit.requestsPerMinute | object | see below | Descriptor for a key's `requests_per_minute`. |
 | gatewayPolicy.rateLimit.requestsPerMinute.enabled | bool | `false` | Render the descriptor. |
 | gatewayPolicy.rateLimit.requestsPerMinute.descriptor | string | `"virtual_key_requests"` | Descriptor entry name. |

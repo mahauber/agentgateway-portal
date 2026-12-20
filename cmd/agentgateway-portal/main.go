@@ -29,6 +29,8 @@ import (
 	"github.com/mahauber/agentgateway-portal/internal/alerts"
 	"github.com/mahauber/agentgateway-portal/internal/alertsapi"
 	"github.com/mahauber/agentgateway-portal/internal/auth"
+	"github.com/mahauber/agentgateway-portal/internal/budgets"
+	"github.com/mahauber/agentgateway-portal/internal/budgetsapi"
 	"github.com/mahauber/agentgateway-portal/internal/callsapi"
 	"github.com/mahauber/agentgateway-portal/internal/config"
 	"github.com/mahauber/agentgateway-portal/internal/costsapi"
@@ -279,20 +281,28 @@ func start(ctx context.Context, cfg config.Config, log *slog.Logger, p probes) e
 		return fmt.Errorf("manager: %w", err)
 	}
 
+	budgetLog := budgets.NewAuditLog(pool)
+
+	budgetGateways, err := newBudgets(mgr, cfg.Budgets, store, budgetLog, log)
+	if err != nil {
+		return err
+	}
+
 	keyDeps := keysapi.Deps{
 		Gateways: gateways, Usage: store, Log: log, DefaultMonthlyBudget: cfg.DefaultMonthlyBudget,
 		DefaultThrottleRequestsPerMinute: cfg.DefaultThrottleRequestsPerMinute, BudgetWarnings: cfg.BudgetWarnings,
-		AlertBudgetThresholds: cfg.Alerts.Rules.BudgetThresholds,
+		AlertBudgetThresholds: cfg.Alerts.Rules.BudgetThresholds, BudgetAudit: budgetLog, UnitsPerEuro: cfg.Keys.UnitsPerEuro,
 	}
 	p.metrics.MustRegister(keysapi.NewWarningCollector(keyDeps), keysapi.NewRotationCollector(keyDeps))
 
 	routes := apis{
-		keys:   keyDeps,
-		costs:  costsapi.New(store, exporter, p.journal, log),
-		calls:  callsapi.New(store, cfg.Calls, log),
-		alerts: alertsapi.New(notifier, log),
-		mine:   meapi.New(store, ownGateways(gateways, cfg.Gateways), log),
-		usage:  usageapi.New(store, usageGateways(gateways), log),
+		keys:    keyDeps,
+		costs:   costsapi.New(store, exporter, p.journal, log),
+		calls:   callsapi.New(store, cfg.Calls, log),
+		alerts:  alertsapi.New(notifier, log),
+		mine:    meapi.New(store, ownGateways(gateways, cfg.Gateways), usagesOf(budgetGateways), log),
+		usage:   usageapi.New(store, usageGateways(gateways), usagesOf(budgetGateways), log),
+		budgets: budgetsapi.New(budgetGateways, gatewayNames(gateways), budgetLog, log),
 	}
 
 	ui := server.Handler(server.Options{
@@ -313,12 +323,13 @@ func start(ctx context.Context, cfg config.Config, log *slog.Logger, p probes) e
 }
 
 type apis struct {
-	keys   keysapi.Deps
-	costs  *costsapi.API
-	calls  *callsapi.API
-	alerts *alertsapi.API
-	mine   *meapi.API
-	usage  *usageapi.API
+	keys    keysapi.Deps
+	costs   *costsapi.API
+	calls   *callsapi.API
+	alerts  *alertsapi.API
+	mine    *meapi.API
+	usage   *usageapi.API
+	budgets *budgetsapi.API
 }
 
 func (a apis) register(mux *http.ServeMux) {
@@ -328,6 +339,50 @@ func (a apis) register(mux *http.ServeMux) {
 	a.alerts.Register(mux)
 	a.mine.Register(mux)
 	a.usage.Register(mux)
+	a.budgets.Register(mux)
+}
+
+const budgetSyncInterval = 15 * time.Second
+
+func newBudgets(mgr manager.Manager, list []budgets.Settings, j *journal.Store, audit *budgets.AuditLog, log *slog.Logger) ([]budgetsapi.Gateway, error) {
+	out := make([]budgetsapi.Gateway, 0, len(list))
+
+	for _, s := range list {
+		store := budgets.NewStore(s, mgr.GetAPIReader(), mgr.GetClient())
+		syncer := &budgets.Syncer{
+			Settings: s, Store: store, Log: audit, Policies: mgr.GetAPIReader(), Reader: mgr.GetAPIReader(),
+			Writer: mgr.GetClient(), Logger: log.With("component", "budgets", "gateway", s.Gateway),
+			Interval: budgetSyncInterval, Now: time.Now,
+		}
+
+		if err := mgr.Add(syncer); err != nil {
+			return nil, fmt.Errorf("manager: %w", err)
+		}
+
+		out = append(out, budgetsapi.Gateway{
+			Name: s.Gateway, Store: store, Usage: budgets.NewUsage(s, mgr.GetAPIReader(), mgr.GetAPIReader(), j, nil),
+		})
+	}
+
+	return out, nil
+}
+
+func usagesOf(list []budgetsapi.Gateway) []*budgets.Usage {
+	out := make([]*budgets.Usage, 0, len(list))
+	for _, g := range list {
+		out = append(out, g.Usage)
+	}
+
+	return out
+}
+
+func gatewayNames(list []keysapi.Gateway) []string {
+	out := make([]string, 0, len(list))
+	for _, g := range list {
+		out = append(out, g.Name)
+	}
+
+	return out
 }
 
 func ownGateways(list []keysapi.Gateway, conf []config.Gateway) []meapi.Gateway {

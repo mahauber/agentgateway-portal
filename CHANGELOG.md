@@ -13,6 +13,29 @@ without it.
 
 ### Added
 
+- Budgets beyond keys (RFC #62, ADR-016, docs/budgets.md): the portal reads the budget descriptors
+  of the AgentgatewayPolicies `budgets.policies` names, admins set the monthly amounts of tiers per
+  person, cost centres, models and the organisation on the new page Budgets under Access, and
+  `budgets.defaults` sets amounts from Git, which an amount set in the portal overrides. The leader
+  renders them into the rate limit service's ConfigMap `budget-ratelimit-<gateway>`, which the
+  service reloads without a restart, sets back any change of it, and confirms each amount by asking
+  every replica with `hits_addend` 0; the page shows it as saved, active or not confirmed. The
+  amounts live in the ConfigMap `budget-amounts-<gateway>`; a valid hand edit is taken over and
+  audited, an invalid one keeps the last configuration. Off by default (`budgets.enabled`); the
+  rate limit service needs the setup of docs/budgets.md, and the portal egress to its gRPC port
+  (`networkPolicy.egress.rateLimit`).
+- Usage shows the budgets of the current month of the people, applications, cost centres and
+  models of a page, asked in one request, of an opened person, application or cost centre, and the
+  organisation budget; My usage shows the person's own budgets. Amount, use and
+  the person's tier come from the rate limit service, asked without counting; when it does not
+  answer, the pages show the journal's costs and that the budget is not available right now.
+- The audit log lists the changes of budget amounts with actor, reason, old and new amount beside
+  the revisions of keys, and filters by kind; `/audit.csv` adds the columns `kind`, `budget`,
+  `values`, `month`, `amount` and `previous_amount`.
+- An optional organisation-wide budget, an emergency cap on every call through the key policy
+  (`gatewayPolicy.rateLimit.organisationBudget`).
+- Migration 021 is new, the table `budget_audit`: a downgrade to 0.3.0 needs the database from
+  before the upgrade.
 - A documentation site at <https://mahauber.github.io/agentgateway-portal/>, built from the
   Markdown of the repository with search, navigation by task and a light and dark theme (#178).
 - The UI and API listener sends a `Permissions-Policy` header that turns off browser features the
@@ -30,7 +53,7 @@ without it.
   `focus_v1_4` is unchanged. Import the Superset assets again for the new columns of the dataset
   `focus_v1_5` ([docs/superset.md](docs/superset.md)), and restore the database from before the
   upgrade to downgrade across migration 020.
-- The sidebar groups its pages into sections with headings (#169): Access (Keys), Usage and costs
+- The sidebar groups its pages into sections with headings (#169): Access (Keys, Budgets), Usage and costs
   (Usage, Calls, Cost data), Governance (Alerts, Audit log) and Personal (My usage). People who
   are not admins still see My usage alone; the collapsed sidebar shows a line between the sections.
 - The page Mine is called My usage, and its address is `/my-usage` (#169). `/mine` answers 404,

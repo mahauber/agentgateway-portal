@@ -47,7 +47,11 @@ type Deps struct {
 	DefaultThrottleRequestsPerMinute int64
 	BudgetWarnings                   budget.Thresholds
 	AlertBudgetThresholds            budget.Thresholds
-	Now                              func() time.Time
+	// BudgetAudit is the log of budget changes, which the audit log shows beside the revisions of
+	// keys; nil leaves them out. UnitsPerEuro converts its amounts.
+	BudgetAudit  BudgetAudit
+	UnitsPerEuro int64
+	Now          func() time.Time
 }
 
 type handler struct {

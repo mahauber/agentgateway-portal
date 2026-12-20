@@ -32,6 +32,7 @@ function row(id: string, cost: string, extra: Partial<UsageRow> = {}): UsageRow 
     top_model: null,
     last_call: null,
     budget: null,
+    budgets: [],
     ...extra,
   };
 }

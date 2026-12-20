@@ -3,9 +3,11 @@
   import Download from "@lucide/svelte/icons/download";
   import Search from "@lucide/svelte/icons/search";
   import Bar from "../components/Bar.svelte";
+  import BudgetTable from "../components/BudgetTable.svelte";
   import SortHeader from "../components/SortHeader.svelte";
   import Status from "../components/Status.svelte";
   import { api, errorMessage } from "../lib/api";
+  import { budgetLabel, tightest } from "../lib/budgets";
   import { formatCount, formatRecent, formatTokens, monthLabel } from "../lib/format";
   import { gatewayLabel, keyHref } from "../lib/gateways";
   import { gateways } from "../lib/gateways.svelte";
@@ -222,6 +224,33 @@
 
 {#if first.data && valid}
   {@const table = first.data}
+  {#each table.organisation as org (org.gateway)}
+    <section class="card orgbudget" aria-label="Organisation budget{gateways.several ? ` of ${gatewayLabel(gateways.list, org.gateway)}` : ""}">
+      <div>
+        <strong>Organisation budget</strong>{#if gateways.several}{" · "}{gatewayLabel(gateways.list, org.gateway)}{/if}
+        <div class="small muted">Every call through the gateway counts on it this month.</div>
+      </div>
+      <div class="orgbar">
+        <Bar percent={org.percent} />
+        <div class="small muted">{formatEuro(org.used)} of {formatEuro(org.amount)} · {formatEuro(org.remaining)} left</div>
+        {#if org.used_up}<div class="small tone-bad">Used up</div>{/if}
+      </div>
+    </section>
+  {/each}
+  {#if table.budgets.length || table.budgets_unavailable}
+    <section class="card titled" aria-labelledby="u-budgets">
+      <h2 id="u-budgets" class="card-head">Budgets this month</h2>
+      <div class="card-body">
+        {#if table.budgets_unavailable}
+          <p class="muted none" role="status">Budget not available right now.</p>
+        {/if}
+        {#if table.budgets.length}
+          <BudgetTable budgets={table.budgets} />
+          <p class="small muted none">The use is the gateway's counter and can differ by cents from the sum of the calls.</p>
+        {/if}
+      </div>
+    </section>
+  {/if}
   {#if bars.length}
     <section class="card titled" aria-labelledby="u-top">
       <h2 id="u-top" class="card-head">
@@ -289,10 +318,19 @@
               {#if topModel}<td class="mono nowrap">{row.top_model ?? "–"}</td>{/if}
               <td class="nowrap">{row.last_call ? formatRecent(row.last_call, now) : "–"}</td>
               {#if budget}
+                {@const b = tightest(row.budgets)}
                 <td>
                   {#if row.budget}
                     <Bar percent={row.budget.percent} />
                     <div class="small muted">{formatEuro(row.budget.used)} of {formatEuro(row.budget.limit)}</div>
+                  {:else if b}
+                    <Bar percent={b.percent} />
+                    <div class="small muted" title={row.budgets.map((x) => `${budgetLabel(x)}: ${formatEuro(x.used)} of ${formatEuro(x.amount)}`).join("\n")}>
+                      {formatEuro(b.used)} of {formatEuro(b.amount)} · {budgetLabel(b)}{#if row.budgets.length > 1}{" "}(+{row.budgets.length - 1}){/if}
+                    </div>
+                    {#if b.used_up}<div class="small tone-bad">Used up</div>{/if}
+                  {:else if table.budgets_unavailable && row.id}
+                    <span class="small muted">Not available right now</span>
                   {:else}
                     <span class="muted">–</span>
                   {/if}
@@ -327,6 +365,18 @@
 {/if}
 
 <style>
+  .orgbudget {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+
+  .orgbar {
+    min-width: 240px;
+  }
+
   .w170 {
     width: 170px;
   }

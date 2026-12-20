@@ -4,6 +4,9 @@
 
 Accepted
 
+Note of 2026-12-16: Postgres also holds the audit log of budget amounts, whose amounts are
+ConfigMaps ([ADR-016](ADR-016-budget-amounts-in-configmaps-rendered-for-the-rate-limit-service.md)).
+
 ## Date
 
 2026-12-11

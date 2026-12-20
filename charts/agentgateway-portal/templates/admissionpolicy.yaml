@@ -1,5 +1,10 @@
 {{- if .Values.admissionPolicy.enabled }}
 {{- $name := printf "%s-%s" .Release.Namespace (include "agp.fullname" .) | trunc 63 | trimSuffix "-" }}
+{{- $budgets := list }}
+{{- range include "agp.budgetGateways" . | fromJsonArray }}
+{{- $budgets = append $budgets (printf "%s/budget-amounts-%s" .namespace .gateway) }}
+{{- $budgets = append $budgets (printf "%s/%s" .rateLimit.namespace .rateLimit.configMap) }}
+{{- end }}
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
@@ -20,6 +25,8 @@ spec:
   variables:
     - name: objects
       expression: "request.operation == 'DELETE' ? [oldObject] : request.operation == 'UPDATE' ? [object, oldObject] : [object]"
+    - name: budgetConfigMaps
+      expression: {{ toJson $budgets | squote }}
   validations:
     - expression: >-
         request.resource.resource != 'secrets' ||
@@ -31,8 +38,11 @@ spec:
       reason: Forbidden
     - expression: >-
         request.resource.resource != 'configmaps' ||
-        variables.objects.all(o, o.metadata.name.matches('^vk-[a-z0-9-]+[.]v[0-9]+$'))
-      message: the portal may write only ConfigMaps named vk-<name>.v<revision>
+        variables.objects.all(o, o.metadata.name.matches('^vk-[a-z0-9-]+[.]v[0-9]+$')) ||
+        (request.operation != 'DELETE' &&
+        variables.budgetConfigMaps.exists(n, n == request.namespace + '/' + object.metadata.name) &&
+        object.metadata.?labels['app.kubernetes.io/managed-by'].orValue('') == 'agentgateway-portal')
+      message: the portal may write only ConfigMaps named vk-<name>.v<revision> and, never deleting them, the ConfigMaps of its budgets with the label app.kubernetes.io/managed-by=agentgateway-portal
       reason: Forbidden
 ---
 apiVersion: admissionregistration.k8s.io/v1
