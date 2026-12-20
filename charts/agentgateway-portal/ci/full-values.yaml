@@ -69,7 +69,7 @@ networkPolicy:
       to:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: ai-gateway
+              kubernetes.io/metadata.name: ratelimit
           podSelector:
             matchLabels:
               app.kubernetes.io/name: ratelimit
@@ -151,4 +151,5 @@ budgets:
     - {descriptor: [tier, user], values: [large], amount: "100.5"}
     - {descriptor: [cost_center], amount: "5000"}
   rateLimit:
-    address: ratelimit-headless.ai-gateway.svc:8081
+    namespace: ratelimit
+    address: ratelimit-headless.ratelimit.svc:8081
