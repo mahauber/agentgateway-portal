@@ -67,6 +67,7 @@ the chart's [README](../charts/agentgateway-portal/README.md#tls-certificates-in
 
    ```yaml
    publicURL: https://portal.example.org
+   currency: USD
    database:
      existingSecret: agentgateway-portal-database
    oidc:
@@ -114,6 +115,9 @@ the chart's [README](../charts/agentgateway-portal/README.md#tls-certificates-in
    known.
    `oidc.bearerAudience` lets tools read the API, such as the FOCUS export, with a bearer token
    of that audience; leave it empty to refuse bearer tokens.
+   `currency` is the currency of every gateway's price catalog, `USD` for agentgateway's built-in
+   catalog; choose it once, since a later change relabels past months without converting them
+   ([Currency](gateway.md#currency)).
 
 4. Install the chart:
 

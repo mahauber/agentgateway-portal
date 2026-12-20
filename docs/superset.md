@@ -84,13 +84,15 @@ are logged.
 
 The views take `BillingCurrency`, `BillingAccountId`, `BillingAccountName` and the provider names
 from session settings that the portal sets for its export. A query by any other client sees the
-defaults (`EUR`, `agentgateway`). `SubAccountName` of `focus_v1_5` is the gateway's display name
+defaults (`EUR`, `agentgateway`), so `BillingCurrency` is `EUR` there even when the portal's
+`currency` is the default `USD` ([gateway.md](gateway.md#currency)). `SubAccountName` of `focus_v1_5` is the gateway's display name
 from the portal's configuration; a query by any other client sees the gateway's name there until
 the role sets `agentgateway_portal.gateway_display_names` to a JSON object of gateway names and
-display names. When the portal's `focus.*` values differ, set them on the role:
+display names. Unless `currency` is `EUR`, set it on the role, and the `focus.*` values when they
+differ:
 
 ```sql
-ALTER ROLE focus_reader SET agentgateway_portal.billing_currency = 'USD';
+ALTER ROLE focus_reader SET agentgateway_portal.billing_currency = '<currency>';
 ALTER ROLE focus_reader SET agentgateway_portal.billing_account_id = '<focus.billingAccountId>';
 ALTER ROLE focus_reader SET agentgateway_portal.billing_account_name = '<focus.billingAccountName>';
 ALTER ROLE focus_reader SET agentgateway_portal.provider_name = '<focus.providerName>';

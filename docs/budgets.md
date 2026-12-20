@@ -52,10 +52,11 @@ spec:
             cost: 'int(math.round(llm.cost.total * 100000.0))'
 ```
 
-- The factor of the cost expression must be `keys.unitsPerCurrencyUnit` (default 100,000): the portal converts
-  amounts in euro with it. At 100,000 the largest amount is €42,949.67295 a counter and month, the
-  largest `uint32`; an installation with larger pots sets 10,000 (largest €429,496.72, smallest debit
-  €0.0001). The portal refuses an amount above the largest.
+- The factor of the cost expression must be `keys.unitsPerCurrencyUnit` (default 100,000): the
+  portal converts amounts in `currency` ([gateway.md](gateway.md#currency)) with it. At 100,000
+  the largest amount is 42,949.67295 a counter and month, the largest `uint32`; an installation
+  with larger pots sets 10,000 (largest 429,496.72, smallest debit 0.0001). The portal refuses an
+  amount above the largest.
 - Wrap every claim an entry reads in `default()`. A descriptor whose entry fails to evaluate is
   dropped without an error, and the call is not counted on that budget (agentgateway 1.8.1, read).
 - `traffic.rateLimit` is one field: a listener has the descriptors of one policy. To put budgets on

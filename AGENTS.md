@@ -241,8 +241,8 @@ budget is used up 200, 200, 429, 429 with a `Retry-After` of at most 60 s, while
 calls, the same
 expired, disallowed and over-budget keys through the HTTPRoute `widening` (403, 403, 429), a model
 without a price (200 on a key with a budget of €0.00001 without counting on it: a priced call
-afterwards gets 200, the next 429; journal rows of 0 € marked unpriced) and one with the price 0
-(200, a journal row of 0 € not marked), the journal row of a call with its cost per direction
+afterwards gets 200, the next 429; journal rows of 0 marked unpriced) and one with the price 0
+(200, a journal row of 0 not marked), the journal row of a call with its cost per direction
 (read with `psql` in the Postgres pod), the key's calls in `GET /api/v1/calls` with status 200 and a
 duration; the stack configures no tracing, so its log records carry no trace id (seen
 2026-12-14), and the check does not ask for one, the FOCUS 1.5 export rows of that key, the
@@ -687,7 +687,7 @@ package cannot be made private again.
   run ("expected number 004"). Tests of `internal/journal` import `focus` for that reason.
 - The FOCUS views sit on the view `focus_token_charge` (migration 006), which reads currency,
   billing account and provider name from the settings `agentgateway_portal.billing_currency`,
-  `.billing_account_id`, `.billing_account_name` and `.provider_name` (defaults EUR and
+  `.billing_account_id`, `.billing_account_name` and `.provider_name` (defaults EUR, whatever `CURRENCY` says, and
   `agentgateway`), and `focus_v1_5` reads its gateway display names from
   `agentgateway_portal.gateway_display_names` (a JSON object of gateway names to display names,
   falling back to the gateway's name for `SubAccountName`); the exporter sets them per transaction
@@ -699,6 +699,12 @@ package cannot be made private again.
   so. Sums of `BilledCost` equal the journal's. Uncached input is
   `input_tokens - cache_read_tokens - cache_write_tokens`, floored at 0; a row with tokens or cost
   is written, the uncached input row always.
+- The columns `cost_eur…` hold amounts in `CURRENCY`, whatever it is; their names stay for the
+  platform's database. The currency is stored nowhere, so a change of `CURRENCY` relabels past
+  months (ADR-020). Only `GET /me` names it: the frontend sets it once with `setCurrency` of
+  `src/lib/money.ts` before a page renders and formats every amount with `formatAmount`, and alert
+  texts write the code after the amount. Never write `€` or `EUR` into the UI or an alert text; the
+  e2e fixtures answer `/me` with `EUR`, so the screenshots keep their euro amounts.
 - Never derive a period from a `date` with `date_trunc` without casting to `timestamp` first: on a
   `date` it returns `timestamptz` in the session's time zone. `TestView_settings` runs the view
   under a session time zone of +14:00.

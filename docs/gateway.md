@@ -221,6 +221,33 @@ The price catalog decides what the cache parts hold: a model without a `cacheRea
 rate has those tokens priced as input, so their cost is in `llm.cost.input`, and the cache part is
 0 while the tokens are still counted. Give every model with prompt caching both rates.
 
+## Currency
+
+agentgateway logs a call's cost as a number without a currency (`agw.ai.usage.cost.total`,
+`llm.cost.*`), priced from its model catalog. Its built-in catalog holds USD list prices ("Values
+are USD per 1M tokens", `ui/src/pages/Costs.tsx` at v1.8.1, read); a catalog of your own
+(`AgentgatewayParameters.spec.modelCatalog`) is in whatever currency its rates are written in. The
+chart value `currency` (`CURRENCY`, ISO 4217 in capital letters, default `USD`) tells the portal
+which one that is, for the whole installation (ADR-020):
+
+- Every gateway, in the portal's own cluster or another, must price in that currency. The portal
+  converts nothing and cannot check it: a gateway whose catalog is in another currency adds its
+  costs to the others' as if they were in `currency`.
+- The UI formats every amount in it, budgets of keys and [budgets beyond keys](budgets.md) are
+  amounts in it, the cost expression of a budget multiplies the catalog's cost by
+  `keys.unitsPerCurrencyUnit` (default 100,000 units per unit of `currency`), alert texts name its
+  code after each amount, and the FOCUS export writes it as `BillingCurrency`. There are no
+  `PricingCurrency…` columns: FOCUS 1.5 asks for them only when the pricing and the billing
+  currency differ, which they never do without conversion.
+- The journal stores the cost as the catalog yields it, in the columns `cost_eur…`, whose names
+  stay for compatibility with the database of the platform the journal was ported from. The
+  currency is not stored with it: a change of `currency` relabels every past month in the UI and in
+  the export without converting it. Choose it once at installation: `USD` with agentgateway's
+  built-in catalog, the currency of your rates with a catalog of your own.
+- A client other than the portal that reads the FOCUS views directly, such as Superset, sees
+  `BillingCurrency` `EUR` until its role sets `agentgateway_portal.billing_currency`
+  ([superset.md](superset.md)).
+
 ## Calls without a price
 
 A model without an entry in agentgateway's model catalog (`AgentgatewayParameters.spec.modelCatalog`)
@@ -236,7 +263,7 @@ nothing.
   parse](#a-price-catalog-that-fails-to-parse)).
 - A model with an entry whose rates are 0 has `llm.cost` (`llm.costRates` is set also when the
   rates are 0, `project` in `crates/agentgateway/src/llm/catalog/mod.rs`); its calls are recorded
-  at 0 € and not marked.
+  at 0 and not marked.
 
 Set a price in the model catalog for every model that should cost something, and give a
 deliberately free model an explicit price of 0. Access to a model is controlled by model lists: a
@@ -245,8 +272,8 @@ group's model list in the operator's own policies admits. A key with `*` calls e
 listener, also one added later without a price, and the UI warns about it.
 
 Tried on kind with 1.8.0 and 1.8.1 (`mise run test:kind`): a call to a model missing from the
-catalog answered 200, did not count on a budget of €0.00001 and was recorded at 0 € marked
-unpriced; a call to a model priced at 0 answered 200 and was recorded at 0 € without the mark.
+catalog answered 200, did not count on a budget of €0.00001 and was recorded at 0 marked
+unpriced; a call to a model priced at 0 answered 200 and was recorded at 0 without the mark.
 
 ## A price catalog that fails to parse
 
@@ -307,8 +334,8 @@ journal reaches a threshold of `KEYS_BUDGET_WARNINGS` (chart value `keys.budgetW
 The budget descriptor's `limitOverride` gives keys in another mode than `hard` the largest limit
 `requestsPerUnit` takes, 4,294,967,295 units (a `u32` in agentgateway, `DescriptorLimitOverride`
 in `crates/agentgateway/src/http/remoteratelimit.rs`, and in the rate limit service's
-`RateLimitOverride`), so the counter keeps counting and never refuses below €42,949.67 at the
-default 100,000 units per euro:
+`RateLimitOverride`), so the counter keeps counting and never refuses below 42,949.67 in `currency` at
+the default 100,000 units per currency unit:
 
 ```yaml
 - entries:

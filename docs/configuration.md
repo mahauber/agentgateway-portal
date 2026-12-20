@@ -8,7 +8,7 @@ exits. The chart sets every variable from its values, each described in
 | Variable | Chart value | Default | Meaning |
 |---|---|---|---|
 | `PORTAL_URL` | `publicURL` | required | origin under which browsers reach the portal; writes must come from it |
-| `CURRENCY` | `currency` | `USD` | ISO 4217 code, in capital letters, of the currency of every gateway's price catalog: costs, budgets, alerts and `BillingCurrency` of the export are in it, nothing is converted; `FOCUS_BILLING_CURRENCY`, its name before, is refused |
+| `CURRENCY` | `currency` | `USD` | ISO 4217 code, in capital letters, of the currency of every gateway's price catalog: costs, budgets, alerts and `BillingCurrency` of the export are in it, nothing is converted ([currency](gateway.md#currency)); `FOCUS_BILLING_CURRENCY`, its name before, is refused |
 | `DATABASE_URL_FILE` | `database.existingSecret`, `database.key` | required | file with the Postgres connection string |
 | `DATABASE_MIGRATION_TIMEOUT` | `database.migrationTimeout` | `1h` | longest time the migrations at start may take, at least `1m`; waiting for another replica's migration counts against it |
 | `OIDC_ISSUER` | `oidc.issuer` | required | issuer URL of the identity provider |

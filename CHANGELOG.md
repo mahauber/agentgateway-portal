@@ -97,7 +97,8 @@ without it.
   set `oidc.trustUnverifiedEmail: true` where only admins set the `mail` attribute. Without either,
   people of such providers no longer match key owners of the kind `person` by e-mail address.
 - **Breaking**: one setting, `currency` (`CURRENCY`, ISO 4217, default `USD`), names the currency
-  of every gateway's price catalog for the whole installation (RFC #189). It replaces
+  of every gateway's price catalog for the whole installation (RFC #189, ADR-020,
+  [docs/gateway.md](docs/gateway.md#currency)). It replaces
   `focus.billingCurrency` (`FOCUS_BILLING_CURRENCY`, default `EUR`), and
   `keys.unitsPerCurrencyUnit` (`BUDGET_UNITS_PER_CURRENCY_UNIT`) replaces `keys.unitsPerEuro`
   (`BUDGET_UNITS_PER_EURO`); budgets of keys and beyond keys are amounts in `currency`. Nothing is
