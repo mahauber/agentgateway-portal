@@ -333,7 +333,7 @@ export class Kind {
       const [repository, tag] = image.split(":");
       return {
         chart: join(root, "charts/agentgateway-portal"),
-        sets: [`image.repository=${repository}`, `image.tag=${tag}`],
+        sets: [`image.repository=${repository}`, `image.tag=${tag}`, "currency=EUR"],
         describe: `the working tree (${image})`,
         image,
       };

@@ -34,12 +34,12 @@ test("an admin issues, rotates and revokes a key and finds it in the audit log",
 
   await page.getByRole("region", { name: "Issue the first key" }).getByRole("button", { name: "New key" }).click();
   const dialog = page.getByRole("dialog", { name: "New virtual key" });
-  await expect(dialog.getByLabel("Monthly budget (EUR)")).toHaveValue("500.00");
-  await expect(dialog.getByText(/At most €/)).toHaveCount(0);
+  await expect(dialog.getByLabel("Monthly budget (USD)")).toHaveValue("500.00");
+  await expect(dialog.getByText(/At most \$/)).toHaveCount(0);
   await dialog.getByLabel("Name").fill("e2e-alpha");
   await dialog.getByLabel("Purpose").fill("End-to-end test against the real binary.");
   await dialog.getByLabel("Cost centre").fill("CC-1001");
-  await dialog.getByLabel("Monthly budget (EUR)").fill("20");
+  await dialog.getByLabel("Monthly budget (USD)").fill("20");
   await dialog.getByRole("checkbox", { name: "low" }).check();
   await dialog.getByRole("checkbox", { name: "high" }).check();
   await dialog.getByRole("button", { name: "Create key" }).click();
@@ -55,7 +55,7 @@ test("an admin issues, rotates and revokes a key and finds it in the audit log",
 
   const row = page.getByRole("region", { name: "Keys" }).getByRole("row", { name: /e2e-alpha/ });
   await expect(row).toContainText("Active");
-  await expect(row).toContainText("€20.00");
+  await expect(row).toContainText("$20.00");
   await expect(row).toContainText("2 %");
   await page.getByLabel("Search").fill("admin1");
   await expect(row).toBeVisible();
@@ -66,7 +66,7 @@ test("an admin issues, rotates and revokes a key and finds it in the audit log",
   await row.getByRole("link", { name: "e2e-alpha" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "e2e-alpha" })).toBeVisible();
   await expect(page.getByText("created by admin1")).toBeVisible();
-  await expect(page.getByRole("region", { name: /^Spend in / })).toContainText("€0.40");
+  await expect(page.getByRole("region", { name: /^Spend in / })).toContainText("$0.40");
   await expect(page.getByRole("region", { name: /^Calls in / })).toContainText("opencode");
 
   await page.getByRole("button", { name: "Rotate" }).click();
@@ -85,11 +85,11 @@ test("an admin issues, rotates and revokes a key and finds it in the audit log",
 
   await page.getByRole("button", { name: "Edit" }).click();
   const edit = page.getByRole("dialog", { name: "Edit e2e-alpha" });
-  await edit.getByLabel("Monthly budget (EUR)").fill("25");
+  await edit.getByLabel("Monthly budget (USD)").fill("25");
   await edit.getByLabel("Reason").fill("More room");
   await edit.getByRole("button", { name: "Save" }).click();
   await expect(edit).toHaveCount(0);
-  await expect(page.getByRole("region", { name: "Details" })).toContainText("€25.00");
+  await expect(page.getByRole("region", { name: "Details" })).toContainText("$25.00");
 
   await page.getByRole("button", { name: "Revoke", exact: true }).click();
   const revoke = page.getByRole("dialog", { name: "Revoke e2e-alpha?" });
@@ -98,7 +98,7 @@ test("an admin issues, rotates and revokes a key and finds it in the audit log",
   await revoke.getByRole("button", { name: "Revoke key" }).click();
   await expect(page).toHaveURL("/");
   await expect(page.getByRole("heading", { name: "Issue the first key" })).toBeVisible();
-  await expect(page.getByText(/^\s*No keys in .+ · spend €0\.40, of it €0\.40 by revoked keys$/)).toBeVisible();
+  await expect(page.getByText(/^\s*No keys in .+ · spend \$0\.40, of it \$0\.40 by revoked keys$/)).toBeVisible();
   const listed = await page.request.get("/api/v1/keys?revoked=true");
   expect(await listed.json()).toMatchObject({
     spend_month: "0.40",
@@ -108,7 +108,7 @@ test("an admin issues, rotates and revokes a key and finds it in the audit log",
 
   await page.goto("/keys/e2e-alpha");
   await expect(page.getByRole("status").filter({ hasText: "Revoked on" })).toBeVisible();
-  await expect(page.getByRole("region", { name: /^Spend in / })).toContainText("€0.40");
+  await expect(page.getByRole("region", { name: /^Spend in / })).toContainText("$0.40");
   await expect(page.getByRole("button", { name: "Revoke" })).toHaveCount(0);
 
   await page.goto("/audit?key=e2e-alpha");
@@ -156,9 +156,9 @@ test("the cost data page sums the seeded journal and downloads FOCUS", async ({ 
   const { from, to } = lastMonth();
   await expect(page.getByLabel("From", { exact: true })).toHaveValue(from);
   await expect(page.getByLabel("To", { exact: true })).toHaveValue(to);
-  await expect(page.getByRole("region", { name: "Total" })).toContainText("€4.50 3 calls");
+  await expect(page.getByRole("region", { name: "Total" })).toContainText("$4.50 3 calls");
   await expect(page.getByRole("region", { name: "By caller kind" })).toContainText(
-    "Agents €2.50 · People €1.25 · Virtual keys €0.75",
+    "Agents $2.50 · People $1.25 · Virtual keys $0.75",
   );
   const region = page.getByRole("region", { name: "Preview" });
   const preview = region.getByRole("row");
@@ -180,6 +180,8 @@ test("the cost data page sums the seeded journal and downloads FOCUS", async ({ 
   for await (const chunk of stream) text += chunk;
   expect(text.split("\r\n")[0]).toContain("BilledCost");
   expect(text).toContain("agentgateway/caller");
+  expect(text).toContain(",USD,");
+  expect(text).not.toContain(",EUR,");
 });
 
 test("the call log lists the seeded calls with their trace links, for admins only", async ({ page, playwright }) => {
@@ -190,7 +192,7 @@ test("the call log lists the seeded calls with their trace links, for admins onl
   await page.getByLabel("Time range").selectOption({ label: "Last 90 days" });
   await expect(rows).toHaveCount(4);
   await expect(rows.first()).toHaveText(
-    /e2e-alpha\s*Key · CC-1001\s*high\s*opencode\s*800 \/ 100\s*€0.40\s*200\s*1.23 s/,
+    /e2e-alpha\s*Key · CC-1001\s*high\s*opencode\s*800 \/ 100\s*\$0.40\s*200\s*1.23 s/,
   );
   await expect(rows.first().getByRole("link", { name: /^Trace of the call/ })).toHaveAttribute(
     "href",
@@ -223,13 +225,13 @@ test("an admin ranks the previous month's usage with the names from the access l
   await page.goto(`/usage?to=${month}`);
   const rows = page.getByRole("region", { name: "Usage by person" }).locator("tbody tr");
   await expect(rows).toHaveCount(1);
-  await expect(rows.first()).toHaveText(/Employee One\s*employee-sub\s*€1\.25\s*new\s*1\.2 k\s*1\s*low/);
+  await expect(rows.first()).toHaveText(/Employee One\s*employee-sub\s*\$1\.25\s*new\s*1\.2 k\s*1\s*low/);
 
   await page.getByRole("navigation", { name: "Usage by" }).getByRole("link", { name: "Cost centres" }).click();
   await expect(page.getByRole("region", { name: "Usage by cost centre" }).locator("tbody tr")).toHaveText([
-    /^Without cost centre\s*€2\.50/,
-    /^CC-1002\s*€1\.25/,
-    /^CC-1001\s*€0\.75/,
+    /^Without cost centre\s*\$2\.50/,
+    /^CC-1002\s*\$1\.25/,
+    /^CC-1001\s*\$0\.75/,
   ]);
 
   const request = await playwright.request.newContext({ baseURL: process.env.PORTAL_URL });

@@ -52,7 +52,7 @@ ${NEWEST}; supported: ${Object.keys(VERSIONS).join(", ")}; the node image, the a
 come from test/versions through hack/versions.sh), Postgres, Valkey with Envoy's rate limit service, a
 price catalog, the stub model upstream and OpenID provider of test/kind, and the portal with its gateway
 policy: by default from charts/agentgateway-portal with an image built from the working tree
-and loaded into kind; with --release, the published chart and image of that release (such as 0.1.0),
+and loaded into kind, and currency EUR; with --release, the published chart and image of that release (such as 0.1.0),
 both verified with cosign against the release workflow's identity first, the image pulled by digest.
 Then checks through the gateway, with a key issued through the portal's API, that a call succeeds, a
 model the key does not name is refused, an expired generation is refused, the budget answers 429, a
@@ -60,7 +60,8 @@ key with a soft budget keeps answering 200 past it, a throttled key gets its req
 429 beyond them, with a Retry-After of at most a minute, once its budget is used up and both show as such in the key list, a
 model without a price works, does not count on the budget and is journalled at 0 marked unpriced, a
 free one works, a revoked key gets 401 within seconds, and that the access log reaches the journal
-with the cost per direction and the FOCUS 1.5 export. Without --release it also checks budgets beyond
+with the cost per direction and the FOCUS 1.5 export in EUR. Without --release it also checks that /me
+names EUR, and budgets beyond
 keys on the listener people, whose policy test/kind/stack.yaml gives JWT authentication by the
 provider and the budget descriptors of a tier per person and of a cost centre, with tokens that the
 fixtures sign: that the tier's amount from budgets.defaults is rendered into the rate limit service's
@@ -626,6 +627,7 @@ async function checks(portal: Portal, gateway: string): Promise<string> {
         continue;
       }
       const details = JSON.parse(row.SkuPriceDetails) as Record<string, string>;
+      if (row.BillingCurrency !== "EUR") problems.push(`${sku} BillingCurrency ${row.BillingCurrency}`);
       if (units(row.BilledCost) !== times(cost, mainCalls)) problems.push(`${sku} BilledCost ${row.BilledCost}`);
       if (Number(row.ConsumedQuantity) !== tokens * mainCalls) problems.push(`${sku} quantity ${row.ConsumedQuantity}`);
       if (details.TokenDirection !== direction || details.TokenCacheAction !== cache) {
@@ -948,6 +950,11 @@ async function main(): Promise<number> {
     const portal = new Portal(portalURL, issuer);
     const prefix = await checks(portal, gateway);
     if (!values.release) {
+      await check("the portal names the configured currency in /me", async () => {
+        const res = await portal.call("GET", "/me");
+        const currency = res.status === 200 ? (JSON.parse(res.text) as { currency?: string }).currency : undefined;
+        return [currency === "EUR", `GET /me: HTTP ${res.status}, currency ${currency}`];
+      });
       const people = await kind.forward("ai-gateway", "agentgateway", 8082, await freePort());
       const mint = await kind.forward("agp-fixtures", "fixtures", 8082, await freePort());
       kind.say("running the checks of budgets beyond keys");

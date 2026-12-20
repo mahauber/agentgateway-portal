@@ -193,7 +193,8 @@ against it (`hack/test-e2e-real.sh`, `test/e2e-real`): envtest with the agentgat
 Postgres container through `hack/test-db.sh`, the provider of `internal/oidctest` and the binary,
 each on a free port of `127.0.0.1`. The driver seeds a policy, three models and, over the real OTLP
 port, four journal records (three in the previous month, one of the key `e2e-alpha` now, each
-with a duration of 1234 ms), starts the binary with a trace URL template, passes
+with a duration of 1234 ms), starts the binary with a trace URL template and the default
+`CURRENCY` `USD`, which the tests expect in `/me`, the UI and the FOCUS export, passes
 the bearer tokens of admin1 and employee1 to the tests, and removes everything at the end; the
 portal's log is printed when a test fails. It needs Docker.
 
@@ -221,8 +222,9 @@ reuses `agp-e2e` when it exists. It installs the Gateway API v1.7.0 CRDs (checke
 SHA-256), agentgateway's CRD and controller charts from `oci://cr.agentgateway.dev/charts` with the
 controller and proxy images of that version from `test/versions`, pinned by digest, and
 `test/kind/stack.yaml`; builds the portal image and the fixtures image of `test/kind`
-from the working tree, loads them into kind, and installs the chart with its gateway policy and
-NetworkPolicy. With `--release <version>` it builds only the fixtures image and installs the
+from the working tree, loads them into kind, and installs the chart with its gateway policy,
+NetworkPolicy and `currency=EUR`, the currency the fixtures' price catalogs are read in (a release
+keeps its own default). With `--release <version>` it builds only the fixtures image and installs the
 published release instead, as `SECURITY.md` says to verify it: it downloads `SHA256SUMS`, its
 Sigstore bundle and the two digest files from the GitHub release, verifies `SHA256SUMS` with
 `cosign verify-blob` and the digest files against it, verifies image and chart by digest with
@@ -245,7 +247,8 @@ afterwards gets 200, the next 429; journal rows of 0 marked unpriced) and one wi
 (200, a journal row of 0 not marked), the journal row of a call with its cost per direction
 (read with `psql` in the Postgres pod), the key's calls in `GET /api/v1/calls` with status 200 and a
 duration; the stack configures no tracing, so its log records carry no trace id (seen
-2026-12-14), and the check does not ask for one, the FOCUS 1.5 export rows of that key, the
+2026-12-14), and the check does not ask for one, the FOCUS 1.5 export rows of that key with
+`BillingCurrency` `EUR` (and, without `--release`, `currency` `EUR` in `/me`), the
 key's group owner and its two metadata pairs (`keys.metadataNames` of `test/kind/portal-values.yaml`)
 with admin1's e-mail address as the default owner of the run's other keys, those pairs in
 `journal_event` and `journal_daily`, the call log and the FOCUS export filtered by them with the tags
