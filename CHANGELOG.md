@@ -57,6 +57,11 @@ without it.
   longer than 255 characters. `SubAccountName` is the display name configured at the time of the
   export, also for past months, unlike what FOCUS asks for a renamed value
   ([docs/compatibility.md](docs/compatibility.md#focus-export)).
+- `FOCUS_BILLING_ACCOUNT_ID`, `FOCUS_BILLING_ACCOUNT_NAME` and `FOCUS_PROVIDER_NAME`
+  (`focus.billingAccountId`, `focus.billingAccountName`, `focus.providerName`) longer than 255
+  bytes, with a NUL or not valid UTF-8 are reported with every other configuration problem at
+  start instead of alone after the database migrations, and the chart's schema refuses values
+  longer than 255 characters.
 - The sidebar groups its pages into sections with headings (#169): Access (Keys, Budgets), Usage and costs
   (Usage, Calls, Cost data), Governance (Alerts, Audit log) and Personal (My usage). People who
   are not admins still see My usage alone; the collapsed sidebar shows a line between the sections.

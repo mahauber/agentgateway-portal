@@ -49,9 +49,9 @@ exits. The chart sets every variable from its values, each described in
 | `OTLP_MAX_RECORDS` | `journal.intake.maxRecords` | `2048` | most log records in one OTLP request, with at most 128 protobuf messages per record; more get 413 |
 | `OTLP_MAX_CONCURRENT_REQUESTS` | `journal.intake.maxConcurrentRequests` | `4` | OTLP requests handled at once per pod; more get 503, which the sender retries |
 | `FOCUS_BILLING_CURRENCY` | `focus.billingCurrency` | `EUR` | `BillingCurrency` of the export |
-| `FOCUS_BILLING_ACCOUNT_ID` | `focus.billingAccountId` | `agentgateway` | `BillingAccountId` |
-| `FOCUS_BILLING_ACCOUNT_NAME` | `focus.billingAccountName` | `agentgateway` | `BillingAccountName` |
-| `FOCUS_PROVIDER_NAME` | `focus.providerName` | `agentgateway` | provider and invoice issuer names |
+| `FOCUS_BILLING_ACCOUNT_ID` | `focus.billingAccountId` | `agentgateway` | `BillingAccountId`; at most 255 bytes of UTF-8 without NUL |
+| `FOCUS_BILLING_ACCOUNT_NAME` | `focus.billingAccountName` | `agentgateway` | `BillingAccountName`; at most 255 bytes of UTF-8 without NUL |
+| `FOCUS_PROVIDER_NAME` | `focus.providerName` | `agentgateway` | provider and invoice issuer names; at most 255 bytes of UTF-8 without NUL |
 | `FOCUS_MAX_RANGE_DAYS` | `focus.maxRangeDays` | `92` | longest range of days of one export |
 | `FOCUS_MAX_CONCURRENT_EXPORTS` | `focus.maxConcurrentExports` | `2` | exports running at once per pod, not counting previews; more get 429; keep it below the database pool size |
 | `BUDGETS_FILE` | `budgets`, `gateways[].budgets` | none, no budgets beyond keys | JSON list of the budget settings of the gateways in the portal's own cluster whose budgets the portal controls ([docs/budgets.md](budgets.md)) |

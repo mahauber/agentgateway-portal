@@ -169,8 +169,15 @@ func Load(getenv func(string) string, readFile func(string) ([]byte, error)) (Co
 	cfg.Gateway = r.gateway(cfg.Keys)
 	displayName := r.text("GATEWAY_DISPLAY_NAME", usage.DefaultGateway)
 
-	if !focus.ValidText(displayName) {
-		r.fail("GATEWAY_DISPLAY_NAME", errDisplayName)
+	for _, s := range []struct{ name, value string }{
+		{"GATEWAY_DISPLAY_NAME", displayName},
+		{"FOCUS_BILLING_ACCOUNT_ID", cfg.FOCUS.BillingAccountID},
+		{"FOCUS_BILLING_ACCOUNT_NAME", cfg.FOCUS.BillingAccountName},
+		{"FOCUS_PROVIDER_NAME", cfg.FOCUS.ProviderName},
+	} {
+		if !focus.ValidText(s.value) {
+			r.fail(s.name, errText)
+		}
 	}
 
 	cfg.Gateways = append([]Gateway{{
@@ -337,7 +344,7 @@ type gatewayEntry struct {
 
 const gatewaysFile = "GATEWAYS_FILE"
 
-var errDisplayName = fmt.Errorf("must be UTF-8 text of at most %d bytes without NUL", focus.MaxTextBytes)
+var errText = fmt.Errorf("must be UTF-8 text of at most %d bytes without NUL", focus.MaxTextBytes)
 
 func (r *reader) gateways(k keys.Options, g gateway.Options) []Gateway {
 	path := r.getenv(gatewaysFile)
@@ -419,7 +426,7 @@ func gatewayOf(e gatewayEntry, k keys.Options, g gateway.Options) (Gateway, []st
 	}
 
 	if e.DisplayName != "" && !focus.ValidText(e.DisplayName) {
-		problems = append(problems, "displayName "+errDisplayName.Error())
+		problems = append(problems, "displayName "+errText.Error())
 	}
 
 	slices.Sort(problems)

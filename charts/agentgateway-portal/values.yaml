@@ -315,11 +315,14 @@ journal:
 focus:
   # -- ISO 4217 code of `BillingCurrency` (`FOCUS_BILLING_CURRENCY`).
   billingCurrency: EUR
-  # -- `BillingAccountId` (`FOCUS_BILLING_ACCOUNT_ID`).
+  # -- `BillingAccountId` (`FOCUS_BILLING_ACCOUNT_ID`). At most 255 bytes of UTF-8, checked at
+  # start; the schema counts 255 characters.
   billingAccountId: agentgateway
-  # -- `BillingAccountName` (`FOCUS_BILLING_ACCOUNT_NAME`).
+  # -- `BillingAccountName` (`FOCUS_BILLING_ACCOUNT_NAME`). At most 255 bytes of UTF-8, checked at
+  # start; the schema counts 255 characters.
   billingAccountName: agentgateway
-  # -- Provider and invoice issuer names (`FOCUS_PROVIDER_NAME`).
+  # -- Provider and invoice issuer names (`FOCUS_PROVIDER_NAME`). At most 255 bytes of UTF-8,
+  # checked at start; the schema counts 255 characters.
   providerName: agentgateway
   # -- Longest range of days of one export (`FOCUS_MAX_RANGE_DAYS`).
   maxRangeDays: 92

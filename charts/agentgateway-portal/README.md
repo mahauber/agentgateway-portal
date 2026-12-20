@@ -486,9 +486,9 @@ and runs `promtool test rules` against series that rise, stay flat or belong to 
 | journal.intake.maxConcurrentRequests | int | `4` | Most export requests read and written at once per pod; more get 503, which the sender retries (`OTLP_MAX_CONCURRENT_REQUESTS`). |
 | focus | object | see below | Columns and limits of the FOCUS export. |
 | focus.billingCurrency | string | `"EUR"` | ISO 4217 code of `BillingCurrency` (`FOCUS_BILLING_CURRENCY`). |
-| focus.billingAccountId | string | `"agentgateway"` | `BillingAccountId` (`FOCUS_BILLING_ACCOUNT_ID`). |
-| focus.billingAccountName | string | `"agentgateway"` | `BillingAccountName` (`FOCUS_BILLING_ACCOUNT_NAME`). |
-| focus.providerName | string | `"agentgateway"` | Provider and invoice issuer names (`FOCUS_PROVIDER_NAME`). |
+| focus.billingAccountId | string | `"agentgateway"` | `BillingAccountId` (`FOCUS_BILLING_ACCOUNT_ID`). At most 255 bytes of UTF-8, checked at start; the schema counts 255 characters. |
+| focus.billingAccountName | string | `"agentgateway"` | `BillingAccountName` (`FOCUS_BILLING_ACCOUNT_NAME`). At most 255 bytes of UTF-8, checked at start; the schema counts 255 characters. |
+| focus.providerName | string | `"agentgateway"` | Provider and invoice issuer names (`FOCUS_PROVIDER_NAME`). At most 255 bytes of UTF-8, checked at start; the schema counts 255 characters. |
 | focus.maxRangeDays | int | `92` | Longest range of days of one export (`FOCUS_MAX_RANGE_DAYS`). |
 | focus.maxConcurrentExports | int | `2` | Most exports running at once per pod, not counting previews, each holding a database connection; more get 429 (`FOCUS_MAX_CONCURRENT_EXPORTS`). Keep it below the pool size of the database URL (`pool_max_conns`). |
 | alerts | object | see below | Alerts about keys and lost prices (docs/alerts.md): the leader sends each at most once per key or model, rule, threshold and month. Operations alerts on the metrics belong in Alertmanager. |

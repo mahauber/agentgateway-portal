@@ -93,7 +93,7 @@ func TestValues_budgetDefaultValues(t *testing.T) {
 	}
 }
 
-func TestValues_displayNameLength(t *testing.T) {
+func TestValues_textLength(t *testing.T) {
 	t.Parallel()
 
 	helm, err := exec.LookPath("helm")
@@ -121,6 +121,12 @@ func TestValues_displayNameLength(t *testing.T) {
 		{name: "default gateway beyond it", set: []string{"--set", "gateway.displayName=" + strings.Repeat("a", 256)}, refused: "at '/gateway/displayName'"},
 		{name: "further gateway at the limit", set: []string{"--set-json", gateways(strings.Repeat("a", 255))}},
 		{name: "further gateway beyond it", set: []string{"--set-json", gateways(strings.Repeat("a", 256))}, refused: "at '/gateways/0/displayName'"},
+		{name: "billing account id at the limit", set: []string{"--set", "focus.billingAccountId=" + strings.Repeat("a", 255)}},
+		{name: "billing account id beyond it", set: []string{"--set", "focus.billingAccountId=" + strings.Repeat("a", 256)}, refused: "at '/focus/billingAccountId'"},
+		{name: "billing account name at the limit", set: []string{"--set", "focus.billingAccountName=" + strings.Repeat("a", 255)}},
+		{name: "billing account name beyond it", set: []string{"--set", "focus.billingAccountName=" + strings.Repeat("a", 256)}, refused: "at '/focus/billingAccountName'"},
+		{name: "provider name at the limit", set: []string{"--set", "focus.providerName=" + strings.Repeat("a", 255)}},
+		{name: "provider name beyond it", set: []string{"--set", "focus.providerName=" + strings.Repeat("a", 256)}, refused: "at '/focus/providerName'"},
 	}
 
 	for _, tt := range tests {

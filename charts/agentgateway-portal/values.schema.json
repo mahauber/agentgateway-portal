@@ -493,17 +493,20 @@
         "billingAccountId": {
           "type": "string",
           "minLength": 1,
-          "description": "BillingAccountId (FOCUS_BILLING_ACCOUNT_ID)."
+          "maxLength": 255,
+          "description": "BillingAccountId (FOCUS_BILLING_ACCOUNT_ID). At most 255 bytes of UTF-8, checked at start; the schema counts 255 characters."
         },
         "billingAccountName": {
           "type": "string",
           "minLength": 1,
-          "description": "BillingAccountName (FOCUS_BILLING_ACCOUNT_NAME)."
+          "maxLength": 255,
+          "description": "BillingAccountName (FOCUS_BILLING_ACCOUNT_NAME). At most 255 bytes of UTF-8, checked at start; the schema counts 255 characters."
         },
         "providerName": {
           "type": "string",
           "minLength": 1,
-          "description": "Provider and invoice issuer names (FOCUS_PROVIDER_NAME)."
+          "maxLength": 255,
+          "description": "Provider and invoice issuer names (FOCUS_PROVIDER_NAME). At most 255 bytes of UTF-8, checked at start; the schema counts 255 characters."
         },
         "maxRangeDays": {
           "type": "integer",

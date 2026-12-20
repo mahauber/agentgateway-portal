@@ -402,16 +402,52 @@ func TestLoad_focusDisplayNames(t *testing.T) {
 	if !maps.Equal(cfg.FOCUS.GatewayDisplayNames, map[string]string{"default": "default", "staging": "Staging", "lab": "lab"}) {
 		t.Errorf("FOCUS gateway display names = %v, want every gateway's display name", cfg.FOCUS.GatewayDisplayNames)
 	}
+}
 
+func TestLoad_focusTexts(t *testing.T) {
+	t.Parallel()
+
+	names := []string{"GATEWAY_DISPLAY_NAME", "FOCUS_BILLING_ACCOUNT_ID", "FOCUS_BILLING_ACCOUNT_NAME", "FOCUS_PROVIDER_NAME"}
 	longest := strings.Repeat("ä", 127) + "a"
 
-	cfg, err = load(t, with(map[string]string{"GATEWAY_DISPLAY_NAME": longest}))
+	accepted := map[string]string{}
+	for _, name := range names {
+		accepted[name] = longest
+	}
+
+	cfg, err := load(t, with(accepted))
 	if err != nil {
-		t.Fatalf("Load() of a display name of 255 bytes = %v", err)
+		t.Fatalf("Load() of texts of 255 bytes = %v", err)
 	}
 
 	if _, err := focus.New(nil, cfg.FOCUS); err != nil {
-		t.Errorf("focus.New() = %v, want the display names config.Load accepts", err)
+		t.Errorf("focus.New() = %v, want the options config.Load accepts", err)
+	}
+
+	for _, bad := range []struct{ name, text string }{
+		{"256 bytes in 128 characters", strings.Repeat("ä", 128)},
+		{"NUL", "Acme\x00"},
+		{"not UTF-8", "Acme\xff"},
+	} {
+		t.Run(bad.name, func(t *testing.T) {
+			t.Parallel()
+
+			refused := map[string]string{"KEYS_NAMESPACE": ""}
+			for _, name := range names {
+				refused[name] = bad.text
+			}
+
+			_, err := load(t, with(refused))
+			for _, name := range append([]string{"KEYS_NAMESPACE: must be set"}, names...) {
+				if err == nil || !strings.Contains(err.Error(), name) {
+					t.Errorf("Load() = %v, want an error naming %s", err, name)
+				}
+			}
+
+			if err != nil && strings.Count(err.Error(), "must be UTF-8 text of at most 255 bytes without NUL") != len(names) {
+				t.Errorf("Load() = %v, want each of %v refused as text", err, names)
+			}
+		})
 	}
 }
 
