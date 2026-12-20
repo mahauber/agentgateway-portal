@@ -136,7 +136,7 @@ description = "Write a sample FOCUS export (CSV and Parquet) from fixture rows t
 run = "hack/test-focus.sh"
 
 [tasks."test:scale"]
-description = "Fill a throwaway Postgres container (4 GiB, 4 CPUs) with a synthetic journal of 100,000 people over 13 months and measure the journal's writes, the portal's cost and key queries, the FOCUS export and every Superset chart query; with --ci a tenth of the size and the limits of docs/scale.md: mise run test:scale -- [--ci] [<flag of test/scale>...]; needs Docker; not part of test"
+description = "Fill a throwaway Postgres container (4 GiB, 4 CPUs) with a synthetic journal of 100,000 people over 13 months beside Valkey and the rate limit service with the budgets of test/scale, and measure the journal's writes, the portal's cost, key and budget queries, the FOCUS export and every Superset chart query; with --ci a tenth of the size and the limits of docs/scale.md: mise run test:scale -- [--ci] [<flag of test/scale>...]; needs Docker; not part of test"
 run = "hack/test-scale.sh"
 
 [tasks."test:offline"]

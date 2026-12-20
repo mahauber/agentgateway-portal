@@ -186,6 +186,32 @@ export async function budgetChecks(r: BudgetRun) {
     return [ok, `ann ${JSON.stringify(a)}; carl ${JSON.stringify(c)}`];
   });
 
+  await check("a person whose tier changes in the month shows the use of both tiers", async () => {
+    const month = new Date().toISOString().slice(0, 7);
+    const dora = `e2e-${run}-dora`;
+    const small = await token(r.mint, dora, [], `CC-${run}`);
+    const large = await token(r.mint, dora, ["budget-large"], `CC-${run}`);
+    const statuses = [
+      (await chat(gateway, small, "stub-priced", { prefix: "" })).status,
+      (await chat(gateway, large, "stub-priced", { prefix: "" })).status,
+    ];
+    const usage = await portal.call(
+      "GET",
+      `/usage?by=person&from=${month}&to=${month}&caller_kind=person&caller=${dora}`,
+    );
+    const page = JSON.parse(usage.text) as { budgets: Budget[] };
+    const tiers = page.budgets
+      .filter((b) => b.dimension === "tier/user")
+      .map((b) => `${b.entries.find((e) => e.name === "tier")?.value}:${b.used}`)
+      .sort();
+    const ok =
+      statuses.every((s) => s === 200) &&
+      tiers.length === 2 &&
+      tiers[0].startsWith("large:") &&
+      tiers[1].startsWith("small:");
+    return [ok, `calls ${statuses.join(",")}; tiers with use ${tiers.join(", ")}`];
+  });
+
   await check("a valid hand edit of the amounts is taken over and audited", async () => {
     const hand = `CC-HAND-${run}`;
     const current = await kind.kubectl(

@@ -67,7 +67,7 @@ fixtures sign: that the tier's amount from budgets.defaults is rendered into the
 ConfigMap, reloaded and confirmed, that the gateway refuses a person once it is used up and only that
 person, that an amount set in the portal applies without a restart of the rate limit service, that a
 cost centre's pot limits everyone in it, that the audit log and a hand edit of the amounts show it,
-that the page Usage shows an opened person's tier and use as the rate limit service counts them, and that a change of the rendered ConfigMap is set back. Without --release it also runs a second
+that the page Usage shows an opened person's tier and use as the rate limit service counts them, and both tiers of a person whose tier changes, and that a change of the rendered ConfigMap is set back. Without --release it also runs a second
 gateway, ${REMOTE.GATEWAY}, in the namespace ${REMOTE.NAMESPACE} with a stub upstream of its own, and gives the
 portal access to it the way a gateway in another cluster gets it: hack/remote-gateway.sh creates a
 ServiceAccount with its RBAC and admission policy there and the kubeconfig Secret beside the portal,
