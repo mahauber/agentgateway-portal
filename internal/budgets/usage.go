@@ -4,9 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"math/big"
 	"slices"
-	"sync"
 	"time"
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -32,13 +32,11 @@ type Usage struct {
 	service  RateLimitClient
 	now      func() time.Time
 
-	mu        sync.Mutex
-	found     Discovery
-	foundAt   time.Time
-	foundOnce bool
+	discovery cached[Discovery]
+	rendered  cached[serviceView]
 }
 
-const discoveryTTL = 15 * time.Second
+const cacheTTL = 15 * time.Second
 
 // NewUsage returns the usage of the budgets of s's gateway, reading the policies through policies
 // and the rendered configuration through reader, and asking service, nil for the address of
@@ -57,23 +55,14 @@ func (s *Usage) WithClock(now func() time.Time) *Usage {
 // Settings returns the settings of the usage's gateway.
 func (s *Usage) Settings() Settings { return s.settings }
 
-// Discovery returns what the policies say, read at most discoveryTTL ago.
+func (s *Usage) clock() time.Time { return s.now() }
+
+// Discovery returns what the policies say, read at most 15 seconds ago. One read runs at a time;
+// a caller whose context ends while it runs returns at once.
 func (s *Usage) Discovery(ctx context.Context) (Discovery, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if s.foundOnce && s.now().Sub(s.foundAt) < discoveryTTL {
-		return s.found, nil
-	}
-
-	d, err := Discover(ctx, s.policies, s.settings.Policies, s.settings.Entries)
-	if err != nil {
-		return Discovery{}, err
-	}
-
-	s.found, s.foundAt, s.foundOnce = d, s.now(), true
-
-	return d, nil
+	return s.discovery.get(ctx, s.clock, cacheTTL, func(ctx context.Context) (Discovery, error) {
+		return Discover(ctx, s.policies, s.settings.Policies, s.settings.Entries)
+	})
 }
 
 // Budget is one counter of a budget in the current month as the rate limit service answers it.
@@ -87,6 +76,8 @@ type Budget struct {
 	Used    money.Units
 	// UsedUp reports that the service refuses calls on the counter.
 	UsedUp bool
+
+	overLimit bool
 }
 
 // EntryValue is an entry of a budget with its value.
@@ -116,12 +107,18 @@ const AskWithin = time.Second
 // ErrUnavailable is returned when the rate limit service does not answer.
 var ErrUnavailable = errors.New("the rate limit service does not answer")
 
+type serviceView struct {
+	cfg     *ratelimit.Config
+	service RateLimitClient
+	addrs   []string
+}
+
 type view struct {
 	dims    []Dimension
 	cfg     *ratelimit.Config
 	domain  string
 	service RateLimitClient
-	addr    string
+	addrs   []string
 }
 
 func (s *Usage) view(ctx context.Context, month time.Time) (view, bool, error) {
@@ -135,14 +132,25 @@ func (s *Usage) view(ctx context.Context, month time.Time) (view, bool, error) {
 		return view{}, false, err
 	}
 
+	sv, err := s.rendered.get(ctx, s.clock, cacheTTL, func(ctx context.Context) (serviceView, error) {
+		return s.loadServiceView(ctx, d)
+	})
+	if err != nil {
+		return view{}, false, errors.Join(ErrUnavailable, err)
+	}
+
+	return view{dims: d.Dimensions, cfg: sv.cfg, domain: d.Domain, service: sv.service, addrs: sv.addrs}, true, nil
+}
+
+func (s *Usage) loadServiceView(ctx context.Context, d Discovery) (serviceView, error) {
 	data, _, err := ReadRendered(ctx, s.reader, s.settings.RateLimit)
 	if err != nil {
-		return view{}, false, err
+		return serviceView{}, err
 	}
 
 	cfg, err := ratelimit.Parse(data)
 	if err != nil {
-		return view{}, false, fmt.Errorf("budgets: the rendered configuration: %w", err)
+		return serviceView{}, fmt.Errorf("budgets: the rendered configuration: %w", err)
 	}
 
 	svc := s.service
@@ -151,15 +159,175 @@ func (s *Usage) view(ctx context.Context, month time.Time) (view, bool, error) {
 	}
 
 	addrs, err := svc.Addresses(ctx)
-	if err != nil || len(addrs) == 0 {
-		return view{}, false, errors.Join(ErrUnavailable, err)
+	if err == nil && len(addrs) == 0 {
+		err = errors.New("the rate limit service has no address")
 	}
 
-	return view{dims: d.Dimensions, cfg: cfg, domain: d.Domain, service: svc, addr: addrs[0]}, true, nil
+	if err != nil {
+		return serviceView{}, err
+	}
+
+	return serviceView{cfg: cfg, service: svc, addrs: addrs}, nil
+}
+
+// Query names the budgets a page asks one gateway for, in the current month.
+type Query struct {
+	// People are the subjects of people or machines.
+	People []string
+	// Values are cost centres or models by their field.
+	Values map[Field][]string
+	// Organisation asks for the organisation-wide budget.
+	Organisation bool
+}
+
+// Answer is what a Query found.
+type Answer struct {
+	// People holds by subject, for each dimension with the entry of the person whose other entries
+	// are a cost centre or a tier, the counter of each tier of the configuration that the person
+	// has used this month, with the cost centre of the person's newest call. A person without use
+	// of a tier this month has no budget of that dimension.
+	People map[string][]Budget
+	// Values holds by field and value the counter of each dimension whose only entry is that field,
+	// where an amount applies.
+	Values map[Field]map[string][]Budget
+	// Organisation is the organisation-wide budget, nil when the gateway has none with an amount.
+	Organisation *Budget
+}
+
+type target struct {
+	person string
+	field  Field
+	value  string
+	org    bool
+}
+
+// Ask answers q for the month that starts at month, the current month only, with one read of the
+// journal and in as few requests to the rate limit service as it allows.
+func (s *Usage) Ask(ctx context.Context, month time.Time, q Query) (Answer, error) {
+	out := Answer{People: map[string][]Budget{}, Values: map[Field]map[string][]Budget{}}
+
+	v, ok, err := s.view(ctx, month)
+	if err != nil || !ok {
+		return out, err
+	}
+
+	qs, targets, err := s.questions(ctx, v, month, q)
+	if err != nil || len(qs) == 0 {
+		return out, err
+	}
+
+	answers, err := s.askAll(ctx, v, qs)
+	if err != nil {
+		return Answer{}, err
+	}
+
+	for i, b := range answers {
+		if b != nil {
+			out.add(targets[i], qs[i].dim, *b)
+		}
+	}
+
+	for _, list := range out.People {
+		sortBudgets(list)
+	}
+
+	return out, nil
+}
+
+func (a *Answer) add(t target, dim Dimension, b Budget) {
+	switch {
+	case t.org:
+		a.Organisation = &b
+	case t.person != "":
+		if b.Used > 0 || b.overLimit || !hasTier(dim) {
+			a.People[t.person] = append(a.People[t.person], b)
+		}
+	default:
+		if a.Values[t.field] == nil {
+			a.Values[t.field] = map[string][]Budget{}
+		}
+
+		a.Values[t.field][t.value] = append(a.Values[t.field][t.value], b)
+	}
+}
+
+func (s *Usage) questions(ctx context.Context, v view, month time.Time, q Query) ([]question, []target, error) {
+	qs, targets, err := s.peopleQuestions(ctx, v, month, q.People)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	for _, field := range slices.Sorted(maps.Keys(q.Values)) {
+		values := uniq(q.Values[field])
+
+		for _, dim := range v.dims {
+			if len(dim.Entries) != 1 || dim.Entries[0].Field != field {
+				continue
+			}
+
+			for _, value := range values {
+				qs = append(qs, question{dim: dim, entries: []ratelimit.Entry{{Key: dim.Entries[0].Name, Value: value}}})
+				targets = append(targets, target{field: field, value: value})
+			}
+		}
+	}
+
+	if q.Organisation {
+		for _, dim := range v.dims {
+			if dim.Organisation() && dim.Entries[0].Value != "" {
+				qs = append(qs, question{dim: dim, entries: []ratelimit.Entry{{Key: dim.Entries[0].Name, Value: dim.Entries[0].Value}}})
+				targets = append(targets, target{org: true})
+
+				break
+			}
+		}
+	}
+
+	return qs, targets, nil
+}
+
+func (s *Usage) peopleQuestions(ctx context.Context, v view, month time.Time, subjects []string) ([]question, []target, error) {
+	people := uniq(subjects)
+	if len(people) == 0 {
+		return nil, nil, nil
+	}
+
+	facts, err := s.journal.CallerFacts(ctx, s.settings.Gateway, month, people)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	var (
+		qs      []question
+		targets []target
+	)
+
+	for _, subject := range people {
+		for _, dim := range v.dims {
+			for _, p := range personPaths(v, dim, subject, facts[subject].CostCenter) {
+				qs = append(qs, question{dim: dim, entries: p})
+				targets = append(targets, target{person: subject})
+			}
+		}
+	}
+
+	return qs, targets, nil
+}
+
+func uniq(list []string) []string {
+	out := make([]string, 0, len(list))
+
+	for _, v := range list {
+		if v != "" && !slices.Contains(out, v) {
+			out = append(out, v)
+		}
+	}
+
+	return out
 }
 
 // PersonBudgets returns the budgets of a person or machine by subject in the month that starts at
-// month, as PeopleBudgets does.
+// month, as Answer.People holds them.
 func (s *Usage) PersonBudgets(ctx context.Context, month time.Time, subject string) ([]Budget, error) {
 	found, err := s.PeopleBudgets(ctx, month, []string{subject})
 
@@ -167,60 +335,37 @@ func (s *Usage) PersonBudgets(ctx context.Context, month time.Time, subject stri
 }
 
 // PeopleBudgets returns the budgets of people or machines by subject in the month that starts at
-// month, the current month only, asked in as few requests as the service allows: for each
-// dimension with the entry of the person whose other entries are a cost centre or a tier, the
-// counter of each tier of the configuration that the person has used this month, with the cost
-// centre of the person's newest call. A person without use of a tier this month has no budget of
-// that dimension.
+// month, as Answer.People holds them.
 func (s *Usage) PeopleBudgets(ctx context.Context, month time.Time, subjects []string) (map[string][]Budget, error) {
-	out := map[string][]Budget{}
+	a, err := s.Ask(ctx, month, Query{People: subjects})
 
-	v, ok, err := s.view(ctx, month)
-	if err != nil || !ok || len(subjects) == 0 {
-		return out, err
-	}
-
-	facts, err := s.journal.CallerFacts(ctx, s.settings.Gateway, month, subjects)
-	if err != nil {
-		return nil, err
-	}
-
-	qs, who := peopleQuestions(v, subjects, facts)
-
-	answers, err := s.askAll(ctx, v, qs)
-	if err != nil {
-		return nil, err
-	}
-
-	for i, b := range answers {
-		if b != nil && (b.Used > 0 || b.UsedUp || !hasTier(qs[i].dim)) {
-			out[who[i]] = append(out[who[i]], *b)
-		}
-	}
-
-	for _, list := range out {
-		sortBudgets(list)
-	}
-
-	return out, nil
+	return a.People, err
 }
 
-func peopleQuestions(v view, subjects []string, facts map[string]journal.CallerFacts) ([]question, []string) {
-	var (
-		qs  []question
-		who []string
-	)
-
-	for _, subject := range subjects {
-		for _, dim := range v.dims {
-			for _, p := range personPaths(v, dim, subject, facts[subject].CostCenter) {
-				qs = append(qs, question{dim: dim, entries: p})
-				who = append(who, subject)
-			}
-		}
+// SingleBudgets returns the counters of each value of field, a cost centre or a model, in the month
+// that starts at month, as Answer.Values holds them.
+func (s *Usage) SingleBudgets(ctx context.Context, month time.Time, field Field, values []string) (map[string][]Budget, error) {
+	a, err := s.Ask(ctx, month, Query{Values: map[Field][]string{field: values}})
+	if err != nil {
+		return nil, err
 	}
 
-	return qs, who
+	if a.Values[field] == nil {
+		return map[string][]Budget{}, nil
+	}
+
+	return a.Values[field], nil
+}
+
+// OrganisationBudget returns the counter of the organisation-wide budget in the month that starts
+// at month, the current month only. It reports false when the gateway has none with an amount.
+func (s *Usage) OrganisationBudget(ctx context.Context, month time.Time) (Budget, bool, error) {
+	a, err := s.Ask(ctx, month, Query{Organisation: true})
+	if err != nil || a.Organisation == nil {
+		return Budget{}, false, err
+	}
+
+	return *a.Organisation, true, nil
 }
 
 func personPaths(v view, dim Dimension, subject, costCenter string) [][]ratelimit.Entry {
@@ -273,90 +418,20 @@ func hasTier(dim Dimension) bool {
 	return slices.ContainsFunc(dim.Entries, func(e Entry) bool { return e.Field == Tier })
 }
 
-// SingleBudgets returns the counters of each value of field, a cost centre or a model, in the month
-// that starts at month, the current month only: one per dimension whose only entry is that field,
-// where an amount applies, asked in as few requests as the service allows.
-func (s *Usage) SingleBudgets(ctx context.Context, month time.Time, field Field, values []string) (map[string][]Budget, error) {
-	v, ok, err := s.view(ctx, month)
-	if err != nil || !ok || len(values) == 0 {
-		return map[string][]Budget{}, err
-	}
-
-	var qs []question
-
-	for _, dim := range v.dims {
-		if len(dim.Entries) != 1 || dim.Entries[0].Field != field {
-			continue
-		}
-
-		for _, value := range values {
-			qs = append(qs, question{dim: dim, entries: []ratelimit.Entry{{Key: dim.Entries[0].Name, Value: value}}})
-		}
-	}
-
-	answers, err := s.askAll(ctx, v, qs)
-	if err != nil {
-		return nil, err
-	}
-
-	out := map[string][]Budget{}
-
-	for i, b := range answers {
-		if b != nil {
-			value := qs[i].entries[0].Value
-			out[value] = append(out[value], *b)
-		}
-	}
-
-	return out, nil
-}
-
-// OrganisationBudget returns the counter of the organisation-wide budget in the month that starts
-// at month, the current month only. It reports false when the gateway has none with an amount.
-func (s *Usage) OrganisationBudget(ctx context.Context, month time.Time) (Budget, bool, error) {
-	v, ok, err := s.view(ctx, month)
-	if err != nil || !ok {
-		return Budget{}, false, err
-	}
-
-	for _, dim := range v.dims {
-		if !dim.Organisation() || dim.Entries[0].Value == "" {
-			continue
-		}
-
-		answers, err := s.askAll(ctx, v, []question{{dim: dim, entries: []ratelimit.Entry{{Key: dim.Entries[0].Name, Value: dim.Entries[0].Value}}}})
-		if err != nil || answers[0] == nil {
-			return Budget{}, false, err
-		}
-
-		return *answers[0], true, nil
-	}
-
-	return Budget{}, false, nil
-}
-
 type question struct {
 	dim     Dimension
 	entries []ratelimit.Entry
 }
 
 func (s *Usage) askAll(ctx context.Context, v view, qs []question) ([]*Budget, error) {
-	if len(qs) == 0 {
-		return nil, nil
-	}
-
 	descriptors := make([][]ratelimit.Entry, 0, len(qs))
 	for _, q := range qs {
 		descriptors = append(descriptors, q.entries)
 	}
 
-	answers, err := v.service.CheckMany(ctx, v.addr, v.domain, descriptors)
+	answers, err := askAny(ctx, v, descriptors)
 	if err != nil {
-		return nil, errors.Join(ErrUnavailable, err)
-	}
-
-	if len(answers) != len(qs) {
-		return nil, errors.Join(ErrUnavailable, errors.New("an answer for each descriptor is missing"))
+		return nil, err
 	}
 
 	out := make([]*Budget, len(qs))
@@ -375,6 +450,41 @@ func (s *Usage) askAll(ctx context.Context, v view, qs []question) ([]*Budget, e
 	return out, nil
 }
 
+func askAny(ctx context.Context, v view, descriptors [][]ratelimit.Entry) ([]ratelimit.Answer, error) {
+	errs := []error{ErrUnavailable}
+
+	for i, addr := range v.addrs {
+		answers, err := askOne(ctx, v, addr, len(v.addrs)-i, descriptors)
+		if err == nil {
+			return answers, nil
+		}
+
+		errs = append(errs, err)
+	}
+
+	return nil, errors.Join(errs...)
+}
+
+func askOne(ctx context.Context, v view, addr string, left int, descriptors [][]ratelimit.Entry) ([]ratelimit.Answer, error) {
+	if deadline, ok := ctx.Deadline(); ok {
+		var cancel context.CancelFunc
+
+		ctx, cancel = context.WithTimeout(ctx, time.Until(deadline)/time.Duration(left))
+		defer cancel()
+	}
+
+	answers, err := v.service.CheckMany(ctx, addr, v.domain, descriptors)
+	if err != nil {
+		return nil, err
+	}
+
+	if len(answers) != len(descriptors) {
+		return nil, fmt.Errorf("ratelimit %s: an answer for each descriptor is missing", addr)
+	}
+
+	return answers, nil
+}
+
 func (s *Usage) budgetOf(q question, a ratelimit.Answer) (Budget, bool, error) {
 	if a.Limit == nil || !a.Monthly {
 		return Budget{}, false, nil
@@ -390,7 +500,10 @@ func (s *Usage) budgetOf(q question, a ratelimit.Answer) (Budget, bool, error) {
 		return Budget{}, false, err
 	}
 
-	b := Budget{Gateway: s.settings.Gateway, Dimension: q.dim.ID(), Amount: amount, Used: amount - left, UsedUp: a.OverLimit || a.Remaining == 0}
+	b := Budget{
+		Gateway: s.settings.Gateway, Dimension: q.dim.ID(), Amount: amount, Used: amount - left,
+		UsedUp: a.OverLimit || a.Remaining == 0, overLimit: a.OverLimit,
+	}
 
 	for i, e := range q.entries {
 		d := q.dim.Entries[i]
@@ -434,64 +547,99 @@ func (b Budget) JSON() JSON {
 	}
 }
 
+// AnswerJSON is what Of found across gateways, as the API shows it: the budgets of each person, of
+// each value by field, tightest first, and the organisation budget of each gateway that has one.
+type AnswerJSON struct {
+	People       map[string][]JSON
+	Values       map[Field]map[string][]JSON
+	Organisation []JSON
+}
+
+// Of answers q on each service, one request to each rate limit service. When a service fails, it
+// returns what the others answered with the error, ErrUnavailable when a rate limit service does
+// not answer.
+func Of(ctx context.Context, services []*Usage, month time.Time, q Query) (AnswerJSON, error) {
+	people := map[string][]Budget{}
+	values := map[Field]map[string][]Budget{}
+
+	var (
+		org  []Budget
+		errs []error
+	)
+
+	for _, s := range services {
+		a, err := s.Ask(ctx, month, q)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("budgets of gateway %s: %w", s.settings.Gateway, err))
+
+			continue
+		}
+
+		for subject, list := range a.People {
+			people[subject] = append(people[subject], list...)
+		}
+
+		for field, byValue := range a.Values {
+			if values[field] == nil {
+				values[field] = map[string][]Budget{}
+			}
+
+			for value, list := range byValue {
+				values[field][value] = append(values[field][value], list...)
+			}
+		}
+
+		if a.Organisation != nil {
+			org = append(org, *a.Organisation)
+		}
+	}
+
+	out := AnswerJSON{People: map[string][]JSON{}, Values: map[Field]map[string][]JSON{}, Organisation: []JSON{}}
+
+	for subject, list := range people {
+		out.People[subject] = jsonOf(list)
+	}
+
+	for field, byValue := range values {
+		out.Values[field] = map[string][]JSON{}
+
+		for value, list := range byValue {
+			out.Values[field][value] = jsonOf(list)
+		}
+	}
+
+	for _, b := range org {
+		out.Organisation = append(out.Organisation, b.JSON())
+	}
+
+	return out, errors.Join(errs...)
+}
+
 // OfPerson returns the budgets of a person or machine across services, tightest first, as the API
 // shows them; it fails with ErrUnavailable when a rate limit service does not answer.
 func OfPerson(ctx context.Context, services []*Usage, month time.Time, subject string) ([]JSON, error) {
-	var all []Budget
+	a, err := Of(ctx, services, month, Query{People: []string{subject}})
 
-	for _, s := range services {
-		found, err := s.PersonBudgets(ctx, month, subject)
-		if err != nil {
-			return nil, fmt.Errorf("budgets of gateway %s: %w", s.settings.Gateway, err)
-		}
-
-		all = append(all, found...)
-	}
-
-	return jsonOf(all), nil
+	return a.People[subject], err
 }
 
 // OfPeople returns the budgets of people or machines across services by subject, tightest first,
-// as the API shows them, asking each service in as few requests as it allows.
+// as the API shows them.
 func OfPeople(ctx context.Context, services []*Usage, month time.Time, subjects []string) (map[string][]JSON, error) {
-	all := map[string][]Budget{}
+	a, err := Of(ctx, services, month, Query{People: subjects})
 
-	for _, s := range services {
-		found, err := s.PeopleBudgets(ctx, month, subjects)
-		if err != nil {
-			return nil, fmt.Errorf("budgets of gateway %s: %w", s.settings.Gateway, err)
-		}
-
-		for subject, list := range found {
-			all[subject] = append(all[subject], list...)
-		}
-	}
-
-	out := make(map[string][]JSON, len(all))
-	for subject, list := range all {
-		out[subject] = jsonOf(list)
-	}
-
-	return out, nil
+	return a.People, err
 }
 
 // OfValues returns the budgets of cost centres or models across services by value, as the API
 // shows them.
 func OfValues(ctx context.Context, services []*Usage, month time.Time, field Field, values []string) (map[string][]JSON, error) {
-	out := map[string][]JSON{}
-
-	for _, s := range services {
-		found, err := s.SingleBudgets(ctx, month, field, values)
-		if err != nil {
-			return nil, fmt.Errorf("budgets of gateway %s: %w", s.settings.Gateway, err)
-		}
-
-		for k, list := range found {
-			out[k] = append(out[k], jsonOf(list)...)
-		}
+	a, err := Of(ctx, services, month, Query{Values: map[Field][]string{field: values}})
+	if err != nil || a.Values[field] == nil {
+		return map[string][]JSON{}, err
 	}
 
-	return out, nil
+	return a.Values[field], nil
 }
 
 func jsonOf(list []Budget) []JSON {

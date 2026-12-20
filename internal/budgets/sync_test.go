@@ -56,6 +56,7 @@ type fakeService struct {
 	used    map[string]uint32
 	asked   []string
 	batches int
+	failing map[string]bool
 }
 
 func counterKey(entries []ratelimit.Entry) string {
@@ -102,7 +103,12 @@ func (f *fakeService) Check(_ context.Context, _, _ string, entries []ratelimit.
 func (f *fakeService) CheckMany(ctx context.Context, addr, domain string, descriptors [][]ratelimit.Entry) ([]ratelimit.Answer, error) {
 	f.mu.Lock()
 	f.batches++
+	failing := f.failing[addr]
 	f.mu.Unlock()
+
+	if failing {
+		return nil, errors.New("connection refused")
+	}
 
 	out := make([]ratelimit.Answer, 0, len(descriptors))
 
@@ -507,8 +513,25 @@ func TestSyncConfirmsAgain(t *testing.T) {
 	f.service.load(t, []byte("{\"domain\":\"budgets\",\"descriptors\":[]}"))
 	_, st = f.sync(t)
 
-	if e := st.Entries[key]; !e.ConfirmedAt.IsZero() || e.Message != "not yet loaded by 2 of 2 rate limit replicas" {
-		t.Fatalf("an amount the service lost = %+v, want it not confirmed", e)
+	lost := f.now
+	if e := st.Entries[key]; !e.ConfirmedAt.Equal(first) || !e.UnconfirmedSince.Equal(lost) || e.Message != "not yet loaded by 2 of 2 rate limit replicas" {
+		t.Fatalf("an amount the service lost = %+v, want it unconfirmed since now", e)
+	}
+
+	f.now = f.now.Add(time.Minute)
+	f.service.down = true
+	_, st = f.sync(t)
+
+	if e := st.Entries[key]; !e.UnconfirmedSince.Equal(lost) || e.Message != unreachable {
+		t.Fatalf("a second failed round = %+v, want the grace counted from the first", e)
+	}
+
+	f.service.down = false
+	f.service.load(t, data)
+	_, st = f.sync(t)
+
+	if e := st.Entries[key]; !e.ConfirmedAt.Equal(first) || !e.UnconfirmedSince.IsZero() || e.Message != "" {
+		t.Fatalf("an amount answered again = %+v", e)
 	}
 }
 

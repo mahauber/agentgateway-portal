@@ -211,24 +211,32 @@ func (s *Syncer) confirm(ctx context.Context, d Discovery, cfg *ratelimit.Config
 		found, err = Confirm(ctx, svc, addrs, cfg, amounts)
 	}
 
+	now := s.Now().UTC()
+
 	for i, a := range amounts {
 		key := a.Key()
 		e := status.Entries[key]
 
+		c := Confirmation{Message: unreachable}
 		if err != nil {
-			e.ConfirmedAt, e.Message, e.Detail = time.Time{}, unreachable, err.Error()
-			status.Entries[key] = e
-
-			continue
+			c.Detail = err.Error()
+		} else {
+			c = found[i]
 		}
 
-		switch c := found[i]; {
-		case c.Confirmed && !e.ConfirmedAt.IsZero():
-			e.Message, e.Detail = "", ""
+		switch {
 		case c.Confirmed:
-			e.ConfirmedAt, e.Message, e.Detail = s.Now().UTC(), "", ""
+			if e.ConfirmedAt.IsZero() {
+				e.ConfirmedAt = now
+			}
+
+			e.UnconfirmedSince, e.Message, e.Detail = time.Time{}, "", ""
 		default:
-			e.ConfirmedAt, e.Message, e.Detail = time.Time{}, c.Message, c.Detail
+			if !e.ConfirmedAt.IsZero() && e.UnconfirmedSince.IsZero() {
+				e.UnconfirmedSince = now
+			}
+
+			e.Message, e.Detail = c.Message, c.Detail
 		}
 
 		status.Entries[key] = e

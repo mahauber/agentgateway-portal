@@ -3,6 +3,8 @@ package budgets
 import (
 	"fmt"
 	"testing"
+
+	"github.com/mahauber/agentgateway-portal/internal/ratelimit"
 )
 
 func benchAmounts(centres int) []Amount {
@@ -35,6 +37,27 @@ func BenchmarkRender(b *testing.B) {
 			}
 
 			b.ReportMetric(float64(size), "bytes")
+		})
+	}
+}
+
+func BenchmarkParseRendered(b *testing.B) {
+	for _, centres := range []int{500, 2000} {
+		cfg, _ := Render("budgets", dims, nil, benchAmounts(centres))
+
+		f, err := cfg.File()
+		if err != nil {
+			b.Fatal(err)
+		}
+
+		b.Run(fmt.Sprintf("%d cost centres", centres), func(b *testing.B) {
+			for b.Loop() {
+				if _, err := ratelimit.Parse(f); err != nil {
+					b.Fatal(err)
+				}
+			}
+
+			b.ReportMetric(float64(len(f)), "bytes")
 		})
 	}
 }

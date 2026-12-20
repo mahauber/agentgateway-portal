@@ -210,8 +210,17 @@ func TestUsage_budgetsOfAPageInOneRequest(t *testing.T) {
 
 	checkPageBudgets(t, p)
 
-	if service.batches != 2 || !slices.Contains(service.asked, "tier=large,user==sub-cy") || !slices.Contains(service.asked, "org=all") {
-		t.Fatalf("%d requests with %v, want one for the page and one for the organisation", service.batches, service.asked)
+	if service.batches != 1 || !slices.Contains(service.asked, "tier=large,user==sub-cy") || !slices.Contains(service.asked, "org=all") {
+		t.Fatalf("%d requests with %v, want one for the page and the organisation", service.batches, service.asked)
+	}
+
+	service.mu.Lock()
+	service.batches = 0
+	service.mu.Unlock()
+
+	w = get(t, budgetMux(t, service, people()), "/api/v1/usage?by=person&from=2026-12&to=2026-12&caller_kind=person&caller=sub-ada", admin)
+	if p := decodeAs[budgetPage](t, w); len(p.Budgets) != 1 || service.batches != 1 {
+		t.Fatalf("a page with an opened person: %d requests, %s", service.batches, w.Body)
 	}
 }
 

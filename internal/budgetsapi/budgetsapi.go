@@ -278,8 +278,10 @@ func (a *API) state(o budgets.Outcome, status budgets.Status) (string, *time.Tim
 	switch {
 	case !ok || e.Units != o.Amount.Units:
 		return StateSaved, nil
-	case !e.ConfirmedAt.IsZero():
+	case !e.ConfirmedAt.IsZero() && (e.UnconfirmedSince.IsZero() || a.now().Sub(e.UnconfirmedSince) <= ConfirmWithin):
 		return StateActive, new(e.ConfirmedAt.UTC())
+	case !e.ConfirmedAt.IsZero():
+		return StateNotConfirmed, nil
 	case a.now().Sub(e.Since) > ConfirmWithin:
 		return StateNotConfirmed, nil
 	default:
@@ -293,30 +295,30 @@ func (a *API) addUsed(ctx context.Context, g *Gateway, d budgets.Discovery, rows
 	ctx, cancel := context.WithTimeout(ctx, budgets.AskWithin)
 	defer cancel()
 
+	q := budgets.Query{Values: map[budgets.Field][]string{}, Organisation: true}
+
 	for _, dim := range d.Dimensions {
 		if len(dim.Entries) != 1 || (dim.Entries[0].Field != budgets.CostCenter && dim.Entries[0].Field != budgets.Model) {
 			continue
 		}
 
-		found, err := g.Usage.SingleBudgets(ctx, month, dim.Entries[0].Field, valuesOf(rows, dim.ID()))
-		if err != nil {
-			a.log.WarnContext(ctx, "budgets: use unavailable", "gateway", g.Name, "error", err)
-
-			return false
-		}
-
-		setUsed(rows, dim.ID(), found)
+		f := dim.Entries[0].Field
+		q.Values[f] = append(q.Values[f], valuesOf(rows, dim.ID())...)
 	}
 
-	org, ok, err := g.Usage.OrganisationBudget(ctx, month)
+	found, err := g.Usage.Ask(ctx, month, q)
 	if err != nil {
 		a.log.WarnContext(ctx, "budgets: use unavailable", "gateway", g.Name, "error", err)
 
 		return false
 	}
 
+	for _, byValue := range found.Values {
+		setUsed(rows, byValue)
+	}
+
 	for i := range rows {
-		if ok && rows[i].Dimension == org.Dimension && len(rows[i].Values) == 0 {
+		if org := found.Organisation; org != nil && rows[i].Dimension == org.Dimension && len(rows[i].Values) == 0 {
 			rows[i].Used = new(org.Used)
 		}
 	}
@@ -324,14 +326,14 @@ func (a *API) addUsed(ctx context.Context, g *Gateway, d budgets.Discovery, rows
 	return true
 }
 
-func setUsed(rows []amountJSON, dimension string, found map[string][]budgets.Budget) {
+func setUsed(rows []amountJSON, found map[string][]budgets.Budget) {
 	for i := range rows {
-		if rows[i].Dimension != dimension || len(rows[i].Values) != 1 {
+		if len(rows[i].Values) != 1 {
 			continue
 		}
 
 		for _, b := range found[rows[i].Values[0]] {
-			if b.Dimension == dimension {
+			if b.Dimension == rows[i].Dimension {
 				rows[i].Used = new(b.Used)
 			}
 		}

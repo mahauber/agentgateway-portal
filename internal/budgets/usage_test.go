@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -18,12 +19,17 @@ import (
 type cluster struct {
 	policies
 	configMaps map[string]corev1.ConfigMap
+	reads      *atomic.Int32
 }
 
 func (c cluster) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
 	cm, ok := obj.(*corev1.ConfigMap)
 	if !ok {
 		return c.policies.Get(ctx, key, obj, opts...)
+	}
+
+	if c.reads != nil {
+		c.reads.Add(1)
 	}
 
 	found, ok := c.configMaps[key.String()]
@@ -63,7 +69,15 @@ func organisationDescriptor() map[string]any {
 	return d
 }
 
-func usageService(t *testing.T, service *fakeService) *Usage {
+func usageService(t *testing.T, service *fakeService, extra ...Amount) *Usage {
+	t.Helper()
+
+	u, _ := usageCluster(t, service, extra...)
+
+	return u
+}
+
+func usageCluster(t *testing.T, service *fakeService, extra ...Amount) (*Usage, cluster) {
 	t.Helper()
 
 	p := policies{"ns/people": global("budgets", "ratelimit",
@@ -88,13 +102,13 @@ func usageService(t *testing.T, service *fakeService) *Usage {
 		t.Fatal(err)
 	}
 
-	cfg, _ := Render(d.Domain, d.Dimensions, []Amount{amount(tierUser, []string{"large"}, 20*unitsPerEuro)}, []Amount{
+	cfg, _ := Render(d.Domain, d.Dimensions, []Amount{amount(tierUser, []string{"large"}, 20*unitsPerEuro)}, append([]Amount{
 		amount(tierUser, []string{"small"}, 5*unitsPerEuro),
 		amount(pot, []string{"CC-1"}, 500*unitsPerEuro),
 		amount(perCC, nil, 3*unitsPerEuro),
 		amount([]string{"model"}, []string{"high"}, unitsPerEuro),
 		amount([]string{"org"}, nil, 10_000*unitsPerEuro),
-	})
+	}, extra...))
 
 	file, err := cfg.File()
 	if err != nil {
@@ -105,11 +119,11 @@ func usageService(t *testing.T, service *fakeService) *Usage {
 
 	c := cluster{policies: p, configMaps: map[string]corev1.ConfigMap{
 		"ai-gateway/budget-ratelimit-default": {Data: map[string]string{ConfigFile: string(file)}},
-	}}
+	}, reads: &atomic.Int32{}}
 
 	j := fakeJournal{facts: map[string]journal.CallerFacts{"sub-ada": {CostCenter: "CC-1"}, "sub-bob": {CostCenter: "CC-2"}}}
 
-	return NewUsage(settings, c, c, j, service).WithClock(func() time.Time { return december.Add(72 * time.Hour) })
+	return NewUsage(settings, c, c, j, service).WithClock(func() time.Time { return december.Add(72 * time.Hour) }), c
 }
 
 func euro(t *testing.T, s string) money.Units {
@@ -317,5 +331,98 @@ func TestPeopleBudgetsAskInOneRequest(t *testing.T) {
 
 	if service.batches != 1 || len(service.asked) != 8 {
 		t.Fatalf("%d requests with %v, want one with every tier of the three and the cost centres of two", service.batches, service.asked)
+	}
+}
+
+func TestPersonBudgetsOfATierWithoutAmount(t *testing.T) {
+	t.Parallel()
+
+	service := &fakeService{used: map[string]uint32{"tier=small,user=sub-ada": unitsPerEuro, "tier=blocked,user=sub-bob": 1}}
+	u := usageService(t, service, amount(tierUser, []string{"blocked"}, 0))
+
+	ada, err := u.PersonBudgets(t.Context(), december, "sub-ada")
+	if err != nil || slices.Contains(dimensions(ada), "tier/user:blocked") || !slices.Contains(dimensions(ada), "tier/user:small") {
+		t.Fatalf("a person without use of the tier of amount 0 = %v, %v; want only the tier used", dimensions(ada), err)
+	}
+
+	bob, err := u.PersonBudgets(t.Context(), december, "sub-bob")
+	if err != nil || len(bob) == 0 || bob[0].Dimension+":"+bob[0].Entries[0].Value != "tier/user:blocked" || !bob[0].UsedUp {
+		t.Fatalf("a person who called on the tier of amount 0 = %+v, %v; want it, used up", bob, err)
+	}
+}
+
+func TestAskReadsTheConfigurationOnce(t *testing.T) {
+	t.Parallel()
+
+	service := &fakeService{}
+	u, c := usageCluster(t, service)
+
+	for range 3 {
+		if _, err := u.Ask(t.Context(), december, Query{People: []string{"sub-ada"}, Values: map[Field][]string{CostCenter: {"CC-1"}}, Organisation: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if n := c.reads.Load(); n != 1 || service.batches != 3 {
+		t.Fatalf("%d reads of the rendered ConfigMap and %d requests for three pages, want one read and a request a page", n, service.batches)
+	}
+}
+
+func TestAskTriesTheNextAddress(t *testing.T) {
+	t.Parallel()
+
+	service := &fakeService{failing: map[string]bool{"10.0.0.1:8081": true}}
+
+	ctx, cancel := context.WithTimeout(t.Context(), AskWithin)
+	defer cancel()
+
+	a, err := usageService(t, service).Ask(ctx, december, Query{Organisation: true})
+	if err != nil || a.Organisation == nil || service.batches != 2 {
+		t.Fatalf("Ask() with the first replica down = %+v, %v after %d requests", a, err, service.batches)
+	}
+
+	service.mu.Lock()
+	service.failing["10.0.0.2:8081"] = true
+	service.mu.Unlock()
+
+	if _, err := usageService(t, service).Ask(ctx, december, Query{Organisation: true}); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("Ask() with every replica down = %v, want ErrUnavailable", err)
+	}
+}
+
+type slowPolicies struct {
+	policies
+	release chan struct{}
+}
+
+func (s slowPolicies) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+	<-s.release
+
+	return s.policies.Get(ctx, key, obj, opts...)
+}
+
+func TestDiscoveryDoesNotHoldACallerPastItsDeadline(t *testing.T) {
+	t.Parallel()
+
+	p := slowPolicies{policies: policies{"ns/people": global("budgets", "ratelimit", descriptor("Tokens", "c", "", "cost_center"))}, release: make(chan struct{})}
+	u := NewUsage(Settings{Gateway: "default", Policies: []PolicyRef{{"ns", "people"}}, Entries: map[string]Mapping{"cost_center": {Field: CostCenter}}}, p, p, fakeJournal{}, &fakeService{})
+
+	for range 2 {
+		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+		start := time.Now()
+
+		_, err := u.Discovery(ctx)
+
+		cancel()
+
+		if !errors.Is(err, context.DeadlineExceeded) || time.Since(start) > time.Second {
+			t.Fatalf("Discovery() during a slow read = %v after %s, want the caller's deadline", err, time.Since(start))
+		}
+	}
+
+	close(p.release)
+
+	if d, err := u.Discovery(t.Context()); err != nil || len(d.Dimensions) != 1 {
+		t.Fatalf("Discovery() after the read = %+v, %v", d, err)
 	}
 }

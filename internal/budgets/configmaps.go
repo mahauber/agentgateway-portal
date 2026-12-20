@@ -29,13 +29,15 @@ type Status struct {
 }
 
 // EntryStatus is the confirmation of one rendered amount: the units it was rendered with, since
-// when they are rendered, and when every replica of the service answered them.
+// when they are rendered, when every replica of the service first answered them, and since when a
+// confirmed amount has not been answered again.
 type EntryStatus struct {
-	Units       int64     `json:"units"`
-	Since       time.Time `json:"since"`
-	ConfirmedAt time.Time `json:"confirmed_at,omitzero"`
-	Message     string    `json:"message,omitempty"`
-	Detail      string    `json:"detail,omitempty"`
+	Units            int64     `json:"units"`
+	Since            time.Time `json:"since"`
+	ConfirmedAt      time.Time `json:"confirmed_at,omitzero"`
+	UnconfirmedSince time.Time `json:"unconfirmed_since,omitzero"`
+	Message          string    `json:"message,omitempty"`
+	Detail           string    `json:"detail,omitempty"`
 }
 
 // ReadRendered returns the rendered configuration and the status on its ConfigMap; nil data when

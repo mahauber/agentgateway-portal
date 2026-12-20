@@ -404,12 +404,20 @@ func TestStates(t *testing.T) {
 	t.Parallel()
 
 	f := newFixture(t, true)
-	f.defaults(t, "- descriptor: [cost_center]\n  values: [CC-1]\n  units: 1\n- descriptor: [cost_center]\n  values: [CC-2]\n  units: 2\n- descriptor: [cost_center]\n  values: [CC-3]\n  units: 3\n")
+	f.defaults(t, "- descriptor: [cost_center]\n  values: [CC-1]\n  units: 1\n- descriptor: [cost_center]\n  values: [CC-2]\n  units: 2\n- descriptor: [cost_center]\n  values: [CC-3]\n  units: 3\n"+
+		"- descriptor: [cost_center]\n  values: [CC-4]\n  units: 4\n- descriptor: [cost_center]\n  values: [CC-5]\n  units: 5\n")
 
+	unreachable := "the rate limit service cannot be reached"
 	status := budgets.Status{RenderedAt: testNow, Entries: map[string]budgets.EntryStatus{
 		budgets.Key([]string{"cost_center"}, []string{"CC-1"}): {Units: 1, Since: testNow.Add(-time.Hour), ConfirmedAt: testNow.Add(-50 * time.Minute)},
 		budgets.Key([]string{"cost_center"}, []string{"CC-2"}): {Units: 2, Since: testNow.Add(-3 * time.Minute), Message: "not yet loaded by 1 of 2 rate limit replicas", Detail: "10.0.0.1:8081 answers no limit"},
 		budgets.Key([]string{"cost_center"}, []string{"CC-3"}): {Units: 3, Since: testNow.Add(-time.Minute)},
+		budgets.Key([]string{"cost_center"}, []string{"CC-4"}): {
+			Units: 4, Since: testNow.Add(-time.Hour), ConfirmedAt: testNow.Add(-50 * time.Minute), UnconfirmedSince: testNow.Add(-time.Minute), Message: unreachable,
+		},
+		budgets.Key([]string{"cost_center"}, []string{"CC-5"}): {
+			Units: 5, Since: testNow.Add(-time.Hour), ConfirmedAt: testNow.Add(-50 * time.Minute), UnconfirmedSince: testNow.Add(-3 * time.Minute), Message: unreachable,
+		},
 	}}
 
 	if _, err := budgets.WriteRendered(t.Context(), f.c, f.c, f.settings.RateLimit, []byte("{}\n"), nil, status); err != nil {
@@ -423,7 +431,8 @@ func TestStates(t *testing.T) {
 		got[a.Values[0]] = a.State + " " + a.Message
 	}
 
-	if got["CC-1"] != "active " || got["CC-2"] != "not_confirmed not yet loaded by 1 of 2 rate limit replicas" || got["CC-3"] != "saved " {
+	if got["CC-1"] != "active " || got["CC-2"] != "not_confirmed not yet loaded by 1 of 2 rate limit replicas" || got["CC-3"] != "saved " ||
+		got["CC-4"] != "active " || got["CC-5"] != "not_confirmed "+unreachable {
 		t.Fatalf("states = %q", got)
 	}
 }
