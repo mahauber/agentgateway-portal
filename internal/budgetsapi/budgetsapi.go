@@ -29,6 +29,10 @@ const CSRFHeader = "X-Portal-Request"
 // confirmed.
 const ConfirmWithin = 2 * time.Minute
 
+// WriteTimeout bounds the write of an amount with its audit row and, when the row fails, the undo;
+// they run to the end when the client goes away.
+const WriteTimeout = 30 * time.Second
+
 const (
 	maxBody   = 16 << 10
 	maxReason = 500
@@ -151,6 +155,8 @@ type pageJSON struct {
 	RenderedAt    *time.Time      `json:"rendered_at"`
 	Dimensions    []dimensionJSON `json:"dimensions"`
 	Amounts       []amountJSON    `json:"amounts"`
+	// UsedUnavailable reports that the rate limit service did not answer for the use of the pots.
+	UsedUnavailable bool `json:"used_unavailable"`
 }
 
 // The states of an amount.
@@ -201,7 +207,7 @@ func (a *API) get(w http.ResponseWriter, r *http.Request, _ identity.Actor, g *G
 	}
 
 	out.Amounts = a.amounts(d, st, status, settings)
-	a.addUsed(ctx, g, d, out.Amounts)
+	out.UsedUnavailable = !a.addUsed(ctx, g, d, out.Amounts)
 
 	writeJSON(w, http.StatusOK, out)
 }
@@ -281,8 +287,11 @@ func (a *API) state(o budgets.Outcome, status budgets.Status) (string, *time.Tim
 	}
 }
 
-func (a *API) addUsed(ctx context.Context, g *Gateway, d budgets.Discovery, rows []amountJSON) {
+func (a *API) addUsed(ctx context.Context, g *Gateway, d budgets.Discovery, rows []amountJSON) bool {
 	month := a.currentMonth()
+
+	ctx, cancel := context.WithTimeout(ctx, budgets.AskWithin)
+	defer cancel()
 
 	for _, dim := range d.Dimensions {
 		if len(dim.Entries) != 1 || (dim.Entries[0].Field != budgets.CostCenter && dim.Entries[0].Field != budgets.Model) {
@@ -293,22 +302,26 @@ func (a *API) addUsed(ctx context.Context, g *Gateway, d budgets.Discovery, rows
 		if err != nil {
 			a.log.WarnContext(ctx, "budgets: use unavailable", "gateway", g.Name, "error", err)
 
-			return
+			return false
 		}
 
 		setUsed(rows, dim.ID(), found)
 	}
 
 	org, ok, err := g.Usage.OrganisationBudget(ctx, month)
-	if err != nil || !ok {
-		return
+	if err != nil {
+		a.log.WarnContext(ctx, "budgets: use unavailable", "gateway", g.Name, "error", err)
+
+		return false
 	}
 
 	for i := range rows {
-		if rows[i].Dimension == org.Dimension && len(rows[i].Values) == 0 {
+		if ok && rows[i].Dimension == org.Dimension && len(rows[i].Values) == 0 {
 			rows[i].Used = new(org.Used)
 		}
 	}
+
+	return true
 }
 
 func setUsed(rows []amountJSON, dimension string, found map[string][]budgets.Budget) {
@@ -379,6 +392,9 @@ func (a *API) put(w http.ResponseWriter, r *http.Request, actor identity.Actor, 
 
 		return
 	}
+
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), WriteTimeout)
+	defer cancel()
 
 	prev, err := g.Store.Set(ctx, change)
 	if err != nil {

@@ -462,18 +462,21 @@ func (a *API) addBudgets(ctx context.Context, req request, out *pageJSON) {
 
 	month := req.query.From
 
-	models, errModels := modelBudgets(ctx, services, req, out.Rows)
+	ctx, cancel := context.WithTimeout(ctx, budgets.AskWithin)
+	defer cancel()
+
+	listed, errListed := rowBudgets(ctx, services, req, out.Rows)
 	opened, errOpened := openedBudgets(ctx, services, req)
 	org, errOrg := organisation(ctx, services, month)
 
-	if err := errors.Join(errModels, errOpened, errOrg); err != nil {
+	if err := errors.Join(errListed, errOpened, errOrg); err != nil {
 		a.log.WarnContext(ctx, "usage: budgets unavailable", "error", err)
 
 		out.BudgetsUnavailable = true
 	}
 
 	for i := range out.Rows {
-		if list, ok := models[out.Rows[i].ID]; ok {
+		if list, ok := listed[out.Rows[i].ID]; ok {
 			out.Rows[i].Budgets = list
 		}
 	}
@@ -482,17 +485,30 @@ func (a *API) addBudgets(ctx context.Context, req request, out *pageJSON) {
 	out.Organisation = append(out.Organisation, org...)
 }
 
-func modelBudgets(ctx context.Context, services []*budgets.Usage, req request, rows []rowJSON) (map[string][]budgets.JSON, error) {
-	if req.query.By != journal.ByModel || len(rows) == 0 {
+func rowBudgets(ctx context.Context, services []*budgets.Usage, req request, rows []rowJSON) (map[string][]budgets.JSON, error) {
+	ids := make([]string, 0, len(rows))
+
+	for _, row := range rows {
+		if row.ID != "" {
+			ids = append(ids, row.ID)
+		}
+	}
+
+	if len(ids) == 0 {
 		return nil, nil
 	}
 
-	ids := make([]string, 0, len(rows))
-	for _, row := range rows {
-		ids = append(ids, row.ID)
+	switch req.query.By {
+	case journal.ByPerson, journal.ByMachine:
+		return budgets.OfPeople(ctx, services, req.query.From, ids)
+	case journal.ByCostCenter:
+		return budgets.OfValues(ctx, services, req.query.From, budgets.CostCenter, ids)
+	case journal.ByModel:
+		return budgets.OfValues(ctx, services, req.query.From, budgets.Model, ids)
+	case journal.ByKey, journal.ByAgent:
 	}
 
-	return budgets.OfValues(ctx, services, req.query.From, budgets.Model, ids)
+	return nil, nil
 }
 
 func openedBudgets(ctx context.Context, services []*budgets.Usage, req request) ([]budgets.JSON, error) {

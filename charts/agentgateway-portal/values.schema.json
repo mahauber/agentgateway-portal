@@ -105,7 +105,7 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 255,
-                  "pattern": "^[^*\\x00-\\x1f\\x7f-\\x{9f}\\x{fffe}\\x{ffff}]*$"
+                  "pattern": "^[^*\\x00-\\x1f\\x7f-\\x{9f}\\x{fdd0}-\\x{fdef}\\x{fffe}\\x{ffff}\\x{1fffe}\\x{1ffff}\\x{2fffe}\\x{2ffff}\\x{3fffe}\\x{3ffff}\\x{4fffe}\\x{4ffff}\\x{5fffe}\\x{5ffff}\\x{6fffe}\\x{6ffff}\\x{7fffe}\\x{7ffff}\\x{8fffe}\\x{8ffff}\\x{9fffe}\\x{9ffff}\\x{afffe}\\x{affff}\\x{bfffe}\\x{bffff}\\x{cfffe}\\x{cffff}\\x{dfffe}\\x{dffff}\\x{efffe}\\x{effff}\\x{ffffe}\\x{fffff}\\x{10fffe}\\x{10ffff}]*$"
                 }
               },
               "amount": {

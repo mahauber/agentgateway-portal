@@ -83,6 +83,21 @@ func (s *rateLimitService) Check(_ context.Context, _, _ string, entries []ratel
 	return ratelimit.Answer{Limit: &limit, Monthly: true, Remaining: limit - min(used, limit)}, nil
 }
 
+func (s *rateLimitService) CheckMany(ctx context.Context, addr, domain string, descriptors [][]ratelimit.Entry) ([]ratelimit.Answer, error) {
+	out := make([]ratelimit.Answer, 0, len(descriptors))
+
+	for _, d := range descriptors {
+		a, err := s.Check(ctx, addr, domain, d)
+		if err != nil {
+			return nil, err
+		}
+
+		out = append(out, a)
+	}
+
+	return out, nil
+}
+
 type ownUsage struct {
 	Budgets []struct {
 		Dimension string `json:"dimension"`

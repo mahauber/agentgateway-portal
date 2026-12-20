@@ -63,7 +63,7 @@ func checkValues(values []string) error {
 		case !utf8.ValidString(v):
 			return errors.New("a value must be valid UTF-8")
 		case strings.ContainsFunc(v, unprintable):
-			return errors.New("a value must not contain control characters or the non-characters U+FFFE and U+FFFF, which the rate limit service cannot read")
+			return errors.New("a value must not contain control characters or Unicode non-characters such as U+FFFE")
 		case strings.Contains(v, "*"):
 			return errors.New("a value must not contain '*', which the rate limit service reads as a wildcard")
 		}
@@ -106,7 +106,7 @@ func CheckAmounts(list []Amount) error {
 }
 
 func unprintable(r rune) bool {
-	return unicode.IsControl(r) || r == 0xFFFE || r == 0xFFFF
+	return unicode.IsControl(r) || (r >= 0xFDD0 && r <= 0xFDEF) || r&0xFFFE == 0xFFFE
 }
 
 // Path returns the configuration path of an amount of the entry names with values: one entry per

@@ -2,6 +2,7 @@ package chart
 
 import (
 	"bytes"
+	"encoding/json"
 	"os/exec"
 	"strings"
 	"testing"
@@ -43,6 +44,50 @@ func TestValues_budgetDefaultsInWholeUnits(t *testing.T) {
 
 			if !strings.Contains(out.String(), tt.expected) {
 				t.Errorf("helm template = %s, want %q", out.String(), tt.expected)
+			}
+		})
+	}
+}
+
+func TestValues_budgetDefaultValues(t *testing.T) {
+	t.Parallel()
+
+	helm, err := exec.LookPath("helm")
+	if err != nil {
+		t.Skip("helm missing: run the tests through mise, for example with `mise run test`")
+	}
+
+	for _, tt := range []struct {
+		name, value string
+		refused     bool
+	}{
+		{"plain", "CC-1", false},
+		{"umlauts and the replacement character", "Kostenstelle Süd \ufffd", false},
+		{"a wildcard", "CC-*", true},
+		{"a control character", "CC\u0007", true},
+		{"a C1 control character", "CC\u0085", true},
+		{"U+FFFE", "CC\ufffe", true},
+		{"U+FDD0", "CC\ufdd0", true},
+		{"U+10FFFF", "CC\U0010ffff", true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			values, err := json.Marshal([]map[string]any{{"descriptor": []string{"cost_center"}, "values": []string{tt.value}, "amount": "1"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			var out bytes.Buffer
+
+			cmd := exec.CommandContext(t.Context(), helm, "template", release, chartDir, "-f", chartDir+"/ci/minimal-values.yaml",
+				"--set", "budgets.enabled=true", "--set-json", `budgets.policies=[{"namespace":"a","name":"b"}]`,
+				"--set-json", `networkPolicy.egress.rateLimit.to=[{"podSelector":{}}]`, "--set-json", "budgets.defaults="+string(values))
+			cmd.Stdout, cmd.Stderr = &out, &out
+			err = cmd.Run()
+
+			if refused := err != nil && strings.Contains(out.String(), "at '/budgets/defaults/0/values/0'"); refused != tt.refused {
+				t.Errorf("helm template with %q: %v, %s", tt.value, err, out.String())
 			}
 		})
 	}

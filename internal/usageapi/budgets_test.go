@@ -62,11 +62,13 @@ func (budgetJournal) CallerFacts(_ context.Context, _ string, _ time.Time, calle
 }
 
 type rateLimitService struct {
-	mu    sync.Mutex
-	cfg   *ratelimit.Config
-	used  map[string]uint32
-	down  bool
-	asked []string
+	mu      sync.Mutex
+	cfg     *ratelimit.Config
+	used    map[string]uint32
+	down    bool
+	hang    bool
+	asked   []string
+	batches int
 }
 
 func (s *rateLimitService) Addresses(context.Context) ([]string, error) {
@@ -97,6 +99,32 @@ func (s *rateLimitService) Check(_ context.Context, _, _ string, entries []ratel
 	used := s.used[key]
 
 	return ratelimit.Answer{Limit: &limit, Monthly: true, Remaining: limit - min(used, limit), OverLimit: used > limit}, nil
+}
+
+func (s *rateLimitService) CheckMany(ctx context.Context, addr, domain string, descriptors [][]ratelimit.Entry) ([]ratelimit.Answer, error) {
+	s.mu.Lock()
+	s.batches++
+	hang := s.hang
+	s.mu.Unlock()
+
+	if hang {
+		<-ctx.Done()
+
+		return nil, ctx.Err()
+	}
+
+	out := make([]ratelimit.Answer, 0, len(descriptors))
+
+	for _, d := range descriptors {
+		a, err := s.Check(ctx, addr, domain, d)
+		if err != nil {
+			return nil, err
+		}
+
+		out = append(out, a)
+	}
+
+	return out, nil
 }
 
 func budgetUsage(t *testing.T, service *rateLimitService) *budgets.Usage {
@@ -169,23 +197,46 @@ func budgetMux(t *testing.T, service *rateLimitService, ranking journal.Ranking)
 	return mux
 }
 
-func TestUsage_budgetsOfTheListAreNotAsked(t *testing.T) {
+func TestUsage_budgetsOfAPageInOneRequest(t *testing.T) {
 	t.Parallel()
 
-	service := &rateLimitService{}
+	service := &rateLimitService{used: map[string]uint32{"tier=large,user=sub-ada": 500_000, "tier=large,user=sub-bob": 2_500_000}}
 	w := get(t, budgetMux(t, service, people()), "/api/v1/usage?by=person&from=2026-12&to=2026-12", admin)
 	p := decodeAs[budgetPage](t, w)
 
-	if len(p.Rows) == 0 || len(p.Rows[0].Budgets) != 0 || len(p.Budgets) != 0 || p.BudgetsUnavailable {
+	if len(p.Rows) != 3 || len(p.Budgets) != 0 || p.BudgetsUnavailable {
 		t.Fatalf("page = %s", w.Body)
+	}
+
+	checkPageBudgets(t, p)
+
+	if service.batches != 2 || !slices.Contains(service.asked, "tier=large,user==sub-cy") || !slices.Contains(service.asked, "org=all") {
+		t.Fatalf("%d requests with %v, want one for the page and one for the organisation", service.batches, service.asked)
+	}
+}
+
+func checkPageBudgets(t *testing.T, p budgetPage) {
+	t.Helper()
+
+	if len(p.Rows[0].Budgets) != 1 || p.Rows[0].Budgets[0].Used != "5.00" || len(p.Rows[1].Budgets) != 1 || !p.Rows[1].Budgets[0].UsedUp || len(p.Rows[2].Budgets) != 0 {
+		t.Fatalf("rows = %+v", p.Rows)
 	}
 
 	if len(p.Organisation) != 1 || p.Organisation[0].Amount != "10000.00" {
 		t.Fatalf("organisation = %+v", p.Organisation)
 	}
+}
 
-	if !slices.Equal(service.asked, []string{"org=all"}) {
-		t.Fatalf("asked %v, want only the organisation", service.asked)
+func TestUsage_budgetsOfCostCentres(t *testing.T) {
+	t.Parallel()
+
+	ranking := journal.Ranking{Count: 2, Rows: []journal.RankRow{{ID: "CC-1", Cost: "1", PreviousCost: "0"}, {ID: "", Cost: "1", PreviousCost: "0"}}}
+	service := &rateLimitService{used: map[string]uint32{"cost_center=CC-1": 10_000_000}}
+	w := get(t, budgetMux(t, service, ranking), "/api/v1/usage?by=cost_center&from=2026-12&to=2026-12", admin)
+	p := decodeAs[budgetPage](t, w)
+
+	if len(p.Rows) != 2 || len(p.Rows[0].Budgets) != 1 || p.Rows[0].Budgets[0].Percent != 20 || len(p.Rows[1].Budgets) != 0 {
+		t.Fatalf("page = %s", w.Body)
 	}
 }
 
@@ -240,6 +291,28 @@ func TestUsage_budgetsWithTheServiceDown(t *testing.T) {
 
 	if w.Code != http.StatusOK || !p.BudgetsUnavailable || len(p.Budgets) != 0 || len(p.Rows) == 0 {
 		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+
+	w = get(t, budgetMux(t, service, people()), "/api/v1/usage?by=person&from=2026-12&to=2026-12", admin)
+	if p := decodeAs[budgetPage](t, w); w.Code != http.StatusOK || !p.BudgetsUnavailable || len(p.Rows) != 3 || len(p.Rows[0].Budgets) != 0 {
+		t.Fatalf("a list with the service down: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestUsage_budgetsOfAServiceThatDoesNotAnswer(t *testing.T) {
+	t.Parallel()
+
+	service := &rateLimitService{hang: true}
+	start := time.Now()
+	w := get(t, budgetMux(t, service, people()), "/api/v1/usage?by=person&from=2026-12&to=2026-12&caller_kind=person&caller=sub-ada", admin)
+	p := decodeAs[budgetPage](t, w)
+
+	if w.Code != http.StatusOK || !p.BudgetsUnavailable || len(p.Rows) != 3 || len(p.Budgets) != 0 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+
+	if took := time.Since(start); took > budgets.AskWithin+time.Second {
+		t.Fatalf("the page took %s with a service that does not answer, want at most about %s", took, budgets.AskWithin)
 	}
 }
 

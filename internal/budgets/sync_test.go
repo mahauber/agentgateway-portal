@@ -50,11 +50,12 @@ func (l *memoryLog) Record(_ context.Context, r AuditRow) (AuditRow, error) {
 }
 
 type fakeService struct {
-	mu     sync.Mutex
-	loaded *ratelimit.Config
-	down   bool
-	used   map[string]uint32
-	asked  []string
+	mu      sync.Mutex
+	loaded  *ratelimit.Config
+	down    bool
+	used    map[string]uint32
+	asked   []string
+	batches int
 }
 
 func counterKey(entries []ratelimit.Entry) string {
@@ -96,6 +97,25 @@ func (f *fakeService) Check(_ context.Context, _, _ string, entries []ratelimit.
 	used := f.used[counterKey(entries)]
 
 	return ratelimit.Answer{Limit: &units, Monthly: true, Remaining: units - min(used, units), OverLimit: used > units}, nil
+}
+
+func (f *fakeService) CheckMany(ctx context.Context, addr, domain string, descriptors [][]ratelimit.Entry) ([]ratelimit.Answer, error) {
+	f.mu.Lock()
+	f.batches++
+	f.mu.Unlock()
+
+	out := make([]ratelimit.Answer, 0, len(descriptors))
+
+	for _, d := range descriptors {
+		a, err := f.Check(ctx, addr, domain, d)
+		if err != nil {
+			return nil, err
+		}
+
+		out = append(out, a)
+	}
+
+	return out, nil
 }
 
 func (f *fakeService) load(t *testing.T, data []byte) {
@@ -295,28 +315,43 @@ func text(u *int64) string {
 func TestSyncKeepsTheLastConfigurationOnAnInvalidHandEdit(t *testing.T) {
 	t.Parallel()
 
-	f := newSyncFixture(t, nil)
-	f.set(t, Change{Descriptor: pot, Values: []string{"CC-1"}, Units: units(50)})
-	before, _ := f.sync(t)
-
-	cm := getCM(t, f.c, f.ns, "budget-amounts-default")
-	cm.Data[AmountsFile] = "- descriptor: [cost_center]\n  values: [CC-*]\n  units: 1\n"
-
-	if err := f.c.Update(t.Context(), &cm); err != nil {
-		t.Fatal(err)
+	tests := []struct {
+		name, value, want string
+	}{
+		{"a wildcard", "CC-*", "wildcard"},
+		{"a control character", `"CC\x85"`, "control characters"},
+		{"a non-character", `"CC\uFDD0"`, "non-characters"},
+		{"a non-character of another plane", `"CC\U0001FFFF"`, "non-characters"},
 	}
 
-	if err := f.syncer.Sync(t.Context()); err == nil {
-		t.Fatal("Sync() of invalid amounts succeeded")
-	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	after, st, err := ReadRendered(t.Context(), f.c, f.syncer.Settings.RateLimit)
-	if err != nil || string(after) != string(before) || !strings.Contains(st.Error, "budget-amounts-default is invalid") || !strings.Contains(st.Error, "wildcard") {
-		t.Fatalf("after an invalid edit: %s, %+v", after, st)
-	}
+			f := newSyncFixture(t, nil)
+			f.set(t, Change{Descriptor: pot, Values: []string{"CC-1"}, Units: units(50)})
+			before, _ := f.sync(t)
 
-	if len(f.log.rows) != 1 {
-		t.Fatalf("the invalid edit was audited: %+v", f.log.rows)
+			cm := getCM(t, f.c, f.ns, "budget-amounts-default")
+			cm.Data[AmountsFile] = "- descriptor: [cost_center]\n  values: [" + tt.value + "]\n  units: 1\n"
+
+			if err := f.c.Update(t.Context(), &cm); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := f.syncer.Sync(t.Context()); err == nil {
+				t.Fatal("Sync() of invalid amounts succeeded")
+			}
+
+			after, st, err := ReadRendered(t.Context(), f.c, f.syncer.Settings.RateLimit)
+			if err != nil || string(after) != string(before) || !strings.Contains(st.Error, "budget-amounts-default is invalid") || !strings.Contains(st.Error, tt.want) {
+				t.Fatalf("after an invalid edit: %s, %+v", after, st)
+			}
+
+			if len(f.log.rows) != 1 {
+				t.Fatalf("the invalid edit was audited: %+v", f.log.rows)
+			}
+		})
 	}
 }
 

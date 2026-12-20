@@ -193,18 +193,27 @@ func (s *Syncer) confirm(ctx context.Context, d Discovery, cfg *ratelimit.Config
 		svc = serviceOf(s.Settings, d)
 	}
 
+	var amounts []Amount
+
+	for _, o := range outcomes {
+		if _, ok := status.Entries[o.Amount.Key()]; ok {
+			amounts = append(amounts, o.Amount)
+		}
+	}
+
 	addrs, err := svc.Addresses(ctx)
 	if err == nil && len(addrs) == 0 {
 		err = errors.New("the rate limit service has no address")
 	}
 
-	for _, o := range outcomes {
-		key := o.Amount.Key()
+	var found []Confirmation
+	if err == nil {
+		found, err = Confirm(ctx, svc, addrs, cfg, amounts)
+	}
 
-		e, ok := status.Entries[key]
-		if !ok {
-			continue
-		}
+	for i, a := range amounts {
+		key := a.Key()
+		e := status.Entries[key]
 
 		if err != nil {
 			e.ConfirmedAt, e.Message, e.Detail = time.Time{}, unreachable, err.Error()
@@ -213,11 +222,7 @@ func (s *Syncer) confirm(ctx context.Context, d Discovery, cfg *ratelimit.Config
 			continue
 		}
 
-		c, cerr := Confirm(ctx, svc, addrs, cfg, o.Amount)
-
-		switch {
-		case cerr != nil:
-			e.ConfirmedAt, e.Message, e.Detail = time.Time{}, unreachable, cerr.Error()
+		switch c := found[i]; {
 		case c.Confirmed && !e.ConfirmedAt.IsZero():
 			e.Message, e.Detail = "", ""
 		case c.Confirmed:

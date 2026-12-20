@@ -2,6 +2,7 @@ package budgets
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -9,9 +10,9 @@ import (
 	"github.com/mahauber/agentgateway-portal/internal/ratelimit"
 )
 
-// Asker asks the rate limit service for a limit without counting; *ratelimit.Client is one.
+// Asker asks the rate limit service for limits without counting; *ratelimit.Client is one.
 type Asker interface {
-	Check(ctx context.Context, addr, domain string, entries []ratelimit.Entry) (ratelimit.Answer, error)
+	CheckMany(ctx context.Context, addr, domain string, descriptors [][]ratelimit.Entry) ([]ratelimit.Answer, error)
 }
 
 // Confirmation is what the replicas of the rate limit service answer for an amount.
@@ -24,33 +25,57 @@ type Confirmation struct {
 	Detail string
 }
 
-// Confirm asks every address of the rate limit service for the limit of the budget a sizes and
-// reports whether each answers what cfg, the configuration the portal wrote, holds for it.
-func Confirm(ctx context.Context, asker Asker, addrs []string, cfg *ratelimit.Config, a Amount) (Confirmation, error) {
-	probe := Probe(a.Descriptor, a.Values)
-	want, ok := cfg.Lookup(probe)
+// Confirm asks every address of the rate limit service for the limits of the budgets that amounts
+// size, in one batch per address, and reports for each amount whether every address answers what
+// cfg, the configuration the portal wrote, holds for it. The confirmations are in the order of
+// amounts.
+func Confirm(ctx context.Context, asker Asker, addrs []string, cfg *ratelimit.Config, amounts []Amount) ([]Confirmation, error) {
+	if len(amounts) == 0 {
+		return nil, nil
+	}
 
-	var behind []string
+	probes := make([][]ratelimit.Entry, 0, len(amounts))
+	for _, a := range amounts {
+		probes = append(probes, Probe(a.Descriptor, a.Values))
+	}
+
+	behind := make([][]string, len(amounts))
 
 	for _, addr := range addrs {
-		got, err := asker.Check(ctx, addr, cfg.Domain(), probe)
+		got, err := asker.CheckMany(ctx, addr, cfg.Domain(), probes)
 		if err != nil {
-			return Confirmation{}, err
+			return nil, err
 		}
 
-		if !matches(got, want, ok) {
-			behind = append(behind, fmt.Sprintf("%s answers %s", addr, answered(got)))
+		if len(got) != len(probes) {
+			return nil, errors.New("the rate limit service did not answer for each amount")
+		}
+
+		for i, p := range probes {
+			want, ok := cfg.Lookup(p)
+			if !matches(got[i], want, ok) {
+				behind[i] = append(behind[i], fmt.Sprintf("%s answers %s", addr, answered(got[i])))
+			}
 		}
 	}
 
-	if len(behind) == 0 {
-		return Confirmation{Confirmed: true}, nil
+	out := make([]Confirmation, len(amounts))
+
+	for i, p := range probes {
+		if len(behind[i]) == 0 {
+			out[i] = Confirmation{Confirmed: true}
+
+			continue
+		}
+
+		want, ok := cfg.Lookup(p)
+		out[i] = Confirmation{
+			Message: fmt.Sprintf("not yet loaded by %d of %d rate limit replicas", len(behind[i]), len(addrs)),
+			Detail:  strings.Join(behind[i], "; ") + "; the configuration holds " + expected(want, ok),
+		}
 	}
 
-	return Confirmation{
-		Message: fmt.Sprintf("not yet loaded by %d of %d rate limit replicas", len(behind), len(addrs)),
-		Detail:  strings.Join(behind, "; ") + "; the configuration holds " + expected(want, ok),
-	}, nil
+	return out, nil
 }
 
 func matches(got ratelimit.Answer, want uint32, ok bool) bool {

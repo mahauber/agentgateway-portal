@@ -189,7 +189,10 @@ func (a *API) usage(w http.ResponseWriter, r *http.Request, actor identity.Actor
 		out.Months = append(out.Months, mo.Format(monthLayout))
 	}
 
-	if found, err := budgets.OfPerson(r.Context(), a.budgets, month, actor.Subject); err != nil {
+	ask, cancel := context.WithTimeout(r.Context(), budgets.AskWithin)
+	defer cancel()
+
+	if found, err := budgets.OfPerson(ask, a.budgets, month, actor.Subject); err != nil {
 		a.log.WarnContext(r.Context(), "own budgets unavailable", "subject", actor.Subject, "error", err)
 
 		out.BudgetsUnavailable = true

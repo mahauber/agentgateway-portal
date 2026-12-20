@@ -12,6 +12,8 @@ import (
 	rlsv3 "github.com/envoyproxy/go-control-plane/envoy/service/ratelimit/v3"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/protobuf/encoding/protowire"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 )
 
@@ -63,16 +65,79 @@ func (c *Client) Addresses(ctx context.Context) ([]string, error) {
 	return out, nil
 }
 
+// MaxDescriptorsPerRequest is the most descriptors CheckMany puts into one request.
+const MaxDescriptorsPerRequest = 1000
+
+// MaxRequestBytes is the largest encoded request CheckMany sends, unless a single descriptor is
+// larger.
+const MaxRequestBytes = 1 << 20
+
 // Check asks the service at addr for the limit of a descriptor with entries in domain without
 // counting: the descriptor's hits_addend is 0.
 func (c *Client) Check(ctx context.Context, addr, domain string, entries []Entry) (Answer, error) {
+	answers, err := c.CheckMany(ctx, addr, domain, [][]Entry{entries})
+	if err != nil {
+		return Answer{}, err
+	}
+
+	return answers[0], nil
+}
+
+// CheckMany asks the service at addr for the limits of many descriptors in domain without
+// counting, over one connection in as few requests as MaxDescriptorsPerRequest and MaxRequestBytes
+// allow, each within the timeout; the answers are in the order of descriptors.
+func (c *Client) CheckMany(ctx context.Context, addr, domain string, descriptors [][]Entry) ([]Answer, error) {
 	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
-		return Answer{}, fmt.Errorf("ratelimit: connect %s: %w", addr, err)
+		return nil, fmt.Errorf("ratelimit: connect %s: %w", addr, err)
 	}
 
 	defer func() { _ = conn.Close() }()
 
+	service := rlsv3.NewRateLimitServiceClient(conn)
+	out := make([]Answer, 0, len(descriptors))
+
+	for _, req := range requests(domain, descriptors) {
+		answers, err := c.ask(ctx, service, addr, req)
+		if err != nil {
+			return nil, err
+		}
+
+		out = append(out, answers...)
+	}
+
+	return out, nil
+}
+
+func requests(domain string, descriptors [][]Entry) []*rlsv3.RateLimitRequest {
+	var (
+		out  []*rlsv3.RateLimitRequest
+		req  *rlsv3.RateLimitRequest
+		size int
+	)
+
+	for _, entries := range descriptors {
+		d := &ratelimitv3.RateLimitDescriptor{HitsAddend: wrapperspb.UInt64(0)}
+		for _, e := range entries {
+			d.Entries = append(d.Entries, &ratelimitv3.RateLimitDescriptor_Entry{Key: e.Key, Value: e.Value})
+		}
+
+		n := protowire.SizeBytes(proto.Size(d)) + protowire.SizeTag(2)
+
+		if req == nil || len(req.Descriptors) == MaxDescriptorsPerRequest || size+n > MaxRequestBytes {
+			req = &rlsv3.RateLimitRequest{Domain: domain}
+			size = proto.Size(req)
+			out = append(out, req)
+		}
+
+		req.Descriptors = append(req.Descriptors, d)
+		size += n
+	}
+
+	return out
+}
+
+func (c *Client) ask(ctx context.Context, service rlsv3.RateLimitServiceClient, addr string, req *rlsv3.RateLimitRequest) ([]Answer, error) {
 	timeout := c.Timeout
 	if timeout <= 0 {
 		timeout = 5 * time.Second
@@ -81,31 +146,29 @@ func (c *Client) Check(ctx context.Context, addr, domain string, entries []Entry
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	d := &ratelimitv3.RateLimitDescriptor{HitsAddend: wrapperspb.UInt64(0)}
-	for _, e := range entries {
-		d.Entries = append(d.Entries, &ratelimitv3.RateLimitDescriptor_Entry{Key: e.Key, Value: e.Value})
-	}
-
-	resp, err := rlsv3.NewRateLimitServiceClient(conn).ShouldRateLimit(ctx, &rlsv3.RateLimitRequest{
-		Domain: domain, Descriptors: []*ratelimitv3.RateLimitDescriptor{d},
-	})
+	resp, err := service.ShouldRateLimit(ctx, req)
 	if err != nil {
-		return Answer{}, fmt.Errorf("ratelimit: ask %s: %w", addr, err)
+		return nil, fmt.Errorf("ratelimit: ask %s: %w", addr, err)
 	}
 
 	statuses := resp.GetStatuses()
-	if len(statuses) != 1 {
-		return Answer{}, errors.New("ratelimit: answer without the descriptor's status")
+	if len(statuses) != len(req.GetDescriptors()) {
+		return nil, errors.New("ratelimit: answer without a status for each descriptor")
 	}
 
-	s := statuses[0]
-	a := Answer{OverLimit: s.GetCode() == rlsv3.RateLimitResponse_OVER_LIMIT, Remaining: s.GetLimitRemaining()}
+	out := make([]Answer, 0, len(statuses))
 
-	if l := s.GetCurrentLimit(); l != nil {
-		n := l.GetRequestsPerUnit()
-		a.Limit = &n
-		a.Monthly = l.GetUnit() == rlsv3.RateLimitResponse_RateLimit_MONTH
+	for _, s := range statuses {
+		a := Answer{OverLimit: s.GetCode() == rlsv3.RateLimitResponse_OVER_LIMIT, Remaining: s.GetLimitRemaining()}
+
+		if l := s.GetCurrentLimit(); l != nil {
+			n := l.GetRequestsPerUnit()
+			a.Limit = &n
+			a.Monthly = l.GetUnit() == rlsv3.RateLimitResponse_RateLimit_MONTH
+		}
+
+		out = append(out, a)
 	}
 
-	return a, nil
+	return out, nil
 }

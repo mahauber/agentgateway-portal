@@ -296,3 +296,26 @@ func TestBudgetsOfAPastMonthAreNotAsked(t *testing.T) {
 		t.Fatalf("asked %v for a past month", service.asked)
 	}
 }
+
+func TestPeopleBudgetsAskInOneRequest(t *testing.T) {
+	t.Parallel()
+
+	service := &fakeService{used: map[string]uint32{
+		"tier=large,user=sub-ada": unitsPerEuro,
+		"tier=small,user=sub-bob": 2 * unitsPerEuro,
+	}}
+
+	got, err := usageService(t, service).PeopleBudgets(t.Context(), december, []string{"sub-ada", "sub-bob", "sub-none"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !slices.Equal(dimensions(got["sub-ada"]), []string{"tier/user:large", "cost_center/user:CC-1"}) ||
+		!slices.Equal(dimensions(got["sub-bob"]), []string{"tier/user:small", "cost_center/user:CC-2"}) || len(got["sub-none"]) != 0 {
+		t.Fatalf("PeopleBudgets() = %v, %v, %v", dimensions(got["sub-ada"]), dimensions(got["sub-bob"]), got["sub-none"])
+	}
+
+	if service.batches != 1 || len(service.asked) != 8 {
+		t.Fatalf("%d requests with %v, want one with every tier of the three and the cost centres of two", service.batches, service.asked)
+	}
+}

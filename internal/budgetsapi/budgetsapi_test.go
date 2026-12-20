@@ -1,6 +1,7 @@
 package budgetsapi
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -84,17 +85,22 @@ func (c cluster) Get(ctx context.Context, key client.ObjectKey, obj client.Objec
 }
 
 type audit struct {
-	mu   sync.Mutex
-	rows []budgets.AuditRow
-	err  error
+	mu       sync.Mutex
+	rows     []budgets.AuditRow
+	err      error
+	onRecord func()
 }
 
-func (a *audit) Record(_ context.Context, r budgets.AuditRow) (budgets.AuditRow, error) {
+func (a *audit) Record(ctx context.Context, r budgets.AuditRow) (budgets.AuditRow, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 
-	if a.err != nil {
-		return budgets.AuditRow{}, a.err
+	if a.onRecord != nil {
+		a.onRecord()
+	}
+
+	if err := cmp.Or(a.err, ctx.Err()); err != nil {
+		return budgets.AuditRow{}, err
 	}
 
 	a.rows = append(a.rows, r)
@@ -112,6 +118,7 @@ type rateLimitService struct {
 	mu   sync.Mutex
 	cfg  *ratelimit.Config
 	used map[string]uint32
+	down bool
 }
 
 func (s *rateLimitService) Addresses(context.Context) ([]string, error) {
@@ -121,6 +128,10 @@ func (s *rateLimitService) Addresses(context.Context) ([]string, error) {
 func (s *rateLimitService) Check(_ context.Context, _, _ string, entries []ratelimit.Entry) (ratelimit.Answer, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	if s.down {
+		return ratelimit.Answer{}, errors.New("connection refused")
+	}
 
 	if s.cfg == nil {
 		return ratelimit.Answer{}, nil
@@ -134,6 +145,21 @@ func (s *rateLimitService) Check(_ context.Context, _, _ string, entries []ratel
 	used := s.used[entries[0].Key+"="+entries[0].Value]
 
 	return ratelimit.Answer{Limit: &limit, Monthly: true, Remaining: limit - min(used, limit)}, nil
+}
+
+func (s *rateLimitService) CheckMany(ctx context.Context, addr, domain string, descriptors [][]ratelimit.Entry) ([]ratelimit.Answer, error) {
+	out := make([]ratelimit.Answer, 0, len(descriptors))
+
+	for _, d := range descriptors {
+		a, err := s.Check(ctx, addr, domain, d)
+		if err != nil {
+			return nil, err
+		}
+
+		out = append(out, a)
+	}
+
+	return out, nil
 }
 
 type fixture struct {
@@ -225,6 +251,7 @@ type page struct {
 		State     string   `json:"state"`
 		Message   string   `json:"message"`
 	} `json:"amounts"`
+	UsedUnavailable bool `json:"used_unavailable"`
 }
 
 func decode[T any](t *testing.T, w *httptest.ResponseRecorder) T {
@@ -339,6 +366,8 @@ func TestPutRefuses(t *testing.T) {
 		{"a person", `{"dimension":"tier/user","values":["large","alice"],"amount":"6","reason":"r"}`, http.StatusBadRequest, "invalid", "Person"},
 		{"a wildcard", `{"dimension":"cost_center","values":["CC-*"],"amount":"6","reason":"r"}`, http.StatusBadRequest, "invalid", "wildcard"},
 		{"a control character", `{"dimension":"cost_center","values":["CC\u0085"],"amount":"6","reason":"r"}`, http.StatusBadRequest, "invalid", "control"},
+		{"a non-character", `{"dimension":"cost_center","values":["CC\ufdd0"],"amount":"6","reason":"r"}`, http.StatusBadRequest, "invalid", "non-characters"},
+		{"a non-character of another plane", `{"dimension":"cost_center","values":["CC\ud83f\udffe"],"amount":"6","reason":"r"}`, http.StatusBadRequest, "invalid", "non-characters"},
 		{"too much", `{"dimension":"cost_center","values":["CC-2"],"amount":"42949.67296","reason":"r"}`, http.StatusBadRequest, "invalid", "at most 42949.67295"},
 		{"organisation value", `{"dimension":"org","values":["all"],"amount":"6","reason":"r"}`, http.StatusBadRequest, "invalid", "organisation"},
 		{"unknown field", `{"dimension":"org","amount":"6","reason":"r","month":"2027-01"}`, http.StatusBadRequest, "invalid", "JSON"},
@@ -477,5 +506,50 @@ func TestPutWithoutAuditRow(t *testing.T) {
 	st, err := budgets.NewStore(f.settings, f.c, f.c).Load(t.Context())
 	if err != nil || st.HandEdited || len(st.Portal) != 0 {
 		t.Fatalf("Load() after the undo = %+v, %v", st, err)
+	}
+}
+
+func TestPutOutlivesTheRequest(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, true)
+	ctx, cancel := context.WithCancel(identity.WithActor(t.Context(), admin1))
+	f.audit.onRecord = cancel
+
+	r := httptest.NewRequestWithContext(ctx, http.MethodPut, "/api/v1/budgets/amounts",
+		strings.NewReader(`{"dimension":"cost_center","values":["CC-1"],"amount":"5","reason":"r"}`))
+	r.Header.Set(CSRFHeader, "1")
+
+	w := httptest.NewRecorder()
+	f.mux.ServeHTTP(w, r)
+
+	if w.Code != http.StatusOK || len(f.audit.rows) != 1 {
+		t.Fatalf("PUT with the client gone after the write = %d %s, audit rows %+v", w.Code, w.Body, f.audit.rows)
+	}
+
+	st, err := budgets.NewStore(f.settings, f.c, f.c).Load(t.Context())
+	if err != nil || st.HandEdited || len(st.Portal) != 1 {
+		t.Fatalf("Load() = %+v, %v", st, err)
+	}
+}
+
+func TestGetWithTheRateLimitServiceDown(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, true)
+	f.defaults(t, "- descriptor: [cost_center]\n  values: [CC-1]\n  units: 50000000\n")
+
+	rendered := []byte(`{"domain":"budgets","descriptors":[{"key":"cost_center","value":"CC-1","rate_limit":{"unit":"month","requests_per_unit":50000000}}]}`)
+	if _, err := budgets.WriteRendered(t.Context(), f.c, f.c, f.settings.RateLimit, rendered, nil, budgets.Status{}); err != nil {
+		t.Fatal(err)
+	}
+
+	f.service.mu.Lock()
+	f.service.down = true
+	f.service.mu.Unlock()
+
+	w := f.do(t, &admin1, http.MethodGet, "/api/v1/budgets", "")
+	if p := decode[page](t, w); w.Code != http.StatusOK || !p.UsedUnavailable || len(p.Amounts) != 1 || p.Amounts[0].Used != nil {
+		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 }

@@ -146,6 +146,11 @@ func TestCheckValues(t *testing.T) {
 		{dims[1], []string{"CC\u009f"}, "control"},
 		{dims[1], []string{"CC\ufffe"}, "control"},
 		{dims[1], []string{"CC\uffff"}, "control"},
+		{dims[1], []string{"CC\ufdd0"}, "non-characters"},
+		{dims[1], []string{"CC\ufdef"}, "non-characters"},
+		{dims[1], []string{"CC\U0001fffe"}, "non-characters"},
+		{dims[1], []string{"CC\U0010ffff"}, "non-characters"},
+		{dims[1], []string{"CC\ufdcf\ufdf0\ufffd\U0001fffd"}, ""},
 		{dims[1], []string{"Kostenstelle Süd \u00e9"}, ""},
 		{dims[3], []string{"all"}, "organisation"},
 	}
