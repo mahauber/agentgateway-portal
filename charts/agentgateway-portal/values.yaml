@@ -185,7 +185,8 @@ keys:
 # @default -- see below
 gateway:
   # -- Name of the default gateway in the UI's gateway switch, which shows with more than one
-  # gateway (`GATEWAY_DISPLAY_NAME`); empty shows `default`.
+  # gateway, and in `SubAccountName` of the FOCUS 1.5 export (`GATEWAY_DISPLAY_NAME`); empty shows
+  # `default`. At most 255 bytes of UTF-8, checked at start; the schema counts 255 characters.
   displayName: ""
   # displayName: Production
   # -- Name of the AgentgatewayPolicy with `apiKeyAuthentication` in the keys namespace
@@ -212,7 +213,8 @@ gateway:
 
 # -- Further gateways beside `gateway`, in this cluster or in another one (docs/remote-gateways.md).
 # Each has a `name` (1 to 32 characters of a-z, 0-9 and `-`, not `default`; it names the gateway in
-# the API, in the journal and in the FOCUS tag `agentgateway/gateway`, so keep it), a `displayName`,
+# the API, in the journal and in the FOCUS tag `agentgateway/gateway`, so keep it), a `displayName`
+# (the gateway switch and `SubAccountName` of FOCUS 1.5, at most 255 bytes, its name when empty),
 # `keysNamespace`, `gatewayNamespace`, `gatewayName`, and optionally `listener`, `modelNamespace`,
 # `baseURL`, `policyName` (default `gateway.policyName`) and `kubeconfigSecret` (`name` and `key`,
 # default `kubeconfig`), a Secret in the release namespace with the kubeconfig of another cluster;
@@ -313,11 +315,14 @@ journal:
 focus:
   # -- ISO 4217 code of `BillingCurrency` (`FOCUS_BILLING_CURRENCY`).
   billingCurrency: EUR
-  # -- `BillingAccountId` (`FOCUS_BILLING_ACCOUNT_ID`).
+  # -- `BillingAccountId` (`FOCUS_BILLING_ACCOUNT_ID`). At most 255 bytes of UTF-8, checked at
+  # start; the schema counts 255 characters.
   billingAccountId: agentgateway
-  # -- `BillingAccountName` (`FOCUS_BILLING_ACCOUNT_NAME`).
+  # -- `BillingAccountName` (`FOCUS_BILLING_ACCOUNT_NAME`). At most 255 bytes of UTF-8, checked at
+  # start; the schema counts 255 characters.
   billingAccountName: agentgateway
-  # -- Provider and invoice issuer names (`FOCUS_PROVIDER_NAME`).
+  # -- Provider and invoice issuer names (`FOCUS_PROVIDER_NAME`). At most 255 bytes of UTF-8,
+  # checked at start; the schema counts 255 characters.
   providerName: agentgateway
   # -- Longest range of days of one export (`FOCUS_MAX_RANGE_DAYS`).
   maxRangeDays: 92

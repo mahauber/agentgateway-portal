@@ -69,6 +69,10 @@ var ErrBusy = errors.New("focus: too many exports are running")
 // TagPrefix starts the keys of the tags the export writes into the column Tags.
 const TagPrefix = "agentgateway/"
 
+// MaxTextBytes is the longest text in bytes that a FOCUS column takes from the configuration or a
+// filter.
+const MaxTextBytes = 255
+
 // MaxPreviewRows is the most rows one preview returns.
 const MaxPreviewRows = 100
 
@@ -79,7 +83,6 @@ const (
 	defaultMaxRangeDays = 92
 	defaultConcurrent   = 2
 	defaultName         = "agentgateway"
-	maxText             = 255
 	flushEvery          = 256
 	flushFirst          = 8
 )
@@ -143,7 +146,7 @@ func (o Options) check() error {
 	}
 
 	for _, s := range []string{o.BillingAccountID, o.BillingAccountName, o.ProviderName} {
-		if !shortText(s) {
+		if !ValidText(s) {
 			errs = append(errs, fmt.Errorf("%q is not a short text", s))
 		}
 	}
@@ -153,7 +156,7 @@ func (o Options) check() error {
 			errs = append(errs, fmt.Errorf("gateway %q is not a gateway name", name))
 		}
 
-		if display != "" && !shortText(display) {
+		if display != "" && !ValidText(display) {
 			errs = append(errs, fmt.Errorf("%q is not a short text", display))
 		}
 	}
@@ -229,7 +232,7 @@ func (f Filter) check(maxDays int) error {
 		return ErrInvalidKind
 	}
 
-	if f.CostCenter != "" && !shortText(f.CostCenter) {
+	if f.CostCenter != "" && !ValidText(f.CostCenter) {
 		return ErrInvalidText
 	}
 
@@ -384,8 +387,10 @@ func (o Options) gatewayDisplayNames() string {
 	return string(b)
 }
 
-func shortText(s string) bool {
-	return s != "" && len(s) <= maxText && !strings.ContainsRune(s, 0) && utf8.ValidString(s)
+// ValidText reports whether s can fill a FOCUS text column from the configuration or a filter: 1 to
+// MaxTextBytes bytes of UTF-8 without NUL.
+func ValidText(s string) bool {
+	return s != "" && len(s) <= MaxTextBytes && !strings.ContainsRune(s, 0) && utf8.ValidString(s)
 }
 
 func flush(w io.Writer) {
