@@ -94,7 +94,9 @@ The owner decided the design on 2026-12-16 and 2026-12-17.
   send expired ones.
 - **One policy on the portal's OTLP Service** instead of an AgentgatewayBackend per gateway. A
   policy on a Service applies to every proxy that calls that Service, so a second gateway in the
-  same cluster would send the first one's token.
+  same cluster would send the first one's token (tried on kind with 1.8.0 on 2026-12-20: a policy
+  in the portal's namespace on its OTLP Service attached to the Gateway of another namespace, whose
+  export then carried that token).
 - **The remote issuer's JWKS** instead of a TokenReview for Collectors in other clusters. The
   TokenReview goes through the kubeconfig and the egress the portal already has for that cluster,
   needs no key cache, and also refuses a token whose pod or ServiceAccount is gone.
@@ -107,7 +109,9 @@ The owner decided the design on 2026-12-16 and 2026-12-17.
   caller or cost; the credential only fixes which gateway it speaks for.
 - With the agentgateway controller's default `BACKEND_REF_GRANT_MODE` (`route`), a policy in any
   namespace may name the AgentgatewayBackend of another namespace without a ReferenceGrant, and its
-  calls would carry that gateway's token; `AGW_BACKEND_REF_GRANT_MODE=route-and-policy` closes that.
+  calls carry that gateway's token (tried on kind with 1.8.0 on 2026-12-20 with an access log
+  policy); `AGW_BACKEND_REF_GRANT_MODE=route-and-policy` closes that (read in
+  `controller/api/settings/settings.go` at v1.8.0, not tried).
 - The portal can read the default gateway's token Secret through its own RBAC in the keys
   namespace; it writes the journal anyway.
 - Hashes and Collectors are per installation, not per pod: every replica loads the same Secret and

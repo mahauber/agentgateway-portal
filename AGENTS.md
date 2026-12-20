@@ -733,6 +733,12 @@ package cannot be made private again.
   502, 503 and 504 with backoff within its export timeout (`retry_classification.rs`, read, not
   tried). The largest request the defaults accept allocated about 40 MiB in
   `TestIngestServeHTTP_largestAccepted`; four at once fit the chart's memory limit of 512Mi.
+- A gateway's token for the OTLP intake reaches that gateway's export only through an
+  AgentgatewayPolicy on an AgentgatewayBackend in the gateway's namespace (ADR-018). A policy on the
+  portal's OTLP Service attaches to every Gateway that sends to the Service, and an access log policy
+  of another namespace may name that backend without a ReferenceGrant under the controller's default
+  `AGW_BACKEND_REF_GRANT_MODE=route`; both then send the token (tried on kind with 1.8.0). Never move
+  the token policy onto the Service.
 - `TestIngestServeHTTP_gzipBomb` and `TestIngestServeHTTP_largestAccepted` read
   `runtime.MemStats.TotalAlloc`, which counts every goroutine, so they do not run in parallel.
   Under `-race` reading the body allocates about twice as much (20 MiB instead of 10 MiB for a
