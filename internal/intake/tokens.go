@@ -86,12 +86,46 @@ func (t *Tokens) Credentials() []Credential {
 	return out
 }
 
-// Reload reads the folder again and takes its hashes when they are valid; otherwise it keeps the
-// previous ones and returns the problem.
+// Counts returns the number of loaded hashes of every configured gateway, 0 for one without.
+func (t *Tokens) Counts() map[string]int {
+	out := make(map[string]int, len(t.gateways))
+	for _, g := range t.gateways {
+		out[g] = 0
+	}
+
+	for _, h := range *t.current.Load() {
+		out[h.credential.Name]++
+	}
+
+	return out
+}
+
+// Reload reads the folder again and takes its hashes when they are valid and leave every gateway
+// that had a hash with at least one; otherwise it keeps the previous ones and returns the problem.
+// Removing a gateway's last hash takes a restart.
 func (t *Tokens) Reload() error {
 	hashes, err := t.read()
 	if err != nil {
 		return err
+	}
+
+	left := map[string]bool{}
+	for _, h := range hashes {
+		left[h.credential.Name] = true
+	}
+
+	var emptied []string
+
+	for _, h := range *t.current.Load() {
+		if !left[h.credential.Name] && !slices.Contains(emptied, h.credential.Name) {
+			emptied = append(emptied, h.credential.Name)
+		}
+	}
+
+	if len(emptied) > 0 {
+		slices.Sort(emptied)
+
+		return fmt.Errorf("token hashes: the Secret holds no hash for %s any more; restart the pods to remove a gateway's last token", strings.Join(emptied, ", "))
 	}
 
 	t.current.Store(&hashes)

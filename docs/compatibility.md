@@ -157,9 +157,9 @@ The check of sender credentials at the intake (ADR-018) is off by default; witho
 without a known credential gets 401 and a call of a gateway the credential may not write for is
 refused with an OTLP partial success. It added the reason `gateway_mismatch` of
 `journal_records_ignored_total` and the metrics `journal_records_gateway_mismatch_observed_total`,
-`journal_intake_auth_mode`,
-`journal_intake_unauthenticated_total`, `journal_intake_review_errors_total` and
-`journal_intake_credential_last_used_timestamp_seconds`, the field `intake_warning` of
+`journal_intake_auth_mode`, `journal_intake_unauthenticated_total`,
+`journal_intake_review_errors_total`, `journal_intake_credential_last_used_timestamp_seconds` and
+`journal_intake_token_hashes`, the field `intake_warning` of
 `GET /api/v1/gateway`, and the values under `journal.intake.auth` and
 `gatewayPolicy.accessLog.tokenSecret`, all minor changes. The layout of the token hash Secret
 (one key per gateway, one SHA-256 in lowercase hex per line) is stable within a major version.

@@ -60,7 +60,10 @@ Off by default, the intake takes every request that reaches its port. With
   Secret `journal.intake.auth.tokenHashesSecret` of the release namespace: one key per gateway,
   named after it (`default` for the gateway of `gateway`), one hash per line in lowercase hex. It
   reads the Secret again every ten seconds; the kubelet updates a mounted Secret within about a
-  minute or two.
+  minute or two. A reload that is malformed, or that would leave a gateway that had a hash without
+  any, is refused with a warning in the log and the previous hashes stay; removing a gateway's last
+  token takes a restart. `journal_intake_token_hashes{gateway}` counts the hashes each pod has
+  loaded.
 - **An OpenTelemetry Collector** that relays the access log sends its projected ServiceAccount
   token for the audience `journal.intake.auth.tokenAudience` (default `agentgateway-portal`). It is
   listed in `journal.intake.auth.collectors` with its ServiceAccount, its cluster (empty for the

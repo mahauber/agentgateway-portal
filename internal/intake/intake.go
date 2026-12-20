@@ -191,6 +191,9 @@ var (
 	reviewErrorsDesc = prometheus.NewDesc("journal_intake_review_errors_total",
 		"Export requests whose ServiceAccount token could not be checked, because a TokenReview failed or timed out (failed) or every review slot was taken (busy); refused with 503 in the mode enforce.",
 		[]string{"reason"}, nil)
+	tokenHashesDesc = prometheus.NewDesc("journal_intake_token_hashes",
+		"Token hashes this pod has loaded per gateway; a reload that would leave a gateway that had one without any is refused.",
+		[]string{"gateway"}, nil)
 	lastUsedDesc = prometheus.NewDesc("journal_intake_credential_last_used_timestamp_seconds",
 		"Unix time this pod last accepted an export request with the credential, 0 before the first; one series per loaded token hash and configured collector.",
 		[]string{"kind", "name", "id"}, nil)
@@ -198,7 +201,7 @@ var (
 
 // Describe sends the descriptions of the Guard's metrics.
 func (g *Guard) Describe(ch chan<- *prometheus.Desc) {
-	for _, d := range []*prometheus.Desc{modeDesc, unauthenticatedDesc, reviewErrorsDesc, lastUsedDesc} {
+	for _, d := range []*prometheus.Desc{modeDesc, unauthenticatedDesc, reviewErrorsDesc, tokenHashesDesc, lastUsedDesc} {
 		ch <- d
 	}
 }
@@ -238,6 +241,12 @@ func (g *Guard) Collect(ch chan<- prometheus.Metric) {
 		prometheus.MustNewConstMetric(reviewErrorsDesc, prometheus.CounterValue, float64(reviewBusy), "busy"),
 	} {
 		ch <- m
+	}
+
+	if g.tokens != nil {
+		for gateway, n := range g.tokens.Counts() {
+			ch <- prometheus.MustNewConstMetric(tokenHashesDesc, prometheus.GaugeValue, float64(n), gateway)
+		}
 	}
 
 	seen := map[string]bool{}

@@ -235,6 +235,11 @@ journal_intake_credential_last_used_timestamp_seconds{id="otel/relay",kind="serv
 # TYPE journal_intake_review_errors_total counter
 journal_intake_review_errors_total{reason="busy"} 0
 journal_intake_review_errors_total{reason="failed"} 1
+# HELP journal_intake_token_hashes Token hashes this pod has loaded per gateway; a reload that would leave a gateway that had one without any is refused.
+# TYPE journal_intake_token_hashes gauge
+journal_intake_token_hashes{gateway="default"} 1
+journal_intake_token_hashes{gateway="lab"} 0
+journal_intake_token_hashes{gateway="staging"} 1
 # HELP journal_intake_unauthenticated_total Export requests without a bearer token (missing) or with one that no credential matches (unknown); refused with 401 in the mode enforce.
 # TYPE journal_intake_unauthenticated_total counter
 journal_intake_unauthenticated_total{reason="missing"} 1

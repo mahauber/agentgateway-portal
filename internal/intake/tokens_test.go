@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -207,5 +208,46 @@ func TestTokens_Reload(t *testing.T) {
 
 	if _, ok := tokens.Verify("new"); !ok {
 		t.Error("a broken reload dropped the previous hashes")
+	}
+}
+
+func TestTokens_Reload_keepsAGatewaysLastHash(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		data map[string]string
+	}{
+		{name: "key emptied", data: map[string]string{"default": hashOf("d"), "staging": ""}},
+		{name: "key removed", data: map[string]string{"default": hashOf("d")}},
+		{name: "Secret emptied", data: map[string]string{}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			mountSecret(t, dir, map[string]string{"default": hashOf("d"), "staging": hashOf("s")})
+
+			tokens, err := LoadTokens(dir, []string{"default", "staging", "lab"}, discard())
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			mountSecret(t, dir, tt.data)
+
+			if err := tokens.Reload(); err == nil || !strings.Contains(err.Error(), "staging") {
+				t.Errorf("Reload() = %v, want a refusal naming staging", err)
+			}
+
+			if _, ok := tokens.Verify("s"); !ok {
+				t.Error("the refused reload dropped the previous hashes of staging")
+			}
+
+			if got, want := tokens.Counts(), map[string]int{"default": 1, "staging": 1, "lab": 0}; !maps.Equal(got, want) {
+				t.Errorf("Counts() = %v, want %v", got, want)
+			}
+		})
 	}
 }

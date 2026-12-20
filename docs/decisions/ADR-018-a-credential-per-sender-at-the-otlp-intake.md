@@ -50,7 +50,9 @@ The owner decided the design on 2026-12-16 and 2026-12-17.
 - **The portal keeps only SHA-256 hashes** of the tokens, in a Secret with one key per gateway and
   one hash per line (`journal.intake.auth.tokenHashesSecret`), mounted and read again every ten
   seconds. It compares a presented token's hash with every loaded hash in constant time. A
-  malformed Secret is refused at start and, on a reload, leaves the previous hashes in place.
+  malformed Secret is refused at start and, on a reload, leaves the previous hashes in place, as
+  does a reload that would leave a gateway that had a hash without any: an emptied Secret or key
+  must not lock a gateway out unnoticed. Removing a gateway's last token takes a restart.
 - **A Collector proves itself with its projected ServiceAccount token** for the audience
   `journal.intake.auth.tokenAudience`. The portal checks it with a TokenReview in the Collector's
   cluster: its own, or the cluster of a remote gateway through that gateway's kubeconfig
