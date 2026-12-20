@@ -87,13 +87,14 @@ export function tightest(list: Budget[]): Budget | null {
 }
 
 export function amountChange(r: AmountRevision): string {
-  const from = r.budget.previous_amount === null ? "none" : `€${r.budget.previous_amount}`;
-  const to = r.budget.amount === null ? "none" : `€${r.budget.amount}`;
+  const from = r.budget.previous_amount === null ? "none" : formatEuro(r.budget.previous_amount);
+  const to = r.budget.amount === null ? "none" : formatEuro(r.budget.amount);
   return `${from} → ${to}`;
 }
 
 export function amountTarget(r: AmountRevision): string {
+  const first = r.budget.dimension.split("/")[0];
   return r.budget.values.length
     ? `${r.budget.dimension}: ${r.budget.values.join(" · ")}`
-    : `${r.budget.dimension}: every value`;
+    : `${r.budget.dimension}: every other ${first}`;
 }

@@ -329,6 +329,8 @@
                       {formatEuro(b.used)} of {formatEuro(b.amount)} · {budgetLabel(b)}{#if row.budgets.length > 1}{" "}(+{row.budgets.length - 1}){/if}
                     </div>
                     {#if b.used_up}<div class="small tone-bad">Used up</div>{/if}
+                  {:else if table.budgets_unavailable && row.id}
+                    <span class="small muted">Not available right now</span>
                   {:else}
                     <span class="muted">–</span>
                   {/if}

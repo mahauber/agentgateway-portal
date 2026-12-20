@@ -20,7 +20,7 @@ test("ranks the people of the month with totals, change, top model and a top 10"
 
   await expect(bodyRows(page)).toHaveCount(4);
   await expect(bodyRows(page).nth(0)).toHaveText(
-    /admin1@example\.org\s*0b6f3c1e-admin1\s*€6\.30\s*\+110 %\s*61 k\s*132\s*medium\s*11 Dec, 13:55\s*–/,
+    /admin1@example\.org\s*0b6f3c1e-admin1\s*€6\.30\s*\+110 %\s*61 k\s*132\s*medium\s*11 Dec, 13:55\s*100 %\s*€25\.00 of €25\.00 · Tier small, per person\s*Used up/,
   );
   await expect(bodyRows(page).nth(1)).toHaveText(/Ada Brenner.*€1\.30\s*−19 %.*low/);
   await expect(bodyRows(page).nth(2)).toHaveText(/9e2f41b7-bob\s*€0\.90\s*\+350 %/);

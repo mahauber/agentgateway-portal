@@ -608,6 +608,7 @@ export interface BudgetPage {
   rendered_at: string | null;
   dimensions: BudgetDimension[];
   amounts: BudgetAmount[];
+  used_unavailable: boolean;
 }
 
 export interface AmountChange {

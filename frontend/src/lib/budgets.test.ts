@@ -106,7 +106,13 @@ describe("amounts", () => {
       budget: { dimension: "cost_center", values: ["CC-1"], month: "2026-12", amount: "5.00", previous_amount: null },
     } as AmountRevision;
     expect(amountChange(r)).toBe("none → €5.00");
+    expect(amountChange({ ...r, budget: { ...r.budget, previous_amount: "42949.67295", amount: "1234.5" } })).toBe(
+      "€42,949.67 → €1,234.50",
+    );
     expect(amountTarget(r)).toBe("cost_center: CC-1");
-    expect(amountTarget({ ...r, budget: { ...r.budget, values: [] } })).toBe("cost_center: every value");
+    expect(amountTarget({ ...r, budget: { ...r.budget, values: [] } })).toBe("cost_center: every other cost_center");
+    expect(amountTarget({ ...r, budget: { ...r.budget, dimension: "tier/user", values: [] } })).toBe(
+      "tier/user: every other tier",
+    );
   });
 });

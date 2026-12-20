@@ -184,6 +184,7 @@ export function budgetPage(): BudgetPage {
     writable: true,
     warnings: [],
     rendered_at: "2026-12-11T14:05:00Z",
+    used_unavailable: false,
     dimensions: [TIER, COST_CENTRE, ORGANISATION],
     amounts: [
       {

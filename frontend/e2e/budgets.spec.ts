@@ -116,6 +116,18 @@ test.describe("with the rate limit service down", () => {
     );
     await expect(page.getByRole("region", { name: /^Spend in / })).toBeVisible();
   });
+
+  test("the list of people and the page Budgets say the use is not available", async ({ page }) => {
+    await page.goto("/usage");
+    const admin1 = page.getByRole("row", { name: /admin1@example\.org/ });
+    await expect(admin1).toContainText("€6.30");
+    await expect(admin1).toContainText("Not available right now");
+
+    await openBudgets(page);
+    const pot = page.getByRole("row", { name: /CC-1001/ });
+    await expect(pot).toContainText("Not available right now");
+    await expect(page.getByRole("row", { name: /Every other cost centre/ })).toContainText("–");
+  });
 });
 
 test.describe("as a person who is not an admin", () => {

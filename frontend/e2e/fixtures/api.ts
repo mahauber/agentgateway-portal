@@ -249,7 +249,11 @@ export class MockApi {
       });
     }
     if (path === "/audit") return route.fulfill({ json: this.audit(url.searchParams) });
-    if (path === "/budgets" && method === "GET") return route.fulfill({ json: this.budgetPage });
+    if (path === "/budgets" && method === "GET") {
+      if (!this.scenario.budgetsDown) return route.fulfill({ json: this.budgetPage });
+      const amounts = this.budgetPage.amounts.map((a) => ({ ...a, used: null }));
+      return route.fulfill({ json: { ...this.budgetPage, amounts, used_unavailable: true } });
+    }
     if (path === "/budgets/amounts" && method === "PUT") return this.setAmount(route, body as AmountChange);
     if (path === "/audit.csv") {
       return route.fulfill({ contentType: "text/csv", body: "time,key,action,actor,result\n" });
@@ -572,7 +576,13 @@ export class MockApi {
         previous_cost: sumAmounts(["0", ...before.map((s) => s.cost)]),
         top_model: by === "model" ? null : top,
         last_call: lasts.length ? (lasts.sort().at(-1) ?? null) : null,
-        budgets: [],
+        budgets:
+          single &&
+          to === this.data.now.slice(0, 7) &&
+          !this.scenario.budgetsDown &&
+          (by === "person" || by === "machine")
+            ? this.data.personBudgets(id)
+            : [],
         budget: key?.monthly_budget
           ? {
               used: cost,

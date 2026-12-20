@@ -93,7 +93,13 @@
                   {a.source === "portal" ? "Portal" : "Git"}
                   {#if a.git_amount}<div class="small muted">overrides Git's {formatEuro(a.git_amount)}</div>{/if}
                 </td>
-                {#if !dim.per_person}<td class="num">{a.used ? formatEuro(a.used) : "–"}</td>{/if}
+                {#if !dim.per_person}
+                  <td class="num">
+                    {#if a.used}{formatEuro(a.used)}{:else if data.used_unavailable && (a.values.length > 0 || dim.organisation)}<span
+                        class="small muted">Not available right now</span
+                      >{:else}–{/if}
+                  </td>
+                {/if}
                 <td>
                   <Tone tone={stateTone(a.state)} label={stateLabel(a.state)} />
                   {#if stateHint(a)}<div class="small muted" title={a.detail}>{stateHint(a)}</div>{/if}
