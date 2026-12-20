@@ -229,17 +229,10 @@ func (c *Checker) Status(ctx context.Context) (Status, error) {
 		st.KeyEntries += len(secrets.Items[i].Data)
 	}
 
-	refs, err := c.tokenReferences(ctx)
-	if err != nil {
-		return Status{}, err
-	}
-
-	st.TokenReferences = refs
-
 	u := &unstructured.Unstructured{}
 	u.SetGroupVersionKind(policyKind)
 
-	err = c.r.Get(ctx, client.ObjectKey{Namespace: c.opts.PolicyNamespace, Name: c.opts.PolicyName}, u)
+	err := c.r.Get(ctx, client.ObjectKey{Namespace: c.opts.PolicyNamespace, Name: c.opts.PolicyName}, u)
 	if apierrors.IsNotFound(err) || meta.IsNoMatchError(err) {
 		st.Message = fmt.Sprintf("the AgentgatewayPolicy %s/%s does not exist", c.opts.PolicyNamespace, c.opts.PolicyName)
 
@@ -278,6 +271,10 @@ func (c *Checker) Status(ctx context.Context) (Status, error) {
 		if st.Warnings, err = c.routeOverrides(ctx); err != nil {
 			return Status{}, err
 		}
+	}
+
+	if st.TokenReferences, err = c.tokenReferences(ctx); err != nil {
+		return Status{}, err
 	}
 
 	return st, nil

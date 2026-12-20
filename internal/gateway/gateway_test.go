@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"os"
@@ -8,8 +9,12 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"github.com/mahauber/agentgateway-portal/internal/budget"
 	"github.com/mahauber/agentgateway-portal/internal/kubetest"
@@ -329,6 +334,13 @@ func TestChecker_Status_tokenReferences(t *testing.T) {
 	}
 
 	for _, p := range []*unstructured.Unstructured{
+		object(t, "AgentgatewayPolicy", ns, "virtual-keys", map[string]any{
+			"targetRefs": gatewayRef,
+			"strategy":   map[string]any{"inheritance": "Override"},
+			"traffic": map[string]any{"apiKeyAuthentication": map[string]any{
+				"mode": "Strict", "secretSelector": map[string]any{"matchLabels": map[string]any{"agentgateway-portal.dev/key": "true"}},
+			}},
+		}),
 		object(t, "AgentgatewayPolicy", ns, "access-log", map[string]any{"targetRefs": gatewayRef, "frontend": accessLog(backend("portal-otlp", ""))}),
 		object(t, "AgentgatewayPolicy", ns, "otlp-token", token("portal-otlp")),
 		object(t, "AgentgatewayPolicy", ns, "provider-key", token("provider")),
@@ -348,6 +360,36 @@ func TestChecker_Status_tokenReferences(t *testing.T) {
 		"the AgentgatewayPolicy " + other + "/borrowed-log references the AgentgatewayBackend " + ns + "/portal-otlp, which carries this gateway's token for the OTLP intake; " +
 			"it gets the token unless the agentgateway controller runs with AGW_BACKEND_REF_GRANT_MODE=route-and-policy and no ReferenceGrant admits the reference",
 	})
+}
+
+func TestChecker_Status_withoutCRDs(t *testing.T) {
+	t.Parallel()
+
+	noMatch := &meta.NoKindMatchError{GroupKind: schema.GroupKind{Group: group, Kind: "AgentgatewayPolicy"}}
+	c := fake.NewClientBuilder().WithInterceptorFuncs(interceptor.Funcs{
+		Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+			if _, ok := obj.(*unstructured.Unstructured); ok {
+				return noMatch
+			}
+
+			return c.Get(ctx, key, obj, opts...)
+		},
+		List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
+			if _, ok := list.(*unstructured.UnstructuredList); ok {
+				return noMatch
+			}
+
+			return c.List(ctx, list, opts...)
+		},
+	}).Build()
+
+	st, err := checker(t, c, "ai").Status(t.Context())
+	if err != nil {
+		t.Fatalf("Status() without the agentgateway CRDs = %v, want a status that says what is missing", err)
+	}
+
+	expect(t, "message", st.Message, "the AgentgatewayPolicy ai/virtual-keys does not exist")
+	expect(t, "token reference warnings", len(st.TokenReferences), 0)
 }
 
 func TestChecker_Models(t *testing.T) {
