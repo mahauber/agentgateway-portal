@@ -247,8 +247,9 @@ journal:
   # @default -- see below
   intake:
     # -- Who may send to the intake (docs/gateway.md, "Sender credentials"). With `tokenHashesSecret`
-    # or `collectors` set and `enabled` false, the portal checks every request's bearer token and
-    # counts the requests without a known one, but takes them all.
+    # or `collectors` set and `enabled` false, the portal checks every request's bearer token,
+    # counts the requests without a known one and the calls of a gateway the credential may not
+    # write for, but takes and writes them all.
     # @default -- see below
     auth:
       # -- Refuse requests without a known credential with 401 and every model call of a gateway

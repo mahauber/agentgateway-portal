@@ -45,7 +45,8 @@ func (c Credential) key() string {
 
 // Guard checks the bearer token of every export request. With Enforce it answers 401 to a request
 // without a known credential, 503 when a TokenReview could not be made, and restricts the journal
-// to the credential's gateways; without it, it only counts and passes every request on. Tokens or
+// to the credential's gateways; without it, it only counts, passes every request on and lets the
+// journal count the calls of other gateways (journal.ObserveGateways). Tokens or
 // Accounts may be nil. Create it with NewGuard.
 type Guard struct {
 	tokens   *Tokens
@@ -84,6 +85,8 @@ func (g *Guard) Wrap(next http.Handler) http.Handler {
 
 		if g.enforce {
 			r = r.WithContext(journal.WithGateways(r.Context(), cred.key(), cred.Gateways))
+		} else {
+			r = r.WithContext(journal.ObserveGateways(r.Context(), cred.key(), cred.Gateways))
 		}
 
 		next.ServeHTTP(w, r)

@@ -156,7 +156,8 @@ The check of sender credentials at the intake (ADR-018) is off by default; witho
 `journal.intake.auth` an upgrade takes every request as before. Once it is enabled, a request
 without a known credential gets 401 and a call of a gateway the credential may not write for is
 refused with an OTLP partial success. It added the reason `gateway_mismatch` of
-`journal_records_ignored_total` and the metrics `journal_intake_auth_mode`,
+`journal_records_ignored_total` and the metrics `journal_records_gateway_mismatch_observed_total`,
+`journal_intake_auth_mode`,
 `journal_intake_unauthenticated_total`, `journal_intake_review_errors_total` and
 `journal_intake_credential_last_used_timestamp_seconds`, the field `intake_warning` of
 `GET /api/v1/gateway`, and the values under `journal.intake.auth` and

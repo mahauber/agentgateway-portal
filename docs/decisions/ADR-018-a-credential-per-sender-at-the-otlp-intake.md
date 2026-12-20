@@ -71,8 +71,9 @@ The owner decided the design on 2026-12-16 and 2026-12-17.
   then writes the token into the gateway's Secret; `retire` removes an old hash once no pod has
   seen it for a while. The gateway never sends a token the portal does not know.
 - **Off by default.** With hashes or Collectors configured and `journal.intake.auth.enabled` false
-  the portal checks and counts but takes every request, so a setup can be watched before it is
-  enforced. While it is not enforced and more than one gateway is configured, the gateway check
+  the portal checks and counts but takes every request and writes every call; a call of a gateway
+  the credential may not write for counts in `journal_records_gateway_mismatch_observed_total`. So
+  a setup, wrong gateway claims included, can be watched before it is enforced. While it is not enforced and more than one gateway is configured, the gateway check
   (`GET /api/v1/gateway` and the UI) and the log at start warn.
 - **No TLS in the portal.** Inside the cluster the intake stays plain HTTP behind its
   NetworkPolicy; a gateway or Collector in another cluster reaches it through an ingress that

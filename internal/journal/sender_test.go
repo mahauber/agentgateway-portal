@@ -79,6 +79,7 @@ func TestWithGateways(t *testing.T) {
 		ctx      func(context.Context) context.Context
 		written  []string
 		rejected uint64
+		observed uint64
 	}{
 		{name: "no sender", ctx: func(c context.Context) context.Context { return c }, written: []string{"default", "default", "staging", "lab"}},
 		{name: "sender of the default gateway", ctx: func(c context.Context) context.Context { return WithGateways(c, "token/default", []string{"default"}) }, written: []string{"default", "default"}, rejected: 2},
@@ -86,6 +87,9 @@ func TestWithGateways(t *testing.T) {
 			return WithGateways(c, "serviceaccount/relay", []string{"staging", "lab"})
 		}, written: []string{"staging", "lab"}, rejected: 2},
 		{name: "sender of no gateway", ctx: func(c context.Context) context.Context { return WithGateways(c, "nobody", nil) }, rejected: 4},
+		{name: "observed sender of the default gateway", ctx: func(c context.Context) context.Context {
+			return ObserveGateways(c, "token/default", []string{"default"})
+		}, written: []string{"default", "default", "staging", "lab"}, observed: 2},
 	}
 
 	for _, tt := range tests {
@@ -114,6 +118,10 @@ func TestWithGateways(t *testing.T) {
 
 			if got := h.Metrics.Ignored(ReasonGatewayMismatch); got != tt.rejected {
 				t.Errorf("gateway_mismatch = %d, want %d", got, tt.rejected)
+			}
+
+			if got := h.Metrics.MismatchObserved(); got != tt.observed {
+				t.Errorf("observed mismatches = %d, want %d", got, tt.observed)
 			}
 
 			if tt.rejected == 0 {

@@ -14,6 +14,7 @@ type senderKey struct{}
 type sender struct {
 	name     string
 	gateways []string
+	observe  bool
 }
 
 // WithGateways returns a copy of ctx under which Ingest writes only the model calls of the named
@@ -21,6 +22,13 @@ type sender struct {
 // the log. Without it Ingest writes the calls of every gateway.
 func WithGateways(ctx context.Context, name string, gateways []string) context.Context {
 	return context.WithValue(ctx, senderKey{}, sender{name: name, gateways: slices.Clone(gateways)})
+}
+
+// ObserveGateways returns a copy of ctx under which Ingest writes the model calls of every gateway
+// but counts those of gateways other than the named ones as observed mismatches; name identifies
+// the sender in the log.
+func ObserveGateways(ctx context.Context, name string, gateways []string) context.Context {
+	return context.WithValue(ctx, senderKey{}, sender{name: name, gateways: slices.Clone(gateways), observe: true})
 }
 
 func senderOf(ctx context.Context) (sender, bool) {

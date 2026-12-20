@@ -94,6 +94,7 @@ func (h *Ingest) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.Metrics.duplicate.Add(uint64(len(entries) - inserted))
 	h.Metrics.unsplit.Add(t.unsplit)
 	h.Metrics.unpriced.Add(t.unpriced)
+	h.Metrics.mismatchObserved.Add(t.observed)
 
 	for reason, n := range ignored {
 		h.Metrics.ignoredOf(reason).Add(n)
@@ -105,8 +106,15 @@ func (h *Ingest) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"too_many_tokens", ignored[ReasonTooManyTokens])
 	}
 
+	for gateway, count := range t.mismatched {
+		if s.observe {
+			h.Log.WarnContext(r.Context(), "records written for a gateway the sender may not write for",
+				"reason", ReasonGatewayMismatch, "sender", s.name, "gateway", gateway, "records", count)
+		}
+	}
+
 	if n := ignored[ReasonGatewayMismatch]; n > 0 {
-		for gateway, count := range t.refused {
+		for gateway, count := range t.mismatched {
 			h.Log.WarnContext(r.Context(), "records refused", "reason", ReasonGatewayMismatch,
 				"sender", s.name, "gateway", gateway, "records", count)
 		}
@@ -121,15 +129,16 @@ func (h *Ingest) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 type tally struct {
-	entries  []Entry
-	ignored  map[Reason]uint64
-	refused  map[string]uint64
-	unsplit  uint64
-	unpriced uint64
+	entries    []Entry
+	ignored    map[Reason]uint64
+	mismatched map[string]uint64
+	observed   uint64
+	unsplit    uint64
+	unpriced   uint64
 }
 
 func (h *Ingest) decide(req *logspb.LogsData, window Window, s sender, limited bool) tally {
-	t := tally{entries: []Entry{}, ignored: map[Reason]uint64{}, refused: map[string]uint64{}}
+	t := tally{entries: []Entry{}, ignored: map[Reason]uint64{}, mismatched: map[string]uint64{}}
 
 	for _, rl := range req.GetResourceLogs() {
 		for _, sl := range rl.GetScopeLogs() {
@@ -142,10 +151,15 @@ func (h *Ingest) decide(req *logspb.LogsData, window Window, s sender, limited b
 				}
 
 				if limited && !s.allows(d.Entry.Gateway) {
-					t.ignored[ReasonGatewayMismatch]++
-					t.refused[d.Entry.Gateway]++
+					t.mismatched[d.Entry.Gateway]++
 
-					continue
+					if !s.observe {
+						t.ignored[ReasonGatewayMismatch]++
+
+						continue
+					}
+
+					t.observed++
 				}
 
 				t.entries = append(t.entries, d.Entry)

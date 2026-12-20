@@ -332,7 +332,9 @@ JSON file `GATEWAYS_FILE`.
   sends its projected ServiceAccount token, checked with a TokenReview in its cluster. Each
   credential may write the calls of its gateways only: a call of another gateway is refused alone
   as `gateway_mismatch` with an OTLP partial success, a request without a known credential gets 401.
-  With credentials configured but `journal.intake.auth.enabled` false the intake only counts.
+  With credentials configured but `journal.intake.auth.enabled` false the intake only counts: it
+  takes every request and writes every call, and counts the calls of another gateway as observed
+  mismatches.
 - **Key metadata** (migrations 014 and 016): the pairs of `portal.tags.<name>` attributes whose
   names are in `keys.metadataNames` and whose values are valid, in `journal_event.tags` (a GIN index
   serves the call log's filter) and, as the last column of their keys, in `journal_daily.tags` and

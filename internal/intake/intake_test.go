@@ -100,7 +100,7 @@ func rejected(t *testing.T, body []byte) uint64 {
 	return v
 }
 
-func guarded(t *testing.T, enforce bool, cluster *fakeCluster) (*Guard, http.Handler, *entries) {
+func guarded(t *testing.T, enforce bool, cluster *fakeCluster) (*Guard, http.Handler, *entries, *journal.Metrics) {
 	t.Helper()
 
 	dir := t.TempDir()
@@ -115,8 +115,9 @@ func guarded(t *testing.T, enforce bool, cluster *fakeCluster) (*Guard, http.Han
 	g := NewGuard(tokens, accounts, enforce, discard())
 	g.now = func() time.Time { return testNow }
 	w := &entries{}
+	m := journal.NewMetrics()
 
-	return g, g.Wrap(journal.NewIngest(w, journal.DefaultMapping(), journal.NewMetrics(), slog.New(slog.DiscardHandler), journal.Limits{})), w
+	return g, g.Wrap(journal.NewIngest(w, journal.DefaultMapping(), m, slog.New(slog.DiscardHandler), journal.Limits{})), w, m
 }
 
 func TestGuard_enforce(t *testing.T) {
@@ -154,7 +155,7 @@ func TestGuard_enforce(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			_, h, w := guarded(t, true, cluster)
+			_, h, w, _ := guarded(t, true, cluster)
 			res := send(t, h, tt.authorization, export(t, tt.records...))
 
 			if res.Code != tt.status {
@@ -189,7 +190,7 @@ func TestGuard_enforce(t *testing.T) {
 func TestGuard_reviewUnavailable(t *testing.T) {
 	t.Parallel()
 
-	_, h, w := guarded(t, true, &fakeCluster{err: errors.New("connection refused")})
+	_, h, w, _ := guarded(t, true, &fakeCluster{err: errors.New("connection refused")})
 	res := send(t, h, "Bearer "+saToken(t, "otel", "collector", time.Time{}, "1"), export(t, call("default", 1)))
 
 	if res.Code != http.StatusServiceUnavailable || len(w.written) != 0 {
@@ -200,7 +201,7 @@ func TestGuard_reviewUnavailable(t *testing.T) {
 func TestGuard_observe(t *testing.T) {
 	t.Parallel()
 
-	g, h, w := guarded(t, false, &fakeCluster{err: errors.New("connection refused")})
+	g, h, w, m := guarded(t, false, &fakeCluster{err: errors.New("connection refused")})
 
 	for _, authorization := range []string{"", "Bearer gw-other", "Bearer " + saToken(t, "otel", "collector", time.Time{}, "1"), "Bearer gw-staging"} {
 		if res := send(t, h, authorization, export(t, call("default", 1))); res.Code != http.StatusOK || res.Body.Len() != 0 {
@@ -210,6 +211,14 @@ func TestGuard_observe(t *testing.T) {
 
 	if len(w.written) != 4 {
 		t.Errorf("%d records written, want the call of every request", len(w.written))
+	}
+
+	if n := m.MismatchObserved(); n != 1 {
+		t.Errorf("observed mismatches = %d, want 1: the call of default sent with the token of staging", n)
+	}
+
+	if n := m.Ignored(journal.ReasonGatewayMismatch); n != 0 {
+		t.Errorf("gateway_mismatch = %d, want 0 while not enforced", n)
 	}
 
 	expected := `

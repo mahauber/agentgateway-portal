@@ -75,8 +75,10 @@ Off by default, the intake takes every request that reaches its port. With
   TokenReview that fails gets 503, which the sender retries, and counts in
   `journal_intake_review_errors_total`.
 - With `tokenHashesSecret` or `collectors` set and `enabled: false`, the portal checks and counts
-  but takes every request. Use it to see that every sender's credential is accepted before turning
-  `enabled` on. `journal_intake_auth_mode` says which mode a pod is in, and
+  but takes every request and writes every call. A call whose gateway the credential may not write
+  for counts in `journal_records_gateway_mismatch_observed_total` instead of being refused, and the
+  log names the sender and the gateway. Use it to see that every sender's credential is accepted and
+  claims only its own gateways before turning `enabled` on. `journal_intake_auth_mode` says which mode a pod is in, and
   `journal_intake_credential_last_used_timestamp_seconds{kind, name, id}` when the pod last
   accepted each loaded token (`id`: the first twelve hex characters of its hash) and each
   Collector (`id`: `<namespace>/<serviceAccount>`), 0 before the first.
@@ -150,8 +152,8 @@ what `issue` would change.
 
 To turn the check on: issue a token per gateway, set `gatewayPolicy.accessLog.tokenSecret` and the
 policies of the other gateways, set `tokenHashesSecret` with `enabled: false`, and once every
-sender's last-use gauge moves and `journal_intake_unauthenticated_total` stays still, set
-`enabled: true`.
+sender's last-use gauge moves and `journal_intake_unauthenticated_total` and
+`journal_records_gateway_mismatch_observed_total` stay still, set `enabled: true`.
 
 ### A Collector's token
 
