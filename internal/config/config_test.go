@@ -483,6 +483,9 @@ func TestLoad_rejectsIntakeAuth(t *testing.T) {
 	}{
 		{"enabled without credentials", map[string]string{"OTLP_AUTH_ENABLED": "true"}, []string{"OTLP_AUTH_ENABLED: needs OTLP_TOKEN_HASHES_DIR or OTLP_COLLECTORS_FILE"}},
 		{"relative folder", map[string]string{"OTLP_TOKEN_HASHES_DIR": "run/otlp-tokens"}, []string{"OTLP_TOKEN_HASHES_DIR: must be an absolute path"}},
+		{"API server audience", map[string]string{"OTLP_TOKEN_AUDIENCE": "https://kubernetes.default.svc"}, []string{"OTLP_TOKEN_AUDIENCE: must not be an audience of the Kubernetes API server"}},
+		{"API server audience with the cluster domain", map[string]string{"OTLP_TOKEN_AUDIENCE": "https://kubernetes.default.svc.cluster.local/"}, []string{"OTLP_TOKEN_AUDIENCE: must not be"}},
+		{"API server audience without a scheme", map[string]string{"OTLP_TOKEN_AUDIENCE": "kubernetes.default.svc"}, []string{"OTLP_TOKEN_AUDIENCE: must not be"}},
 		{"missing file", map[string]string{"OTLP_COLLECTORS_FILE": "/run/nope.json"}, []string{"OTLP_COLLECTORS_FILE: cannot read the file it names"}},
 		{"unknown field", map[string]string{"OTLP_COLLECTORS_FILE": "/run/collectors-unknown.json"}, []string{"OTLP_COLLECTORS_FILE: must hold a JSON list of collectors"}},
 		{"bad entries", map[string]string{"OTLP_COLLECTORS_FILE": "/run/collectors-bad.json", "GATEWAYS_FILE": "/run/gateways.json"}, []string{

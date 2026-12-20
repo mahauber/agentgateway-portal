@@ -355,7 +355,10 @@
                 "tokenAudience": {
                   "type": "string",
                   "minLength": 1,
-                  "description": "Audience the collectors' tokens must carry (OTLP_TOKEN_AUDIENCE)."
+                  "not": {
+                    "pattern": "^(https://)?kubernetes(\\.default(\\.svc.*)?)?/?$"
+                  },
+                  "description": "Audience the collectors' tokens must carry, of this installation's own and never an audience of the Kubernetes API server (OTLP_TOKEN_AUDIENCE)."
                 }
               }
             },

@@ -69,6 +69,11 @@ Off by default, the intake takes every request that reaches its port. With
   listed in `journal.intake.auth.collectors` with its ServiceAccount, its cluster (empty for the
   portal's, or a gateway of `gateways` with a `kubeconfigSecret`) and the gateways it relays. The
   portal checks the token with a TokenReview in that cluster and caches a passed one for a minute.
+  Give each installation an audience of its own, such as `agentgateway-portal.<release namespace>`,
+  never one the Kubernetes API server accepts: the portal refuses the in-cluster names of the API
+  server and, at start, the service account issuer of every cluster a Collector names. The review
+  proves only which ServiceAccount sends; the gateways it may write for are those `collectors`
+  lists, in any cluster, so a remote cluster's TokenReview vouches for whatever the values list.
   At most four reviews run at once, each for at most five seconds; a request that finds no free
   review slot gets 503 at once, which the sender retries.
 - **Every credential writes only for its gateways.** A model call whose `portal.gateway` (`default`

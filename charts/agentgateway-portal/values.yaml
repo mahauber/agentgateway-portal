@@ -276,7 +276,8 @@ journal:
       #     namespace: otel
       #     serviceAccount: collector
       #     gateways: [staging]
-      # -- Audience the collectors' tokens must carry (`OTLP_TOKEN_AUDIENCE`).
+      # -- Audience the collectors' tokens must carry, of this installation's own and never an
+      # audience of the Kubernetes API server (`OTLP_TOKEN_AUDIENCE`).
       tokenAudience: agentgateway-portal
     # -- Largest body of one export request in MiB, compressed and decoded; larger ones get 413
     # (`OTLP_MAX_BODY_MIB`).

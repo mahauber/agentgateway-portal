@@ -18,6 +18,7 @@ import (
 	"github.com/go-logr/logr"
 	"github.com/jackc/pgx/v5/pgxpool"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/client-go/rest"
 	"k8s.io/klog/v2"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
@@ -301,7 +302,7 @@ func start(ctx context.Context, cfg config.Config, log *slog.Logger, p probes) e
 	mapping := journal.DefaultMapping()
 	mapping.MetadataNames = cfg.Keys.MetadataNames
 
-	ingest, err := intakeHandler(mgr, cfg, clusters, journal.NewIngest(store, mapping, p.journal, log, cfg.JournalIntake), p.metrics, log)
+	ingest, err := intakeHandler(ctx, mgr, cfg, clusters, journal.NewIngest(store, mapping, p.journal, log, cfg.JournalIntake), p.metrics, log)
 	if err != nil {
 		return err
 	}
@@ -350,18 +351,18 @@ func ownGateways(list []keysapi.Gateway, conf []config.Gateway) []meapi.Gateway 
 	return out
 }
 
-func newGateways(mgr manager.Manager, list []config.Gateway, log *slog.Logger) ([]keysapi.Gateway, map[string]client.Client, error) {
+func newGateways(mgr manager.Manager, list []config.Gateway, log *slog.Logger) ([]keysapi.Gateway, map[string]kubeCluster, error) {
 	out := make([]keysapi.Gateway, 0, len(list))
-	clusters := map[string]client.Client{"": mgr.GetClient()}
+	clusters := map[string]kubeCluster{"": {client: mgr.GetClient(), config: mgr.GetConfig()}}
 
 	for _, g := range list {
-		c, r, err := clusterOf(mgr, g)
+		c, r, rc, err := clusterOf(mgr, g)
 		if err != nil {
 			return nil, nil, fmt.Errorf("gateway %s: %w", g.Name, err)
 		}
 
 		if g.Kubeconfig != "" {
-			clusters[g.Name] = c
+			clusters[g.Name] = kubeCluster{client: c, config: rc}
 		}
 
 		keySvc, err := keys.New(c, r, g.Keys)
@@ -405,26 +406,26 @@ func newNotifier(cfg config.Config, gateways []keysapi.Gateway, u *journal.Store
 	return alerts.NewNotifier(list, u, ledger, sender, cfg.Alerts, log.With("component", "alerts"))
 }
 
-func clusterOf(mgr manager.Manager, g config.Gateway) (client.Client, client.Reader, error) {
+func clusterOf(mgr manager.Manager, g config.Gateway) (client.Client, client.Reader, *rest.Config, error) {
 	if g.Kubeconfig == "" {
-		return mgr.GetClient(), mgr.GetAPIReader(), nil
+		return mgr.GetClient(), mgr.GetAPIReader(), mgr.GetConfig(), nil
 	}
 
-	rest, err := kubeconfig.Load(g.Kubeconfig)
+	rc, err := kubeconfig.Load(g.Kubeconfig)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 
-	remote, err := cluster.New(rest, remoteOptions(g.Keys.Namespace))
+	remote, err := cluster.New(rc, remoteOptions(g.Keys.Namespace))
 	if err != nil {
-		return nil, nil, fmt.Errorf("cluster: %w", err)
+		return nil, nil, nil, fmt.Errorf("cluster: %w", err)
 	}
 
 	if err := mgr.Add(remote); err != nil {
-		return nil, nil, fmt.Errorf("manager: %w", err)
+		return nil, nil, nil, fmt.Errorf("manager: %w", err)
 	}
 
-	return remote.GetClient(), remote.GetAPIReader(), nil
+	return remote.GetClient(), remote.GetAPIReader(), rc, nil
 }
 
 func runUntilStopped(ctx context.Context, mgr manager.Manager, log *slog.Logger, servers ...*http.Server) error {

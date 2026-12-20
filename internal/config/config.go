@@ -450,11 +450,24 @@ func (r *reader) intakeAuth(gateways []Gateway) IntakeAuth {
 		r.fail("OTLP_TOKEN_HASHES_DIR", errors.New("must be an absolute path"))
 	}
 
+	if apiServerAudience(a.Audience) {
+		r.fail("OTLP_TOKEN_AUDIENCE", errors.New("must not be an audience of the Kubernetes API server; choose one of this installation's own"))
+	}
+
 	if a.Enforce && !a.Checked() {
 		r.fail("OTLP_AUTH_ENABLED", errors.New("needs OTLP_TOKEN_HASHES_DIR or OTLP_COLLECTORS_FILE: no sender could prove itself"))
 	}
 
 	return a
+}
+
+func apiServerAudience(a string) bool {
+	host := strings.ToLower(strings.TrimSuffix(a, "/"))
+	if u, err := url.Parse(host); err == nil && u.Host != "" {
+		host = u.Hostname()
+	}
+
+	return host == "kubernetes" || host == "kubernetes.default" || strings.HasPrefix(host, "kubernetes.default.svc")
 }
 
 func (r *reader) collectors(gateways []Gateway) []intake.Collector {

@@ -54,7 +54,9 @@ The owner decided the design on 2026-12-16 and 2026-12-17.
   does a reload that would leave a gateway that had a hash without any: an emptied Secret or key
   must not lock a gateway out unnoticed. Removing a gateway's last token takes a restart.
 - **A Collector proves itself with its projected ServiceAccount token** for the audience
-  `journal.intake.auth.tokenAudience`. The portal checks it with a TokenReview in the Collector's
+  `journal.intake.auth.tokenAudience`, which must not be one the API server accepts: the portal
+  refuses the in-cluster names of the API server and, at start, the issuer of each Collector's
+  cluster, since an ordinary API token of the ServiceAccount would pass otherwise. The portal checks it with a TokenReview in the Collector's
   cluster: its own, or the cluster of a remote gateway through that gateway's kubeconfig
   (`hack/remote-gateway.sh --token-review` grants the remote ServiceAccount `tokenreviews` `create`).
   A passed review is cached for a minute, never beyond the token's expiry, and a refused one for a

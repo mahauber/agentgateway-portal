@@ -2,11 +2,19 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
+	"slices"
+	"strings"
+	"time"
 
 	authenticationv1 "k8s.io/api/authentication/v1"
+	"k8s.io/client-go/discovery"
+	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 
@@ -14,6 +22,13 @@ import (
 	"github.com/mahauber/agentgateway-portal/internal/intake"
 	"github.com/mahauber/agentgateway-portal/internal/server"
 )
+
+const issuerTimeout = 10 * time.Second
+
+type kubeCluster struct {
+	client client.Client
+	config *rest.Config
+}
 
 const intakeUnchecked = "the OTLP intake does not check who sends: anything that reaches its port can write model calls for every gateway (journal.intake.auth in the chart, docs/gateway.md)"
 
@@ -25,7 +40,7 @@ func intakeWarning(cfg config.Config) string {
 	return intakeUnchecked
 }
 
-func intakeHandler(mgr manager.Manager, cfg config.Config, clusters map[string]client.Client, ingest http.Handler, metrics *server.Metrics, log *slog.Logger) (http.Handler, error) {
+func intakeHandler(ctx context.Context, mgr manager.Manager, cfg config.Config, clusters map[string]kubeCluster, ingest http.Handler, metrics *server.Metrics, log *slog.Logger) (http.Handler, error) {
 	a := cfg.IntakeAuth
 	if !a.Checked() {
 		return ingest, nil
@@ -57,8 +72,15 @@ func intakeHandler(mgr manager.Manager, cfg config.Config, clusters map[string]c
 
 	if len(a.Collectors) > 0 {
 		reviewers := map[string]intake.Reviewer{}
+		issuers := map[string]func(context.Context) (string, error){}
+
 		for _, c := range a.Collectors {
-			reviewers[c.Cluster] = reviewer(clusters[c.Cluster])
+			reviewers[c.Cluster] = reviewer(clusters[c.Cluster].client)
+			issuers[c.Cluster] = issuer(clusters[c.Cluster].config)
+		}
+
+		if err := checkAudience(ctx, a.Audience, issuers, log); err != nil {
+			return nil, err
 		}
 
 		s, err := intake.NewServiceAccounts(a.Audience, a.Collectors, reviewers)
@@ -73,6 +95,60 @@ func intakeHandler(mgr manager.Manager, cfg config.Config, clusters map[string]c
 	metrics.MustRegister(guard)
 
 	return guard.Wrap(ingest), nil
+}
+
+func checkAudience(ctx context.Context, audience string, issuers map[string]func(context.Context) (string, error), log *slog.Logger) error {
+	ctx, cancel := context.WithTimeout(ctx, issuerTimeout)
+	defer cancel()
+
+	for _, cluster := range slices.Sorted(maps.Keys(issuers)) {
+		name := clusterLabel(cluster)
+
+		iss, err := issuers[cluster](ctx)
+		if err != nil {
+			log.WarnContext(ctx, "OTLP_TOKEN_AUDIENCE not compared with the cluster's issuer", "cluster", name, "error", err)
+
+			continue
+		}
+
+		if strings.TrimSuffix(iss, "/") == strings.TrimSuffix(audience, "/") {
+			return fmt.Errorf("OTLP_TOKEN_AUDIENCE is the service account issuer of the cluster %s, an audience of its API server; choose one of this installation's own", name)
+		}
+	}
+
+	return nil
+}
+
+func clusterLabel(cluster string) string {
+	if cluster == "" {
+		return "of the portal"
+	}
+
+	return "of the gateway " + cluster
+}
+
+func issuer(rc *rest.Config) func(context.Context) (string, error) {
+	return func(ctx context.Context) (string, error) {
+		d, err := discovery.NewDiscoveryClientForConfig(rc)
+		if err != nil {
+			return "", fmt.Errorf("discovery client: %w", err)
+		}
+
+		b, err := d.RESTClient().Get().AbsPath("/.well-known/openid-configuration").DoRaw(ctx)
+		if err != nil {
+			return "", fmt.Errorf("openid configuration: %w", err)
+		}
+
+		var doc struct {
+			Issuer string `json:"issuer"`
+		}
+
+		if err := json.Unmarshal(b, &doc); err != nil || doc.Issuer == "" {
+			return "", errors.New("openid configuration: no issuer")
+		}
+
+		return doc.Issuer, nil
+	}
 }
 
 func reviewer(c client.Client) intake.Reviewer {
