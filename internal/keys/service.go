@@ -125,7 +125,7 @@ func (s *Service) List(ctx context.Context) ([]Key, error) {
 
 // Get returns a key and its revisions, newest first. A name without a managed Secret returns
 // the first foreign entry of that name. A managed key without an owner gets its creator, as
-// WithOwners gives it.
+// WithOwners gives it, and OwnerAmbiguous as MarkAmbiguousOwners sets it.
 func (s *Service) Get(ctx context.Context, name string) (Key, []Revision, error) {
 	if !ValidName(name) {
 		return Key{}, nil, ErrNotFound
@@ -150,6 +150,8 @@ func (s *Service) Get(ctx context.Context, name string) (Key, []Revision, error)
 	if k.Managed && k.Owner.IsZero() {
 		k.Owner = creator(revs)
 	}
+
+	k.OwnerAmbiguous = mayBeAmbiguous(k) && len(ambiguityOf(revs).sets) > 0
 
 	slices.Reverse(revs)
 

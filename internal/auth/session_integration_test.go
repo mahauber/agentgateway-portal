@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/mahauber/agentgateway-portal/internal/focus"
+	"github.com/mahauber/agentgateway-portal/internal/identity"
 	"github.com/mahauber/agentgateway-portal/internal/journal"
 )
 
@@ -188,5 +189,49 @@ func TestSessions(t *testing.T) {
 
 	if _, ok := found(t, s, "unknown"); ok {
 		t.Error("Lookup found an unknown token")
+	}
+}
+
+func TestSessions_SignedIn(t *testing.T) {
+	t.Parallel()
+
+	pool := freshPool(t)
+	if err := Migrate(t.Context(), pool, slog.New(slog.DiscardHandler)); err != nil {
+		t.Fatal(err)
+	}
+
+	now := time.Date(2026, time.December, 20, 9, 0, 0, 0, time.UTC)
+
+	var mu sync.Mutex
+
+	at := now
+	s := NewSessions(pool, func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+
+		return at
+	})
+
+	mustCreate(t, s, Session{Subject: "sub-1", Name: "Employee One", Email: "employee1@example.org"}, now.Add(time.Hour))
+	mustCreate(t, s, Session{Subject: "sub-1", Name: "employee1", Email: "employee1@example.org"}, now.Add(2*time.Hour))
+	mustCreate(t, s, Session{Subject: "sub-2", Name: "other", Email: "employee1@example.org"}, now.Add(time.Hour))
+	mustCreate(t, s, Session{Subject: "sub-3", Name: "no address"}, now.Add(time.Hour))
+	mustCreate(t, s, Session{Subject: "sub-4", Name: "short", Email: "short@example.org"}, now.Add(time.Minute))
+
+	mu.Lock()
+	at = now.Add(2 * time.Minute)
+	mu.Unlock()
+
+	got, err := s.SignedIn(t.Context(), "https://id.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := []identity.Actor{
+		{Name: "employee1", Subject: "sub-1", Issuer: "https://id.example", Email: "employee1@example.org"},
+		{Name: "other", Subject: "sub-2", Issuer: "https://id.example", Email: "employee1@example.org"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("SignedIn = %+v, want %+v", got, want)
 	}
 }

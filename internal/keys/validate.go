@@ -174,10 +174,6 @@ func emailProblem(email string) []string {
 func checkEmailOwner(o identity.Contact) []string {
 	p := emailProblem(o.Email)
 
-	if o.Subject != "" || o.Issuer != "" {
-		p = append(p, "owner of kind person takes no subject or issuer")
-	}
-
 	if o.Group != "" {
 		p = append(p, "owner of kind person takes no group")
 	}
@@ -208,6 +204,28 @@ func checkGroupOwner(o identity.Contact) []string {
 }
 
 const groupRequired = "owner.group is required for the kind group"
+
+func checkOwnerInput(o identity.Contact) []string {
+	var p []string
+
+	if o.Kind == identity.ContactPerson && (o.Subject != "" || o.Issuer != "") {
+		p = append(p, "owner of kind person takes no subject or issuer")
+	}
+
+	if !o.BoundAt.IsZero() {
+		p = append(p, "owner takes no bound_at")
+	}
+
+	return p
+}
+
+func keptBinding(cur, next identity.Contact) identity.Contact {
+	if cur.Bound() && next.Kind == identity.ContactPerson && !next.Bound() && strings.EqualFold(cur.Email, next.Email) {
+		next.Subject, next.Issuer, next.BoundAt = cur.Subject, cur.Issuer, cur.BoundAt
+	}
+
+	return next
+}
 
 func checkNamedOwner(o identity.Contact) []string {
 	if o.Kind == identity.ContactGroup && o.Group == "" {

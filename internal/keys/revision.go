@@ -33,6 +33,10 @@ const (
 
 	ActionPreviousRevoked Action = "previous_revoked"
 	ActionRotationDue     Action = "rotation_due"
+
+	ActionOwnerBound     Action = "owner_bound"
+	ActionOwnerUnbound   Action = "owner_unbound"
+	ActionOwnerAmbiguous Action = "owner_ambiguous"
 )
 
 // Result is the outcome of the action of a revision.
@@ -67,6 +71,17 @@ type State struct {
 	Metadata             map[string]string `json:"metadata,omitempty"`
 	// Alerts is absent for a key without an alert channel.
 	Alerts *Alerts `json:"alerts,omitempty"`
+	// SignIns are the sign-ins an owner_bound revision bound the owner to, or that an
+	// owner_ambiguous revision found with the owner's e-mail address.
+	SignIns []SignIn `json:"sign_ins,omitempty"`
+}
+
+// SignIn is a person signed in to the portal as a revision records it: the subject and issuer of
+// the sign-in and the name shown.
+type SignIn struct {
+	Subject string `json:"subject"`
+	Issuer  string `json:"issuer"`
+	Name    string `json:"name,omitempty"`
 }
 
 // Change is the state of a key before and after the action of a revision.

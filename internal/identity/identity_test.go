@@ -4,6 +4,7 @@ import (
 	"context"
 	"reflect"
 	"testing"
+	"time"
 )
 
 func TestActorFrom(t *testing.T) {
@@ -39,6 +40,27 @@ func TestActor_Contact(t *testing.T) {
 	}
 }
 
+func TestContact_Unbound(t *testing.T) {
+	t.Parallel()
+
+	at := time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC)
+	bound := Contact{Kind: ContactPerson, Email: "employee1@example.org", Name: "Employee 1", Subject: "s1", Issuer: "https://id.example", BoundAt: at}
+	unbound := Contact{Kind: ContactPerson, Email: "employee1@example.org", Name: "Employee 1"}
+	subject := Contact{Kind: ContactSubject, Subject: "s1", Issuer: "https://id.example"}
+
+	if !bound.Bound() || unbound.Bound() || subject.Bound() {
+		t.Errorf("Bound = %v, %v, %v; want true, false, false", bound.Bound(), unbound.Bound(), subject.Bound())
+	}
+
+	if got := bound.Unbound(); got != unbound {
+		t.Errorf("Unbound() = %+v, want %+v", got, unbound)
+	}
+
+	if got := subject.Unbound(); got != subject {
+		t.Errorf("Unbound() of a subject = %+v, want it unchanged", got)
+	}
+}
+
 func TestContact_Includes(t *testing.T) {
 	t.Parallel()
 
@@ -53,6 +75,9 @@ func TestContact_Includes(t *testing.T) {
 	keycloakNames := Actor{Subject: "k2", Issuer: issuer, Groups: []string{"search-team", "billing"}}
 	entra := Actor{Subject: "e1", Issuer: issuer, Groups: []string{"3f2c8a1e-5b7d-4c0e-9a61-2d4f8b9c0e17", "Search Team"}}
 	adfs := Actor{Subject: "a1", Issuer: issuer, Groups: []string{`EXAMPLE\Search Team`, `EXAMPLE\Domain Users`}}
+	sameEmail := Actor{Name: "employee1b", Subject: "7f1d-employee1b", Issuer: issuer, Email: "Employee1@example.org"}
+	boundAt := time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC)
+	bound := Contact{Kind: ContactPerson, Email: "employee1@example.org", Subject: person.Subject, Issuer: issuer, BoundAt: boundAt}
 
 	cases := []struct {
 		name    string
@@ -102,6 +127,14 @@ func TestContact_Includes(t *testing.T) {
 		{"another subject", Contact{Kind: ContactSubject, Subject: "1a2b-employee2", Issuer: issuer}, person, false},
 		{"empty subject owner and an empty actor", Contact{Kind: ContactSubject}, Actor{}, false},
 		{"subject owner with the actor's e-mail", Contact{Kind: ContactSubject, Subject: "employee1@example.org", Issuer: issuer}, person, false},
+		{"bound person by subject and issuer", bound, person, true},
+		{"bound person and a second person with the same e-mail", bound, sameEmail, false},
+		{"bound person and the same subject at another issuer", bound, Actor{Subject: person.Subject, Issuer: "https://other.example", Email: person.Email}, false},
+		{"bound person and the same subject without e-mail", bound, Actor{Subject: person.Subject, Issuer: issuer}, true},
+		{"unbound person and a second person with the same e-mail", Contact{Kind: ContactPerson, Email: "employee1@example.org"}, sameEmail, true},
+		{"person bound without issuer", Contact{Kind: ContactPerson, Email: "employee1@example.org", Subject: person.Subject}, person, false},
+		{"person bound without subject", Contact{Kind: ContactPerson, Email: "employee1@example.org", Issuer: issuer}, person, false},
+		{"person with a bound time only", Contact{Kind: ContactPerson, Email: "employee1@example.org", BoundAt: boundAt}, person, false},
 		{"no owner", Contact{}, person, false},
 		{"unknown kind", Contact{Kind: "team", Email: "employee1@example.org"}, person, false},
 	}

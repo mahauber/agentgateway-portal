@@ -18,10 +18,12 @@ import (
 )
 
 // Cleaner is the background loop: it records the expiry of keys and the rotations that fall due,
-// removes generations long expired and trims old revisions. It runs on the elected leader only.
+// removes generations long expired, binds person owners to the sign-ins of their e-mail address
+// and trims old revisions. It runs on the elected leader only.
 type Cleaner struct {
-	s   *Service
-	log *slog.Logger
+	s       *Service
+	signIns SignIns
+	log     *slog.Logger
 }
 
 var _ manager.LeaderElectionRunnable = (*Cleaner)(nil)
@@ -30,9 +32,10 @@ var _ manager.Runnable = (*Cleaner)(nil)
 
 var systemActor = identity.Actor{Name: SystemActor}
 
-// NewCleaner returns the background loop of s.
-func NewCleaner(s *Service, log *slog.Logger) *Cleaner {
-	return &Cleaner{s: s, log: log}
+// NewCleaner returns the background loop of s; it binds person owners to the sign-ins signIns
+// returns.
+func NewCleaner(s *Service, signIns SignIns, log *slog.Logger) *Cleaner {
+	return &Cleaner{s: s, signIns: signIns, log: log}
 }
 
 // NeedLeaderElection reports that the loop runs on the leader only.
@@ -81,31 +84,115 @@ func (c *Cleaner) RunOnce(ctx context.Context) error {
 		}
 	}
 
+	revsOf := map[string][]Revision{}
+	for _, r := range revs {
+		revsOf[r.Key] = append(revsOf[r.Key], r)
+	}
+
 	var errs []error
 
+	signIns := &signInsOnce{read: c.signIns}
+
 	for _, name := range slices.Sorted(maps.Keys(byName)) {
-		gens := byName[name]
-		slices.SortFunc(gens, func(a, b generation) int { return a.number - b.number })
+		errs = append(errs, c.runKey(ctx, byName[name], revsOf[name], signIns, now)...)
+	}
 
-		newest := gens[len(gens)-1]
-		if !newest.meta.Expires.After(now) && !slices.ContainsFunc(revs, expiredMark(name, newest)) {
-			errs = append(errs, c.markExpired(ctx, newest))
-		}
-
-		if k := s.managedKey(gens); k.RotationDueAt(now) && !slices.ContainsFunc(revs, rotationDueMark(name, newest)) {
-			errs = append(errs, c.markRotationDue(ctx, newest, k))
-		}
-
-		for _, g := range gens {
-			if g.meta.Expires.Before(now.Add(-s.opts.RemoveAfter)) {
-				errs = append(errs, c.remove(ctx, g))
-			}
-		}
+	if signIns.err != nil {
+		errs = append(errs, fmt.Errorf("keys: read sign-ins: %w", signIns.err))
 	}
 
 	errs = append(errs, c.trim(ctx, revs, now))
 
 	return errors.Join(errs...)
+}
+
+type signInsOnce struct {
+	read SignIns
+	list []identity.Actor
+	err  error
+	done bool
+}
+
+func (o *signInsOnce) get(ctx context.Context) ([]identity.Actor, error) {
+	if !o.done {
+		o.list, o.err = o.read(ctx)
+		o.done = true
+	}
+
+	return o.list, o.err
+}
+
+func (c *Cleaner) runKey(ctx context.Context, gens []generation, revs []Revision, signIns *signInsOnce, now time.Time) []error {
+	var errs []error
+
+	slices.SortFunc(gens, func(a, b generation) int { return a.number - b.number })
+
+	newest := gens[len(gens)-1]
+	name := newest.meta.Name
+
+	if !newest.meta.Expires.After(now) && !slices.ContainsFunc(revs, expiredMark(name, newest)) {
+		errs = append(errs, c.markExpired(ctx, newest))
+	}
+
+	k := c.s.managedKey(gens)
+	if k.RotationDueAt(now) && !slices.ContainsFunc(revs, rotationDueMark(name, newest)) {
+		errs = append(errs, c.markRotationDue(ctx, newest, k))
+	}
+
+	removed := false
+
+	for _, g := range gens {
+		if g.meta.Expires.Before(now.Add(-c.s.opts.RemoveAfter)) {
+			errs = append(errs, c.remove(ctx, g))
+			removed = removed || g.number == newest.number
+		}
+	}
+
+	if removed || !mayBeAmbiguous(k) {
+		return errs
+	}
+
+	if list, err := signIns.get(ctx); err == nil {
+		errs = append(errs, c.bindOwner(ctx, k, revs, list))
+	}
+
+	return errs
+}
+
+func (c *Cleaner) bindOwner(ctx context.Context, k Key, revs []Revision, signIns []identity.Actor) error {
+	holders := holdersOf(signIns, k.Owner.Email)
+	amb := ambiguityOf(revs)
+
+	switch {
+	case len(holders) > 1:
+		set := make([]SignIn, 0, len(holders))
+		for _, h := range holders {
+			set = append(set, signInOf(h))
+		}
+
+		if slices.ContainsFunc(amb.sets, func(s []SignIn) bool { return sameSignIns(s, set) }) {
+			return nil
+		}
+
+		return c.markAmbiguous(ctx, k, set, amb.since)
+	case len(holders) == 1 && len(amb.sets) == 0:
+		if err := c.s.bindOwner(ctx, k.Name, k.ResourceVersion, holders[0]); err != nil && !errors.Is(err, ErrConflict) {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (c *Cleaner) markAmbiguous(ctx context.Context, k Key, set []SignIn, since int) error {
+	rev := c.s.newRevision(portalActor, k.Name, ActionOwnerAmbiguous, "")
+	rev.Change.After = &State{Owner: ownerState(k.Owner), SignIns: set}
+
+	return c.mark(ctx, rev, func(r Revision) bool {
+		return r.Key == k.Name && r.Action == ActionOwnerAmbiguous && r.Number > since &&
+			(r.Result == ResultDone || r.Result == ResultPending) &&
+			r.Change.After != nil && sameSignIns(r.Change.After.SignIns, set)
+	})
 }
 
 func expiredMark(name string, g generation) func(Revision) bool {

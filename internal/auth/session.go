@@ -12,6 +12,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/mahauber/agentgateway-portal/internal/identity"
 )
 
 // Session is a signed-in person as the ID token named them at sign-in.
@@ -101,6 +103,29 @@ func (s *Sessions) Lookup(ctx context.Context, token string) (Session, bool, err
 	}
 
 	return sess, true, nil
+}
+
+// SignedIn returns the people with a session that has not ended and an e-mail address, as actors
+// of issuer, the issuer of the sign-ins: one per subject and address, with the name of the newest
+// such session.
+func (s *Sessions) SignedIn(ctx context.Context, issuer string) ([]identity.Actor, error) {
+	rows, err := s.pool.Query(ctx, `SELECT DISTINCT ON (subject, email) subject, name, email FROM auth_session
+		WHERE expires_at > $1 AND email <> '' ORDER BY subject, email, created_at DESC`, s.now())
+	if err != nil {
+		return nil, fmt.Errorf("auth: read sign-ins: %w", err)
+	}
+
+	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (identity.Actor, error) {
+		a := identity.Actor{Issuer: issuer}
+		err := row.Scan(&a.Subject, &a.Name, &a.Email)
+
+		return a, err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("auth: read sign-ins: %w", err)
+	}
+
+	return out, nil
 }
 
 // Delete removes the session of token.
