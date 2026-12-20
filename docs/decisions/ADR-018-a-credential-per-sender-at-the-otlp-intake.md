@@ -62,7 +62,9 @@ The owner decided the design on 2026-12-16 and 2026-12-17.
   A passed review is cached for a minute, never beyond the token's expiry, and a refused one for a
   minute in a cache of its own. At most four reviews run at once, each for at most five seconds; a
   request that finds no free review slot gets 503 at once instead of waiting, so requests with
-  forged tokens cannot pile up behind the reviews.
+  forged tokens cannot pile up behind the reviews. A token whose earlier review passed is then
+  accepted again until it expires, so a Collector keeps sending while the slots are busy; that
+  skips the minute's check of a deleted pod or ServiceAccount for as long as the slots stay busy.
 - **Every credential maps to the gateways it may write for**: a token to its gateway, a Collector
   to the gateways listed in `journal.intake.auth.collectors`. A model call whose `portal.gateway`
   (`default` without it) is not among them is refused on its own, counted as
@@ -132,7 +134,7 @@ The owner decided the design on 2026-12-16 and 2026-12-17.
   namespace; it writes the journal anyway.
 - Anything that reaches the OTLP port can present a token that names a listed Collector's
   ServiceAccount and so cause a TokenReview, and by keeping the review slots busy it can make a
-  Collector whose token is not cached yet get 503 and retry. The slots, the timeout and the
+  Collector whose token has never passed a review get 503 and retry. The slots, the timeout and the
   caches bound what that costs the portal and the API server; the NetworkPolicy of the OTLP port
   bounds who can try. Such a request is also answered differently from one that names no listed
   ServiceAccount (a review, or 503 while the slots are taken), which tells the sender which

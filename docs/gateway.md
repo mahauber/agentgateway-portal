@@ -75,7 +75,9 @@ Off by default, the intake takes every request that reaches its port. With
   proves only which ServiceAccount sends; the gateways it may write for are those `collectors`
   lists, in any cluster, so a remote cluster's TokenReview vouches for whatever the values list.
   At most four reviews run at once, each for at most five seconds; a request that finds no free
-  review slot gets 503 at once, which the sender retries.
+  review slot gets 503 at once, which the sender retries, unless an earlier review of the same token
+  passed and the token has not expired: then it is accepted and counts in
+  `journal_intake_review_fallbacks_total`.
 - **Every credential writes only for its gateways.** A model call whose `portal.gateway` (`default`
   without it) is not one of them is refused alone and counted as
   `journal_records_ignored_total{reason="gateway_mismatch"}`; the request gets 200 with an OTLP

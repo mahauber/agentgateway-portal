@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	authenticationv1 "k8s.io/api/authentication/v1"
@@ -45,7 +46,8 @@ type Reviewer func(ctx context.Context, review *authenticationv1.TokenReview) er
 // collector's cluster, for the audience Audience. At most four reviews run at once, each for at most
 // five seconds; a token that finds no free slot gets ErrBusy at once. It caches a passed review for
 // a minute, never beyond the token's expiry, and a refused one for a minute, each in a cache of its
-// own. Create it with NewServiceAccounts.
+// own. While every slot is taken, a token whose earlier review passed is accepted again until it
+// expires, counted in Fallbacks. Create it with NewServiceAccounts.
 type ServiceAccounts struct {
 	audience   string
 	collectors []Collector
@@ -53,6 +55,8 @@ type ServiceAccounts struct {
 	now        func() time.Time
 	timeout    time.Duration
 	slots      chan struct{}
+
+	fallbacks atomic.Uint64
 
 	mu      sync.Mutex
 	passed  map[[sha256.Size]byte]cached
@@ -62,6 +66,7 @@ type ServiceAccounts struct {
 type cached struct {
 	credential Credential
 	until      time.Time
+	keep       time.Time
 }
 
 // NewServiceAccounts returns a checker of the collectors' tokens; reviewers holds a Reviewer for
@@ -107,6 +112,14 @@ func (s *ServiceAccounts) Verify(ctx context.Context, token string) (Credential,
 
 	for _, c := range candidates {
 		passed, err := s.review(ctx, c, token, sub)
+		if errors.Is(err, ErrBusy) {
+			if cred, ok := s.reviewedBefore(key); ok {
+				s.fallbacks.Add(1)
+
+				return cred, true, nil
+			}
+		}
+
 		if err != nil {
 			return Credential{}, false, err
 		}
@@ -122,6 +135,12 @@ func (s *ServiceAccounts) Verify(ctx context.Context, token string) (Credential,
 	s.remember(s.refused, key, Credential{}, time.Time{})
 
 	return Credential{}, false, nil
+}
+
+// Fallbacks returns how many tokens were accepted on an earlier passed review because every
+// review slot was taken.
+func (s *ServiceAccounts) Fallbacks() uint64 {
+	return s.fallbacks.Load()
 }
 
 // Credentials lists the credentials of the collectors.
@@ -173,6 +192,18 @@ func (s *ServiceAccounts) cached(cache map[[sha256.Size]byte]cached, key [sha256
 	return c.credential, true
 }
 
+func (s *ServiceAccounts) reviewedBefore(key [sha256.Size]byte) (Credential, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	c, ok := s.passed[key]
+	if !ok || !s.now().Before(c.keep) {
+		return Credential{}, false
+	}
+
+	return c.credential, true
+}
+
 func (s *ServiceAccounts) remember(cache map[[sha256.Size]byte]cached, key [sha256.Size]byte, cred Credential, exp time.Time) {
 	now := s.now()
 
@@ -181,19 +212,24 @@ func (s *ServiceAccounts) remember(cache map[[sha256.Size]byte]cached, key [sha2
 		until = exp
 	}
 
+	keep := until
+	if exp.After(keep) {
+		keep = exp
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	if len(cache) >= reviewCacheMax {
 		for k, c := range cache {
-			if !now.Before(c.until) {
+			if !now.Before(c.keep) {
 				delete(cache, k)
 			}
 		}
 	}
 
 	if len(cache) < reviewCacheMax {
-		cache[key] = cached{credential: cred, until: until}
+		cache[key] = cached{credential: cred, until: until, keep: keep}
 	}
 }
 

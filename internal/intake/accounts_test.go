@@ -424,3 +424,86 @@ func TestServiceAccounts_Verify_flood(t *testing.T) {
 		t.Errorf("%d reviews ran at once, want at most %d", n, maxReviews)
 	}
 }
+
+func occupySlots(t *testing.T, s *ServiceAccounts, held <-chan struct{}) *sync.WaitGroup {
+	t.Helper()
+
+	var wg sync.WaitGroup
+
+	for i := range maxReviews {
+		wg.Go(func() {
+			_, _, _ = s.Verify(t.Context(), saToken(t, "otel", "collector", time.Time{}, fmt.Sprint("forged-", i)))
+		})
+	}
+
+	for range maxReviews {
+		<-held
+	}
+
+	return &wg
+}
+
+func TestServiceAccounts_Verify_fallsBackWhileBusy(t *testing.T) {
+	t.Parallel()
+
+	genuine := saToken(t, "otel", "collector", testNow.Add(time.Hour), "genuine")
+	unseen := saToken(t, "otel", "collector", testNow.Add(time.Hour), "unseen")
+	hold := make(chan struct{})
+	held := make(chan struct{}, maxReviews)
+
+	var holding atomic.Bool
+
+	s := accountsWith(t, func(ctx context.Context, r *authenticationv1.TokenReview) error {
+		if !holding.Load() && r.Spec.Token == genuine {
+			r.Status = passed("system:serviceaccount:otel:collector", "agentgateway-portal")
+
+			return nil
+		}
+
+		held <- struct{}{}
+
+		select {
+		case <-hold:
+		case <-ctx.Done():
+		}
+
+		return nil
+	})
+	now := testNow
+	s.now = func() time.Time { return now }
+
+	if _, ok, err := s.Verify(t.Context(), genuine); !ok || err != nil {
+		t.Fatalf("first Verify() = %v, %v", ok, err)
+	}
+
+	holding.Store(true)
+
+	wg := occupySlots(t, s, held)
+
+	steps := []struct {
+		name  string
+		after time.Duration
+		token string
+		ok    bool
+	}{
+		{name: "after the minute of the cache, while busy", after: 2 * time.Minute, token: genuine, ok: true},
+		{name: "a token never reviewed, while busy", after: 2 * time.Minute, token: unseen},
+		{name: "after the token expired, while busy", after: time.Hour, token: genuine},
+	}
+
+	for _, st := range steps {
+		now = testNow.Add(st.after)
+
+		_, ok, err := s.Verify(t.Context(), st.token)
+		if ok != st.ok || (!ok && !errors.Is(err, ErrBusy)) {
+			t.Errorf("%s: Verify() = %v, %v; want %v (ErrBusy when refused)", st.name, ok, err, st.ok)
+		}
+	}
+
+	if n := s.Fallbacks(); n != 1 {
+		t.Errorf("Fallbacks() = %d, want 1", n)
+	}
+
+	close(hold)
+	wg.Wait()
+}
