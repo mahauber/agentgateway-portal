@@ -629,7 +629,8 @@ gatewayPolicy:
       # -- Name of the Service; required while `gatewayPolicy.enabled` is true.
       name: ""
       # name: ratelimit
-      # -- Its namespace; empty is the keys namespace.
+      # -- Its namespace; empty is the keys namespace. Another namespace gets a ReferenceGrant
+      # `<fullname>-ratelimit-<keys namespace>` there for the chart's policies.
       namespace: ""
       # namespace: ai-gateway
       # -- Its gRPC port.

@@ -142,6 +142,11 @@ namespace that references the backend carrying a gateway's token (`token_referen
 the controller's grant mode; a reference that `route-and-policy` refuses stays listed until it is
 removed.
 
+The token policy applies to all traffic to its backend, not only to the access log: an HTTPRoute of
+the gateway's namespace whose backendRef is that backend would carry the token as well (reasoned from
+how backend policies attach, not tried). Leave routes in that namespace to those who may hold the
+token.
+
 Do not put the policy on the portal's OTLP Service instead: a policy on a Service applies to every
 proxy that calls it, so another gateway that sends to the same Service would send this gateway's
 token. For a gateway in another cluster, the backend's `host` and `port` are those of the ingress
@@ -153,10 +158,10 @@ controller of every cluster whose gateways send a token (with its Helm chart:
 `controller.extraEnv.AGW_BACKEND_REF_GRANT_MODE`). Under the default `route`, an AgentgatewayPolicy
 of any namespace may reference an AgentgatewayBackend of another namespace without a ReferenceGrant,
 and the token on that backend goes with its calls; `route-and-policy` requires a ReferenceGrant in
-the backend's namespace. The chart's policies reference the backend of their own namespace and need
-none. Any other policy that references a Service or backend of another namespace needs one under
-that mode, such as the access log to the portal's OTLP Service without
-`gatewayPolicy.accessLog.tokenSecret` or a rate limit Service in another namespace.
+the backend's namespace. The chart renders a ReferenceGrant for every reference of its own policies
+to another namespace (the access log to the portal's OTLP Service without
+`gatewayPolicy.accessLog.tokenSecret`, a rate limit Service in another namespace), so they work under
+either mode; a policy of your own that references another namespace needs a ReferenceGrant there.
 
 `hack/otlp-token.ts` issues and rotates the tokens:
 

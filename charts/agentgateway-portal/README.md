@@ -223,9 +223,16 @@ target `gateway.name`, listener `gateway.listener`, and a third while `throttle`
   The Secret, with the token under the key `Authorization`, comes from `hack/otlp-token.ts`.
   Before `journal.intake.auth.enabled`, set `AGW_BACKEND_REF_GRANT_MODE=route-and-policy` on the
   agentgateway controller: under its default `route`, a policy of another namespace may reference
-  that backend without a ReferenceGrant. Under `route-and-policy`, a policy reference to another
-  namespace needs one, so the access log without `tokenSecret` and a rate limit Service in another
-  namespace need a ReferenceGrant there.
+  that backend without a ReferenceGrant.
+- A ReferenceGrant from the AgentgatewayPolicies of the keys namespace for every reference of these
+  policies to another namespace, so that they work whether or not the agentgateway controller runs
+  with `AGW_BACKEND_REF_GRANT_MODE=route-and-policy`: `<fullname>-otlp-<keys namespace>` in the
+  release namespace for the OTLP Service `<fullname>-otlp` while `gatewayPolicy.accessLog.tokenSecret`
+  is empty and the namespaces differ, and `<fullname>-ratelimit-<keys namespace>` in
+  `gatewayPolicy.rateLimit.backendRef.namespace` for the rate limit Service while that names another
+  namespace. Helm creates the latter in a namespace the release does not own, so the installing user
+  needs to be allowed to create ReferenceGrants there; the portal's own ServiceAccount needs nothing
+  new.
 
 Rules that come with them:
 
@@ -553,7 +560,7 @@ and runs `promtool test rules` against series that rise, stay flat or belong to 
 | gatewayPolicy.rateLimit | object | see below | The global rate limit service that counts budgets and per-minute limits. |
 | gatewayPolicy.rateLimit.backendRef | object | see below | Service of the rate limit service. |
 | gatewayPolicy.rateLimit.backendRef.name | string | `""` | Name of the Service; required while `gatewayPolicy.enabled` is true. |
-| gatewayPolicy.rateLimit.backendRef.namespace | string | `""` | Its namespace; empty is the keys namespace. |
+| gatewayPolicy.rateLimit.backendRef.namespace | string | `""` | Its namespace; empty is the keys namespace. Another namespace gets a ReferenceGrant `<fullname>-ratelimit-<keys namespace>` there for the chart's policies. |
 | gatewayPolicy.rateLimit.backendRef.port | int | `8081` | Its gRPC port. |
 | gatewayPolicy.rateLimit.domain | string | `""` | Rate limit domain, which the rate limit service must know; required while `gatewayPolicy.enabled` is true. |
 | gatewayPolicy.rateLimit.failureMode | string | `"FailClosed"` | What happens to calls while the rate limit service cannot be reached: `FailClosed` refuses them, `FailOpen` lets them through uncounted. |

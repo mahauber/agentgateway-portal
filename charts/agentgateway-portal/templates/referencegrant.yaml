@@ -1,0 +1,41 @@
+{{- if .Values.gatewayPolicy.enabled }}
+{{- $p := .Values.gatewayPolicy }}
+{{- $ns := include "agp.keysNamespace" . }}
+{{- $from := list (dict "group" "agentgateway.dev" "kind" "AgentgatewayPolicy" "namespace" $ns) }}
+{{- if and (not $p.accessLog.tokenSecret) (ne .Release.Namespace $ns) }}
+---
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: ReferenceGrant
+metadata:
+  name: {{ printf "%s-otlp-%s" (include "agp.fullname" .) $ns | trunc 63 | trimSuffix "-" }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agp.labels" . | nindent 4 }}
+spec:
+  from:
+    {{- toYaml $from | nindent 4 }}
+  to:
+    - group: ""
+      kind: Service
+      name: {{ include "agp.fullname" . }}-otlp
+{{- end }}
+{{- with $p.rateLimit.backendRef.namespace }}
+{{- if ne . $ns }}
+---
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: ReferenceGrant
+metadata:
+  name: {{ printf "%s-ratelimit-%s" (include "agp.fullname" $) $ns | trunc 63 | trimSuffix "-" }}
+  namespace: {{ . }}
+  labels:
+    {{- include "agp.labels" $ | nindent 4 }}
+spec:
+  from:
+    {{- toYaml $from | nindent 4 }}
+  to:
+    - group: ""
+      kind: Service
+      name: {{ $p.rateLimit.backendRef.name }}
+{{- end }}
+{{- end }}
+{{- end }}

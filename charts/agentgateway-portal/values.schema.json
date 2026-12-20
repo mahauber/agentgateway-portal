@@ -778,7 +778,7 @@
                   "type": "string",
                   "description": "Name of the Service; required while gatewayPolicy.enabled is true."
                 },
-                "namespace": { "type": "string", "description": "Its namespace; empty is the keys namespace." },
+                "namespace": { "type": "string", "description": "Its namespace; empty is the keys namespace. Another namespace gets a ReferenceGrant <fullname>-ratelimit-<keys namespace> there for the chart's policies." },
                 "port": { "type": "integer", "minimum": 1, "maximum": 65535, "description": "Its gRPC port." }
               }
             },

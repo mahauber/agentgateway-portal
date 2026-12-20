@@ -553,8 +553,8 @@ export class Kind {
     for (const [namespace, name] of [
       ["agp-fixtures", "postgres"],
       ["agp-fixtures", "fixtures"],
-      ["ai-gateway", "valkey"],
-      ["ai-gateway", "ratelimit"],
+      ["agp-ratelimit", "valkey"],
+      ["agp-ratelimit", "ratelimit"],
     ]) {
       await this.kubectl("rollout", "status", "--namespace", namespace, `deployment/${name}`, "--timeout", "300s");
     }
@@ -743,7 +743,7 @@ export class Kind {
     const selectors: [string, string, string][] = [
       ["portal", "agentgateway-portal", "app.kubernetes.io/name=agentgateway-portal"],
       ["proxy", "ai-gateway", "gateway.networking.k8s.io/gateway-name=agentgateway"],
-      ["ratelimit", "ai-gateway", "app.kubernetes.io/name=ratelimit"],
+      ["ratelimit", "agp-ratelimit", "app.kubernetes.io/name=ratelimit"],
       ["fixtures", "agp-fixtures", "app.kubernetes.io/name=fixtures"],
       ["postgres", "agp-fixtures", "app.kubernetes.io/name=postgres"],
       ["controller", "agentgateway-system", "app.kubernetes.io/name=agentgateway"],

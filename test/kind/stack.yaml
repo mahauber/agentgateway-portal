@@ -25,6 +25,14 @@ metadata:
 apiVersion: v1
 kind: Namespace
 metadata:
+  name: agp-ratelimit
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: v1.37
+---
+apiVersion: v1
+kind: Namespace
+metadata:
   name: agp-fixtures
   labels:
     pod-security.kubernetes.io/enforce: restricted
@@ -185,7 +193,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: valkey
-  namespace: ai-gateway
+  namespace: agp-ratelimit
   labels:
     app.kubernetes.io/name: valkey
 spec:
@@ -240,7 +248,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: valkey
-  namespace: ai-gateway
+  namespace: agp-ratelimit
 spec:
   selector:
     app.kubernetes.io/name: valkey
@@ -253,7 +261,7 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: ratelimit
-  namespace: ai-gateway
+  namespace: agp-ratelimit
 data:
   config.yaml: |
     domain: agentgateway-portal
@@ -273,7 +281,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: ratelimit
-  namespace: ai-gateway
+  namespace: agp-ratelimit
   labels:
     app.kubernetes.io/name: ratelimit
 spec:
@@ -303,7 +311,7 @@ spec:
             - name: REDIS_SOCKET_TYPE
               value: tcp
             - name: REDIS_URL
-              value: valkey.ai-gateway.svc.cluster.local:6379
+              value: valkey.agp-ratelimit.svc.cluster.local:6379
             - name: RUNTIME_ROOT
               value: /data
             - name: RUNTIME_SUBDIRECTORY
@@ -348,7 +356,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: ratelimit
-  namespace: ai-gateway
+  namespace: agp-ratelimit
 spec:
   selector:
     app.kubernetes.io/name: ratelimit
@@ -561,6 +569,7 @@ spec:
         backendRef:
           kind: Service
           name: ratelimit
+          namespace: agp-ratelimit
           port: 8081
         domain: agentgateway-portal
         descriptors:

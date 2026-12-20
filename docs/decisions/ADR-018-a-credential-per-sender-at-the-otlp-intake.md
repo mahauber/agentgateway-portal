@@ -122,9 +122,12 @@ The owner decided the design on 2026-12-16 and 2026-12-17.
   Tried on kind with 1.8.0 and 1.8.1 on 2026-12-20: the reference is refused (the policy's status
   names the missing ReferenceGrant) and nothing is sent, while the chart's policies, which reference
   backends of their own namespace, keep working; `mise run test:kind` checks both. The mode covers
-  every policy reference to another namespace, a Service included: the access log to the portal's
-  OTLP Service without `gatewayPolicy.accessLog.tokenSecret` (tried) and a rate limit Service in
-  another namespace then need a ReferenceGrant there.
+  every policy reference to another namespace, a Service included (tried with the access log to the
+  portal's OTLP Service). So the chart renders a ReferenceGrant for each reference of its own
+  policies to another namespace, the access log to the OTLP Service without
+  `gatewayPolicy.accessLog.tokenSecret` and a rate limit Service in another namespace (owner's
+  decision of 2026-12-20), and its policies work under either mode; `mise run test:kind` runs the
+  whole stack under `route-and-policy` with the rate limit service in a namespace of its own.
 - The portal can read the default gateway's token Secret through its own RBAC in the keys
   namespace; it writes the journal anyway.
 - Anything that reaches the OTLP port can present a token that names a listed Collector's

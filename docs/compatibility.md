@@ -163,6 +163,9 @@ refused with an OTLP partial success. It added the reason `gateway_mismatch` of
 `GET /api/v1/gateway`, and the values under `journal.intake.auth` and
 `gatewayPolicy.accessLog.tokenSecret`, all minor changes. The layout of the token hash Secret
 (one key per gateway, one SHA-256 in lowercase hex per line) is stable within a major version.
+With `gatewayPolicy.enabled` the chart also renders ReferenceGrants for its policies' references to
+other namespaces; an upgrade adds them and changes no value's meaning, but Helm then creates one in
+the rate limit service's namespace when `gatewayPolicy.rateLimit.backendRef.namespace` names another.
 
 ### FOCUS export
 

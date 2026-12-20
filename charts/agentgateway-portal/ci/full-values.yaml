@@ -114,6 +114,7 @@ gatewayPolicy:
   rateLimit:
     backendRef:
       name: ratelimit
+      namespace: ratelimit
       port: 8081
     domain: ai
     requestsPerMinute:
