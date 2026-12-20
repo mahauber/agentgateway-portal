@@ -10,6 +10,7 @@ import {
   maskSecret,
   nameError,
   oldGeneration,
+  ownerBinding,
   previousKey,
   repeats,
   rotationText,
@@ -97,6 +98,68 @@ describe("budget bars", () => {
     expect(barWidth(62)).toBe(62);
     expect(barWidth(130)).toBe(100);
     expect(barWidth(undefined)).toBe(0);
+  });
+});
+
+describe("owner binding", () => {
+  const person = { kind: "person" as const, email: "jane@example.org" };
+
+  it("says whether a person owner is bound to a sign-in", () => {
+    expect(
+      ownerBinding({ ...person, subject: "sub-jane", issuer: "https://id.example", bound_at: "2026-12-20T09:00:00Z" }),
+    ).toBe("bound to a sign-in on 20 Dec 2026");
+    expect(ownerBinding(person)).toBe("not yet bound");
+    expect(ownerBinding({ kind: "group", group: "search" })).toBeNull();
+    expect(ownerBinding({ kind: "subject", subject: "sub-jane" })).toBeNull();
+    expect(ownerBinding(null)).toBeNull();
+  });
+
+  it("lists an ambiguous owner among the keys that need attention", () => {
+    const notes = attention(
+      [key({ name: "twins", owner: person, owner_ambiguous: true }), key({ owner: person })],
+      NOW,
+    );
+    expect(notes.map((n) => `${n.name} ${n.short}: ${n.text}`)).toEqual([
+      "twins owner ambiguous: has an ambiguous owner: more than one person signed in with jane@example.org, so the key is bound to none of them.",
+    ]);
+  });
+
+  it("describes the revisions of the binding", () => {
+    const signIn = { subject: "sub-jane", issuer: "https://id.example", name: "jane" };
+    const bound = describeRevision(
+      rev({
+        action: "owner_bound",
+        actor: "portal",
+        change: { before: { owner: person }, after: { owner: { ...person, subject: "sub-jane" }, sign_ins: [signIn] } },
+      }),
+    );
+    expect([bound.title, text(bound.detail)]).toEqual([
+      "Owner bound",
+      "jane@example.org to the sign-in of jane (sub-jane)",
+    ]);
+    const unbound = describeRevision(
+      rev({
+        action: "owner_unbound",
+        change: { before: { owner: { ...person, subject: "sub-jane" } }, after: { owner: person } },
+      }),
+    );
+    expect([unbound.title, text(unbound.detail)]).toEqual([
+      "Owner unbound",
+      "jane@example.org matches by e-mail address again",
+    ]);
+    const ambiguous = describeRevision(
+      rev({
+        action: "owner_ambiguous",
+        actor: "portal",
+        change: {
+          after: { owner: person, sign_ins: [signIn, { subject: "sub-guest", issuer: "https://id.example" }] },
+        },
+      }),
+    );
+    expect([ambiguous.title, text(ambiguous.detail)]).toEqual([
+      "Owner ambiguous",
+      "jane@example.org signed in as jane (sub-jane), sub-guest",
+    ]);
   });
 });
 

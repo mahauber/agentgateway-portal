@@ -20,6 +20,7 @@
     filterKeys,
     modeShort,
     oldGeneration,
+    ownerBinding,
     removalDate,
     STATUSES,
     spendKnown,
@@ -295,6 +296,9 @@
                 {#if !key.managed && key.status !== "foreign"}<span class="chip">not from portal</span>{/if}
                 {#if key.owner}<br /><span class="small owner" title={contactDetail(key.owner)}
                     >{contactLabel(key.owner)}</span
+                  >{/if}
+                {#if key.managed && !ended(key) && ownerBinding(key.owner)}<br /><span class="small muted"
+                    >{key.owner_ambiguous ? "owner ambiguous" : ownerBinding(key.owner)}</span
                   >{/if}
               </td>
               <td>

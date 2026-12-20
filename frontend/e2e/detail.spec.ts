@@ -369,3 +369,75 @@ test("a repeated refusal shows how often and when last", async ({ page }) => {
   );
   await expect(revisions.filter({ hasText: "Refused" })).toContainText("admin2");
 });
+
+test("a person owner shows its binding and an admin unbinds it", async ({ page, api }) => {
+  await page.goto("/keys/grafana-assistant");
+  const details = page.getByRole("region", { name: "Details" });
+  await expect(details).toHaveText(
+    /Owner\s*employee2\s·\sperson\s·\semployee2@example.org\s·\sbound to a sign-in on 2 Dec 2026/,
+  );
+
+  const opener = page.getByRole("button", { name: "Unbind owner" });
+  await opener.click();
+  const dialog = page.getByRole("dialog", { name: "Unbind the owner of grafana-assistant?" });
+  await expect(dialog).toContainText("The owner matches by the e-mail address employee2@example.org again.");
+  const submit = dialog.getByRole("button", { name: "Unbind owner" });
+  await submit.click();
+  await expect(dialog.getByText("A reason is required.")).toBeVisible();
+  expect(api.writes()).toHaveLength(0);
+  await dialog.getByLabel("Reason").fill("Moved to a new identity provider");
+  await submit.click();
+
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const [write] = api.writes();
+  expect(write.path).toBe("/keys/grafana-assistant/owner/unbind");
+  expect(write.body).toEqual({ reason: "Moved to a new identity provider" });
+  expect(write.headers["if-match"]).toBe('"grafana-assistant-1"');
+  expect(write.headers["x-portal-request"]).toBe("1");
+
+  await expect(opener).toHaveCount(0);
+  await expect(details).toContainText("employee2@example.org · not yet bound");
+  const revisions = page.getByRole("region", { name: "Revisions" }).getByRole("listitem");
+  await expect(revisions.first()).toContainText("Owner unbound employee2 matches by e-mail address again · admin1");
+  await expect(revisions.first()).toContainText("“Moved to a new identity provider”");
+
+  await page.goto("/keys/demo");
+  await expect(page.getByRole("region", { name: "Details" })).toContainText("admin1@example.org · not yet bound");
+  await expect(page.getByRole("button", { name: "Unbind owner" })).toHaveCount(0);
+});
+
+test.describe("an unbinding after someone else changed the key", () => {
+  test.use({ scenario: { changedByOthers: true } });
+
+  test("says so and keeps the binding", async ({ page }) => {
+    await page.goto("/keys/grafana-assistant");
+    await page.getByRole("button", { name: "Unbind owner" }).click();
+    const dialog = page.getByRole("dialog", { name: "Unbind the owner of grafana-assistant?" });
+    await dialog.getByLabel("Reason").fill("Moved");
+    await dialog.getByRole("button", { name: "Unbind owner" }).click();
+    await expect(page.getByRole("alert")).toContainText("This key was changed by someone else since you opened it.");
+    await expect(page.getByRole("region", { name: "Details" })).toContainText("bound to a sign-in on 2 Dec 2026");
+  });
+});
+
+test.describe("an ambiguous owner", () => {
+  test.use({ scenario: { ambiguousOwner: true } });
+
+  test("needs attention in the key list and on the key's page", async ({ page }) => {
+    await page.goto("/");
+    const attention = page.getByRole("region", { name: "Needs attention · 5" });
+    await expect(attention).toContainText(
+      "demo has an ambiguous owner: more than one person signed in with admin1@example.org, so the key is bound to none of them.",
+    );
+    const row = page.getByRole("row").filter({ has: page.getByRole("link", { name: "demo", exact: true }) });
+    await expect(row).toContainText("owner ambiguous");
+    await expect(
+      page.getByRole("row").filter({ has: page.getByRole("link", { name: "grafana-assistant" }) }),
+    ).toContainText("bound to a sign-in on 2 Dec 2026");
+
+    await page.goto("/keys/demo");
+    await expect(page.getByRole("status").filter({ hasText: "ambiguous owner" })).toContainText(
+      "Check who owns the key and edit the owner",
+    );
+  });
+});

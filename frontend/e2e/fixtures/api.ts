@@ -46,6 +46,7 @@ export interface Scenario {
   callsDown?: boolean;
   usageDown?: boolean;
   noAlertChannels?: boolean;
+  ambiguousOwner?: boolean;
 }
 
 export interface Recorded {
@@ -103,6 +104,9 @@ export class MockApi {
       for (const k of [...this.keys, ...this.revoked]) {
         Object.assign(k, { spend_month: null, used_percent: null, last_call: null });
       }
+    }
+    if (scenario.ambiguousOwner) {
+      for (const k of this.keys) if (k.name === "demo") k.owner_ambiguous = true;
     }
     this.revisions = scenario.empty ? [] : data.revisions();
     for (const k of this.keys) this.versions.set(k.name, 1);
@@ -217,7 +221,7 @@ export class MockApi {
   }
 
   async serve(route: Route, request: Request, url: URL, path: string, method: string, body: unknown) {
-    const keyMatch = /^\/keys\/([^/]+)(?:\/(rotate|revoke-previous|revoke))?$/.exec(path);
+    const keyMatch = /^\/keys\/([^/]+)(?:\/(rotate|revoke-previous|revoke|owner\/unbind))?$/.exec(path);
     const name = keyMatch ? decodeURIComponent(keyMatch[1]) : "";
     const key = this.keys.find((k) => k.name === name);
     const withRevoked = url.searchParams.get("revoked") === "true";
@@ -292,6 +296,9 @@ export class MockApi {
       return this.revokePrevious(route, key, body, request.headers()["if-match"] ?? "");
     }
     if (key && keyMatch?.[2] === "revoke" && method === "POST") return this.revoke(route, key, body);
+    if (key && keyMatch?.[2] === "owner/unbind" && method === "POST") {
+      return this.unbindOwner(route, key, body, request.headers()["if-match"] ?? "");
+    }
     return error(route, 404, "not_found", "No such route.");
   }
 
@@ -739,6 +746,31 @@ export class MockApi {
         before: { generation: current, old_key_expires: until },
         after: { generation: current, old_key_expires: this.data.now },
       },
+      reason: (body as { reason: string }).reason,
+    });
+    const updated: Updated = { key };
+    return route.fulfill({ json: updated, headers: { ETag: this.etag(key.name) } });
+  }
+
+  private unbindOwner(route: Route, key: Key, body: unknown, ifMatch: string) {
+    if (this.scenario.changedByOthers) {
+      this.bump(key.name);
+      this.scenario.changedByOthers = false;
+    }
+    if (ifMatch !== this.etag(key.name)) {
+      return error(route, 409, "conflict", "the key was changed by someone else");
+    }
+    const owner = key.owner;
+    if (owner?.kind !== "person" || !owner.subject) {
+      return error(route, 409, "conflict", "the owner is not bound to a sign-in");
+    }
+    const unbound = { kind: owner.kind, email: owner.email, ...(owner.name ? { name: owner.name } : {}) };
+    key.owner = unbound;
+    this.bump(key.name);
+    this.revise(key.name, {
+      action: "owner_unbound",
+      result: "done",
+      change: { before: { owner }, after: { owner: unbound } },
       reason: (body as { reason: string }).reason,
     });
     const updated: Updated = { key };
