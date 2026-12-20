@@ -331,7 +331,7 @@ service's quota mode (`quota_mode` of envoyproxy/ratelimit; groups since commit 
 quota-mode descriptors in it is over its limit, and descriptors with different entries form
 different groups (`shouldRateLimitWorker` and `quotaGroupKey` in `src/service/ratelimit.go`,
 `GetLimit` in `src/config/config_impl.go`, which keeps a configured `quota_mode` when the request
-carries an override; read at `372004f3`, the commit of the kind test's image). Two more
+carries an override; read at `372004f3`). Two more
 descriptors of unit `Requests`, which agentgateway sends together in one request before the call
 (`build_request` filters the descriptors by unit):
 

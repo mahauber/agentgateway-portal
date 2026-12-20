@@ -753,8 +753,8 @@ func TestAudit(t *testing.T) {
 	w := s.admin(t, http.MethodGet, "/api/v1/audit.csv", "", nil)
 	body := w.Body.String()
 	expect(t, "csv", []any{
-		w.Header().Get("Content-Type"), strings.HasPrefix(body, "time,key,revision,actor,action,result,reason,change,actor_subject,actor_issuer,count,last_time\n"),
-		strings.Contains(body, ",sub-admin1,https://id.example,2,2026-12-11T10:00:00Z\n"), strings.Contains(body, ",sub-admin1,https://id.example,1,\n"),
+		w.Header().Get("Content-Type"), strings.HasPrefix(body, "time,key,revision,actor,action,result,reason,change,actor_subject,actor_issuer,count,last_time,kind,budget,values,month,amount,previous_amount\n"),
+		strings.Contains(body, ",sub-admin1,https://id.example,2,2026-12-11T10:00:00Z,key,,,,,\n"), strings.Contains(body, ",sub-admin1,https://id.example,1,,key,,,,,\n"),
 	},
 		[]any{"text/csv; charset=utf-8", true, true, true})
 

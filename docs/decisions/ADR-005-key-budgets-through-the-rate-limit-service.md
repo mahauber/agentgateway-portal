@@ -4,6 +4,10 @@
 
 Accepted
 
+Amended by [ADR-016](ADR-016-budget-amounts-in-configmaps-rendered-for-the-rate-limit-service.md) on
+2026-12-16 for budgets beyond keys: the portal renders the rate limit service's configuration of
+them and asks the service for their amounts. Key budgets stay as decided here.
+
 ## Date
 
 2026-12-11

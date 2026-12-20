@@ -1,11 +1,17 @@
-export type NavKey = "keys" | "usage" | "calls" | "costs" | "alerts" | "audit" | "myUsage";
+export type NavKey = "keys" | "budgets" | "usage" | "calls" | "costs" | "alerts" | "audit" | "myUsage";
 
 export type NavLink = { key: NavKey; label: string; href: string; everyone?: boolean };
 
 export type NavGroup = { label: string; links: NavLink[] };
 
 export const NAV: NavGroup[] = [
-  { label: "Access", links: [{ key: "keys", label: "Keys", href: "/" }] },
+  {
+    label: "Access",
+    links: [
+      { key: "keys", label: "Keys", href: "/" },
+      { key: "budgets", label: "Budgets", href: "/budgets" },
+    ],
+  },
   {
     label: "Usage and costs",
     links: [

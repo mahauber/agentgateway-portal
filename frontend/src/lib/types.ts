@@ -183,6 +183,8 @@ export interface MyUsage {
   cache_write: number;
   by_model: ModelUsage[];
   by_day: MyDay[];
+  budgets: Budget[];
+  budgets_unavailable: boolean;
 }
 
 export interface MyKey {
@@ -277,6 +279,7 @@ export interface Change {
 }
 
 export interface Revision {
+  kind?: "key";
   name: string;
   revision: number;
   time: string;
@@ -291,6 +294,30 @@ export interface Revision {
   count?: number | null;
   last_time?: string | null;
 }
+
+export interface BudgetChange {
+  dimension: string;
+  values: string[];
+  month: string;
+  amount: string | null;
+  previous_amount: string | null;
+}
+
+export interface AmountRevision {
+  kind: "amount";
+  time: string;
+  actor: string;
+  actor_subject?: string | null;
+  actor_issuer?: string | null;
+  action: "amount_set" | "amount_removed";
+  result: "done";
+  reason: string;
+  budget: BudgetChange;
+}
+
+export type AuditRow = Revision | AmountRevision;
+
+export type AuditKind = "key" | "amount";
 
 export interface KeyDetail {
   key: Key;
@@ -505,6 +532,7 @@ export interface UsageRow {
   top_model: string | null;
   last_call: string | null;
   budget: UsageBudget | null;
+  budgets: Budget[];
 }
 
 export interface UsageTotal {
@@ -523,4 +551,82 @@ export interface UsageTable {
   total: UsageTotal;
   rows: UsageRow[];
   next_cursor: string | null;
+  organisation: Budget[];
+  budgets: Budget[];
+  budgets_unavailable: boolean;
+}
+
+export interface BudgetEntryValue {
+  name: string;
+  label: string;
+  field: BudgetField;
+  value: string;
+}
+
+export interface Budget {
+  gateway: string;
+  dimension: string;
+  entries: BudgetEntryValue[];
+  amount: string;
+  used: string;
+  remaining: string;
+  percent: number;
+  used_up: boolean;
+}
+
+export type BudgetField = "caller" | "cost_center" | "model" | "tier" | "organisation" | "";
+
+export interface BudgetEntry {
+  name: string;
+  label: string;
+  field: BudgetField;
+}
+
+export interface BudgetDimension {
+  id: string;
+  entries: BudgetEntry[];
+  policies: string[];
+  max_values: number;
+  per_person: boolean;
+  organisation: boolean;
+}
+
+export type AmountSource = "portal" | "default";
+
+export type AmountState = "saved" | "active" | "not_confirmed" | "not_applied";
+
+export interface BudgetAmount {
+  dimension: string;
+  values: string[];
+  amount: string;
+  source: AmountSource;
+  git_amount: string | null;
+  state: AmountState;
+  message?: string;
+  detail?: string;
+  confirmed_at: string | null;
+  used: string | null;
+}
+
+export interface BudgetPage {
+  gateway: string;
+  portal_managed: boolean;
+  units_per_euro: number;
+  max_amount: string;
+  domain: string;
+  writable: boolean;
+  warnings: string[];
+  error?: string;
+  rendered_at: string | null;
+  dimensions: BudgetDimension[];
+  amounts: BudgetAmount[];
+  used_unavailable: boolean;
+}
+
+export interface AmountChange {
+  dimension: string;
+  values: string[];
+  amount: string | null;
+  seen: string | null;
+  reason: string;
 }

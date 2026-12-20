@@ -464,9 +464,11 @@ const ACTIONS: Record<string, string> = {
   removed: "Removed",
   refused: "Refused",
   failed: "Failed",
+  amount_set: "Amount set",
+  amount_removed: "Amount removed",
 };
 
-export const AUDIT_ACTIONS = Object.keys(ACTIONS);
+export const AUDIT_ACTIONS = Object.keys(ACTIONS).filter((a) => !a.startsWith("amount_"));
 
 export function actionLabel(action: string): string {
   return ACTIONS[action] ?? action;

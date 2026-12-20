@@ -112,6 +112,11 @@ spec:
               mountPath: /etc/agentgateway-portal/gateway-list
               readOnly: true
             {{- end }}
+            {{- if include "agp.budgetGateways" . | fromJsonArray }}
+            - name: budgets
+              mountPath: /etc/agentgateway-portal/budgets
+              readOnly: true
+            {{- end }}
             {{- range .Values.gateways }}
             {{- if .kubeconfigSecret }}
             - name: gateway-{{ .name }}
@@ -165,6 +170,11 @@ spec:
         - name: gateway-list
           configMap:
             name: {{ include "agp.fullname" . }}-gateways
+        {{- end }}
+        {{- if include "agp.budgetGateways" . | fromJsonArray }}
+        - name: budgets
+          configMap:
+            name: {{ include "agp.fullname" . }}-budgets
         {{- end }}
         {{- range $g := .Values.gateways }}
         {{- with $g.kubeconfigSecret }}

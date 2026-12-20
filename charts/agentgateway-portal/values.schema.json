@@ -18,6 +18,135 @@
         }
       }
     },
+    "budgets": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Control the budgets."
+        },
+        "namespace": {
+          "type": "string",
+          "description": "Namespace of the ConfigMaps budget-amounts-<gateway> and budget-defaults-<gateway>; empty is the keys namespace."
+        },
+        "portalManaged": {
+          "type": "boolean",
+          "description": "Let admins set amounts in the portal; false applies defaults only and shows every amount read-only."
+        },
+        "policies": {
+          "type": "array",
+          "description": "AgentgatewayPolicies, each a namespace and a name, whose global rate limit descriptors of unit Tokens with a cost and without a limitOverride are the budget dimensions; all must send to the same domain and rate limit service. At least one while enabled is true; gatewayPolicy.rateLimit.organisationBudget adds the key policy.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "namespace",
+              "name"
+            ],
+            "properties": {
+              "namespace": {
+                "type": "string",
+                "minLength": 1
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        },
+        "entries": {
+          "type": "object",
+          "description": "What each descriptor entry name means: journal, what its value is (caller for the person's subject, cost_center as in the journal, model, tier or organisation), and label in the UI. The entry of caller is the person's: an amount never names it.",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "journal": {
+                "type": "string",
+                "enum": [
+                  "caller",
+                  "cost_center",
+                  "model",
+                  "tier",
+                  "organisation"
+                ]
+              },
+              "label": {
+                "type": "string",
+                "maxLength": 64
+              }
+            }
+          }
+        },
+        "defaults": {
+          "type": "array",
+          "description": "Amounts from Git, each a descriptor (its entry names), values (of its first entries, none for every value) and amount in euro, rendered into the ConfigMap budget-defaults-<gateway>; an amount set in the portal for the same descriptor and values takes precedence.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "descriptor",
+              "amount"
+            ],
+            "properties": {
+              "descriptor": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "values": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 255,
+                  "pattern": "^[^*\\x00-\\x1f\\x7f-\\x{9f}\\x{fdd0}-\\x{fdef}\\x{fffe}\\x{ffff}\\x{1fffe}\\x{1ffff}\\x{2fffe}\\x{2ffff}\\x{3fffe}\\x{3ffff}\\x{4fffe}\\x{4ffff}\\x{5fffe}\\x{5ffff}\\x{6fffe}\\x{6ffff}\\x{7fffe}\\x{7ffff}\\x{8fffe}\\x{8ffff}\\x{9fffe}\\x{9ffff}\\x{afffe}\\x{affff}\\x{bfffe}\\x{bffff}\\x{cfffe}\\x{cffff}\\x{dfffe}\\x{dffff}\\x{efffe}\\x{effff}\\x{ffffe}\\x{fffff}\\x{10fffe}\\x{10ffff}]*$"
+                }
+              },
+              "amount": {
+                "$ref": "#/definitions/euro"
+              }
+            }
+          }
+        },
+        "rateLimit": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "The rate limit service.",
+          "properties": {
+            "namespace": {
+              "type": "string",
+              "description": "Namespace of the rendered ConfigMap budget-ratelimit-<gateway>, the rate limit service's; empty is the keys namespace."
+            },
+            "address": {
+              "type": "string",
+              "pattern": "^$|^[^:]+:[0-9]{1,5}$",
+              "description": "gRPC address host:port at which the portal asks for the amounts it rendered; empty takes the policies' backendRef. Name a headless Service to ask every replica."
+            }
+          }
+        }
+      },
+      "if": {
+        "properties": {
+          "enabled": {
+            "const": true
+          }
+        },
+        "required": [
+          "enabled"
+        ]
+      },
+      "then": {
+        "required": [
+          "policies"
+        ]
+      }
+    },
     "peers": {
       "type": "array",
       "description": "NetworkPolicyPeer objects (podSelector, namespaceSelector, ipBlock).",
@@ -274,7 +403,7 @@
     },
     "gateways": {
       "type": "array",
-      "description": "Further gateways beside gateway, in this cluster or in another one (docs/remote-gateways.md). Each has a name (1 to 32 characters of a-z, 0-9 and -, not default; it names the gateway in the API, in the journal and in the FOCUS tag agentgateway/gateway, so keep it), a displayName, keysNamespace, gatewayNamespace, gatewayName, and optionally listener, modelNamespace, baseURL, policyName (default gateway.policyName) and kubeconfigSecret (name and key, default kubeconfig), a Secret in the release namespace with the kubeconfig of another cluster; without it the gateway is in this cluster and the chart grants the portal its keys namespace. Its access log policy adds the attribute portal.gateway with the gateway's name. Key settings, the selector and the limits are those of keys.",
+      "description": "Further gateways beside gateway, in this cluster or in another one (docs/remote-gateways.md). Each has a name (1 to 32 characters of a-z, 0-9 and -, not default; it names the gateway in the API, in the journal and in the FOCUS tag agentgateway/gateway, so keep it), a displayName, keysNamespace, gatewayNamespace, gatewayName, and optionally listener, modelNamespace, baseURL, policyName (default gateway.policyName) and kubeconfigSecret (name and key, default kubeconfig), a Secret in the release namespace with the kubeconfig of another cluster; without it the gateway is in this cluster and the chart grants the portal its keys namespace. Its access log policy adds the attribute portal.gateway with the gateway's name. Key settings, the selector and the limits are those of keys. A gateway in this cluster may carry budgets with the keys of the top-level budgets, its namespaces defaulting to its keysNamespace.",
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -297,9 +426,14 @@
           "gatewayName": { "type": "string", "minLength": 1 },
           "listener": { "type": "string" },
           "modelNamespace": { "type": "string" },
-          "baseURL": { "type": "string" }
+          "baseURL": { "type": "string" },
+          "budgets": { "$ref": "#/definitions/budgets" }
         }
       }
+    },
+    "budgets": {
+      "$ref": "#/definitions/budgets",
+      "description": "Monthly budgets of people, cost centres, tiers, models and the organisation for the gateway gateway, beyond keys (ADR-016, docs/budgets.md): the portal reads the budget descriptors of policies, keeps the amounts set in it in the ConfigMap budget-amounts-default and renders them with defaults into the rate limit service's ConfigMap budget-ratelimit-default (BUDGETS_FILE)."
     },
     "journal": {
       "type": "object",
@@ -692,6 +826,21 @@
                 "to": { "$ref": "#/definitions/peers", "description": "Peers of the channels' endpoints as NetworkPolicyPeer objects." },
                 "ports": { "$ref": "#/definitions/ports", "description": "Ports of the channels' endpoints; the SMTP ports of email channels are added." }
               }
+            },
+            "rateLimit": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "The rate limit service's gRPC port, which the portal asks for the budget amounts it rendered; rendered while budgets are enabled.",
+              "properties": {
+                "to": {
+                  "$ref": "#/definitions/peers",
+                  "description": "Peers of the rate limit service as NetworkPolicyPeer objects, at least one while budgets are enabled."
+                },
+                "ports": {
+                  "$ref": "#/definitions/ports",
+                  "description": "Its gRPC port."
+                }
+              }
             }
           }
         }
@@ -768,6 +917,23 @@
               "type": "string",
               "minLength": 1,
               "description": "CEL expression of a call's cost in euro; the chart multiplies it by keys.unitsPerEuro and rounds."
+            },
+            "organisationBudget": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "The organisation-wide budget, an emergency cap that every call through the key policy counts on: a descriptor with one fixed value, whose amount the portal renders as \"Organisation\" (budgets); a policy of your own adds the same descriptor.",
+              "properties": {
+                "enabled": {
+                  "type": "boolean",
+                  "description": "Render the descriptor."
+                },
+                "descriptor": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "description": "Descriptor entry name."
+                }
+              }
             },
             "requestsPerMinute": {
               "type": "object",

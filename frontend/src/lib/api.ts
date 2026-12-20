@@ -4,6 +4,9 @@ import { metadataParams } from "./metadata";
 import type {
   AlertEntry,
   AlertList,
+  AmountChange,
+  AuditRow,
+  BudgetPage,
   CallList,
   CostSummary,
   FocusPreview,
@@ -21,7 +24,6 @@ import type {
   MyUpdated,
   MyUsage,
   NewKey,
-  Revision,
   Revoked,
   Updated,
   UsageTable,
@@ -84,6 +86,7 @@ const keyUrl = (name: string) => `/keys/${encodeURIComponent(name)}`;
 const at = (path: string, gateway?: string, params: Params = {}) => withQuery(path, { ...params, gateway });
 
 export interface AuditFilter extends Params {
+  kind?: string;
   month?: string;
   action?: string;
   actor?: string;
@@ -120,7 +123,7 @@ export const api = {
     call<Updated>("POST", at(`${keyUrl(name)}/owner/unbind`, gateway), { reason }, { "If-Match": etag }),
   revokeKey: (name: string, reason: string, confirmName: string, gateway?: string) =>
     call<Revoked>("POST", at(`${keyUrl(name)}/revoke`, gateway), { reason, confirm_name: confirmName }),
-  audit: (filter: AuditFilter) => call<Revision[]>("GET", withQuery("/audit", filter)),
+  audit: (filter: AuditFilter) => call<AuditRow[]>("GET", withQuery("/audit", filter)),
   auditCsvUrl: (filter: AuditFilter) => withQuery(`${BASE}/audit.csv`, filter),
   models: (gateway?: string) => call<Model[]>("GET", at("/models", gateway)),
   gateway: (gateway?: string) => call<Gateway>("GET", at("/gateway", gateway)),
@@ -131,6 +134,9 @@ export const api = {
     call<FocusPreview>("GET", focusPreviewPath(query, limit).slice(BASE.length)),
   usage: (params: Params) => call<UsageTable>("GET", withQuery("/usage", params)),
   usageCsvUrl: (params: Params) => withQuery(`${BASE}/usage.csv`, params),
+  budgets: (gateway?: string) => call<BudgetPage>("GET", at("/budgets", gateway)),
+  setBudgetAmount: (change: AmountChange, gateway?: string) =>
+    call<unknown>("PUT", at("/budgets/amounts", gateway), change),
   alerts: () => call<AlertList>("GET", "/alerts"),
   testChannel: (name: string) =>
     call<{ alert: AlertEntry }>("POST", `/alerts/channels/${encodeURIComponent(name)}/test`),

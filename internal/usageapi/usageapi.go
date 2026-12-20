@@ -19,6 +19,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/mahauber/agentgateway-portal/internal/budgets"
 	"github.com/mahauber/agentgateway-portal/internal/identity"
 	"github.com/mahauber/agentgateway-portal/internal/journal"
 	"github.com/mahauber/agentgateway-portal/internal/keys"
@@ -66,14 +67,15 @@ type Gateway struct {
 type API struct {
 	journal  Journal
 	gateways []Gateway
+	budgets  []*budgets.Usage
 	log      *slog.Logger
 	now      func() time.Time
 }
 
-// New returns the usage view on j with the keys of gateways, logging to log. j and log must be
-// non-nil.
-func New(j Journal, gateways []Gateway, log *slog.Logger) *API {
-	return &API{journal: j, gateways: gateways, log: log, now: time.Now}
+// New returns the usage view on j with the keys of gateways and the budgets of the gateways that
+// control them, logging to log. j and log must be non-nil.
+func New(j Journal, gateways []Gateway, b []*budgets.Usage, log *slog.Logger) *API {
+	return &API{journal: j, gateways: gateways, budgets: b, log: log, now: time.Now}
 }
 
 // Register adds GET /api/v1/usage and GET /api/v1/usage.csv to mux. Both answer 401 without an
@@ -120,16 +122,17 @@ type budgetJSON struct {
 }
 
 type rowJSON struct {
-	ID           string      `json:"id"`
-	Gateway      *string     `json:"gateway"`
-	Name         *string     `json:"name"`
-	Cost         money.Units `json:"cost"`
-	Tokens       int64       `json:"tokens"`
-	Requests     int64       `json:"requests"`
-	PreviousCost money.Units `json:"previous_cost"`
-	TopModel     *string     `json:"top_model"`
-	LastCall     *time.Time  `json:"last_call"`
-	Budget       *budgetJSON `json:"budget"`
+	ID           string         `json:"id"`
+	Gateway      *string        `json:"gateway"`
+	Name         *string        `json:"name"`
+	Cost         money.Units    `json:"cost"`
+	Tokens       int64          `json:"tokens"`
+	Requests     int64          `json:"requests"`
+	PreviousCost money.Units    `json:"previous_cost"`
+	TopModel     *string        `json:"top_model"`
+	LastCall     *time.Time     `json:"last_call"`
+	Budget       *budgetJSON    `json:"budget"`
+	Budgets      []budgets.JSON `json:"budgets"`
 }
 
 type pageJSON struct {
@@ -141,6 +144,14 @@ type pageJSON struct {
 	Total        totalJSON `json:"total"`
 	Rows         []rowJSON `json:"rows"`
 	NextCursor   *string   `json:"next_cursor"`
+	// Organisation holds the organisation-wide budget of each gateway with one in a range of the
+	// current month.
+	Organisation []budgets.JSON `json:"organisation"`
+	// Budgets holds the budgets of the person, machine or cost centre the filter names in a range of
+	// the current month, as the rate limit service counts them.
+	Budgets []budgets.JSON `json:"budgets"`
+	// BudgetsUnavailable reports that the rate limit service did not answer for the budgets.
+	BudgetsUnavailable bool `json:"budgets_unavailable"`
 }
 
 func (a *API) page(w http.ResponseWriter, r *http.Request) {
@@ -154,7 +165,7 @@ func (a *API) page(w http.ResponseWriter, r *http.Request) {
 	limit := req.query.Limit
 	req.query.Limit++
 
-	ranking, budgets, ok := a.rank(w, r, &req)
+	ranking, keyBudgets, ok := a.rank(w, r, &req)
 	if !ok {
 		return
 	}
@@ -169,7 +180,7 @@ func (a *API) page(w http.ResponseWriter, r *http.Request) {
 	out := pageJSON{
 		By: req.by, From: req.query.From.Format(monthLayout), To: req.query.To.Format(monthLayout),
 		PreviousFrom: req.previous[0].Format(monthLayout), PreviousTo: req.previous[1].Format(monthLayout),
-		Total: total, Rows: []rowJSON{},
+		Total: total, Rows: []rowJSON{}, Organisation: []budgets.JSON{}, Budgets: []budgets.JSON{},
 	}
 
 	rows := ranking.Rows
@@ -180,7 +191,7 @@ func (a *API) page(w http.ResponseWriter, r *http.Request) {
 	}
 
 	for _, row := range rows {
-		j, err := rowOf(row, budgets)
+		j, err := rowOf(row, keyBudgets)
 		if err != nil {
 			a.unavailable(w, r, err)
 
@@ -188,6 +199,10 @@ func (a *API) page(w http.ResponseWriter, r *http.Request) {
 		}
 
 		out.Rows = append(out.Rows, j)
+	}
+
+	if req.query.From.Equal(req.query.To) {
+		a.addBudgets(r.Context(), req, &out)
 	}
 
 	writeJSON(w, http.StatusOK, out)
@@ -201,7 +216,7 @@ func (a *API) csv(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ranking, budgets, ok := a.rank(w, r, &req)
+	ranking, keyBudgets, ok := a.rank(w, r, &req)
 	if !ok {
 		return
 	}
@@ -209,7 +224,7 @@ func (a *API) csv(w http.ResponseWriter, r *http.Request) {
 	lines := make([][]string, 0, len(ranking.Rows))
 
 	for _, row := range ranking.Rows {
-		j, err := rowOf(row, budgets)
+		j, err := rowOf(row, keyBudgets)
 		if err != nil {
 			a.unavailable(w, r, err)
 
@@ -316,17 +331,17 @@ func (a *API) rank(w http.ResponseWriter, r *http.Request, req *request) (journa
 }
 
 func budgetsOf(list map[string][]keys.Key) map[budgetKey]money.Units {
-	budgets := map[budgetKey]money.Units{}
+	out := map[budgetKey]money.Units{}
 
 	for gateway, ks := range list {
 		for _, k := range ks {
 			if k.Ended == "" && k.MonthlyBudget > 0 {
-				budgets[budgetKey{gateway, k.Name}] = k.MonthlyBudget
+				out[budgetKey{gateway, k.Name}] = k.MonthlyBudget
 			}
 		}
 	}
 
-	return budgets
+	return out
 }
 
 func (a *API) keys(ctx context.Context, gateway string, owners bool) (map[string][]keys.Key, error) {
@@ -392,7 +407,7 @@ func totalOf(r journal.Ranking) (totalJSON, error) {
 	return totalJSON{Rows: r.Count, Cost: cost, Tokens: r.Tokens, Requests: r.Requests}, err
 }
 
-func rowOf(row journal.RankRow, budgets map[budgetKey]money.Units) (rowJSON, error) {
+func rowOf(row journal.RankRow, keyBudgets map[budgetKey]money.Units) (rowJSON, error) {
 	cost, err := money.Round(row.Cost)
 	if err != nil {
 		return rowJSON{}, err
@@ -403,7 +418,7 @@ func rowOf(row journal.RankRow, budgets map[budgetKey]money.Units) (rowJSON, err
 		return rowJSON{}, err
 	}
 
-	out := rowJSON{ID: row.ID, Cost: cost, Tokens: row.Tokens, Requests: row.Requests, PreviousCost: previous}
+	out := rowJSON{ID: row.ID, Cost: cost, Tokens: row.Tokens, Requests: row.Requests, PreviousCost: previous, Budgets: []budgets.JSON{}}
 
 	if row.Gateway != "" {
 		gateway := row.Gateway
@@ -425,11 +440,107 @@ func rowOf(row journal.RankRow, budgets map[budgetKey]money.Units) (rowJSON, err
 		out.LastCall = &last
 	}
 
-	if limit, ok := budgets[budgetKey{row.Gateway, row.ID}]; ok {
+	if limit, ok := keyBudgets[budgetKey{row.Gateway, row.ID}]; ok {
 		out.Budget = &budgetJSON{Used: cost, Limit: limit, Percent: money.Percent(cost, limit)}
 	}
 
 	return out, nil
+}
+
+func (a *API) addBudgets(ctx context.Context, req request, out *pageJSON) {
+	var services []*budgets.Usage
+
+	for _, u := range a.budgets {
+		if req.query.Gateway == "" || u.Settings().Gateway == req.query.Gateway {
+			services = append(services, u)
+		}
+	}
+
+	if len(services) == 0 {
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, budgets.AskWithin)
+	defer cancel()
+
+	q, rowField := budgetQuery(req, out.Rows)
+
+	found, err := budgets.Of(ctx, services, req.query.From, q)
+	if err != nil {
+		a.log.WarnContext(ctx, "usage: budgets unavailable", "error", err)
+
+		out.BudgetsUnavailable = true
+	}
+
+	for i := range out.Rows {
+		id := out.Rows[i].ID
+
+		list, ok := found.People[id]
+		if rowField != budgets.Caller {
+			list, ok = found.Values[rowField][id]
+		}
+
+		if rowField != "" && ok {
+			out.Rows[i].Budgets = list
+		}
+	}
+
+	subject, costCenter := opened(req)
+
+	switch {
+	case subject != "":
+		out.Budgets = append(out.Budgets, found.People[subject]...)
+	case costCenter != "":
+		out.Budgets = append(out.Budgets, found.Values[budgets.CostCenter][costCenter]...)
+	}
+
+	out.Organisation = append(out.Organisation, found.Organisation...)
+}
+
+func budgetQuery(req request, rows []rowJSON) (budgets.Query, budgets.Field) {
+	q := budgets.Query{Values: map[budgets.Field][]string{}, Organisation: true}
+
+	var field budgets.Field
+
+	switch req.query.By {
+	case journal.ByPerson, journal.ByMachine:
+		field = budgets.Caller
+	case journal.ByCostCenter:
+		field = budgets.CostCenter
+	case journal.ByModel:
+		field = budgets.Model
+	case journal.ByKey, journal.ByAgent:
+	}
+
+	for _, row := range rows {
+		if field == budgets.Caller {
+			q.People = append(q.People, row.ID)
+		} else if field != "" {
+			q.Values[field] = append(q.Values[field], row.ID)
+		}
+	}
+
+	subject, costCenter := opened(req)
+
+	switch {
+	case subject != "":
+		q.People = append(q.People, subject)
+	case costCenter != "":
+		q.Values[budgets.CostCenter] = append(q.Values[budgets.CostCenter], costCenter)
+	}
+
+	return q, field
+}
+
+func opened(req request) (subject, costCenter string) {
+	q := req.query
+
+	subject = req.owner
+	if q.CallerKind == usage.Person || q.CallerKind == usage.Machine {
+		subject = q.Caller
+	}
+
+	return subject, q.CostCenter
 }
 
 func (a *API) unavailable(w http.ResponseWriter, r *http.Request, err error) {

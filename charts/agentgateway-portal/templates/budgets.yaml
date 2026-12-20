@@ -1,0 +1,100 @@
+{{- $gateways := include "agp.budgetGateways" . | fromJsonArray }}
+{{- if $gateways }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "agp.fullname" . }}-budgets
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agp.labels" . | nindent 4 }}
+data:
+  budgets.json: |
+    {{- include "agp.budgetsJSON" . | nindent 4 }}
+{{- end }}
+{{- range $gateways }}
+{{- if .defaults }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: budget-defaults-{{ .gateway }}
+  namespace: {{ .namespace }}
+  labels:
+    {{- include "agp.labels" $ | nindent 4 }}
+data:
+  amounts.yaml: |
+    {{- range .defaults }}
+    - descriptor: {{ toJson .descriptor }}
+      values: {{ toJson .values }}
+      units: {{ .units }}
+    {{- end }}
+{{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ printf "%s-budgets-%s" (include "agp.fullname" $) .gateway | trunc 63 | trimSuffix "-" }}
+  namespace: {{ .namespace }}
+  labels:
+    {{- include "agp.labels" $ | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [budget-amounts-{{ .gateway }}, budget-defaults-{{ .gateway }}]
+    verbs: [get]
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [budget-amounts-{{ .gateway }}]
+    verbs: [update]
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ printf "%s-budgets-%s" (include "agp.fullname" $) .gateway | trunc 63 | trimSuffix "-" }}
+  namespace: {{ .namespace }}
+  labels:
+    {{- include "agp.labels" $ | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ printf "%s-budgets-%s" (include "agp.fullname" $) .gateway | trunc 63 | trimSuffix "-" }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "agp.serviceAccountName" $ }}
+    namespace: {{ $.Release.Namespace }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ printf "%s-ratelimit-%s" (include "agp.fullname" $) .gateway | trunc 63 | trimSuffix "-" }}
+  namespace: {{ .rateLimit.namespace }}
+  labels:
+    {{- include "agp.labels" $ | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [{{ .rateLimit.configMap }}]
+    verbs: [get, update]
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ printf "%s-ratelimit-%s" (include "agp.fullname" $) .gateway | trunc 63 | trimSuffix "-" }}
+  namespace: {{ .rateLimit.namespace }}
+  labels:
+    {{- include "agp.labels" $ | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ printf "%s-ratelimit-%s" (include "agp.fullname" $) .gateway | trunc 63 | trimSuffix "-" }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "agp.serviceAccountName" $ }}
+    namespace: {{ $.Release.Namespace }}
+{{- end }}

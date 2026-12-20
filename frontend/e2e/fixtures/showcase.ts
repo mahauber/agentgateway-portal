@@ -1,5 +1,17 @@
-import type { Call, Contact, FocusRecord, Key, Me, Metadata, Revision, Usage } from "../../src/lib/types.ts";
+import type {
+  Budget,
+  BudgetPage,
+  Call,
+  Contact,
+  FocusRecord,
+  Key,
+  Me,
+  Metadata,
+  Revision,
+  Usage,
+} from "../../src/lib/types.ts";
 import {
+  budgetPage,
   type CallSeed,
   callFrom,
   emptyUsage,
@@ -10,6 +22,8 @@ import {
   monthlySum,
   monthUsage,
   NOW,
+  ORGANISATION_BUDGET,
+  personBudgets,
 } from "./data.ts";
 
 const NAMESPACE = "ai-gateway";
@@ -571,7 +585,76 @@ function showcaseMonthly(): MonthlySum[] {
   return out;
 }
 
+const SHOWCASE_BUDGETS: Record<string, [string, string, string, number]> = {
+  "3f9a1c22-4b7e": ["large", "30.00", "30.00", 100],
+  "8d2e0b71-91aa": ["large", "30.00", "24.85", 83],
+  "c41b77e0-2f3d": ["small", "20.00", "19.72", 99],
+  "0e6d93a4-7c15": ["small", "20.00", "16.08", 80],
+};
+
+function showcaseBudgets(caller: string): Budget[] {
+  const found = SHOWCASE_BUDGETS[caller];
+  if (!found) return personBudgets(caller);
+  const [tier, amount, used, percent] = found;
+  return [
+    {
+      gateway: "default",
+      dimension: "tier/user",
+      entries: [
+        { name: "tier", label: "Tier", field: "tier", value: tier },
+        { name: "user", label: "Person", field: "caller", value: caller },
+      ],
+      amount,
+      used,
+      remaining: (Number(amount) - Number(used)).toFixed(2),
+      percent,
+      used_up: percent >= 100,
+    },
+  ];
+}
+
+function showcaseBudgetPage(): BudgetPage {
+  const page = budgetPage();
+  return {
+    ...page,
+    amounts: page.amounts.map((a) =>
+      a.dimension === "organisation"
+        ? { ...a, state: "active", message: undefined, detail: undefined, confirmed_at: "2026-12-11T09:05:30Z" }
+        : a,
+    ),
+  };
+}
+
 export const SHOWCASE: Fixtures = {
+  budgets: showcaseBudgetPage,
+  personBudgets: showcaseBudgets,
+  amountRevisions: () => [
+    {
+      kind: "amount",
+      time: "2026-12-07T09:30:00Z",
+      actor: "admin1",
+      action: "amount_set",
+      result: "done",
+      reason: "Search team plan for December",
+      budget: {
+        dimension: "cost_center",
+        values: ["CC-4100"],
+        month: "2026-12",
+        amount: "500.00",
+        previous_amount: "300.00",
+      },
+    },
+    {
+      kind: "amount",
+      time: "2026-12-02T14:05:00Z",
+      actor: "admin2",
+      action: "amount_set",
+      result: "done",
+      reason: "Small tier raised for the pilot",
+      budget: { dimension: "tier/user", values: ["small"], month: "2026-12", amount: "20.00", previous_amount: null },
+    },
+  ],
+  organisation: ORGANISATION_BUDGET,
   now: NOW,
   namespace: NAMESPACE,
   admin: ADMIN,

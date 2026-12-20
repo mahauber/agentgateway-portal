@@ -5,6 +5,7 @@
   import TimerOff from "@lucide/svelte/icons/timer-off";
   import AlertChannelDialog from "../components/AlertChannelDialog.svelte";
   import Bar from "../components/Bar.svelte";
+  import BudgetTable from "../components/BudgetTable.svelte";
   import RevokeDialog from "../components/RevokeDialog.svelte";
   import RevokePreviousDialog from "../components/RevokePreviousDialog.svelte";
   import RotateDialog from "../components/RotateDialog.svelte";
@@ -109,6 +110,23 @@
       <span class="hint">{tokenParts(data) || "no tokens"}</span>
     </section>
   </div>
+
+  {#if data.budgets.length || data.budgets_unavailable}
+    <section class="card titled" aria-labelledby="mine-budgets">
+      <h2 id="mine-budgets" class="card-head">My budgets this month</h2>
+      <div class="card-body">
+        {#if data.budgets_unavailable}
+          <p class="muted none" role="status">Budget not available right now.</p>
+        {:else}
+          <BudgetTable budgets={data.budgets} />
+          <p class="small muted none">
+            The use is the gateway's counter and can differ by cents from the sum of your calls. Once a budget is used
+            up, calls get 429 until the month ends or an admin raises it.
+          </p>
+        {/if}
+      </div>
+    </section>
+  {/if}
 
   <section class="card titled" aria-labelledby="mine-by-model">
     <h2 id="mine-by-model" class="card-head">Spend by model</h2>

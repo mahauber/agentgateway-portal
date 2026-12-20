@@ -3,6 +3,10 @@ import { sumAmounts } from "../../src/lib/money.ts";
 import type {
   AlertEntry,
   AlertList,
+  AmountChange,
+  AmountRevision,
+  AuditRow,
+  BudgetPage,
   Call,
   FocusRecord,
   Issued,
@@ -45,6 +49,7 @@ export interface Scenario {
   gateways?: boolean;
   callsDown?: boolean;
   usageDown?: boolean;
+  budgetsDown?: boolean;
   noAlertChannels?: boolean;
   ambiguousOwner?: boolean;
 }
@@ -68,6 +73,8 @@ export class MockApi {
   keys: Key[];
   revoked: Key[];
   revisions: Revision[];
+  amountRevisions: AmountRevision[] = [];
+  budgetPage: BudgetPage;
   alerts: AlertList = structuredClone(ALERTS);
   exportsRunning = 0;
   private exportGate: Promise<void> = Promise.resolve();
@@ -109,6 +116,8 @@ export class MockApi {
       for (const k of this.keys) if (k.name === "demo") k.owner_ambiguous = true;
     }
     this.revisions = scenario.empty ? [] : data.revisions();
+    this.budgetPage = data.budgets();
+    this.amountRevisions = data.amountRevisions?.() ?? [];
     for (const k of this.keys) this.versions.set(k.name, 1);
   }
 
@@ -244,6 +253,12 @@ export class MockApi {
       });
     }
     if (path === "/audit") return route.fulfill({ json: this.audit(url.searchParams) });
+    if (path === "/budgets" && method === "GET") {
+      if (!this.scenario.budgetsDown) return route.fulfill({ json: this.budgetPage });
+      const amounts = this.budgetPage.amounts.map((a) => ({ ...a, used: null }));
+      return route.fulfill({ json: { ...this.budgetPage, amounts, used_unavailable: true } });
+    }
+    if (path === "/budgets/amounts" && method === "PUT") return this.setAmount(route, body as AmountChange);
     if (path === "/audit.csv") {
       return route.fulfill({ contentType: "text/csv", body: "time,key,action,actor,result\n" });
     }
@@ -312,6 +327,9 @@ export class MockApi {
         "invalid_request",
         "month must be YYYY-MM, the current month or one of the 13 before it",
       );
+    }
+    if (this.scenario.budgetsDown && usage.month === this.data.now.slice(0, 7)) {
+      return route.fulfill({ json: { ...usage, budgets: [], budgets_unavailable: true } });
     }
     return route.fulfill({ json: usage });
   }
@@ -565,6 +583,13 @@ export class MockApi {
         previous_cost: sumAmounts(["0", ...before.map((s) => s.cost)]),
         top_model: by === "model" ? null : top,
         last_call: lasts.length ? (lasts.sort().at(-1) ?? null) : null,
+        budgets:
+          single &&
+          to === this.data.now.slice(0, 7) &&
+          !this.scenario.budgetsDown &&
+          (by === "person" || by === "machine")
+            ? this.data.personBudgets(id)
+            : [],
         budget: key?.monthly_budget
           ? {
               used: cost,
@@ -585,6 +610,9 @@ export class MockApi {
     const start = q.get("cursor") ? Number(atob(q.get("cursor") ?? "")) : 0;
     const limit = Number(q.get("limit") ?? 50);
     const page = rows.slice(start, start + limit);
+    const current = single && to === this.data.now.slice(0, 7);
+    const down = this.scenario.budgetsDown === true;
+    const opened = (callerKind === "person" || callerKind === "machine") && caller !== "";
     return route.fulfill({
       json: {
         by,
@@ -600,6 +628,9 @@ export class MockApi {
         },
         rows: page,
         next_cursor: start + limit < rows.length ? btoa(String(start + limit)) : null,
+        organisation: current && !down ? this.data.organisation : [],
+        budgets: current && !down && opened ? this.data.personBudgets(caller) : [],
+        budgets_unavailable: current && down,
       } satisfies UsageTable,
     });
   }
@@ -796,16 +827,75 @@ export class MockApi {
     return route.fulfill({ json: revoked });
   }
 
-  private audit(q: URLSearchParams): Revision[] {
+  private audit(q: URLSearchParams): AuditRow[] {
     const month = q.get("month") ?? "";
-    return this.revisions
+    const kind = q.get("kind") ?? "";
+    const keys: AuditRow[] = kind === "amount" ? [] : this.revisions.map((r) => ({ ...r, kind: "key" as const }));
+    const amounts: AuditRow[] = kind === "key" || q.get("key") ? [] : this.amountRevisions;
+    return [...keys, ...amounts]
       .filter(
         (r) =>
           r.time.startsWith(month) &&
           (!q.get("action") || r.action === q.get("action")) &&
           (!q.get("actor") || r.actor === q.get("actor")) &&
-          (!q.get("key") || r.name.includes(q.get("key") ?? "")),
+          (r.kind === "amount" || !q.get("key") || r.name.includes(q.get("key") ?? "")),
       )
       .sort((a, b) => b.time.localeCompare(a.time));
+  }
+
+  private setAmount(route: Route, change: AmountChange) {
+    if (!change.reason?.trim()) return error(route, 400, "invalid", "reason is required");
+    if (!this.budgetPage.portal_managed) return error(route, 409, "read_only", "amounts are set in Git only");
+    const same = (a: { dimension: string; values: string[] }) =>
+      a.dimension === change.dimension && a.values.join("/") === change.values.join("/");
+    const portal = this.budgetPage.amounts.find((a) => same(a) && a.source === "portal");
+    const git = this.budgetPage.amounts.find((a) => same(a) && a.source === "default");
+    if ((portal?.amount ?? null) !== change.seen) {
+      return error(route, 409, "conflict", "the amount was changed by someone else; reload it");
+    }
+    const rest = this.budgetPage.amounts.filter((a) => !same(a));
+    const next = [...rest];
+    if (change.amount !== null) {
+      next.push({
+        dimension: change.dimension,
+        values: change.values,
+        amount: change.amount,
+        source: "portal",
+        git_amount: git?.amount ?? portal?.git_amount ?? null,
+        state: "saved",
+        confirmed_at: null,
+        used: null,
+      });
+    } else if (git || portal?.git_amount) {
+      next.push({
+        dimension: change.dimension,
+        values: change.values,
+        amount: git?.amount ?? portal?.git_amount ?? "0",
+        source: "default",
+        git_amount: null,
+        state: "active",
+        confirmed_at: this.data.now,
+        used: null,
+      });
+    }
+    this.budgetPage = { ...this.budgetPage, amounts: next };
+    this.amountRevisions.push({
+      kind: "amount",
+      time: this.data.now,
+      actor: this.acting ?? this.data.admin.name,
+      action: change.amount === null ? "amount_removed" : "amount_set",
+      result: "done",
+      reason: change.reason,
+      budget: {
+        dimension: change.dimension,
+        values: change.values,
+        month: this.data.now.slice(0, 7),
+        amount: change.amount,
+        previous_amount: portal?.amount ?? null,
+      },
+    });
+    return route.fulfill({
+      json: { dimension: change.dimension, values: change.values, amount: change.amount, state: "saved" },
+    });
   }
 }

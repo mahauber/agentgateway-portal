@@ -24,7 +24,7 @@ export const WITHOUT_COST_CENTER = "Without cost centre";
 
 const CALLER_KINDS: CallerKind[] = ["person", "agent", "virtual_key", "machine"];
 
-const BUDGET_TABS: UsageBy[] = ["person", "machine", "cost_center", "key"];
+const BUDGET_TABS: UsageBy[] = ["person", "machine", "cost_center", "key", "model"];
 
 const NAMED: CallerKind[] = ["person", "machine"];
 

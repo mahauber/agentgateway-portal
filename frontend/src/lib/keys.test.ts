@@ -49,6 +49,7 @@ function key(over: Partial<Key>): Key {
 
 function rev(over: Partial<Revision>): Revision {
   return {
+    kind: "key",
     name: "demo",
     revision: 1,
     time: "2026-12-02T09:14:00Z",
@@ -254,6 +255,7 @@ describe("attention", () => {
 
   it("describes a change of the budget mode", () => {
     const rev = {
+      kind: "key",
       name: "demo",
       revision: 2,
       time: "2026-12-11T10:00:00Z",

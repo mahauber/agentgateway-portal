@@ -20,15 +20,22 @@ Two jobs:
    (the "journal"), with its exact cost per token direction, and export it as **FOCUS 1.5** (the
    default) or **FOCUS 1.4** (CSV, Parquet) for other tools.
 
-Beside them, every signed-in person reads their own usage and keys on the page **My usage** (RFC #48,
+Beside them, every signed-in person reads their own usage, budgets and keys on the page **My usage** (RFC #48,
 [ADR-014](decisions/ADR-014-mine-a-read-only-page-for-every-signed-in-person.md)); besides the
 owner's actions on their keys it changes nothing.
+
+Admins also set the monthly amounts of budgets beyond keys, of people per tier or cost centre, of
+cost centres, models and the organisation, which the gateway's policies name as rate limit
+descriptors; the portal renders them into the rate limit service's configuration (RFC #62,
+[ADR-016](decisions/ADR-016-budget-amounts-in-configmaps-rendered-for-the-rate-limit-service.md),
+[budgets.md](budgets.md)). Raises, the reconciliation of journal and counter and the carry-over at a
+tier change follow.
 
 One portal serves several gateways, in its own cluster or in others (see "Several gateways"
 below).
 
 Not in v1: self-service beyond the page My usage (no keys created by their owners), approval flow, per-key routing or guardrails, own
-analytics beyond the screens listed under UI, OpenCost plugin (after v1), budget raises, models
+analytics beyond the screens listed under UI, OpenCost plugin (after v1), budget requests by people (#157), models
 attached through a ListenerSet (later).
 
 Why it exists: the agentgateway maintainers said in issue #2665 (July 2026) that a writable UI is
@@ -49,12 +56,12 @@ history, and signed commits.
   `/v1/logs` (journal intake), `:9090` `/metrics`, `/healthz`, `/readyz`. A NetworkPolicy
   separates the ports (OTLP only from the collector or the gateway).
 - **Kubernetes objects are the source of truth for keys** (Helm-style: data in labelled objects).
-  No CRD, no separate controller. Postgres holds the journal, the sessions and the sent alerts
-  only.
+  No CRD, no separate controller. Postgres is a log store: the journal, the sessions, the sent
+  alerts and the audit log of budget amounts; the amounts themselves are ConfigMaps (ADR-016).
 - **controller-runtime** for a cached client (restricted to the keys namespace) and the
   leader-only runnables, elected by a Lease in the default gateway's keys namespace: the key
-  cleanup loop of each gateway, the journal maintenance (partitions and retention) and the alerts
-  ([alerts.md](alerts.md)). A gateway
+  cleanup loop of each gateway, the journal maintenance (partitions and retention), the alerts
+  ([alerts.md](alerts.md)) and the render of each gateway's budgets ([budgets.md](budgets.md)). A gateway
   in another cluster gets a `cluster.Cluster` of its own, reached through a kubeconfig.
 - Generic **OIDC** sign-in (authorization code flow with PKCE, state and nonce); admin from a
   configurable claim (dotted path and value) of the ID token, and the person's groups from another
@@ -432,7 +439,9 @@ name of a gateway; without it the default gateway answers, and an unknown name a
 | Method and path | Request | Response |
 |---|---|---|
 | `GET /me` | | `{name, admin, contact}`; `contact` is the owner a new key gets by default (see Key Secret) |
-| `GET /me/usage?month=` | `month` (`YYYY-MM`, the current month in UTC or one of the 12 before it, 13 in all, as the admin view of #138; default the current month, anything else 400 `invalid_request`) | the calls whose journal caller is the person's subject (caller kind `person`) through every gateway in that month: `{month, months, spend, calls, unpriced_calls, tokens_in, tokens_out, cache_read, cache_write, by_model[{model, calls, tokens, cost, unpriced_calls}], by_day[{day, calls, tokens, cost, unpriced_calls, by_model[]}]}`; `months` lists the months that may be asked for, newest first; `by_model` the most expensive first, `by_day` the days with calls, oldest first; `model` as the caller named it; costs the journal's exact sums rounded to €0.00001; 503 `unavailable` when the journal cannot be read. No amount or remaining of a person's or cost centre's budget (#62) |
+| `GET /budgets` | `gateway` | the budgets of the gateway (404 `budgets_off` for one whose budgets the portal does not control): `{gateway, portal_managed, units_per_euro, max_amount, domain, writable, warnings, error, rendered_at, dimensions: [{id, entries: [{name, label, field}], policies, max_values, per_person, organisation}], amounts: [{dimension, values, amount, source, git_amount, state, message, confirmed_at, used}]}`; `source` is `portal` or `default` (from Git), `git_amount` Git's amount that a portal amount overrides, else null, `state` `saved`, `active`, `not_confirmed` or `not_applied`, `message` a sentence for the UI and `detail` each replica's answer, `used` this month's use of a cost centre's, a model's or the organisation's pot as the rate limit service counts it, else null; [budgets.md](budgets.md) |
+| `PUT /budgets/amounts` | `{dimension, values, amount (euro, null removes the portal's amount), seen (the portal's amount the admin saw, null for none), reason}`, `gateway` | 200 `{dimension, values, amount, state: "saved"}` and a row of the audit log; 400 `invalid` for an unknown descriptor, values that name the person or the organisation's value, contain `*`, an amount above `max_amount` or not a whole number of units, or a missing reason; 409 `conflict` when the amount changed meanwhile or the ConfigMap was edited by hand and is being taken over, 409 `read_only` with `budgets.portalManaged` false |
+| `GET /me/usage?month=` | `month` (`YYYY-MM`, the current month in UTC or one of the 12 before it, 13 in all, as the admin view of #138; default the current month, anything else 400 `invalid_request`) | the calls whose journal caller is the person's subject (caller kind `person`) through every gateway in that month: `{month, months, spend, calls, unpriced_calls, tokens_in, tokens_out, cache_read, cache_write, by_model[{model, calls, tokens, cost, unpriced_calls}], by_day[{day, calls, tokens, cost, unpriced_calls, by_model[]}]}`; `months` lists the months that may be asked for, newest first; `by_model` the most expensive first, `by_day` the days with calls, oldest first; `model` as the caller named it; costs the journal's exact sums rounded to €0.00001; 503 `unavailable` when the journal cannot be read. `budgets`: the person's budgets of the current month on every gateway whose budgets the portal controls, as the rate limit service counts them, `[{gateway, dimension, entries: [{name, label, field, value}], amount, used, remaining, percent, used_up}]`, a tier budget only for a tier with use this month, empty for another month; `budgets_unavailable` true, with `budgets` empty, when the service does not answer |
 | `GET /me/keys` | | `{keys: [{gateway, name, owner, status, purpose, cost_center, models, monthly_budget, budget_mode, spend_month, calls_month, used_percent, last_call, expires, rotation_due, rotation_due_at, managed, alerts, previous_expires, resource_version}], gateways: [{name, base_url, rotation_overlaps, alert_channels}]}`: the keys with a Secret on every gateway, the default first, that the person owns (see Key Secret, Owner), in the meaning of `GET /keys`; `spend_month`, `calls_month`, `used_percent` and `last_call` null when the journal cannot be read; `alerts` as in `GET /keys`; `previous_expires` the latest expiry of an older generation that still works, null without one; `resource_version` empty for a key not from the portal; `gateways` lists every gateway with its OpenAI base URL (absent without one), the overlaps a rotation may choose and the alert channels a key may choose; 503 `unavailable` when the keys of a gateway cannot be read |
 | `POST /me/keys/{name}/rotate` | `{overlap_days?, reason}`, as `POST /keys/{name}/rotate` | `{key, secret}`, `key` in the shape of `GET /me/keys` |
 | `POST /me/keys/{name}/revoke-previous` | `{reason}` with `If-Match` = `resource_version` | 200 `{key}` with the `ETag`; 428 without `If-Match`; 409 when changed meanwhile or without an older generation that still works |
@@ -446,15 +455,15 @@ name of a gateway; without it the default gateway answers, and an unknown name a
 | `POST /keys/{name}/rotate` | `{overlap_days?, reason}` | `{key, secret}` |
 | `POST /keys/{name}/revoke-previous` | `{reason}` with `If-Match` = `resource_version` | 200 `{key}` with the `ETag`; 428 without `If-Match`; 409 when changed meanwhile, not from the portal, or without an older generation that still works |
 | `POST /keys/{name}/revoke` | `{reason, confirm_name}` | `{name, revoked: true}` |
-| `GET /audit?month=YYYY-MM&action=&actor=&key=` | | revisions, newest first, each with its key `name` and the fields of `revision.json`; `actor` matches the display name |
-| `GET /audit.csv` | same filters | revisions as CSV with the columns `time`, `key`, `revision`, `actor`, `action`, `result`, `reason`, `change`, `actor_subject`, `actor_issuer`, `count` (1 for a single action) and `last_time` |
+| `GET /audit?kind=&month=YYYY-MM&action=&actor=&key=` | | revisions (`kind` `key`) and changes of budget amounts (`kind` `amount`), newest first; a revision with its key `name` and the fields of `revision.json`, an amount change with `time`, `actor`, `actor_subject`, `actor_issuer`, `action` (`amount_set` or `amount_removed`), `result` `done`, `reason` and `budget: {dimension, values, month, amount, previous_amount}`; `kind` keeps one of them, `key` keeps revisions only; `actor` matches the display name |
+| `GET /audit.csv` | same filters | revisions as CSV with the columns `time`, `key`, `revision`, `actor`, `action`, `result`, `reason`, `change`, `actor_subject`, `actor_issuer`, `count` (1 for a single action), `last_time`, `kind`, `budget`, `values` (joined by `/`), `month`, `amount` and `previous_amount` |
 | `GET /models` | | offered models `[{name, resource, virtual, accepted}]` (see Gateway side) |
 | `GET /alerts` | | `{channels: [{name, type, admin}], alerts: [{id, rule, gateway, key, model, real_model, threshold, month, channel, status, attempts, error, message, first_at, last_at}]}`: the channels by name and type (`webhook`, `slack`, `teams`), never their URLs; the newest 200 alerts and test messages, the latest try first, `status` `sent` or `failed`, fields that do not apply null ([alerts.md](alerts.md)) |
 | `POST /alerts/channels/{name}/test` | | sends a test message to the channel and records it: 200 `{alert}` whether it was sent or failed; 404 `unknown_channel` |
 | `GET /gateway` | | policy status: `policy`, `found`, `accepted`, `attached`, `message`, `gateway`, `listener`, `selector`, `selector_matches`, `key_entries`, `budget_descriptor`, `budget_mode_warnings` (an offered mode that no descriptor of the policy reads: `apiKey.budget_mode` for soft and throttle, `apiKey.throttle_requests_per_minute` for throttle), `checked_at`, `base_url`, `ancestors[]` |
 | `GET /costs/summary?from=&to=&gateway=&metadata.<name>=` | | `{from, to, currency, cost, calls, tokens, rows, by_caller_kind[], by_gateway[], unpriced, unpriced_calls, journal_start}`; `by_gateway` is `[{gateway, cost, calls}]`, the most expensive first; `unpriced_calls` is the stored number of calls without a price in the range, recorded at 0 and included in `calls`; `unpriced` counts the calls without a price this process received since it started (`journal_records_unpriced_total`); `price_losses` lists the price losses of every caller, independent of `from` and `to` (see "Price losses" below) |
 | `GET /calls` | `from`, `to` (RFC 3339; default the 24 hours before now), `caller_kind`, `caller`, `key` (shorthand for `caller_kind=virtual_key&caller=<key>`), `cost_center`, `model`, `client`, `gateway`, `metadata.<name>` (each an exact value), `unpriced` (`true` for the calls without a price only), `type` (`model`, the default and the only type yet), `dir` (`desc`, the default, newest first, or `asc`), `limit` (1 to 200, default 50), `cursor` | `{from, to, kept_from, calls[], next_cursor}`; see "Call log" below |
-| `GET /usage` | `by` (`person`, the default, `machine`, `cost_center`, `key`, `agent` or `model`), `from`, `to` (`YYYY-MM`, at most 13 months; default the current month), `gateway`, `cost_center` or `without_cost_center=true`, `caller_kind` and `caller` (each an exact value), `q` (search), `sort` (`cost`, the default, `tokens` or `requests`), `dir` (`desc`, the default, or `asc`), `limit` (1 to 200, default 50), `cursor` | `{by, from, to, previous_from, previous_to, total, rows[], next_cursor}`; see "Usage" below |
+| `GET /usage` | `by` (`person`, the default, `machine`, `cost_center`, `key`, `agent` or `model`), `from`, `to` (`YYYY-MM`, at most 13 months; default the current month), `gateway`, `cost_center` or `without_cost_center=true`, `caller_kind` and `caller` (each an exact value), `q` (search), `sort` (`cost`, the default, `tokens` or `requests`), `dir` (`desc`, the default, or `asc`), `limit` (1 to 200, default 50), `cursor` | `{by, from, to, previous_from, previous_to, total, rows[], next_cursor, organisation}`; see "Usage" below |
 | `GET /usage.csv` | the parameters of `/usage` but `limit` and `cursor` | every row of that table as CSV with the columns `<by>`, `gateway`, `name`, `cost`, `tokens`, `requests`, `previous_cost`, `top_model`, `last_call`, `budget_used`, `budget_limit` and `budget_percent` |
 | `GET /focus` | see above | CSV or Parquet stream |
 | `GET /focus/preview` | the filters and `version` of `/focus`, `limit` (1 to 100, default 10) | `{version, rows[]}`, the first `limit` rows of that export in its order, each an object keyed by FOCUS column: decimals and text as strings, times in RFC 3339, `SkuPriceDetails`, `Tags` and `RequesterDetails` as JSON objects, empty columns null; not counted against the export limit |
@@ -532,7 +541,13 @@ else null), `cost`, `tokens` (input and output), `requests`, `previous_cost` (th
 months right before `from`, named by `previous_from` and `previous_to`), `top_model` (the model of
 the highest cost, null for models), `last_call` (null when the journal does not know it) and
 `budget` (`{used, limit, percent}` for a key with a budget and a range of one month, null
-otherwise; people and cost centres have none yet). `total` sums every row the filters select
+otherwise) and `budgets` (for a range of the current month, the budgets of a person, application, cost centre or
+model in the format of `/me/usage`, tightest first, asked for the rows of the page in one request;
+empty otherwise). For a range of the current month, `budgets` holds the
+budgets of the person or application that `caller` names, else of the cost centre that
+`cost_center` names, on each gateway whose budgets the portal controls, as the rate limit service
+counts them; `organisation` the organisation budget of each such gateway; `budgets_unavailable` is
+true when the service does not answer ([budgets.md](budgets.md#use)). `total` sums every row the filters select
 (`{rows, cost, tokens, requests}`). The filters stack: `cost_center` or `without_cost_center`
 keeps the calls of that cost centre, `caller_kind` and `caller` the calls of that caller, and for
 `by=key` with `caller_kind=person` the calls of the keys that person owns instead, as
@@ -625,7 +640,20 @@ centre opens its people, a person, application, key or agent their models, and a
 drill-down and the other filters stay in the address. The page Alerts, first under Governance in
 the sidebar, lists the channels by name and type with a button per channel that sends a test message
 and says whether it was sent, and below them the alerts and tests the portal sent or failed to
-send, newest first, each linking to its key or to the cost data page.
+send, newest first, each linking to its key or to the cost data page. The page Budgets, under
+Access after Keys, shows a card per budget descriptor of the gateway's policies, titled by its
+entries' labels ("Tier, per person", "Cost centre", "Organisation"), with a table of its amounts:
+the values or "Every other" and the first entry's label (such as "Every other cost centre"), the amount, From (Portal, with "overrides Git's" and Git's value,
+or Git), this month's use of a pot, and the state with how many replicas of the rate limit service have not
+loaded the amount yet (their answers in a tooltip); Set
+amount, Change and Remove (portal amounts only) open a dialog with the values, the amount and a
+reason. Usage shows the organisation budget above the chart, the tightest budget of the
+current month of each person, application, cost centre or model in the Budget column ("Not
+available right now" when the service does not answer), and the card "Budgets this month" for an opened person,
+application or cost centre; My usage shows the card "My budgets this month". Both cards say under
+the table that the use is the gateway's counter and can differ by cents from the sum of the calls,
+and "Budget not available right now" when the rate limit service does not answer. The audit
+log filters by kind, keys or budget amounts, and says that amounts from Git are in Git's history.
 
 The UI carries the display name "Portal for agentgateway" and its own logo, and a footer line that
 it is not affiliated with or endorsed by the agentgateway or kagent projects. Look and layout follow
@@ -636,7 +664,7 @@ system prefers until the person picks one with the theme toggle (the choice alon
 (`@lucide/svelte`). The shell is kagent's: a sticky full-width header of 56 px with the logo, the
 name, the person and sign-out; below it a sticky sidebar on the left with the pages and their icons
 (240 px, the current page highlighted, its background down to the end of the page) in sections
-with a heading each, as `frontend/src/lib/nav.ts` lists them: Access (Keys), Usage and costs
+with a heading each, as `frontend/src/lib/nav.ts` lists them: Access (Keys, Budgets), Usage and costs
 (Usage, Calls, Cost data), Governance (Alerts, Audit log) and Personal (My usage), and in its
 footer a link to the documentation in a new tab, the theme toggle and the Collapse button; it
 collapses to a 68 px rail of icons below 992 px and by that button, the headings hidden there and
