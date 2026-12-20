@@ -228,7 +228,7 @@ so it can differ by cents from the journal's sum of the calls; the pages say so 
 
 - My usage shows the person's own budgets. Usage shows in its Budget column the tightest budget of
   each person, application, cost centre and model of the page, asked in one request for the page's
-  rows ([scale.md](scale.md) has what it costs), the budgets of an opened person, application or
+  rows, about 5 ms a page load ([scale.md](scale.md#budgets-beyond-keys-rfc-62)), the budgets of an opened person, application or
   cost centre in a card, and the organisation budget at the top. When the service does not answer,
   the column, the card and the page Budgets say "not available right now".
 - A person's tier is the tier whose counter the person used this month: the portal asks for each

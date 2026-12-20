@@ -413,6 +413,41 @@ All three stay under the 3 s limit for a chart, and no index was added. The synt
 gateway (`default`), so the Gateway filter returns one row, but its query reads every monthly sum,
 as the key metadata list does for its eight sets of metadata.
 
+## Budgets beyond keys (RFC #62)
+
+The Budget column of Usage shows, for the rows of the current page, what the rate limit service
+counts this month. For a page of people or applications the portal reads the newest cost centre of
+the page's callers from `journal_monthly` (`journal.Store.CallerFacts`, one query) and asks the
+service in one `ShouldRateLimit` request with `hits_addend` 0, a descriptor per row, budget
+dimension and tier with an amount; a page of cost centres or models needs no journal query. The
+service takes any number of descriptors in one request and gRPC's default of 4 MiB a message;
+`ratelimit.Client.CheckMany` splits at 1,000 descriptors or 1 MiB, so a page of 50 rows always fits
+in one. `hack/test-scale.sh` runs Valkey and envoyproxy/ratelimit `1a27121a` beside Postgres, with
+a configuration `test/scale` renders through `budgets.Render`: tiers small and large per person, a
+default and 500 cost centre pots, and a default per person in a cost centre, so each person of a page
+costs three descriptors.
+
+Measured at the full size of the setup above on 2026-12-20 on the Apple M4 Max in one run of
+`mise run test:scale`, ten runs per query, while two kind clusters of other work ran in the same VM
+(load average 6 to 8 on 14 cores):
+
+| Query | p50 | p95 |
+|---|--:|--:|
+| Newest cost centre of the busiest person, current month | 0.5 ms | 4.1 ms |
+| Newest cost centre of the first 50 people by cost, current month | 1.0 ms | 9.8 ms |
+| Budgets of the first 50 people: their cost centres and the one request (150 descriptors) | 5.2 ms | 7.1 ms |
+| Usage, people, current month, first page by cost, without budgets | 213 ms | 330 ms |
+| The same page with the budgets of its 50 people | 238 ms | 309 ms |
+| Usage, cost centres, current month, first page by cost, without budgets | 525 ms | 1.3 s |
+| The same page with the pots of its 49 cost centres | 510 ms | 608 ms |
+
+The Budget column costs about 5 ms a page load beside the page's own query, well within the 2 s of a
+month's tab, and runs only for a range of the current month. A rate limit service that does not
+answer costs at most one second (`budgets.AskWithin`) before the page shows "not available right
+now". The rest of the run: migrations 010 to 021 339 s, history 689 s, FOCUS 1.5 export of one
+month 88 s (CSV) and 85 s (Parquet), writes 2,645 entries a second alone and 1,655 with two
+dashboard readers; `monthly-equals-daily` without mismatches.
+
 ## Limits proposed
 
 For the owner to agree, at the size above on a database of 4 CPUs and 4 GiB:

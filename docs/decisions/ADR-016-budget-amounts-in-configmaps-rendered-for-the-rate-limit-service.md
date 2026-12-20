@@ -175,4 +175,4 @@ Confirmed by the owner on 2026-12-16:
   differ by cents from the journal's sum of the calls, and the pages say so under the bar.
 - A page of Usage costs one query of the people's newest cost centres and one request to the
   service with a descriptor per row, budget dimension and tier value, at most 1,000 a request;
-  [scale.md](../scale.md) has what it costs.
+  about 5 ms a page load at the full size of [scale.md](../scale.md#budgets-beyond-keys-rfc-62).
