@@ -136,6 +136,11 @@ func TestHandler_securityHeaders(t *testing.T) {
 		if h.Get("X-Content-Type-Options") != "nosniff" || h.Get("Referrer-Policy") != "same-origin" || h.Get("Strict-Transport-Security") != "" {
 			t.Errorf("%s: headers = %v", path, h)
 		}
+
+		if pp := h.Get("Permissions-Policy"); pp != "accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), "+
+			"magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=()" {
+			t.Errorf("%s: Permissions-Policy = %q", path, pp)
+		}
 	}
 
 	if hsts := newFixture(t, 365*24*time.Hour).do(t, http.MethodGet, "/", nil, nil).Header().Get("Strict-Transport-Security"); hsts != "max-age=31536000" {

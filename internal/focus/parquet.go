@@ -66,6 +66,9 @@ type parquetRow15 struct {
 	CredentialID     *string `parquet:"CredentialId,optional"`
 	PrincipalID      *string `parquet:"PrincipalId,optional"`
 	RequesterDetails *string `parquet:"RequesterDetails,optional"`
+	SubAccountID     string  `parquet:"SubAccountId"`
+	SubAccountName   string  `parquet:"SubAccountName"`
+	SubAccountType   string  `parquet:"SubAccountType"`
 }
 
 func writeParquet(w io.Writer, v Version, rows iter.Seq2[Row, error]) error {
@@ -159,6 +162,7 @@ func toParquet15(r Row) (parquetRow15, error) {
 
 	return parquetRow15{
 		parquetRow: p, CredentialID: r.CredentialID, PrincipalID: r.PrincipalID, RequesterDetails: r.RequesterDetails,
+		SubAccountID: r.SubAccountID, SubAccountName: r.SubAccountName, SubAccountType: r.SubAccountType,
 	}, err
 }
 

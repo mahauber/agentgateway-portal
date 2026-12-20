@@ -2,11 +2,11 @@
 
 ## Status
 
-Accepted (2026-12-14, the owner's decision)
+Accepted (2026-12-14, the owner's decision; amended 2026-12-17 for the sub account columns)
 
 ## Date
 
-2026-12-14
+2026-12-14 (amended 2026-12-17)
 
 ## Context
 
@@ -39,7 +39,10 @@ What holds, read or tried on the versions named:
   model includes sub accounts (`IncludesSubAccounts`, new in 1.5) and null otherwise
   (`specification/datasets/cost_and_usage/columns/subaccountid.md` at tag v1.5, read).
   [compatibility.md](../compatibility.md#focus-export) fixes the column list of `focus_v1_5` and
-  `focus_v1_4` within their view version.
+  `focus_v1_4` within their view version. Issue
+  [#115](https://github.com/mahauber/agentgateway-portal/issues/115) asks for the gateway's name
+  and display name in `SubAccountId` and `SubAccountName`, and its type where FOCUS 1.5 defines it
+  (`SubAccountType`, new in 1.2).
 
 ## Decision
 
@@ -74,8 +77,13 @@ What holds, read or tried on the versions named:
   included) and, as the last column, to `usage_monthly`; existing rows get `default`.
   Price losses are found per gateway, since each gateway prices with its own catalog.
 - **FOCUS carries the gateway as the tag `agentgateway/gateway`** (migration 013), on every row.
-  `SubAccountId` and `SubAccountName` fit a gateway as FOCUS 1.5 describes them, but adding them
-  changes the frozen column list of both views; they wait for the next view version.
+  Migration 020 completes `focus_v1_5` with the sub account columns of FOCUS 1.5:
+  `SubAccountId` is the gateway's name, `SubAccountName` its display name (its name when none is
+  set) and `SubAccountType` `Gateway`, after `RequesterDetails`; `focus_v1_4` stays unchanged.
+  Owner decision of 2026-12-17: complete `focus_v1_5` before 1.0.0 freezes the view contract, as a
+  pre-1.0 breaking change named in `CHANGELOG.md`, rather than wait for a next view version: FOCUS
+  1.5 is the latest version and defines these columns for installations with several gateways, so
+  the grouping belongs into the view that 1.5 serves while its contract may still change.
 - **The UI has a gateway switch** in the sidebar, shown with more than one gateway; the key pages
   and the audit log follow it, the cost page filters by it or shows all gateways.
 
@@ -128,8 +136,13 @@ The portal manages several keys namespaces of its own cluster, nothing outside.
   (`networkPolicy.egress.apiServer.cidrs` and its ports).
 - A remote cluster that cannot be reached fails the requests for its gateway and logs the errors of
   its cleanup loop; the other gateways and `/readyz` are not affected.
-- `SubAccountId` stays empty although an installation with several gateways has sub accounts in
-  the sense of FOCUS 1.5; a FOCUS validator that checks `IncludesSubAccounts` would report it.
+- `focus_v1_5` gains three columns at its end, after `RequesterDetails`: `SubAccountId`,
+  `SubAccountName` and `SubAccountType`. A consumer that reads its CSV by column position takes
+  the three columns into account or reads by header; `focus_v1_4` has no sub account columns
+  (FOCUS 1.4 defines none). `SubAccountName` is the gateway's display name from the portal's
+  configuration; a query outside the portal sees the gateway's name there unless it sets the
+  session setting `agentgateway_portal.gateway_display_names`. The 1.5 export now fills the three
+  columns that a FOCUS validator checking `IncludesSubAccounts` asks for.
 
 ## Threat model of the cross-cluster credentials
 

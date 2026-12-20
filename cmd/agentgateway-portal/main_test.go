@@ -4,9 +4,21 @@ import (
 	"bytes"
 	"crypto/rand"
 	"encoding/base64"
+	"errors"
 	"io/fs"
 	"strings"
 	"testing"
+
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/cache"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/cluster"
+
+	"github.com/mahauber/agentgateway-portal/internal/config"
+	"github.com/mahauber/agentgateway-portal/internal/keys"
+	"github.com/mahauber/agentgateway-portal/internal/kubetest"
 )
 
 func TestRun_invalidConfig(t *testing.T) {
@@ -42,6 +54,58 @@ func TestNewLogger(t *testing.T) {
 
 		if strings.Contains(out.String(), value) || strings.Contains(out.String(), "Bearer abc") || !strings.Contains(out.String(), "[redacted]") {
 			t.Errorf("%s log = %s", format, out.String())
+		}
+	}
+}
+
+func TestManagerOptions_keysUncached(t *testing.T) {
+	t.Parallel()
+
+	env, err := kubetest.Start()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		if err := env.Stop(); err != nil {
+			t.Error(err)
+		}
+	})
+
+	c, ns := env.Client(t)
+	ctx := t.Context()
+	meta := metav1.ObjectMeta{Name: "not-from-the-portal", Namespace: ns}
+
+	for _, obj := range []client.Object{&corev1.Secret{ObjectMeta: meta}, &corev1.ConfigMap{ObjectMeta: meta}, &corev1.ServiceAccount{ObjectMeta: meta}} {
+		if err := c.Create(ctx, obj); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	mgr, err := ctrl.NewManager(env.Config(t), managerOptions(config.Config{Keys: keys.Options{Namespace: ns}, LeaderElectionID: "test"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	remote, err := cluster.New(env.Config(t), remoteOptions(ns))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	key := client.ObjectKeyFromObject(&corev1.Secret{ObjectMeta: meta})
+
+	for name, r := range map[string]client.Reader{"manager": mgr.GetClient(), "remote cluster": remote.GetClient()} {
+		if err := r.Get(ctx, key, &corev1.Secret{}); err != nil {
+			t.Errorf("%s: Secret before the cache started: %v", name, err)
+		}
+
+		if err := r.Get(ctx, key, &corev1.ConfigMap{}); err != nil {
+			t.Errorf("%s: ConfigMap before the cache started: %v", name, err)
+		}
+
+		var notStarted *cache.ErrCacheNotStarted
+		if err := r.Get(ctx, key, &corev1.ServiceAccount{}); !errors.As(err, &notStarted) {
+			t.Errorf("%s: ServiceAccount before the cache started = %v, want the cache's error", name, err)
 		}
 	}
 }

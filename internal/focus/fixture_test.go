@@ -9,6 +9,7 @@ func fixtureRows() []Row {
 
 		return Row{
 			PrincipalID: &principal, RequesterDetails: &requester,
+			SubAccountID: "default", SubAccountName: "default", SubAccountType: "Gateway",
 			BilledCost: cost, BillingAccountID: "agentgateway", BillingAccountName: "agentgateway", BillingCurrency: "EUR",
 			BillingPeriodEnd:   time.Date(2026, time.December, 1, 0, 0, 0, 0, time.UTC),
 			BillingPeriodStart: time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC), ChargeCategory: "Usage",

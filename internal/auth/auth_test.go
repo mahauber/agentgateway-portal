@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -542,6 +543,34 @@ func TestAuth_logout(t *testing.T) {
 	}
 }
 
+func TestAuth_actorOf_email(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		opts     Options
+		claims   map[string]any
+		expected string
+	}{
+		{name: "default claim", claims: map[string]any{"email": "jane@example.org", "email_verified": true}, expected: "jane@example.org"},
+		{name: "default claim missing", claims: map[string]any{"email": "jane@example.org"}},
+		{name: "configured claim", opts: Options{EmailVerifiedClaim: "xms_edov"}, claims: map[string]any{"email": "jane@example.org", "xms_edov": true}, expected: "jane@example.org"},
+		{name: "configured claim missing", opts: Options{EmailVerifiedClaim: "xms_edov"}, claims: map[string]any{"email": "jane@example.org", "email_verified": true}},
+		{name: "trusted", opts: Options{TrustUnverifiedEmail: true}, claims: map[string]any{"email": "jane@example.org"}, expected: "jane@example.org"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			a := &Auth{opts: tt.opts}
+			if got := a.actorOf("sub-jane", "https://id.example.org", tt.claims).Email; got != tt.expected {
+				t.Errorf("actorOf().Email = %q, want %q", got, tt.expected)
+			}
+		})
+	}
+}
+
 func TestAuth_sessionEnd(t *testing.T) {
 	t.Parallel()
 
@@ -776,26 +805,45 @@ func TestTexts(t *testing.T) {
 func TestEmail(t *testing.T) {
 	t.Parallel()
 
+	const jane = "jane@example.org"
+
 	tests := []struct {
-		name     string
-		claims   map[string]any
-		expected string
+		name          string
+		claims        map[string]any
+		verifiedClaim string
+		trust         bool
+		expected      string
 	}{
-		{name: "verified", claims: map[string]any{"email": "jane@example.org", "email_verified": true}, expected: "jane@example.org"},
-		{name: "without verified", claims: map[string]any{"email": "jane@example.org"}, expected: "jane@example.org"},
-		{name: "not verified", claims: map[string]any{"email": "jane@example.org", "email_verified": false}},
-		{name: "missing", claims: map[string]any{}},
-		{name: "with a display name", claims: map[string]any{"email": "Jane <jane@example.org>"}},
-		{name: "not an address", claims: map[string]any{"email": "jane"}},
-		{name: "not a string", claims: map[string]any{"email": 7}},
+		{name: "verified", claims: map[string]any{"email": jane, "email_verified": true}, expected: jane},
+		{name: "verified as a string", claims: map[string]any{"email": jane, "email_verified": "true"}, expected: jane},
+		{name: "without verified", claims: map[string]any{"email": jane}},
+		{name: "verified null", claims: map[string]any{"email": jane, "email_verified": nil}},
+		{name: "not verified", claims: map[string]any{"email": jane, "email_verified": false}},
+		{name: "not verified as a string", claims: map[string]any{"email": jane, "email_verified": "false"}},
+		{name: "verified as another string", claims: map[string]any{"email": jane, "email_verified": "True"}},
+		{name: "verified as a number", claims: map[string]any{"email": jane, "email_verified": 1}},
+		{name: "trusted without verified", claims: map[string]any{"email": jane}, trust: true, expected: jane},
+		{name: "trusted with verified null", claims: map[string]any{"email": jane, "email_verified": nil}, trust: true, expected: jane},
+		{name: "trusted but not verified", claims: map[string]any{"email": jane, "email_verified": false}, trust: true},
+		{name: "trusted but not verified as a string", claims: map[string]any{"email": jane, "email_verified": "false"}, trust: true},
+		{name: "trusted and verified", claims: map[string]any{"email": jane, "email_verified": true}, trust: true, expected: jane},
+		{name: "another verified claim", claims: map[string]any{"email": jane, "xms_edov": true}, verifiedClaim: "xms_edov", expected: jane},
+		{name: "another verified claim, false", claims: map[string]any{"email": jane, "xms_edov": false, "email_verified": true}, verifiedClaim: "xms_edov"},
+		{name: "another verified claim, missing", claims: map[string]any{"email": jane, "email_verified": true}, verifiedClaim: "xms_edov"},
+		{name: "a dotted verified claim", claims: map[string]any{"email": jane, "ext": map[string]any{"verified": true}}, verifiedClaim: "ext.verified", expected: jane},
+		{name: "missing", claims: map[string]any{"email_verified": true}},
+		{name: "with a display name", claims: map[string]any{"email": "Jane <jane@example.org>", "email_verified": true}},
+		{name: "not an address", claims: map[string]any{"email": "jane", "email_verified": true}},
+		{name: "not a string", claims: map[string]any{"email": 7, "email_verified": true}},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			if got := email(tt.claims); got != tt.expected {
-				t.Errorf("email(%v) = %q, want %q", tt.claims, got, tt.expected)
+			claim := cmp.Or(tt.verifiedClaim, "email_verified")
+			if got := email(tt.claims, claim, tt.trust); got != tt.expected {
+				t.Errorf("email(%v, %q, %v) = %q, want %q", tt.claims, claim, tt.trust, got, tt.expected)
 			}
 		})
 	}

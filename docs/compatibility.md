@@ -176,7 +176,7 @@ with the same columns in the same order:
 
 | Version | View | Migrations | Golden files in `internal/focus/testdata/` |
 |---|---|---|---|
-| FOCUS 1.5 | `focus_v1_5` | 007, 009, 013, 015, 016 | `focus_v1_5.golden`, `export_v1_5.csv.golden` |
+| FOCUS 1.5 | `focus_v1_5` | 007, 009, 013, 015, 016, 020 | `focus_v1_5.golden`, `export_v1_5.csv.golden` |
 | FOCUS 1.4 | `focus_v1_4` | 004, 006, 009, 013, 015, 016 | `focus_v1_4.golden`, `export_v1_4.csv.golden` |
 
 The parameter `version` takes `1.5` or `1.4`; without it the export serves 1.5. Any other value
@@ -193,11 +193,15 @@ Both views return the same rows in the same order. Stable within a view version:
 - `focus_v1_4`: the 33 columns of `export_v1_4.csv.golden`, from `BilledCost` to `Tags`;
   `SkuPriceDetails` with the keys `x_ModelId`, `x_TokenDirection` and `x_TokenCacheAction`,
   which FOCUS 1.4 does not define;
-- `focus_v1_5`: the same 33 columns, then `CredentialId`, `PrincipalId` and `RequesterDetails`;
-  `SkuPriceDetails` with the keys `ModelId`, `TokenDirection` and `TokenCacheAction`, which
-  FOCUS 1.5 defines; `PrincipalId` as `<caller_kind>:<caller>`; `RequesterDetails` as one entry
-  `Principal` with `Type` (`User`, `Service Account`, `API Key` or `Agent`) and, for keys and
-  agents, `Name`; `CredentialId` null;
+- `focus_v1_5`: the same 33 columns, then `CredentialId`, `PrincipalId` and `RequesterDetails`,
+  then `SubAccountId`, `SubAccountName` and `SubAccountType`; `SkuPriceDetails` with the keys
+  `ModelId`, `TokenDirection` and `TokenCacheAction`, which FOCUS 1.5 defines; `PrincipalId` as
+  `<caller_kind>:<caller>`; `RequesterDetails` as one entry `Principal` with `Type` (`User`,
+  `Service Account`, `API Key` or `Agent`) and, for keys and agents, `Name`; `CredentialId` null;
+  `SubAccountId` the gateway's name, `SubAccountName` its display name from the portal's
+  configuration (its name for a query that does not set the session setting
+  `agentgateway_portal.gateway_display_names`, a JSON object of gateway names to display names)
+  and `SubAccountType` `Gateway`;
 - in both, `Tags` with the keys `agentgateway/caller`, `agentgateway/caller_kind`,
   `agentgateway/client`, `agentgateway/cost_center`, `agentgateway/gateway` and
   `agentgateway/unpriced`; `agentgateway/gateway` is the gateway's name, `default` for the
@@ -216,6 +220,12 @@ as fixed by its golden files; a fix that changes a value for a correct reading o
 version is a patch and is named in `CHANGELOG.md`. Support for a newer FOCUS version comes as a
 new view in a minor release, offered by the export beside the older ones; an older view stays
 until the next major release.
+
+Migration 020 completed `focus_v1_5` with the three sub account columns before 1.0.0, by owner
+decision of 2026-12-17, as a pre-1.0 breaking change named under `Changed` in `CHANGELOG.md`: the
+columns before them keep their positions, and a consumer that reads the CSV by column position
+takes the three new columns at the end into account or reads columns by their header. `focus_v1_4`
+is unchanged.
 
 ### Monthly sums
 
@@ -268,9 +278,10 @@ or meaning is a major change.
   and `last_call_at` and `caller_name` in `journal_daily` and `journal_monthly`, outside their keys,
   the triggers of `journal_monthly` again to keep the last two, and the last call of each monthly
   sum from the single calls kept at the upgrade. A release before it writes neither column; its
-  sums keep the time and name they had, and the triggers keep the monthly sums exact. 020 (unreleased)
-  the table `budget_audit` of the changes of budget amounts, append-only by trigger
-  ([budgets.md](budgets.md)).
+  sums keep the time and name they had, and the triggers keep the monthly sums exact. 020 replaces
+  `focus_v1_5` with the columns `SubAccountId`, `SubAccountName` and `SubAccountType` after
+  `RequesterDetails`. 021 (unreleased) the table `budget_audit` of the changes of budget amounts,
+  append-only by trigger ([budgets.md](budgets.md)).
 - A binary refuses to start on a database whose schema is newer than its own migrations
   ("schema is at version N, newer than the M migrations of this binary"). A downgrade across a
   release that added a migration therefore needs the database restored from before the upgrade.
@@ -310,6 +321,13 @@ and `organisationBudget.enabled` are false.
 
 `oidc.groupsClaim` (0.3.0) defaults to `groups`; it only adds keys of a person's groups to the
 page My usage and changes nothing an admin sees.
+
+`oidc.emailVerifiedClaim` (default `email_verified`) and `oidc.trustUnverifiedEmail` (default
+`false`) are new after 0.3.0. Before, the portal took the `email` claim unless `email_verified` was
+the boolean `false`; now it takes it only when the verification claim is `true` or `"true"`, or,
+with `oidc.trustUnverifiedEmail`, missing. An installation whose provider sends no verification
+claim (Entra ID, AD FS) sets one of the two, or its people are known by subject and issuer only and
+no longer match key owners of the kind `person`. Stored owners do not change.
 
 ### Configuration
 

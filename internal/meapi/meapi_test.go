@@ -328,7 +328,7 @@ func ownedGateways() (*fakeJournal, []Gateway) {
 	foreign := key("foreign", identity.Contact{})
 	foreign.Managed = false
 
-	rotating := key("by-group-name", identity.Contact{Kind: identity.ContactGroup, Group: "/Employee", Email: "staff@example.org"})
+	rotating := key("by-group-name", identity.Contact{Kind: identity.ContactGroup, Group: "employee", Email: "staff@example.org"})
 	rotating.Generations = append([]keys.Generation{
 		{Number: 1, Expires: now.Add(-time.Hour)}, {Number: 2, Expires: now.Add(24 * time.Hour)},
 	}, keys.Generation{Number: 3, Expires: rotating.Expires})
@@ -343,6 +343,7 @@ func ownedGateways() (*fakeJournal, []Gateway) {
 			due,
 			key("other-person", identity.Contact{Kind: identity.ContactPerson, Email: "employee2@example.org"}),
 			key("other-group", identity.Contact{Kind: identity.ContactGroup, Email: "team-billing@example.org"}),
+			key("other-spelling", identity.Contact{Kind: identity.ContactGroup, Group: "/Employee"}),
 			key("other-subject", identity.Contact{Kind: identity.ContactSubject, Subject: employee2.Subject, Issuer: issuer}),
 			key("other-issuer", identity.Contact{Kind: identity.ContactSubject, Subject: employee1.Subject, Issuer: "https://other.example"}),
 			key("group-named-like-a-person", identity.Contact{Kind: identity.ContactPerson, Email: "team-search@example.org"}),

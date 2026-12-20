@@ -10,7 +10,7 @@ import (
 )
 
 var (
-	member   = identity.Actor{Name: "member", Subject: "sub-member", Issuer: testIssuer, Email: "member@example.org", Groups: []string{"/Search-Team"}}
+	member   = identity.Actor{Name: "member", Subject: "sub-member", Issuer: testIssuer, Email: "member@example.org", Groups: []string{"search-team"}}
 	jane     = identity.Actor{Name: "jane", Subject: "sub-jane", Issuer: testIssuer, Email: "Jane@Example.org"}
 	outsider = identity.Actor{Name: "outsider", Subject: "sub-outsider", Issuer: testIssuer, Email: "outsider@example.org", Groups: []string{"other-team"}}
 )
@@ -69,8 +69,10 @@ func TestService_asOwner_notOwned(t *testing.T) {
 	k := ownedKey(t, s, "team-key", group)
 	formerMember := member
 	formerMember.Groups = nil
+	otherSpelling := member
+	otherSpelling.Name, otherSpelling.Groups = "other spelling", []string{"/search-team", "Search-Team"}
 
-	for _, actor := range []identity.Actor{outsider, formerMember, jane, {Name: "nobody"}} {
+	for _, actor := range []identity.Actor{outsider, formerMember, otherSpelling, jane, {Name: "nobody"}} {
 		for action, err := range ownerActions(t, s, actor, "team-key", k.ResourceVersion) {
 			expectError(t, actor.Name+" "+action, err, ErrNotFound)
 		}

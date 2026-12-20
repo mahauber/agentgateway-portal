@@ -137,6 +137,8 @@ func TestLoad_defaults(t *testing.T) {
 		{"scopes", cfg.OIDC.Scopes, []string{"openid", "profile", "email"}},
 		{"name claim", cfg.OIDC.NameClaim, "preferred_username"},
 		{"groups claim", cfg.OIDC.GroupsClaim, "groups"},
+		{"email verified claim", cfg.OIDC.EmailVerifiedClaim, "email_verified"},
+		{"trust unverified email", cfg.OIDC.TrustUnverifiedEmail, false},
 		{"bearer audience", cfg.OIDC.BearerAudience, ""},
 		{"session", cfg.SessionMaxAge, 10 * time.Hour},
 		{"selector", []string{cfg.Keys.SelectorKey, cfg.Keys.SelectorValue}, []string{"agentgateway-portal.dev/key", "true"}},
@@ -229,6 +231,8 @@ func TestLoad_values(t *testing.T) {
 		"OIDC_REDIRECT_URL":                         "http://localhost:8080/auth/callback",
 		"OIDC_SCOPES":                               "openid groups",
 		"OIDC_BEARER_AUDIENCE":                      "agentgateway-portal",
+		"OIDC_EMAIL_VERIFIED_CLAIM":                 "xms_edov",
+		"OIDC_TRUST_UNVERIFIED_EMAIL":               "true",
 		"KEYS_SELECTOR":                             "team.example/key=yes",
 		"KEYS_MAX_MONTHLY_BUDGET":                   "1000",
 		"KEYS_DEFAULT_MONTHLY_BUDGET":               "12.50",
@@ -262,6 +266,8 @@ func TestLoad_values(t *testing.T) {
 		{"redirect", cfg.OIDC.RedirectURL, "http://localhost:8080/auth/callback"},
 		{"scopes", cfg.OIDC.Scopes, []string{"openid", "groups"}},
 		{"bearer audience", cfg.OIDC.BearerAudience, "agentgateway-portal"},
+		{"email verified claim", cfg.OIDC.EmailVerifiedClaim, "xms_edov"},
+		{"trust unverified email", cfg.OIDC.TrustUnverifiedEmail, true},
 		{"selector", []string{cfg.Keys.SelectorKey, cfg.Keys.SelectorValue, cfg.Gateway.SelectorValue}, []string{"team.example/key", "yes", "yes"}},
 		{"metadata names", cfg.Keys.MetadataNames, []string{"project", "environment"}},
 		{"max budget", cfg.Keys.MaxMonthlyBudget, 1000 * money.PerEuro},
@@ -370,6 +376,28 @@ func TestLoad_gateways(t *testing.T) {
 	}
 }
 
+func TestLoad_focusDisplayNames(t *testing.T) {
+	t.Parallel()
+
+	single, err := load(t, with(map[string]string{"GATEWAY_DISPLAY_NAME": "Production"}))
+	if err != nil {
+		t.Fatalf("Load() = %v", err)
+	}
+
+	if !maps.Equal(single.FOCUS.GatewayDisplayNames, map[string]string{"default": "Production"}) {
+		t.Errorf("FOCUS gateway display names = %v, want the default gateway's display name", single.FOCUS.GatewayDisplayNames)
+	}
+
+	cfg, err := load(t, with(map[string]string{"GATEWAYS_FILE": "/run/gateways.json"}))
+	if err != nil {
+		t.Fatalf("Load() = %v", err)
+	}
+
+	if !maps.Equal(cfg.FOCUS.GatewayDisplayNames, map[string]string{"default": "default", "staging": "Staging", "lab": "lab"}) {
+		t.Errorf("FOCUS gateway display names = %v, want every gateway's display name", cfg.FOCUS.GatewayDisplayNames)
+	}
+}
+
 func TestLoad_rejectsGateways(t *testing.T) {
 	t.Parallel()
 
@@ -433,6 +461,8 @@ func TestLoad_rejects(t *testing.T) {
 		{"scopes without openid", map[string]string{"OIDC_SCOPES": "profile"}, "OIDC_SCOPES: must contain openid"},
 		{"admin claim", map[string]string{"OIDC_ADMIN_CLAIM": "realm_access..roles"}, "OIDC_ADMIN_CLAIM: must be a dotted path"},
 		{"groups claim", map[string]string{"OIDC_GROUPS_CLAIM": "groups."}, "OIDC_GROUPS_CLAIM: must be a dotted path"},
+		{"email verified claim", map[string]string{"OIDC_EMAIL_VERIFIED_CLAIM": ".verified"}, "OIDC_EMAIL_VERIFIED_CLAIM: must be a dotted path"},
+		{"trust unverified email", map[string]string{"OIDC_TRUST_UNVERIFIED_EMAIL": "maybe"}, "OIDC_TRUST_UNVERIFIED_EMAIL"},
 		{"admin value", map[string]string{"OIDC_ADMIN_VALUE": ""}, "OIDC_ADMIN_VALUE: must be set"},
 		{"cookie", map[string]string{"SESSION_COOKIE_SECURE": "maybe"}, "SESSION_COOKIE_SECURE"},
 		{"session", map[string]string{"SESSION_MAX_AGE": "10s"}, "SESSION_MAX_AGE: must be at least 1m"},

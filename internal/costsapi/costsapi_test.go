@@ -501,8 +501,10 @@ func checkPreviewBody(t *testing.T, body []byte, version focus.Version) {
 		}
 	}
 
-	if _, ok := out.Rows[0]["PrincipalId"]; ok != (version == focus.Version15) {
-		t.Errorf("PrincipalId in version %s: %t", version, ok)
+	for _, column := range []string{"PrincipalId", "SubAccountId", "SubAccountName", "SubAccountType"} {
+		if _, ok := out.Rows[0][column]; ok != (version == focus.Version15) {
+			t.Errorf("%s in version %s: %t", column, version, ok)
+		}
 	}
 }
 

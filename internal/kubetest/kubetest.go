@@ -56,6 +56,18 @@ func (e *Env) Stop() error {
 	return nil
 }
 
+// Config returns a copy of the API server's admin config. It skips the test when the envtest
+// binaries are missing.
+func (e *Env) Config(t *testing.T) *rest.Config {
+	t.Helper()
+
+	if e == nil {
+		t.Skipf("envtest binaries missing: set %s", AssetsVariable)
+	}
+
+	return rest.CopyConfig(e.config)
+}
+
 // Client returns a client that reads from the API server directly and a new namespace for the
 // test. It skips the test when the envtest binaries are missing.
 func (e *Env) Client(t *testing.T) (client.Client, string) {

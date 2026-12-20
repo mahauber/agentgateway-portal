@@ -18,7 +18,7 @@ FOCUS 1.5 or 1.4. One Go binary with an embedded Svelte 5 frontend.
 
 | Folder | Content |
 |---|---|
-| `cmd/agentgateway-portal/` | `main.go`: reads the config, opens the metrics listener (`whileProbed`; `/readyz` behind a `server.Gate` until the rest has started), opens and migrates Postgres (the migrations under `DATABASE_MIGRATION_TIMEOUT`), discovers the OIDC provider, starts the controller-runtime manager (cache restricted to the default gateway's keys namespace, leader election by a Lease there, a `cluster.Cluster` per gateway in another cluster, a `keys.Service`, `gateway.Checker` and leader-only `keys.Cleaner` per gateway, the journal maintenance and the `alerts.Notifier` as leader-only runnables) and serves the UI and OTLP listeners until SIGTERM; `start_integration_test.go` runs the start against Postgres with a migration held back by an advisory lock; `dist/` holds the built frontend, embedded with `//go:embed all:dist` |
+| `cmd/agentgateway-portal/` | `main.go`: reads the config, opens the metrics listener (`whileProbed`; `/readyz` behind a `server.Gate` until the rest has started), opens and migrates Postgres (the migrations under `DATABASE_MIGRATION_TIMEOUT`), discovers the OIDC provider, starts the controller-runtime manager (cache restricted to the default gateway's keys namespace, Secrets and ConfigMaps never cached on it or on a remote cluster (`uncachedKeys`), leader election by a Lease there, a `cluster.Cluster` per gateway in another cluster, a `keys.Service`, `gateway.Checker` and leader-only `keys.Cleaner` per gateway, the journal maintenance and the `alerts.Notifier` as leader-only runnables) and serves the UI and OTLP listeners until SIGTERM; `start_integration_test.go` runs the start against Postgres with a migration held back by an advisory lock; `dist/` holds the built frontend, embedded with `//go:embed all:dist` |
 | `internal/config/` | every setting from the environment, secrets from the files `DATABASE_URL_FILE` and `OIDC_CLIENT_SECRET_FILE` name, the further gateways from the JSON file `GATEWAYS_FILE` names (the default gateway from the single-gateway settings first); `Load` reports every problem at once |
 | `internal/kubeconfig/` | `Load` reads the kubeconfig of a gateway in another cluster and refuses anything but a bearer token or token file over verified https (ADR-003) |
 | `internal/auth/` | OIDC sign-in (code flow with PKCE, `/auth/login`, `/auth/callback`, `POST /auth/logout` with `id_token_hint`), sessions with the e-mail address and the groups (`OIDC_GROUPS_CLAIM`) of the sign-in in the table `auth_session` under the SHA-256 of an opaque cookie (migrations in `migrations/`, app `auth` in `schema_migration`), bearer JWTs of tools, and the middleware that puts the `identity.Actor` into the context |
@@ -37,8 +37,8 @@ FOCUS 1.5 or 1.4. One Go binary with an embedded Svelte 5 frontend.
 | `internal/gateway/` | reads the AgentgatewayPolicy status, the AgentgatewayModels on the configured listener and the AgentgatewayPolicies on the listener's HTTPRoutes that override the key policy (unstructured, no generated types); `testdata/crds/` holds the agentgateway 1.8.0 CRDs and the Gateway API v1.7.0 `HTTPRoute` CRD for envtest |
 | `internal/keysapi/` | `net/http` handlers of `/api/v1/gateways`, `/keys…`, `/audit`, `/audit.csv`, `/models` and `/gateway`, each but the first on the gateway of the query parameter `gateway` (`Deps.Gateways`, the default first); `Register(mux, Deps)`; `WarningCollector`, the gauge `keys_budget_warning` per gateway; `RotationCollector`, the gauge `keys_rotation_due` per gateway |
 | `internal/kubetest/` | starts envtest for the tests of the packages above; `ClientAs` impersonates a ServiceAccount, so RBAC and admission policies apply |
-| `internal/journal/` | the journal, ported from the platform this portal was extracted from: OTLP/HTTP intake `Ingest` for `/v1/logs` with its `Limits`, the mapping of access log attributes (`DefaultMapping`), `Store` with the write statement, partitions, retention, `Migrate` and `LockMigrations` (the migration lock with its wait log, shared with `internal/auth`), migrations in `migrations/` (010: the monthly sums `journal_monthly`, kept by triggers on `journal_daily`, and the view `usage_monthly`; 011: `journal_event.duration_ms` and the call log's indexes; 014: the key metadata in `journal_event.tags` and `journal_daily.tags`; 016: the metadata in the keys of `journal_daily` and `journal_monthly` and in `usage_monthly`; 017: the table `alert` of `internal/alerts`; 019: the caller's name per call, and the time and name of the newest call in the daily and monthly sums; 020: the append-only table `budget_audit` of `internal/budgets`), a person's newest cost centre for budgets (`CallerFacts`), `usage.Source` (`Totals`, `Detail`, `PriceLosses`), the single calls of the call log (`Calls`), and the counters `Metrics` |
-| `internal/focus/` | FOCUS 1.4 and 1.5: the views `focus_v1_4` and `focus_v1_5` on `focus_token_charge` over `journal_daily` (migrations 004, 006, 007, 009, 013 and 015 in `migrations/`, and 016 of the journal; 018 the index `journal_daily_focus_period`), and the `Exporter` that streams a range of either as CSV or Parquet, `Options.MaxConcurrent` exports at once, returns its first rows for the preview (`Preview`, `Record`) and counts its rows from `journal_daily` (`Count`); `testdata/` holds the golden view rows and CSV of each version |
+| `internal/journal/` | the journal, ported from the platform this portal was extracted from: OTLP/HTTP intake `Ingest` for `/v1/logs` with its `Limits`, the mapping of access log attributes (`DefaultMapping`), `Store` with the write statement, partitions, retention, `Migrate` and `LockMigrations` (the migration lock with its wait log, shared with `internal/auth`), migrations in `migrations/` (010: the monthly sums `journal_monthly`, kept by triggers on `journal_daily`, and the view `usage_monthly`; 011: `journal_event.duration_ms` and the call log's indexes; 014: the key metadata in `journal_event.tags` and `journal_daily.tags`; 016: the metadata in the keys of `journal_daily` and `journal_monthly` and in `usage_monthly`; 017: the table `alert` of `internal/alerts`; 019: the caller's name per call, and the time and name of the newest call in the daily and monthly sums; 021: the append-only table `budget_audit` of `internal/budgets`), a person's newest cost centre for budgets (`CallerFacts`), `usage.Source` (`Totals`, `Detail`, `PriceLosses`), the single calls of the call log (`Calls`), and the counters `Metrics` |
+| `internal/focus/` | FOCUS 1.4 and 1.5: the views `focus_v1_4` and `focus_v1_5` on `focus_token_charge` over `journal_daily` (migrations 004, 006, 007, 009, 013, 015 and 020 in `migrations/`, and 016 of the journal; 018 the index `journal_daily_focus_period`), and the `Exporter` that streams a range of either as CSV or Parquet, `Options.MaxConcurrent` exports at once, returns its first rows for the preview (`Preview`, `Record`) and counts its rows from `journal_daily` (`Count`); `testdata/` holds the golden view rows and CSV of each version |
 | `internal/alerts/` | the alerts ([docs/alerts.md](docs/alerts.md)): the rules (`KeyAlerts`, `PriceLossAlerts`), the `Sender` of webhook (HMAC-SHA256, `Sign`), Slack and Teams bodies, the `Store` of sent and failed alerts in the table `alert` (journal migration 017), and the leader-only `Notifier` that evaluates once a minute, trims the history to `RetentionMonths` and sends test messages |
 | `internal/meapi/` | the routes of the page My usage, `GET /api/v1/me/usage` (`journal.Store.CallerMonth`), `GET /api/v1/me/keys` (the keys `Contact.Includes` gives the person, with `journal.Store.TotalsOf`, and each gateway's overlaps and alert channels) and the owner actions `POST /api/v1/me/keys/{name}/rotate`, `…/revoke-previous`, `…/revoke` and `PATCH /api/v1/me/keys/{name}` (alert channel only) through the key service with `AsOwner` (ADR-015), open to every signed-in person, the person from the request's actor only; `New(journal, gateways, log).Register(mux)` |
 | `internal/ratelimit/` | envoyproxy/ratelimit: `Config`, the configuration of one domain with monthly limits, checked as the service would (`Add`), with the defaults copied below values (`InheritOpen`), matched as the service matches (`Lookup`), encoded as one file of at most 900 KB (`File`) and read back (`Parse`); `Client`, which resolves every address of the service and asks for descriptors' limits with `hits_addend` 0 over gRPC, many in one request (`CheckMany`, at most `MaxDescriptorsPerRequest` and `MaxRequestBytes` a request) |
@@ -688,8 +688,10 @@ package cannot be made private again.
 - The FOCUS views sit on the view `focus_token_charge` (migration 006), which reads currency,
   billing account and provider name from the settings `agentgateway_portal.billing_currency`,
   `.billing_account_id`, `.billing_account_name` and `.provider_name` (defaults EUR and
-  `agentgateway`); the exporter sets them per transaction with `set_config(…, true)`. A plain
-  `SELECT` on a view in another session shows the defaults.
+  `agentgateway`), and `focus_v1_5` reads its gateway display names from
+  `agentgateway_portal.gateway_display_names` (a JSON object of gateway names to display names,
+  falling back to the gateway's name for `SubAccountName`); the exporter sets them per transaction
+  with `set_config(…, true)`. A plain `SELECT` on a view in another session shows the defaults.
 - Each row's cost is the journal's cost of that direction. The cost of calls without a cost per
   direction (all calls from before migration 005, and those counted as unsplit) stays on the row
   of the uncached input tokens: its cost is `cost_eur` minus the output, cache read and cache
@@ -789,10 +791,11 @@ package cannot be made private again.
   `Type` `User`, `Service Account`, `API Key` (a virtual key is its own principal, as with an
   API-key-only IAM model) or `Agent`, and `Name` for keys and agents only. `CredentialId` is
   always null: the journal records neither the key generation nor a session.
-- The three columns of 1.5 come after the 33 of 1.4, in the CSV and in Parquet (`parquetRow15`
-  embeds `parquetRow`, and parquet-go flattens embedded structs in field order). Both views
-  return the same rows in the same order; only the keys of `SkuPriceDetails` and these columns
-  differ. `Count` reads `focus_v1_5` for either version.
+- The six columns of 1.5 come after the 33 of 1.4, in the CSV and in Parquet (`parquetRow15`
+  embeds `parquetRow`, and parquet-go flattens embedded structs in field order): `CredentialId`,
+  `PrincipalId`, `RequesterDetails` and, with migration 020, `SubAccountId`, `SubAccountName`
+  and `SubAccountType`. Both views return the same rows in the same order; only the keys of
+  `SkuPriceDetails` and these columns differ. `Count` reads `focus_v1_5` for either version.
 - The export's default version is 1.5, so a client that sends no `version` gets the 1.5 columns
   and the `SkuPriceDetails` keys without the `x_` prefix.
 - Without a default route kube-apiserver finds no address to advertise and does not start, so
@@ -835,6 +838,11 @@ package cannot be made private again.
   exactly `PORTAL_URL`, the sign-out form included. `Referrer-Policy` is `same-origin` because with
   `no-referrer` browsers send `Origin: null` on same-origin form posts, and the sign-out failed
   with 403 (seen in `test:e2e-real`).
+- The `Permissions-Policy` of `internal/server` is repeated in the preview headers of
+  `frontend/vite.config.ts`, as the CSP is, so that `mise run test:e2e` runs under it; change both.
+  It must not name `clipboard-write`: the dialog that shows a new key copies it with
+  `navigator.clipboard.writeText`. A feature name Chromium does not know does not fail the e2e
+  tests (tried with a made-up name), so check a new name against the browsers' lists.
 - The session migrations are numbered on their own under the app `auth` in `schema_migration` and
   create `auth_session`, not the platform's `portal_session`. `main.go` runs `journal.Migrate` with
   `focus.Migrations()` first; it creates `schema_migration`.
@@ -883,12 +891,18 @@ package cannot be made private again.
   `sub` of the portal's sign-in; nothing checks that the gateway and the portal see the same
   subject of the same issuer, and a mismatch shows as a month without calls. The groups claim is
   read at sign-in and kept with the session like the admin claim. A group owner matches a value of
-  the claim exactly, but for case and one leading `/` on either side: no last path segment, no
-  domain stripped, so `search-team` does not match Keycloak's `/platform/search-team` and
-  `Search Team` does not match AD FS's `EXAMPLE\Search Team`. The group is the owner field `group`;
-  `email` stays an e-mail address, a group's optional contact. A group owner without `group`
-  (written before RFC #48) matches by its `email` and stays valid on edits that leave the owner
-  alone; an edit or create that names a group owner needs `group` (`keys.checkNamedOwner`).
+  the claim exactly, case and every `/` included (owner decision of 2026-12-17): no last path
+  segment, no domain stripped, so `search-team` matches neither Keycloak's `/platform/search-team`
+  nor `/search-team`, and `Search Team` does not match AD FS's `EXAMPLE\Search Team`. The group is
+  the owner field `group`; `email` stays an e-mail address, a group's optional contact. A group
+  owner without `group` (written before RFC #48) matches by its `email`, exactly as well, and stays
+  valid on edits that leave the owner alone; an edit or create that names a group owner needs
+  `group` (`keys.checkNamedOwner`).
+- The actor's e-mail address, which person owners match, is the `email` claim only when the claim
+  `OIDC_EMAIL_VERIFIED_CLAIM` is `true` or `"true"`, or, with `OIDC_TRUST_UNVERIFIED_EMAIL`,
+  missing or null (`email` in `internal/auth/claims.go`). The test provider of `internal/oidctest`
+  sends `email_verified: true` with every address; a fixture provider without it leaves every
+  actor without an e-mail address.
 - An AgentgatewayPolicy targets a Gateway of its own namespace and reads key Secrets of that
   namespace only, so the chart's policy template needs `gateway.namespace` equal to the keys
   namespace. The config does not check that, since the portal only reads the policy.

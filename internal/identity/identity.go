@@ -66,9 +66,9 @@ func (a Actor) Contact() Contact {
 
 // Includes reports whether the actor is c or belongs to it: a person by the e-mail address of the
 // sign-in, a group by its Group among the actor's groups, or by its Email when it has no Group, a
-// subject by subject and issuer. E-mail addresses and groups compare without regard to case,
-// groups also without one leading "/" on either side; an empty address, group, subject or issuer
-// matches nothing.
+// subject by subject and issuer. A person's e-mail address compares without regard to case; a group
+// compares exactly with a value of the groups claim, case and every "/" included. An empty address,
+// group, subject or issuer matches nothing.
 func (c Contact) Includes(a Actor) bool {
 	switch c.Kind {
 	case ContactPerson:
@@ -79,11 +79,7 @@ func (c Contact) Includes(a Actor) bool {
 			group = c.Email
 		}
 
-		group = strings.TrimPrefix(group, "/")
-
-		return group != "" && slices.ContainsFunc(a.Groups, func(g string) bool {
-			return strings.EqualFold(group, strings.TrimPrefix(g, "/"))
-		})
+		return group != "" && slices.Contains(a.Groups, group)
 	case ContactSubject:
 		return c.Subject != "" && c.Issuer != "" && c.Subject == a.Subject && c.Issuer == a.Issuer
 	default:

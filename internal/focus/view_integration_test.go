@@ -101,12 +101,15 @@ func TestView_sameRows(t *testing.T) {
 			OR jsonb_array_length("RequesterDetails") <> 1
 			OR "RequesterDetails"->0->>'key' <> 'Principal'
 			OR "RequesterDetails"->0->'value'->>'Type' IS NULL
+			OR "SubAccountId" <> ("Tags"->>'agentgateway/gateway')
+			OR "SubAccountName" <> "SubAccountId"
+			OR "SubAccountType" <> 'Gateway'
 			OR "SkuPriceDetails" ?| array['x_ModelId', 'x_TokenDirection', 'x_TokenCacheAction']`).Scan(&bad); err != nil {
 		t.Fatal(err)
 	}
 
 	if bad != 0 {
-		t.Errorf("%d rows of focus_v1_5 have a credential, a principal unlike their caller, bad requester details or x_ keys", bad)
+		t.Errorf("%d rows of focus_v1_5 have a credential, a principal unlike their caller, bad requester details, bad sub accounts or x_ keys", bad)
 	}
 }
 
@@ -124,12 +127,22 @@ func TestView_settings(t *testing.T) {
 	if _, err := tx.Exec(t.Context(), `SELECT set_config('agentgateway_portal.billing_currency', 'USD', true),
 		set_config('agentgateway_portal.billing_account_id', 'acct-1', true),
 		set_config('agentgateway_portal.billing_account_name', 'Example Ltd', true),
-		set_config('agentgateway_portal.provider_name', 'Example IT', true)`); err != nil {
+		set_config('agentgateway_portal.provider_name', 'Example IT', true),
+		set_config('agentgateway_portal.gateway_display_names', '{"default": "Production"}', true)`); err != nil {
 		t.Fatal(err)
 	}
 
 	for _, view := range views {
 		checkSettings(t, tx, view)
+	}
+
+	var id, name, kind string
+	if err := tx.QueryRow(t.Context(), `SELECT DISTINCT "SubAccountId", "SubAccountName", "SubAccountType" FROM focus_v1_5`).Scan(&id, &name, &kind); err != nil {
+		t.Fatal(err)
+	}
+
+	if id != "default" || name != "Production" || kind != "Gateway" {
+		t.Errorf("focus_v1_5: sub account gave %s, %s, %s", id, name, kind)
 	}
 
 	if _, err := tx.Exec(t.Context(), "SET LOCAL TimeZone = 'Pacific/Kiritimati'"); err != nil {

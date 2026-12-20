@@ -40,6 +40,9 @@ spec:
   larger one gets 413, which the gateway does not retry. agentgateway 1.8.0 sends at most 512
   records per request unless `OTEL_BLRP_MAX_EXPORT_BATCH_SIZE` says otherwise. While
   `OTLP_MAX_CONCURRENT_REQUESTS` requests run, the journal answers 503, which the gateway retries.
+- A record may carry at most 10^12 tokens in each direction (input, output, cache read, cache
+  write). A record above that is not written and counts as `too_many_tokens`; a count that is not a
+  whole number from 0 up counts as `invalid`.
 - Put the attributes under `accessLog.attributes`. The OTLP export takes them as long as
   `accessLog.otlp.attributes` is not set; once it is set, it replaces them for the export, and
   every attribute below must be listed there instead (`crates/agentgateway/src/proxy/httpproxy.rs`,

@@ -329,7 +329,7 @@ func TestService_Edit_groupOwnerFromBeforeTheFieldGroup(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	member := identity.Actor{Subject: "sub-x", Issuer: testIssuer, Groups: []string{"Search-Team@example.org"}}
+	member := identity.Actor{Subject: "sub-x", Issuer: testIssuer, Groups: []string{"search-team@example.org"}}
 	expect(t, "read", []any{k.Owner, k.Owner.Includes(member)}, []any{legacy, true})
 
 	k, err = s.Edit(ctx, admin1, "legacy-group", k.ResourceVersion, EditInput{Purpose: new("other purpose"), Reason: "keeps its owner"})

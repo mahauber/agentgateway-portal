@@ -223,6 +223,7 @@ func TestIngestServeHTTP_countsIgnored(t *testing.T) {
 		replaced(agentCall(), str("agw.ai.usage.cost.total", "free")),
 		{Attributes: without(agentCall().GetAttributes(), "agent_namespace", "jwt.sub")},
 		old,
+		replaced(agentCall(), num("gen_ai.usage.output_tokens", 1_000_000_000_001)),
 	}
 
 	if w := post(h, export(t, records...), nil); w.Code != http.StatusOK {

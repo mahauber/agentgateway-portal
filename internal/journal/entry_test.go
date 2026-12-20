@@ -242,6 +242,43 @@ func TestMappingDecide(t *testing.T) {
 	}
 }
 
+func TestMappingDecide_tokens(t *testing.T) {
+	t.Parallel()
+
+	m := DefaultMapping()
+	bound := num("gen_ai.usage.input_tokens", 1_000_000_000_000)
+	above := int64(1_000_000_000_001)
+
+	tests := []struct {
+		name     string
+		rec      *logspb.LogRecord
+		expected Reason
+	}{
+		{name: "input tokens at the bound", rec: replaced(agentCall(), bound)},
+		{name: "input tokens above the bound", rec: replaced(agentCall(), num("gen_ai.usage.input_tokens", above)), expected: ReasonTooManyTokens},
+		{name: "output tokens at the largest int64", rec: replaced(agentCall(), str("gen_ai.usage.output_tokens", "9223372036854775807")), expected: ReasonTooManyTokens},
+		{name: "cache read tokens above the bound", rec: replaced(agentCall(), num("gen_ai.usage.cache_read.input_tokens", above)), expected: ReasonTooManyTokens},
+		{name: "cache write tokens above the bound", rec: replaced(agentCall(), num("gen_ai.usage.cache_creation.input_tokens", above)), expected: ReasonTooManyTokens},
+		{name: "tokens beyond int64", rec: replaced(agentCall(), str("gen_ai.usage.input_tokens", "9223372036854775808")), expected: ReasonInvalid},
+		{name: "invalid record above the bound", rec: replaced(replaced(agentCall(), num("gen_ai.usage.output_tokens", above)), num("http.response.status_code", 42)), expected: ReasonInvalid},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := m.Decide(tt.rec, &resourcepb.Resource{}, testWindow)
+			if got.Reason != tt.expected {
+				t.Errorf("Decide() reason = %q, want %q", got.Reason, tt.expected)
+			}
+
+			if tt.expected == "" && got.Entry.InputTokens != 1_000_000_000_000 {
+				t.Errorf("Decide() input tokens = %d, want 1000000000000", got.Entry.InputTokens)
+			}
+		})
+	}
+}
+
 func TestMappingDecide_tags(t *testing.T) {
 	t.Parallel()
 

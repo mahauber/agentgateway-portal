@@ -34,12 +34,25 @@ without it.
   `values`, `month`, `amount` and `previous_amount`.
 - An optional organisation-wide budget, an emergency cap on every call through the key policy
   (`gatewayPolicy.rateLimit.organisationBudget`).
-- Migration 020 is new: a downgrade to 0.3.0 needs the database from before the upgrade.
+- Migration 021 is new, the table `budget_audit`: a downgrade to 0.3.0 needs the database from
+  before the upgrade.
 - A documentation site at <https://mahauber.github.io/agentgateway-portal/>, built from the
   Markdown of the repository with search, navigation by task and a light and dark theme (#178).
+- The UI and API listener sends a `Permissions-Policy` header that turns off browser features the
+  UI does not use, such as camera, microphone, geolocation, payment and USB.
 
 ### Changed
 
+- FOCUS 1.5 (`focus_v1_5`, and `GET /api/v1/focus` without `version` or with `version=1.5`) gains
+  `SubAccountId` (the gateway's name), `SubAccountName` (its display name from `gateway.displayName`,
+  `gateways[].displayName` or `GATEWAY_DISPLAY_NAME`, its name when none is set) and
+  `SubAccountType` (`Gateway`) after `RequesterDetails` (migration 020, #115): before 1.0.0 the
+  view is completed so that installations with several gateways are grouped as FOCUS 1.5 describes.
+  The columns before them keep their positions; a consumer that reads the CSV by column position
+  takes the three new columns at the end into account or reads columns by their header.
+  `focus_v1_4` is unchanged. Import the Superset assets again for the new columns of the dataset
+  `focus_v1_5` ([docs/superset.md](docs/superset.md)), and restore the database from before the
+  upgrade to downgrade across migration 020.
 - The sidebar groups its pages into sections with headings (#169): Access (Keys, Budgets), Usage and costs
   (Usage, Calls, Cost data), Governance (Alerts, Audit log) and Personal (My usage). People who
   are not admins still see My usage alone; the collapsed sidebar shows a line between the sections.
@@ -58,6 +71,24 @@ without it.
   variables moved from the README to `docs/quick-start.md`, `docs/try-locally.md`,
   `docs/install.md` and `docs/configuration.md`, and the chart README is one entry, Helm chart,
   under Configuration reference. The site shows the portal's logo as its logo and favicon.
+- The journal takes at most 10^12 tokens per direction (input, output, cache read, cache write) in
+  one record; a record above that is not written and counts under the new reason
+  `too_many_tokens` of `journal_records_ignored_total`.
+- **Breaking**: a key's group owner matches a value of the groups claim exactly, case and every `/`
+  included; before, case and one leading `/` were ignored. A group owner written without `group`
+  matches by its `email` exactly as well. Step: check the group owners of your keys and enter each
+  group exactly as the claim carries it (with Keycloak's full group path its leading `/`); a member
+  of a group whose owner value differs no longer sees the key on My usage or acts on it as its
+  owner until it is corrected.
+- **Breaking**: the e-mail address of a sign-in or bearer token counts only when the token says it
+  is verified: the claim of the new value `oidc.emailVerifiedClaim` (`OIDC_EMAIL_VERIFIED_CLAIM`,
+  default `email_verified`) is `true` or `"true"`. Before, a missing claim or the string `"false"`
+  passed. The new value `oidc.trustUnverifiedEmail` (`OIDC_TRUST_UNVERIFIED_EMAIL`, default
+  `false`) takes the address when the claim is missing. Stored key owners do not change. Step for
+  Entra ID: add the optional claim `xms_edov` to the app registration and set
+  `oidc.emailVerifiedClaim: xms_edov`; for AD FS: emit a verification claim with a claim rule, or
+  set `oidc.trustUnverifiedEmail: true` where only admins set the `mail` attribute. Without either,
+  people of such providers no longer match key owners of the kind `person` by e-mail address.
 
 ## [0.3.0] - 2026-12-16
 
