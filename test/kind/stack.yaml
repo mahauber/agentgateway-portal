@@ -75,6 +75,8 @@ spec:
               containerPort: 8080
             - name: upstream
               containerPort: 8081
+            - name: mint
+              containerPort: 8082
           readinessProbe:
             httpGet:
               path: /healthz
@@ -108,6 +110,9 @@ spec:
     - name: upstream
       port: 8081
       targetPort: upstream
+    - name: mint
+      port: 8082
+      targetPort: mint
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -285,7 +290,11 @@ metadata:
   labels:
     app.kubernetes.io/name: ratelimit
 spec:
-  replicas: 1
+  replicas: 2
+  strategy:
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
   selector:
     matchLabels:
       app.kubernetes.io/name: ratelimit
@@ -303,7 +312,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: ratelimit
-          image: docker.io/envoyproxy/ratelimit:372004f3@sha256:9b13d0eea91a245502fed5e8bf684cdf43cfbde10787ca4c96dd7cc688b23200
+          image: docker.io/envoyproxy/ratelimit:1a27121a@sha256:2eaa3f1e1d01f22352fc058624a6e98637f708e8bd6d53d6ef74a857afe8d6c2
           command: ["/bin/ratelimit"]
           env:
             - name: LOG_LEVEL
@@ -320,6 +329,16 @@ spec:
               value: "false"
             - name: USE_STATSD
               value: "false"
+            - name: DISABLE_STATS
+              value: "true"
+            - name: MERGE_DOMAIN_CONFIG
+              value: "true"
+            - name: RUNTIME_IGNOREDOTFILES
+              value: "true"
+            - name: HEALTHY_WITH_AT_LEAST_ONE_CONFIG_LOADED
+              value: "true"
+            - name: USE_CALENDAR_MONTH_RATE_LIMIT
+              value: "true"
           ports:
             - name: grpc
               containerPort: 8081
@@ -342,15 +361,29 @@ spec:
             readOnlyRootFilesystem: true
             capabilities:
               drop: ["ALL"]
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5
           volumeMounts:
             - name: config
-              mountPath: /data/ratelimit/config/config.yaml
-              subPath: config.yaml
+              mountPath: /data/ratelimit/config
               readOnly: true
       volumes:
         - name: config
-          configMap:
-            name: ratelimit
+          projected:
+            sources:
+              - configMap:
+                  name: ratelimit
+                  items:
+                    - key: config.yaml
+                      path: static.yaml
+              - configMap:
+                  name: budget-ratelimit-default
+                  optional: true
+                  items:
+                    - key: config.yaml
+                      path: budgets.yaml
 ---
 apiVersion: v1
 kind: Service
@@ -358,6 +391,20 @@ metadata:
   name: ratelimit
   namespace: agp-ratelimit
 spec:
+  selector:
+    app.kubernetes.io/name: ratelimit
+  ports:
+    - name: grpc
+      port: 8081
+      targetPort: grpc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ratelimit-headless
+  namespace: agp-ratelimit
+spec:
+  clusterIP: None
   selector:
     app.kubernetes.io/name: ratelimit
   ports:
@@ -436,6 +483,13 @@ spec:
         kinds:
           - group: agentgateway.dev
             kind: AgentgatewayModel
+          - group: gateway.networking.k8s.io
+            kind: HTTPRoute
+    - name: people
+      port: 8082
+      protocol: HTTP
+      allowedRoutes:
+        kinds:
           - group: gateway.networking.k8s.io
             kind: HTTPRoute
 ---
@@ -577,3 +631,103 @@ spec:
               - name: route
                 expression: '"widening"'
             unit: Requests
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: people
+  namespace: ai-gateway
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: agentgateway
+      sectionName: people
+  rules:
+    - backendRefs:
+        - group: agentgateway.dev
+          kind: AgentgatewayBackend
+          name: stub
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: people-budgets
+  namespace: ai-gateway
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: agentgateway
+      sectionName: people
+  traffic:
+    jwtAuthentication:
+      mode: Strict
+      providers:
+        - issuer: ${ISSUER_URL}
+          audiences: [agentgateway]
+          jwks:
+            remote:
+              url: ${ISSUER_URL}/keys
+    rateLimit:
+      global:
+        backendRef:
+          kind: Service
+          name: ratelimit
+          namespace: agp-ratelimit
+          port: 8081
+        domain: agentgateway-portal
+        failureMode: FailClosed
+        descriptors:
+          - entries:
+              - name: tier
+                expression: '"budget-large" in default(jwt.groups, []) ? "large" : "small"'
+              - name: user
+                expression: jwt.sub
+            unit: Tokens
+            cost: 'int(math.round(llm.cost.total * 100000.0))'
+          - entries:
+              - name: cost_center
+                expression: 'default(jwt.cost_center, "(none)")'
+            unit: Tokens
+            cost: 'int(math.round(llm.cost.total * 100000.0))'
+          - entries:
+              - name: cost_center
+                expression: 'default(jwt.cost_center, "(none)")'
+              - name: user
+                expression: jwt.sub
+            unit: Tokens
+            cost: 'int(math.round(llm.cost.total * 100000.0))'
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: people-access-log
+  namespace: ai-gateway
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: agentgateway
+      sectionName: people
+  frontend:
+    accessLog:
+      attributes:
+        add:
+          - name: portal.gateway
+            expression: '"default"'
+          - name: caller_kind
+            expression: '"person"'
+          - name: cost_center
+            expression: 'default(jwt.cost_center, "")'
+          - name: portal.caller_name
+            expression: 'jwt["preferred_username"]'
+      otlp:
+        backendRef:
+          kind: Service
+          name: agentgateway-portal-otlp
+          namespace: agentgateway-portal
+          port: 4318
+        protocol: HTTP
+        path: /v1/logs
+        filter: has(llm.requestModel)

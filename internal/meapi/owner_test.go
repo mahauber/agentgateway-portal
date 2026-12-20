@@ -123,7 +123,7 @@ func newOwnerEnv(t *testing.T) *ownerEnv {
 		gateways = append(gateways, Gateway{Name: g.name, BaseURL: "https://ai.example.org/v1", Keys: svc})
 	}
 
-	a := New(&fakeJournal{}, gateways, slog.New(slog.DiscardHandler))
+	a := New(&fakeJournal{}, gateways, nil, slog.New(slog.DiscardHandler))
 	a.now = e.clock.Now
 	e.mux = http.NewServeMux()
 	a.Register(e.mux)

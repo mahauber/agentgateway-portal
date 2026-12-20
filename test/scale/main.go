@@ -42,6 +42,7 @@ type config struct {
 	reuse           bool
 	charts, checks  string
 	explain, out    string
+	ratelimit       string
 
 	maxPage, maxChart, maxExport, maxBatch time.Duration
 }
@@ -82,9 +83,24 @@ func run() int {
 	flag.DurationVar(&c.maxChart, "max-chart", 0, "largest p95 of a chart query; 0 checks none")
 	flag.DurationVar(&c.maxExport, "max-export", 0, "largest p95 of the export of one month; 0 checks none")
 	flag.DurationVar(&c.maxBatch, "max-batch", 0, "largest p95 of one write while dashboards read; 0 checks none")
+
+	var budgetConfigOut string
+
+	flag.StringVar(&c.ratelimit, "ratelimit", "", "host:port of a rate limit service with the configuration of -ratelimit-config, to measure the budgets of a page; empty measures none")
+	flag.StringVar(&budgetConfigOut, "ratelimit-config", "", "write the rate limit configuration of the budgets into this file and exit")
 	flag.Parse()
 
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+
+	if budgetConfigOut != "" {
+		if err := writeBudgetConfig(context.Background(), budgetConfigOut); err != nil {
+			log.Error("scale", "error", err)
+
+			return 1
+		}
+
+		return 0
+	}
 
 	t, err := time.Parse(time.DateOnly, today)
 	if err != nil {
@@ -351,6 +367,13 @@ func measurePortal(ctx context.Context, pool *pgxpool.Pool, store *journal.Store
 
 	queries = append(queries, calls...)
 	queries = append(queries, usageQueries(store, c.today, busiestPerson)...)
+
+	budgetQs, err := budgetQueries(ctx, store, c.today, busiestPerson, c.ratelimit)
+	if err != nil {
+		return err
+	}
+
+	queries = append(queries, budgetQs...)
 
 	for _, q := range queries {
 		t, err := timed(ctx, c.runs, c.slow, c.timeout, q.run)

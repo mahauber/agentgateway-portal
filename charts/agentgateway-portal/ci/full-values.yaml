@@ -65,6 +65,14 @@ networkPolicy:
             cidr: 0.0.0.0/0
             except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16]
       ports: [443, 587]
+    rateLimit:
+      to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ai-gateway
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: ratelimit
 alerts:
   channels:
     - name: search-team
@@ -117,6 +125,8 @@ gatewayPolicy:
       namespace: ratelimit
       port: 8081
     domain: ai
+    organisationBudget:
+      enabled: true
     requestsPerMinute:
       enabled: true
     tokensPerMinute:
@@ -127,3 +137,18 @@ journal:
   intake:
     auth:
       tokenHashesSecret: agentgateway-portal-otlp-tokens
+budgets:
+  enabled: true
+  policies:
+    - namespace: ai-gateway
+      name: people-budgets
+  entries:
+    tier: {journal: tier, label: Tier}
+    user: {journal: caller, label: Person}
+    cost_center: {journal: cost_center, label: Cost centre}
+  defaults:
+    - {descriptor: [tier, user], values: [small], amount: "20"}
+    - {descriptor: [tier, user], values: [large], amount: "100.5"}
+    - {descriptor: [cost_center], amount: "5000"}
+  rateLimit:
+    address: ratelimit-headless.ai-gateway.svc:8081

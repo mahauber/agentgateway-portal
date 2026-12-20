@@ -62,6 +62,15 @@ spec:
             cost: "0"
             limitOverride: '{"unit": "month", "requestsPerUnit": default(apiKey.budget_mode, "hard") == "throttle" ? int(apiKey.monthly_budget_units) : -1}'
           {{- end }}
+          {{- with $p.rateLimit.organisationBudget }}
+          {{- if .enabled }}
+          - entries:
+              - name: {{ .descriptor }}
+                expression: '"all"'
+            unit: Tokens
+            cost: {{ $cost | squote }}
+          {{- end }}
+          {{- end }}
           {{- with $p.rateLimit.requestsPerMinute }}
           {{- if .enabled }}
           - entries:

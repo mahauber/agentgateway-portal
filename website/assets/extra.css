@@ -60,8 +60,22 @@
   box-shadow: var(--portal-shadow);
 }
 
+.md-typeset table:not([class]) td code {
+  word-break: normal;
+}
+
+.md-typeset table:not([class]) td:not(:first-child) code {
+  display: inline-block;
+  max-width: 42ch;
+  overflow-wrap: break-word;
+}
+
 .md-typeset table:not([class]) td:first-child code {
   white-space: nowrap;
+}
+
+.md-sidebar--secondary:not(:has(.md-nav__list)) {
+  display: none;
 }
 
 .md-typeset .grid.cards > ul > li {

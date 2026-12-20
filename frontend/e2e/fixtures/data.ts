@@ -2,6 +2,10 @@ import { recentMonths } from "../../src/lib/format.ts";
 import { sumAmounts } from "../../src/lib/money.ts";
 import type {
   AlertList,
+  AmountRevision,
+  Budget,
+  BudgetDimension,
+  BudgetPage,
   Call,
   CallerKind,
   CostSummary,
@@ -41,6 +45,10 @@ export interface Fixtures {
   rotatedKey: string;
   memberships: Record<string, string[]>;
   myUsage: (month: string) => MyUsage | null;
+  budgets: () => BudgetPage;
+  personBudgets: (caller: string) => Budget[];
+  organisation: Budget[];
+  amountRevisions?: () => AmountRevision[];
 }
 
 export const NOW = "2026-12-11T14:10:00Z";
@@ -131,8 +139,161 @@ export function monthUsage(now: string, seeds: MyModelSeed[], month: string): My
     cache_write: 0,
     by_model: byModel,
     by_day: days,
+    budgets: chosen === NOW.slice(0, 7) ? [ownBudget(sumAmounts(days.map((d) => d.cost)))] : [],
+    budgets_unavailable: false,
   };
 }
+
+const TIER: BudgetDimension = {
+  id: "tier/user",
+  entries: [
+    { name: "tier", label: "Tier", field: "tier" },
+    { name: "user", label: "Person", field: "caller" },
+  ],
+  policies: ["ai-gateway/people-budgets"],
+  max_values: 1,
+  per_person: true,
+  organisation: false,
+};
+
+const COST_CENTRE: BudgetDimension = {
+  id: "cost_center",
+  entries: [{ name: "cost_center", label: "Cost centre", field: "cost_center" }],
+  policies: ["ai-gateway/people-budgets"],
+  max_values: 1,
+  per_person: false,
+  organisation: false,
+};
+
+const ORGANISATION: BudgetDimension = {
+  id: "organisation",
+  entries: [{ name: "organisation", label: "Organisation", field: "organisation" }],
+  policies: ["ai-gateway-keys/agentgateway-portal-keys"],
+  max_values: 0,
+  per_person: false,
+  organisation: true,
+};
+
+export function budgetPage(): BudgetPage {
+  return {
+    gateway: "default",
+    portal_managed: true,
+    units_per_euro: 100000,
+    max_amount: "42949.67295",
+    domain: "agentgateway-portal",
+    writable: true,
+    warnings: [],
+    rendered_at: "2026-12-11T14:05:00Z",
+    used_unavailable: false,
+    dimensions: [TIER, COST_CENTRE, ORGANISATION],
+    amounts: [
+      {
+        dimension: "tier/user",
+        values: ["small"],
+        amount: "25.00",
+        source: "portal",
+        git_amount: "20.00",
+        state: "active",
+        confirmed_at: "2026-12-11T14:05:30Z",
+        used: null,
+      },
+      {
+        dimension: "tier/user",
+        values: ["large"],
+        amount: "100.00",
+        source: "default",
+        git_amount: null,
+        state: "active",
+        confirmed_at: "2026-12-11T14:05:30Z",
+        used: null,
+      },
+      {
+        dimension: "cost_center",
+        values: ["CC-1001"],
+        amount: "500.00",
+        source: "portal",
+        git_amount: null,
+        state: "saved",
+        message: "not yet loaded by 1 of 2 rate limit replicas",
+        detail: "10.244.0.7:8081 answers no limit; the configuration holds 50000000 units",
+        confirmed_at: null,
+        used: "61.30",
+      },
+      {
+        dimension: "cost_center",
+        values: [],
+        amount: "200.00",
+        source: "default",
+        git_amount: null,
+        state: "active",
+        confirmed_at: "2026-12-11T14:05:30Z",
+        used: null,
+      },
+      {
+        dimension: "organisation",
+        values: [],
+        amount: "10000.00",
+        source: "portal",
+        git_amount: null,
+        state: "not_confirmed",
+        message: "not yet loaded by 2 of 2 rate limit replicas",
+        detail:
+          "10.244.0.7:8081 answers no limit; 10.244.0.8:8081 answers no limit; the configuration holds 1000000000 units",
+        confirmed_at: null,
+        used: "812.40",
+      },
+    ],
+  };
+}
+
+function ownBudget(spend: string): Budget {
+  const percent = Math.round((Number(spend) / 25) * 100);
+  return {
+    gateway: "default",
+    dimension: "tier/user",
+    entries: [
+      { name: "tier", label: "Tier", field: "tier", value: "small" },
+      { name: "user", label: "Person", field: "caller", value: "me" },
+    ],
+    amount: "25.00",
+    used: spend,
+    remaining: (25 - Number(spend)).toFixed(2),
+    percent,
+    used_up: false,
+  };
+}
+
+export function personBudgets(caller: string): Budget[] {
+  if (caller !== ADMIN1_SUBJECT) return [];
+  return [
+    {
+      gateway: "default",
+      dimension: "tier/user",
+      entries: [
+        { name: "tier", label: "Tier", field: "tier", value: "small" },
+        { name: "user", label: "Person", field: "caller", value: caller },
+      ],
+      amount: "25.00",
+      used: "25.00",
+      remaining: "0.00",
+      percent: 100,
+      used_up: true,
+    },
+  ];
+}
+
+export const ORGANISATION_BUDGET: Budget[] = [
+  {
+    gateway: "default",
+    dimension: "organisation",
+    entries: [{ name: "organisation", label: "Organisation", field: "organisation", value: "" }],
+    amount: "10000.00",
+    used: "812.40",
+    remaining: "9187.60",
+    percent: 8,
+    used_up: false,
+  },
+];
 
 const MY_MODELS: MyModelSeed[] = [
   { model: "medium", price: 0.0124, tokens: 2400, calls: (d) => (d % 7 === 6 || d % 7 === 0 ? 0 : (d % 4) + 2) },
@@ -903,6 +1064,9 @@ function monthly(): MonthlySum[] {
 }
 
 export const FIXTURES: Fixtures = {
+  budgets: budgetPage,
+  personBudgets,
+  organisation: ORGANISATION_BUDGET,
   now: NOW,
   namespace: NAMESPACE,
   admin: ADMIN,

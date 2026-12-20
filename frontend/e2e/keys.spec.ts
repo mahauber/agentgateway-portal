@@ -485,7 +485,7 @@ test("the sidebar groups the pages into sections with headings", async ({ page }
   await openKeys(page);
   const sidebar = nav(page);
   const sections = {
-    Access: ["Keys"],
+    Access: ["Keys", "Budgets"],
     "Usage and costs": ["Usage", "Calls", "Cost data"],
     Governance: ["Alerts", "Audit log"],
     Personal: ["My usage"],

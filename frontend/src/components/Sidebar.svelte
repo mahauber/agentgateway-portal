@@ -13,6 +13,7 @@
   import Server from "@lucide/svelte/icons/server";
   import Sun from "@lucide/svelte/icons/sun";
   import UserRound from "@lucide/svelte/icons/user-round";
+  import Wallet from "@lucide/svelte/icons/wallet";
   import { type Component, untrack } from "svelte";
   import { switchTarget } from "../lib/gateways";
   import { gateways } from "../lib/gateways.svelte";
@@ -26,6 +27,7 @@
 
   const icons: Record<NavKey, Component<{ size?: number }>> = {
     keys: KeyRound,
+    budgets: Wallet,
     usage: ChartBar,
     calls: Activity,
     costs: Coins,

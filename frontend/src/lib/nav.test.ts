@@ -8,7 +8,7 @@ const outline = (admin: boolean) =>
 describe("visibleNav", () => {
   it("shows an admin every section in order, My usage last", () => {
     expect(outline(true)).toEqual([
-      ["Access", ["Keys"]],
+      ["Access", ["Keys", "Budgets"]],
       ["Usage and costs", ["Usage", "Calls", "Cost data"]],
       ["Governance", ["Alerts", "Audit log"]],
       ["Personal", ["My usage"]],

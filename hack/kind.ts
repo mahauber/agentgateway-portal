@@ -305,6 +305,10 @@ export class Kind {
     return this.must(["kubectl", "--kubeconfig", this.kubeconfig, ...args]);
   }
 
+  kubectlIn(input: string, ...args: string[]): Promise<string> {
+    return this.must(["kubectl", "--kubeconfig", this.kubeconfig, ...args], input);
+  }
+
   helm(...args: string[]): Promise<string> {
     return this.must(["helm", "--kubeconfig", this.kubeconfig, ...args]);
   }
@@ -649,6 +653,7 @@ export class Kind {
       }),
     );
     const more: string[] = [];
+    if (source.image) more.push("--values", join(root, "test/kind/budget-values.yaml"));
     if (extraValues) {
       const file = join(this.work, "portal-values-more.yaml");
       await writeFile(file, extraValues(cidrs));

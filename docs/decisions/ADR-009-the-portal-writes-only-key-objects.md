@@ -4,6 +4,10 @@
 
 Accepted
 
+Amended by [ADR-016](ADR-016-budget-amounts-in-configmaps-rendered-for-the-rate-limit-service.md) on
+2026-12-16: the portal also writes the ConfigMap of its budget amounts and the rate limit
+configuration it renders. It still never writes gateway objects.
+
 ## Date
 
 2026-12-14
