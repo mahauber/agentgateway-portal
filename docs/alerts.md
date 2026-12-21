@@ -46,6 +46,12 @@ URL, key or credential that cannot be read, an SMTP error) is recorded with its 
 again at every evaluation until it is sent. A leader that stops between a send and its record
 sends that alert again.
 
+An evaluation takes at most five sixths of the minute (50 seconds). It sends the alerts of keys and
+lost prices first and those of budgets after them, tries at most 100 sends, and starts none once
+less than 15 seconds, the timeout of one send, are left. Due alerts beyond that wait for the next
+evaluation and count in the counter `alerts_deferred_total`, so thousands of alerts at once, or
+channels that keep failing, delay the rest by minutes instead of stalling the loop.
+
 At every evaluation the leader also deletes the alerts and test messages whose latest try is older
 than `alerts.retentionMonths` (default 13). Since every rule counts for the month of its event, a
 deleted alert is not sent again.
@@ -62,10 +68,13 @@ Once a minute the leader asks the rate limit service, without counting (`hits_ad
 requests as it allows, for the counter of the organisation, of each value with an amount of its
 own, and, when a dimension has an amount for every other value, of each cost centre or model that
 the journal has calls of this month through the gateway. A counter alerts when its use reaches a
-threshold's share of its amount, in the calendar month (UTC) the counter counts; an amount of 0
-blocks every call and never alerts. The counter rounds each call to a unit and is debited after the
-response, so it can differ by cents from the journal's sum. A crossing in the last minute of a month
-may not alert, since the counter starts again on the 1st.
+threshold's share of its amount, and counts for the calendar month (UTC) of the leader's clock; an
+amount of 0 blocks every call and never alerts. The counter rounds each call to a unit and is
+debited after the response, so it can differ by cents from the journal's sum. The rate limit
+service starts a new counter on the 1st by its own clock, so in the first two minutes of a month the
+leader leaves the budgets alone: a counter of the old month read late would otherwise count for the
+new one and keep its real crossings quiet. A crossing in the last minutes of a month may therefore
+not alert.
 
 When the rate limit service does not answer within 10 seconds, that gateway's budget alerts wait for
 the next minute, and the log says why; key and price alerts are sent regardless. Calls whose
@@ -87,7 +96,9 @@ budgets:
 A budget without a channel alerts to `alerts.adminChannel`; without that, it sends nothing. A budget
 without thresholds alerts at `alerts.budgetThresholds`, and `thresholds: []` turns its alerts off.
 The page Budgets shows under each budget where its alerts go, and warns about a name in
-`budgets.alerts` that no budget policy has or that does not alert.
+`budgets.alerts` that no budget policy has or that does not alert; the leader logs the same warning
+once per gateway and name. The alerts page shows a budget's alert by the budget and its value, such
+as `cost_center · CC-1`.
 
 ## Configuration
 
@@ -312,7 +323,9 @@ printf '%s' "$BODY" | openssl dgst -sha256 -hmac "$SIGNING_KEY" | sed 's/^.* /sh
 ## Storage
 
 Sent and failed alerts are rows of the table `alert` in the portal's Postgres (migration 017): one
-row per rule, gateway, subject (the key, the model, or `<budget>=<value>` for a budget beyond keys),
+row per rule, gateway, subject (the key, the model, or for a budget beyond keys the JSON array of
+its budget and value, such as `["cost_center","CC-1"]`, which entry names and values of any
+characters cannot confuse),
 upstream model, threshold and month, which holds the status,
 the number of tries, the last error, the message and the times of the first and the latest try, and
 one row per test message. The leader deletes rows whose latest try is older than

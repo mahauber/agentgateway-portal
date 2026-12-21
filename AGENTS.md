@@ -1142,12 +1142,19 @@ package cannot be made private again.
   `alertsapi.entryOf`, `RULES` and `subjectOf` in `frontend/src/lib/alerts.ts`, and the `rule`
   enumeration of docs/alerts.md, docs/design.md and docs/compatibility.md; a rule missing from
   `Text` sends its bare name. The rules of budgets beyond keys keep their dimension and value in the
-  subject as `<dimension>=<value>` (`SharedSubject`), so the table `alert` needed no migration; a
-  value may hold `=`, the dimension may not.
+  subject as the JSON array `["<dimension>","<value>"]` (`SharedSubject`), so the table `alert`
+  needed no migration: descriptor entry names are 1 to 64 characters of any kind in the policy CRD,
+  so no separator character is safe.
 - Budget alerts read the rate limit service's counter (`budgets.Usage.Shared`), never the journal's
   spend, and ask for the cost centres and models of `journal_monthly` only for a dimension with an
   amount for every other value. A gateway whose service does not answer gets no budget alerts that
-  minute and its error joins `RunOnce`'s; the key and price alerts are sent regardless.
+  minute and its error joins `RunOnce`'s; the key and price alerts are sent regardless. In the first
+  `MonthStartQuiet` (2 minutes) of a UTC month the budgets are not evaluated: the service's counter
+  turns over by its clock, the alert's month by the leader's.
+- `Notifier.RunOnce` runs under `RunTimeout` (five sixths of the interval), sends the alerts of keys
+  and lost prices before those of budgets, tries at most `MaxSendsPerRun` (100) and starts no send
+  with less than `SendReserve` (15 s) left; the rest counts in `alerts_deferred_total` and waits a
+  minute. A new rule with many alerts at once goes behind those of keys in `due`, or it delays them.
 - The portal asks envoyproxy/ratelimit for many descriptors in one `ShouldRateLimit` request
   (`ratelimit.Client.CheckMany`): the confirmation of every amount per replica and render, and the
   Budget column of a page of Usage. The service sets no limit of descriptors per request and takes

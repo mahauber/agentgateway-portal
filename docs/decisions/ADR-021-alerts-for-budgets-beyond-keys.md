@@ -41,10 +41,18 @@ The owner approved the design on 2026-12-21.
   alerts to `alerts.adminChannel`, one without thresholds at `alerts.budgetThresholds`, and
   `thresholds: []` turns it off. The page Budgets shows the result read-only.
 - **Dedup as for keys**: one alert per rule, gateway, budget and value, threshold and calendar month
-  (UTC), the month the counter counts, recorded in the table `alert` with the subject
-  `<dimension>=<value>`; no migration.
+  (UTC) of the leader's clock, recorded in the table `alert` with the subject
+  `["<dimension>","<value>"]`, a JSON array that entry names and values of any characters cannot
+  confuse; no migration.
+- **No budget alerts in the first two minutes of a month (UTC)**: the rate limit service starts a
+  new counter by its own clock, and a counter of the old month read just after midnight would count
+  for the new month and keep its real crossings quiet.
+- **One evaluation is bounded**: 50 seconds, at most 100 sends, none started with less than 15
+  seconds left; the alerts of keys and lost prices go before those of budgets, and the rest waits for
+  the next minute, counted in `alerts_deferred_total`.
 - **When the service does not answer**, that gateway's budget alerts wait for the next minute; the
-  key and price alerts are sent regardless, and the error is logged.
+  key and price alerts are sent regardless, and the error is logged. A name in `budgets.alerts` that
+  no budget has is logged once and shown on the page Budgets.
 
 ## Rationale
 
@@ -96,6 +104,9 @@ The owner approved the design on 2026-12-21.
 - Each minute the leader reads the cost centres and models of the month from `journal_monthly`
   for each dimension with a default, and asks the rate limit service for every such value; the load
   test measures both ([scale.md](../scale.md)).
-- A crossing in the last minute of a month may not alert: the counter starts again on the 1st.
+- A crossing in the last minutes of a month may not alert: the counter starts again on the 1st, and
+  the first two minutes of a month are left alone.
+- With thousands of due alerts, for example cost centres under an "every other" amount whose
+  channel fails, the alerts go out over several minutes, 100 a minute at most.
 - The rule values and the webhook fields `budget`, `value`, `amount`, `used` and `currency` are contracts of
   [compatibility.md](../compatibility.md), and `budgets.alerts` a Helm value.

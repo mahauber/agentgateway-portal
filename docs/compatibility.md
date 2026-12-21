@@ -193,7 +193,8 @@ routes and on `GET /me/keys`, whose `owner` shows `subject`, `issuer` and `bound
 
 The OTLP intake `/v1/logs` follows the OTLP/HTTP specification. The health endpoints and the names
 and labels of the metrics are stable within a major version; new metrics are minor changes, such as
-the gauge `keys_rotation_due` (label `gateway`) of 0.3.0.
+the gauge `keys_rotation_due` (label `gateway`) of 0.3.0 and the counter `alerts_deferred_total`
+(#177, unreleased).
 
 The check of sender credentials at the intake (ADR-018) is off by default; without
 `journal.intake.auth` an upgrade takes every request as before. Once it is enabled, a request

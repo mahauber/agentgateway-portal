@@ -41,7 +41,10 @@ without it.
   They go to `alerts.adminChannel` at `alerts.budgetThresholds`, or to the channel and thresholds
   `budgets.alerts` names per budget; `thresholds: []` turns a budget's alerts off. The page Budgets
   shows where each budget's alerts go, the alerts page lists them, and the webhook body gains
-  `budget`, `value`, `amount`, `used` and `currency`. Tiers per person do not alert.
+  `budget`, `value`, `amount`, `used` and `currency`. Tiers per person do not alert, and budgets
+  are left alone in the first two minutes of a month. An evaluation now sends the alerts of keys and
+  lost prices first, at most 100 alerts and within 50 seconds; the rest waits for the next minute and
+  counts in the new counter `alerts_deferred_total`.
 - Migration 021 is new, the table `budget_audit`: a downgrade to 0.3.0 needs the database from
   before the upgrade.
 - `GET /api/v1/me` answers `currency`, and the UI formats every amount in it with the currency's
