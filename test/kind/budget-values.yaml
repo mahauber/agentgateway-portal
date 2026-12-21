@@ -4,7 +4,7 @@ networkPolicy:
       to:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: ai-gateway
+              kubernetes.io/metadata.name: agp-ratelimit
           podSelector:
             matchLabels:
               app.kubernetes.io/name: ratelimit
@@ -25,4 +25,5 @@ budgets:
     - {descriptor: [tier, user], values: [small], amount: "0.02"}
     - {descriptor: [tier, user], values: [large], amount: "1.00"}
   rateLimit:
-    address: ratelimit-headless.ai-gateway.svc.cluster.local:8081
+    namespace: agp-ratelimit
+    address: ratelimit-headless.agp-ratelimit.svc.cluster.local:8081

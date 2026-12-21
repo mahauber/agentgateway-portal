@@ -47,4 +47,5 @@ gatewayPolicy:
   rateLimit:
     backendRef:
       name: ratelimit
+      namespace: agp-ratelimit
     domain: agentgateway-portal

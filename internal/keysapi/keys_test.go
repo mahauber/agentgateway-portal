@@ -686,8 +686,26 @@ func TestModelsAndGateway(t *testing.T) {
 		t.Errorf("gateway without warnings = %s, want an empty warnings array", w.Body.String())
 	}
 
+	if strings.Contains(w.Body.String(), "intake_warning") {
+		t.Errorf("gateway check without an intake warning = %s, want no intake_warning", w.Body.String())
+	}
+
 	st := decodeBody[status](t, w)
 	expect(t, "gateway", st, status{Found: false, Selector: "agentgateway-portal.dev/key=true", KeyEntries: 1})
+
+	deps := s.deps
+	deps.IntakeWarning = "the intake does not check senders"
+	mux := http.NewServeMux()
+	Register(mux, deps)
+
+	type warned struct {
+		Selector      string `json:"selector"`
+		IntakeWarning string `json:"intake_warning"`
+	}
+
+	w = do(t, mux, call{method: http.MethodGet, path: "/api/v1/gateway?gateway=staging", actor: admin})
+	expect(t, "gateway with an intake warning", decodeBody[warned](t, w),
+		warned{Selector: "agentgateway-portal.dev/key=true", IntakeWarning: "the intake does not check senders"})
 }
 
 func TestGateways(t *testing.T) {

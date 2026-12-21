@@ -9,6 +9,8 @@ import {
   IN_CLUSTER_ISSUER,
   Kind,
   NEWEST,
+  otlpBody,
+  otlpRecord,
   Portal,
   portalClient,
   root,
@@ -102,8 +104,9 @@ const { values } = parseArgs({
 });
 
 const version = values["agentgateway-version"];
-const kind = new Kind(values.cluster, "test-kind");
-const second = values["second-cluster"] ? new Kind(`${values.cluster}-2`, "test-kind-2") : undefined;
+const grantMode = values.release ? undefined : "route-and-policy";
+const kind = new Kind(values.cluster, "test-kind", grantMode);
+const second = values["second-cluster"] ? new Kind(`${values.cluster}-2`, "test-kind-2", grantMode) : undefined;
 const logs = values.logs ?? join(tmpdir(), `agp-kind-${values.cluster}-logs`);
 
 function createKey(
@@ -835,6 +838,464 @@ async function remoteChecks(portal: Portal, gateway: string, remoteGateway: stri
   });
 }
 
+const INTAKE = { portalSecret: "agentgateway-portal-otlp-tokens", senderSecret: "agentgateway-portal-otlp-token" };
+const COLLECTOR = { namespace: "agp-fixtures", name: "otel-collector" };
+const RELAY = { namespace: REMOTE.NAMESPACE, name: "otel-relay" };
+const AUDIENCE = "agentgateway-portal";
+
+function otlpToken(gateway: string, senderNamespace: string, sender: Kind, ...more: string[]): Promise<string> {
+  return kind.must([
+    "bun",
+    "run",
+    join(root, "hack/otlp-token.ts"),
+    "issue",
+    "--gateway",
+    gateway,
+    "--portal-kubeconfig",
+    kind.kubeconfig,
+    "--portal-secret",
+    INTAKE.portalSecret,
+    "--sender-namespace",
+    senderNamespace,
+    "--sender-kubeconfig",
+    sender.kubeconfig,
+    "--sender-secret",
+    INTAKE.senderSecret,
+    ...more,
+  ]);
+}
+
+async function intakeSetup(target: Kind) {
+  kind.say("issuing the gateways' tokens for the OTLP intake through hack/otlp-token.ts");
+  await otlpToken("default", "ai-gateway", kind);
+  await otlpToken(REMOTE.GATEWAY, REMOTE.NAMESPACE, target);
+  for (const [cluster, sa] of [
+    [kind, COLLECTOR],
+    [target, RELAY],
+  ] as const) {
+    const manifest = { apiVersion: "v1", kind: "ServiceAccount", metadata: { name: sa.name, namespace: sa.namespace } };
+    await cluster.must(
+      ["kubectl", "--kubeconfig", cluster.kubeconfig, "apply", "--server-side", "--filename", "-"],
+      JSON.stringify(manifest),
+    );
+  }
+}
+
+const metricsOf = new Map<string, string>();
+
+async function portalMetrics(): Promise<string[]> {
+  const pods = JSON.parse(
+    await kind.kubectl(
+      "get",
+      "pods",
+      "--namespace",
+      "agentgateway-portal",
+      "--selector",
+      "app.kubernetes.io/name=agentgateway-portal",
+      "--field-selector",
+      "status.phase=Running",
+      "--output",
+      "json",
+    ),
+  ) as { items: { metadata: { name: string } }[] };
+  const out: string[] = [];
+  for (const { metadata } of pods.items) {
+    let base = metricsOf.get(metadata.name);
+    if (!base) {
+      base = await kind.forwardTo("agentgateway-portal", `pod/${metadata.name}`, 9090, await freePort());
+      metricsOf.set(metadata.name, base);
+    }
+    out.push(await (await fetch(`${base}/metrics`)).text());
+  }
+  return out;
+}
+
+function metric(texts: string[], name: string, labels: Record<string, string> = {}): number {
+  let sum = 0;
+  for (const line of texts.flatMap((t) => t.split("\n"))) {
+    const m = /^([a-z_]+)(?:\{([^}]*)\})? (\S+)$/.exec(line);
+    if (!m || m[1] !== name) continue;
+    const have = Object.fromEntries([...(m[2] ?? "").matchAll(/(\w+)="([^"]*)"/g)].map((l) => [l[1], l[2]]));
+    if (Object.entries(labels).every(([k, v]) => have[k] === v)) sum += Number(m[3]);
+  }
+  return sum;
+}
+
+function lastUsed(texts: string[], gateway: string, id: string): number {
+  return Math.max(
+    0,
+    ...texts.map((t) =>
+      metric([t], "journal_intake_credential_last_used_timestamp_seconds", { kind: "token", name: gateway, id }),
+    ),
+  );
+}
+
+async function tokenIDs(gateway: string): Promise<string[]> {
+  const data = await kind.kubectl(
+    "get",
+    "secret",
+    INTAKE.portalSecret,
+    "--namespace",
+    "agentgateway-portal",
+    "--output",
+    `jsonpath={.data.${gateway}}`,
+  );
+  return Buffer.from(data, "base64")
+    .toString("utf8")
+    .split("\n")
+    .filter((l) => l.trim() !== "")
+    .map((l) => l.trim().slice(0, 12));
+}
+
+async function senderToken(cluster: Kind, namespace: string): Promise<string> {
+  const data = await cluster.kubectl(
+    "get",
+    "secret",
+    INTAKE.senderSecret,
+    "--namespace",
+    namespace,
+    "--output",
+    "jsonpath={.data.Authorization}",
+  );
+  return Buffer.from(data, "base64").toString("utf8");
+}
+
+function intakeCall(caller: string, gateway: string): number[] {
+  return otlpRecord(new Date(Date.now() - 60_000), {
+    caller_kind: "virtual_key",
+    virtual_key: caller,
+    "http.response.status_code": 200,
+    "gen_ai.request.model": "stub-priced",
+    "gen_ai.usage.input_tokens": 10,
+    "gen_ai.usage.output_tokens": 2,
+    "agw.ai.usage.cost.total": "0.001",
+    "portal.gateway": gateway,
+  });
+}
+
+function rejectedRecords(body: Uint8Array): number {
+  let i = 0;
+  const read = () => {
+    let value = 0;
+    let shift = 0;
+    let b = 0;
+    do {
+      b = body[i++];
+      value += (b & 0x7f) * 2 ** shift;
+      shift += 7;
+    } while (b & 0x80);
+    return value;
+  };
+  if (body.length === 0) return 0;
+  if (read() !== 0x0a) return -1;
+  const end = read() + i;
+  while (i < end) {
+    const tag = read();
+    if (tag === 0x08) return read();
+    if ((tag & 7) === 2) i += read();
+    else read();
+  }
+  return 0;
+}
+
+async function exportTo(intake: string, token: string | undefined, records: number[][]) {
+  const response = await fetch(`${intake}/v1/logs`, {
+    method: "POST",
+    headers: { "content-type": "application/x-protobuf", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    body: otlpBody(records),
+  });
+  return { status: response.status, rejected: rejectedRecords(new Uint8Array(await response.arrayBuffer())) };
+}
+
+async function gatewaysOf(caller: string, count: number): Promise<string[]> {
+  let rows: string[][] = [];
+  for (let i = 0; i < 30; i++) {
+    rows = await kind.psql(
+      `SELECT gateway FROM journal_event WHERE caller_kind = 'virtual_key' AND caller_id = '${caller}' ORDER BY gateway`,
+    );
+    if (rows.length >= count) break;
+    await sleep(1000);
+  }
+  return rows.map((r) => r[0]);
+}
+
+async function intakeChecks(portal: Portal, gateway: string, remoteGateway: string, run: string) {
+  const target = second ?? kind;
+  const intake = await kind.forward("agentgateway-portal", "agentgateway-portal-otlp", 4318, await freePort());
+
+  await check("both gateways send the access log with their own token, and the portal enforces", async () => {
+    const texts = await portalMetrics();
+    const def = (await tokenIDs("default")).at(-1) ?? "";
+    const remote = (await tokenIDs(REMOTE.GATEWAY)).at(-1) ?? "";
+    const mode = metric(texts, "journal_intake_auth_mode", { mode: "enforce" });
+    return [
+      mode === texts.length && lastUsed(texts, "default", def) > 0 && lastUsed(texts, REMOTE.GATEWAY, remote) > 0,
+      `${mode} of ${texts.length} pods enforce; last use of default/${def}: ${lastUsed(texts, "default", def)}, of ${REMOTE.GATEWAY}/${remote}: ${lastUsed(texts, REMOTE.GATEWAY, remote)}`,
+    ];
+  });
+
+  await check("an export without a known token gets 401 and is counted", async () => {
+    const caller = `e2e-${run}-intake-anonymous`;
+    const before = await portalMetrics();
+    const none = await exportTo(intake, undefined, [intakeCall(caller, "default")]);
+    const wrong = await exportTo(intake, "not-a-known-token", [intakeCall(caller, "default")]);
+    const after = await portalMetrics();
+    const missing =
+      metric(after, "journal_intake_unauthenticated_total", { reason: "missing" }) -
+      metric(before, "journal_intake_unauthenticated_total", { reason: "missing" });
+    const unknown =
+      metric(after, "journal_intake_unauthenticated_total", { reason: "unknown" }) -
+      metric(before, "journal_intake_unauthenticated_total", { reason: "unknown" });
+    const rows = await kind.psql(`SELECT count(*) FROM journal_event WHERE caller_id = '${caller}'`);
+    return [
+      none.status === 401 && wrong.status === 401 && missing >= 1 && unknown >= 1 && rows[0][0] === "0",
+      `without a token HTTP ${none.status}, with an unknown one HTTP ${wrong.status}; counted missing +${missing}, unknown +${unknown}; ${rows[0][0]} rows`,
+    ];
+  });
+
+  await check("a record that claims another gateway is refused alone and counted", async () => {
+    const caller = `e2e-${run}-intake-claim`;
+    const before = metric(await portalMetrics(), "journal_records_ignored_total", { reason: "gateway_mismatch" });
+    const res = await exportTo(intake, await senderToken(target, REMOTE.NAMESPACE), [
+      intakeCall(caller, REMOTE.GATEWAY),
+      intakeCall(caller, "default"),
+    ]);
+    const gateways = await gatewaysOf(caller, 1);
+    const counted =
+      metric(await portalMetrics(), "journal_records_ignored_total", { reason: "gateway_mismatch" }) - before;
+    return [
+      res.status === 200 && res.rejected === 1 && gateways.join(",") === REMOTE.GATEWAY && counted >= 1,
+      `HTTP ${res.status}, ${res.rejected} rejected; journal rows under ${gateways.join(",") || "none"}; gateway_mismatch +${counted}`,
+    ];
+  });
+
+  await check("a collector's ServiceAccount token writes for its gateways only", async () => {
+    const caller = `e2e-${run}-intake-collector`;
+    const token = (
+      await kind.kubectl(
+        "create",
+        "token",
+        COLLECTOR.name,
+        "--namespace",
+        COLLECTOR.namespace,
+        "--audience",
+        AUDIENCE,
+        "--duration",
+        "10m",
+      )
+    ).trim();
+    const res = await exportTo(intake, token, [intakeCall(caller, "default"), intakeCall(caller, REMOTE.GATEWAY)]);
+    const plain = (
+      await kind.kubectl("create", "token", COLLECTOR.name, "--namespace", COLLECTOR.namespace, "--duration", "10m")
+    ).trim();
+    const otherAudience = await exportTo(intake, plain, [intakeCall(caller, "default")]);
+    const gateways = await gatewaysOf(caller, 1);
+    return [
+      res.status === 200 && res.rejected === 1 && otherAudience.status === 401 && gateways.join(",") === "default",
+      `HTTP ${res.status}, ${res.rejected} rejected; without the audience HTTP ${otherAudience.status}; journal rows under ${gateways.join(",") || "none"}`,
+    ];
+  });
+
+  await check("a collector in the second gateway's cluster is checked there", async () => {
+    const caller = `e2e-${run}-intake-relay`;
+    const token = (
+      await target.kubectl(
+        "create",
+        "token",
+        RELAY.name,
+        "--namespace",
+        RELAY.namespace,
+        "--audience",
+        AUDIENCE,
+        "--duration",
+        "10m",
+      )
+    ).trim();
+    const res = await exportTo(intake, token, [intakeCall(caller, REMOTE.GATEWAY), intakeCall(caller, "default")]);
+    const gateways = await gatewaysOf(caller, 1);
+    return [
+      res.status === 200 && res.rejected === 1 && gateways.join(",") === REMOTE.GATEWAY,
+      `HTTP ${res.status}, ${res.rejected} rejected; journal rows under ${gateways.join(",") || "none"}`,
+    ];
+  });
+
+  await check("a token rotation under continuous calls loses no record", async () => {
+    const name = `e2e-${run}-rotation`;
+    const key = await createKey(portal, name, ["stub-priced"], "50");
+    const old = await tokenIDs("default");
+    let ok = 0;
+    let refused = 0;
+    let running = true;
+    const calls = (async () => {
+      while (running) {
+        const r = await chat(gateway, key, "stub-priced");
+        if (r.status === 200) ok++;
+        else refused++;
+        await sleep(400);
+      }
+    })();
+    let id = "";
+    let switched = false;
+    try {
+      id = (await otlpToken("default", "ai-gateway", kind)).trim().split("\n").at(-1) ?? "";
+      for (let i = 0; i < 90 && !switched; i++) {
+        switched = lastUsed(await portalMetrics(), "default", id) > 0;
+        if (!switched) await sleep(1000);
+      }
+      await sleep(5000);
+    } finally {
+      running = false;
+      await calls;
+    }
+    let rows: string[][] = [];
+    for (let i = 0; i < 90; i++) {
+      rows = await kind.psql(
+        `SELECT count(*) FROM journal_event WHERE caller_kind = 'virtual_key' AND caller_id = '${name}'`,
+      );
+      if (Number(rows[0][0]) >= ok) break;
+      await sleep(1000);
+    }
+    await sleep(20_000);
+    for (const retired of old) {
+      await kind.must([
+        "bun",
+        "run",
+        join(root, "hack/otlp-token.ts"),
+        "retire",
+        "--gateway",
+        "default",
+        "--token",
+        retired,
+        "--sender-namespace",
+        "ai-gateway",
+        "--idle",
+        "15",
+        "--confirm",
+        "--portal-kubeconfig",
+        kind.kubeconfig,
+        "--portal-secret",
+        INTAKE.portalSecret,
+      ]);
+    }
+    const left = await tokenIDs("default");
+    const retireCurrent = (senderNamespace: string) =>
+      kind.run("bun", [
+        "run",
+        join(root, "hack/otlp-token.ts"),
+        "retire",
+        "--gateway",
+        "default",
+        "--token",
+        id,
+        "--sender-namespace",
+        senderNamespace,
+        "--idle",
+        "0",
+        "--confirm",
+        "--portal-kubeconfig",
+        kind.kubeconfig,
+        "--portal-secret",
+        INTAKE.portalSecret,
+      ]);
+    const current = await retireCurrent("ai-gateway");
+    const elsewhere = await retireCurrent("agp-fixtures");
+    const kept = (await tokenIDs("default")).join(",") === id;
+    return [
+      switched &&
+        ok > 0 &&
+        refused === 0 &&
+        Number(rows[0][0]) === ok &&
+        left.join(",") === id &&
+        current.code !== 0 &&
+        current.output.includes("still holds") &&
+        elsewhere.code !== 0 &&
+        elsewhere.output.includes("does not exist") &&
+        kept,
+      `the gateway switched to ${id}: ${switched}; ${ok} calls answered 200, ${refused} otherwise, ${rows[0][0]} journal rows; tokens left ${left.join(",")}, retired ${old.join(",")}; retiring the token the gateway holds: exit ${current.code}, with a namespace without the sender's Secret: exit ${elsewhere.code}, kept: ${kept}`,
+    ];
+  });
+
+  if (!second) await grantChecks(remoteGateway);
+}
+
+const ACCESS_LOG_POLICY = "agentgateway-portal-keys-access-log";
+
+async function patchAccessLog(otlp: Record<string, unknown>) {
+  await kind.kubectl(
+    "patch",
+    "agentgatewaypolicy",
+    ACCESS_LOG_POLICY,
+    "--namespace",
+    REMOTE.NAMESPACE,
+    "--type",
+    "merge",
+    "--patch",
+    JSON.stringify({ spec: { frontend: { accessLog: { otlp } } } }),
+  );
+}
+
+async function accessLogStatus(): Promise<string> {
+  return kind.kubectl(
+    "get",
+    "agentgatewaypolicy",
+    ACCESS_LOG_POLICY,
+    "--namespace",
+    REMOTE.NAMESPACE,
+    "--output",
+    "jsonpath={.status.ancestors[*].conditions[*].message}",
+  );
+}
+
+function exported(texts: string[]): number {
+  return metric(texts, "journal_records_ignored_total", { reason: "no_cost" });
+}
+
+async function grantChecks(remoteGateway: string) {
+  await check("an access log policy of another namespace cannot send through a gateway's token backend", async () => {
+    const def = (await tokenIDs("default")).at(-1) ?? "";
+    const remote = (await tokenIDs(REMOTE.GATEWAY)).at(-1) ?? "";
+    const send = async () => {
+      for (let i = 0; i < 5; i++) await chat(remoteGateway, "not-a-key", "stub-priced");
+    };
+    let status = "";
+    let crossed = 0;
+    let control = 0;
+    let remoteUsed = false;
+    try {
+      await patchAccessLog({ backendRef: { namespace: "ai-gateway" }, filter: "true" });
+      for (let i = 0; i < 30 && !status.includes("ReferenceGrant"); i++) {
+        await sleep(1000);
+        status = await accessLogStatus();
+      }
+      await sleep(3000);
+      const before = await portalMetrics();
+      await send();
+      await sleep(15_000);
+      const after = await portalMetrics();
+      crossed = exported(after) - exported(before);
+      const defaultUsed = lastUsed(after, "default", def) > lastUsed(before, "default", def);
+
+      await patchAccessLog({ backendRef: { namespace: null }, filter: "true" });
+      await sleep(5000);
+      const base = await portalMetrics();
+      await send();
+      for (let i = 0; i < 30 && control < 5; i++) {
+        await sleep(1000);
+        const now = await portalMetrics();
+        control = exported(now) - exported(base);
+        remoteUsed = lastUsed(now, REMOTE.GATEWAY, remote) > lastUsed(base, REMOTE.GATEWAY, remote);
+      }
+      if (defaultUsed) crossed = Math.max(crossed, 1);
+    } finally {
+      await patchAccessLog({ backendRef: { namespace: null }, filter: "has(llm.requestModel)" });
+    }
+    return [
+      status.includes("ReferenceGrant") && crossed === 0 && control >= 5 && remoteUsed,
+      `policy status: ${status.trim() || "none"}; records through the other namespace's backend: ${crossed}; through its own backend: ${control}, its token used: ${remoteUsed}`,
+    ];
+  });
+}
+
 async function cleanup() {
   kind.stopForwards();
   second?.stopForwards();
@@ -849,9 +1310,13 @@ async function cleanup() {
 
 async function remoteSetup(fixtures: string): Promise<(cidrs: string[]) => string> {
   const target = second ?? kind;
-  const vars: Record<string, string> = second
-    ? { ...REMOTE, OTLP_SERVICE: "portal-otlp", OTLP_NAMESPACE: REMOTE.NAMESPACE, OTLP_PORT: "4318" }
-    : { ...REMOTE, OTLP_SERVICE: "agentgateway-portal-otlp", OTLP_NAMESPACE: "agentgateway-portal", OTLP_PORT: "4318" };
+  const vars: Record<string, string> = {
+    ...REMOTE,
+    OTLP_HOST: second
+      ? `portal-otlp.${REMOTE.NAMESPACE}.svc.cluster.local`
+      : "agentgateway-portal-otlp.agentgateway-portal.svc.cluster.local",
+    OTLP_PORT: "4318",
+  };
   let server = "https://kubernetes.default.svc";
   let remoteIP = "";
   if (second) {
@@ -883,7 +1348,9 @@ async function remoteSetup(fixtures: string): Promise<(cidrs: string[]) => strin
     server,
     "--duration",
     "2h",
+    "--token-review",
   ]);
+  await intakeSetup(target);
   const proxy = { podSelector: { matchLabels: { "gateway.networking.k8s.io/gateway-name": "agentgateway" } } };
   const ns = (name: string) => ({ namespaceSelector: { matchLabels: { "kubernetes.io/metadata.name": name } } });
   return (cidrs) =>
@@ -901,6 +1368,30 @@ async function remoteSetup(fixtures: string): Promise<(cidrs: string[]) => strin
           modelNamespace: REMOTE.NAMESPACE,
         },
       ],
+      gatewayPolicy: { accessLog: { tokenSecret: INTAKE.senderSecret } },
+      journal: {
+        intake: {
+          auth: {
+            enabled: true,
+            tokenHashesSecret: INTAKE.portalSecret,
+            collectors: [
+              {
+                name: "fixtures",
+                namespace: COLLECTOR.namespace,
+                serviceAccount: COLLECTOR.name,
+                gateways: ["default"],
+              },
+              {
+                name: "relay",
+                cluster: REMOTE.GATEWAY,
+                namespace: RELAY.namespace,
+                serviceAccount: RELAY.name,
+                gateways: [REMOTE.GATEWAY],
+              },
+            ],
+          },
+        },
+      },
       networkPolicy: {
         ingress: {
           otlp: [
@@ -957,6 +1448,8 @@ async function main(): Promise<number> {
       const remoteGateway = await (second ?? kind).forward(REMOTE.NAMESPACE, "agentgateway", 8080, await freePort());
       kind.say(`running the checks of the gateway ${REMOTE.GATEWAY}${second ? ` in ${second.cluster}` : ""}`);
       await remoteChecks(portal, gateway, remoteGateway, prefix.slice("e2e-".length, -1));
+      kind.say("running the checks of the OTLP intake's credentials");
+      await intakeChecks(portal, gateway, remoteGateway, prefix.slice("e2e-".length, -1));
     }
     if (superset) {
       kind.say("waiting for Superset");

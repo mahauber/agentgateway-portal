@@ -36,3 +36,18 @@ gateways:
     keysNamespace: lab-gateway
     gatewayNamespace: lab-gateway
     gatewayName: agentgateway
+journal:
+  intake:
+    auth:
+      enabled: true
+      tokenHashesSecret: agentgateway-portal-otlp-tokens
+      collectors:
+        - name: local-relay
+          namespace: otel
+          serviceAccount: collector
+          gateways: [default, lab]
+        - name: staging-relay
+          cluster: staging
+          namespace: otel
+          serviceAccount: collector
+          gateways: [staging]
