@@ -38,7 +38,7 @@ export function percentList(values: number[]): string {
 export function subjectOf(a: AlertEntry): string {
   if (a.key) return a.key;
   if (a.model) return a.real_model && a.real_model !== a.model ? `${a.model} → ${a.real_model}` : a.model;
-  if (a.budget) return a.value ?? "Every call";
+  if (a.budget) return a.value === null ? a.budget : `${a.budget} · ${a.value}`;
   return a.channel;
 }
 

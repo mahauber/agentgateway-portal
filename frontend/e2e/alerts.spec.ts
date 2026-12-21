@@ -105,7 +105,10 @@ test("the alerts page lists the channels by name and the history, newest first",
     "/keys/ci-nightly?gateway=staging",
   );
   await expect(rows.nth(4)).toContainText("Cost centre budget 90 %");
-  await expect(rows.nth(4).getByRole("link", { name: "CC-1001" })).toHaveAttribute("href", "/budgets");
+  await expect(rows.nth(4).getByRole("link", { name: "cost_center · CC-1001", exact: true })).toHaveAttribute(
+    "href",
+    "/budgets",
+  );
 });
 
 test("a test message per channel reports whether it was sent and lands in the history", async ({ page, api }) => {

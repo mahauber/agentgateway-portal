@@ -72,10 +72,11 @@ describe("entries", () => {
       threshold: 90,
     };
     expect(ruleLabel(cc.rule)).toBe("Cost centre budget");
-    expect([subjectOf(cc), subjectHref(cc), thresholdOf(cc)]).toEqual(["CC-1", "/budgets", 90]);
+    expect([subjectOf(cc), subjectHref(cc), thresholdOf(cc)]).toEqual(["cost_center · CC-1", "/budgets", 90]);
+    expect(subjectOf({ ...cc, budget: "cost_center_eu" })).toBe("cost_center_eu · CC-1");
     expect(subjectHref({ ...cc, gateway: "staging" })).toBe("/budgets?gateway=staging");
     const org = { ...cc, rule: "organisation_budget" as const, budget: "organisation", value: null };
-    expect([ruleLabel(org.rule), subjectOf(org)]).toEqual(["Organisation budget", "Every call"]);
+    expect([ruleLabel(org.rule), subjectOf(org)]).toEqual(["Organisation budget", "organisation"]);
     expect(ruleLabel("model_budget")).toBe("Model budget");
   });
 
