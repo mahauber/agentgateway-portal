@@ -20,7 +20,7 @@ exits. The chart sets every variable from its values, each described in
 | `OIDC_ADMIN_VALUE` | `oidc.adminValue` | required (chart: `platform-admin`) | value that makes an admin |
 | `OIDC_NAME_CLAIM` | `oidc.nameClaim` | `preferred_username` | claim recorded as the actor; the subject when missing |
 | `OIDC_EMAIL_VERIFIED_CLAIM` | `oidc.emailVerifiedClaim` | `email_verified` | dotted path into the claims that must be `true` or `"true"` for the `email` claim to name the person; `xms_edov` for Entra ID |
-| `OIDC_TRUST_UNVERIFIED_EMAIL` | `oidc.trustUnverifiedEmail` | `false` | `true` takes the `email` claim also when `OIDC_EMAIL_VERIFIED_CLAIM` is missing (AD FS); `false` in that claim still drops it |
+| `OIDC_TRUST_UNVERIFIED_EMAIL` | `oidc.trustUnverifiedEmail` | `false` | `true` takes the `email` claim also when `OIDC_EMAIL_VERIFIED_CLAIM` is missing (AD FS); `false` in that claim still drops it. With `true` the portal binds no key owner to a sign-in ([ADR-019](decisions/ADR-019-bind-person-owners-to-their-sign-in.md)): owners of the kind `person` keep matching by e-mail address |
 | `OIDC_GROUPS_CLAIM` | `oidc.groupsClaim` | `groups` | dotted path into the claims whose string or list names the person's groups; a key whose owner is a group with exactly one of these values, case and every `/` included, shows on the person's page My usage |
 | `OIDC_BEARER_AUDIENCE` | `oidc.bearerAudience` | empty, refuses bearer tokens | audience of bearer tokens, accepted on GET and HEAD |
 | `SESSION_MAX_AGE` | `sessionMaxAge` | `10h` | longest session; it also ends with the provider's session |

@@ -83,12 +83,14 @@ func (s *Service) GetEnded(ctx context.Context, name string, spent bool) (Key, [
 	return k, revs, nil
 }
 
+var notEnding = []Action{ActionRotationDue, ActionOwnerBound, ActionOwnerUnbound, ActionOwnerAmbiguous}
+
 func (s *Service) endedKey(name string, revs []Revision) Key {
 	k := Key{Name: name, Managed: len(revs) > 0, Ended: ActionRemoved}
 	decided, settled := false, false
 
 	for _, r := range slices.Backward(revs) {
-		if r.Result != ResultDone || r.Action == ActionRotationDue {
+		if r.Result != ResultDone || slices.Contains(notEnding, r.Action) {
 			continue
 		}
 

@@ -1,9 +1,11 @@
 package keysapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
@@ -14,6 +16,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/mahauber/agentgateway-portal/internal/identity"
 	"github.com/mahauber/agentgateway-portal/internal/keys"
 	"github.com/mahauber/agentgateway-portal/internal/money"
 	"github.com/mahauber/agentgateway-portal/internal/usage"
@@ -461,6 +464,192 @@ func TestKeys_ownerAndMetadata(t *testing.T) {
 
 	got := decodeBody[struct{ Key key }](t, s.admin(t, http.MethodGet, "/api/v1/keys/team-search", "", nil)).Key
 	expect(t, "detail", []any{got.Owner.Email, got.Metadata}, []any{"jane@example.org", map[string]string{"project": "search-relaunch"}})
+}
+
+func signedIn(actors ...identity.Actor) keys.SignIns {
+	return func(context.Context) ([]identity.SignIn, error) {
+		out := make([]identity.SignIn, 0, len(actors))
+		for _, a := range actors {
+			out = append(out, identity.SignIn{Actor: a, Since: testNow})
+		}
+
+		return out, nil
+	}
+}
+
+type countingReader struct {
+	client.Reader
+
+	mu         sync.Mutex
+	revisionLs int
+}
+
+func (c *countingReader) List(ctx context.Context, list client.ObjectList, opts ...client.ListOption) error {
+	if _, ok := list.(*corev1.ConfigMapList); ok {
+		c.mu.Lock()
+		c.revisionLs++
+		c.mu.Unlock()
+	}
+
+	return c.Reader.List(ctx, list, opts...)
+}
+
+func (c *countingReader) reset() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	n := c.revisionLs
+	c.revisionLs = 0
+
+	return n
+}
+
+func TestListKeys_ambiguousOwnerFromTheAnnotation(t *testing.T) {
+	t.Parallel()
+
+	c, ns := env.Client(t)
+	reads := &countingReader{Reader: c}
+
+	svc, err := keys.New(c, reads, keys.Options{Namespace: ns, MaxMonthlyBudget: 500 * money.PerUnit, Now: func() time.Time { return testNow }})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	mux := http.NewServeMux()
+	Register(mux, Deps{
+		Gateways: []Gateway{{Name: "default", Keys: svc}}, Usage: &fakeUsage{totals: map[string]usage.Total{}},
+		Log: slog.New(slog.DiscardHandler), Now: func() time.Time { return testNow },
+	})
+
+	for _, owner := range []string{"twin", "jane"} {
+		in := keys.CreateInput{
+			Name:    owner + "-key",
+			Owner:   identity.Contact{Kind: identity.ContactPerson, Email: owner + "@example.org"},
+			Purpose: "p", CostCenter: "CC-1", Models: []string{"low"}, MonthlyBudget: money.PerUnit, Expires: testNow.AddDate(0, 1, 0),
+		}
+		if _, _, err := svc.Create(t.Context(), *admin, in); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	signIns := []identity.Actor{
+		{Name: "twin", Subject: "sub-twin-1", Issuer: "https://id.example", Email: "twin@example.org"},
+		{Name: "twin", Subject: "sub-twin-2", Issuer: "https://id.example", Email: "twin@example.org"},
+	}
+
+	if err := keys.NewCleaner(svc, signedIn(signIns...), slog.New(slog.DiscardHandler)).RunOnce(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	reads.reset()
+
+	type key struct {
+		Name           string `json:"name"`
+		OwnerAmbiguous bool   `json:"owner_ambiguous"`
+		Owner          struct {
+			AmbiguousSince time.Time `json:"ambiguous_since"`
+		} `json:"owner"`
+	}
+
+	w := do(t, mux, call{method: http.MethodGet, path: "/api/v1/keys", actor: admin})
+	list := decodeBody[struct{ Keys []key }](t, w).Keys
+	expect(t, "list", []any{w.Code, list[0].Name, list[0].OwnerAmbiguous, list[1].Name, list[1].OwnerAmbiguous, list[1].Owner.AmbiguousSince},
+		[]any{http.StatusOK, "jane-key", false, "twin-key", true, testNow})
+	expect(t, "revision lists for the key list", reads.reset(), 0)
+}
+
+func TestKeys_ownerBinding(t *testing.T) {
+	t.Parallel()
+
+	s := newServer(t)
+
+	type contact struct {
+		Kind    string    `json:"kind"`
+		Email   string    `json:"email"`
+		Subject string    `json:"subject"`
+		Issuer  string    `json:"issuer"`
+		BoundAt time.Time `json:"bound_at"`
+	}
+
+	type key struct {
+		Name            string  `json:"name"`
+		Owner           contact `json:"owner"`
+		OwnerAmbiguous  bool    `json:"owner_ambiguous"`
+		ResourceVersion string  `json:"resource_version"`
+	}
+
+	body := func(name, owner string) string {
+		return fmt.Sprintf(`{"name":%q,"purpose":"search","cost_center":"CC-1001","models":["low"],"monthly_budget":"15.00","expires":"2027-03-01","owner":%s}`, name, owner)
+	}
+
+	for _, tt := range []struct{ name, owner string }{
+		{"subject of a person", `{"kind":"person","email":"jane@example.org","subject":"sub-jane","issuer":"https://id.example"}`},
+		{"bound time", `{"kind":"person","email":"jane@example.org","bound_at":"2026-12-11T10:00:00Z"}`},
+	} {
+		w := s.admin(t, http.MethodPost, "/api/v1/keys", body("refused", tt.owner), nil)
+		expect(t, tt.name, []any{w.Code, decodeBody[errorBody](t, w).Error.Code}, []any{http.StatusBadRequest, "invalid"})
+	}
+
+	for _, name := range []string{"jane-key", "twin-key"} {
+		email := strings.TrimSuffix(name, "-key") + "@example.org"
+		if w := s.admin(t, http.MethodPost, "/api/v1/keys", body(name, `{"kind":"person","email":"`+email+`"}`), nil); w.Code != http.StatusCreated {
+			t.Fatalf("create %s: %d %s", name, w.Code, w.Body)
+		}
+	}
+
+	signIns := []identity.Actor{
+		{Name: "jane", Subject: "sub-jane", Issuer: "https://id.example", Email: "jane@example.org"},
+		{Name: "twin", Subject: "sub-twin-1", Issuer: "https://id.example", Email: "twin@example.org"},
+		{Name: "twin", Subject: "sub-twin-2", Issuer: "https://id.example", Email: "twin@example.org"},
+	}
+	cleaner := keys.NewCleaner(s.deps.Gateways[0].Keys, signedIn(signIns...), slog.New(slog.DiscardHandler))
+
+	if err := cleaner.RunOnce(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	list := decodeBody[struct{ Keys []key }](t, s.admin(t, http.MethodGet, "/api/v1/keys", "", nil)).Keys
+	bound := contact{Kind: "person", Email: "jane@example.org", Subject: "sub-jane", Issuer: "https://id.example", BoundAt: testNow}
+	expect(t, "list", []any{list[0].Owner, list[0].OwnerAmbiguous, list[1].Owner, list[1].OwnerAmbiguous},
+		[]any{bound, false, contact{Kind: "person", Email: "twin@example.org"}, true})
+
+	twin := decodeBody[struct{ Key key }](t, s.admin(t, http.MethodGet, "/api/v1/keys/twin-key", "", nil)).Key
+	expect(t, "detail of the ambiguous key", twin.OwnerAmbiguous, true)
+
+	path := "/api/v1/keys/jane-key/owner/unbind"
+	etag := `"` + list[0].ResourceVersion + `"`
+
+	for _, tt := range []struct {
+		name, path, body, ifMatch string
+		status                    int
+		code                      string
+	}{
+		{name: "without if-match", path: path, body: `{"reason":"moved"}`, status: http.StatusPreconditionRequired, code: "precondition_required"},
+		{name: "stale if-match", path: path, body: `{"reason":"moved"}`, ifMatch: `"1"`, status: http.StatusConflict, code: "conflict"},
+		{name: "no reason", path: path, body: `{}`, ifMatch: etag, status: http.StatusBadRequest, code: "invalid"},
+		{name: "unknown field", path: path, body: `{"reason":"moved","subject":"sub-other"}`, ifMatch: etag, status: http.StatusBadRequest, code: "invalid"},
+		{name: "an owner not bound", path: "/api/v1/keys/twin-key/owner/unbind", body: `{"reason":"moved"}`, ifMatch: `"` + twin.ResourceVersion + `"`, status: http.StatusConflict, code: "conflict"},
+		{name: "unknown key", path: "/api/v1/keys/team-z/owner/unbind", body: `{"reason":"moved"}`, ifMatch: etag, status: http.StatusNotFound, code: "not_found"},
+	} {
+		w := s.admin(t, http.MethodPost, tt.path, tt.body, map[string]string{"If-Match": tt.ifMatch})
+		expect(t, tt.name, []any{w.Code, decodeBody[errorBody](t, w).Error.Code}, []any{tt.status, tt.code})
+	}
+
+	w := s.admin(t, http.MethodPost, path, `{"reason":"provider moved"}`, map[string]string{"If-Match": etag})
+	unbound := decodeBody[struct{ Key key }](t, w).Key
+	expect(t, "unbound", []any{w.Code, unbound.Owner, w.Header().Get("ETag")},
+		[]any{http.StatusOK, contact{Kind: "person", Email: "jane@example.org"}, `"` + unbound.ResourceVersion + `"`})
+
+	audit := decodeBody[[]map[string]any](t, s.admin(t, http.MethodGet, "/api/v1/audit?key=jane-key", "", nil))
+	actions := []any{}
+
+	for _, r := range audit {
+		actions = append(actions, fmt.Sprint(r["action"], " ", r["result"], " ", r["actor"]))
+	}
+
+	expect(t, "audit", actions, []any{
+		"owner_unbound done admin1", "owner_unbound refused admin1", "owner_unbound refused admin1", "owner_bound done portal", "created done admin1",
+	})
 }
 
 func TestEditKey_concurrent(t *testing.T) {

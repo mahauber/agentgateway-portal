@@ -12,6 +12,11 @@ Note of 2026-12-17: the owner changed the decision of #161 on matching groups. A
 matches a value of the groups claim exactly, case and every `/` included; the comparison without
 regard to case and to one leading `/` described below no longer applies.
 
+Note of 2026-12-20 (RFC [#192](https://github.com/mahauber/agentgateway-portal/issues/192),
+[ADR-019](ADR-019-bind-person-owners-to-their-sign-in.md)): an owner of the kind `person` is bound
+to the subject and issuer of the portal's sign-in that holds its e-mail address, and from then on
+matches by them only; the matching by e-mail address below holds until the key is bound.
+
 ## Date
 
 2026-12-16

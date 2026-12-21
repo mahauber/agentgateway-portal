@@ -1,8 +1,9 @@
 import { addDays, formatDate, formatDayMonth, formatTokens, monthName, nextMonthStart } from "./format";
-import { contactLabel, metadataText } from "./metadata";
+import { contactLabel, isBound, metadataText } from "./metadata";
 import { compareAmounts, formatAmount } from "./money";
 import type {
   BudgetMode,
+  Contact,
   Generation,
   Key,
   KeyFields,
@@ -10,6 +11,7 @@ import type {
   KeyStatus,
   Revision,
   RevisionResult,
+  SignIn,
   Usage,
 } from "./types";
 
@@ -191,6 +193,20 @@ export function lifetimeNote(key: Key, maxLifetimeDays: number): { text: string;
   };
 }
 
+export function ownerBinding(owner: Contact | null | undefined): string | null {
+  if (owner?.kind !== "person") return null;
+  if (!isBound(owner)) return "not yet bound";
+  return owner.bound_at ? `bound to a sign-in on ${formatDate(owner.bound_at)}` : "bound to a sign-in";
+}
+
+export function ownerNote(key: Key): { text: string; short: string } | null {
+  if (!key.owner_ambiguous) return null;
+  return {
+    text: `has an ambiguous owner: more than one person signed in with ${key.owner?.email ?? "its e-mail address"}, so no one owns the key until an admin edits the owner.`,
+    short: "owner ambiguous",
+  };
+}
+
 export function rotationText(key: Key): string {
   if (!key.rotation_interval_days) return "no reminder";
   const every = `every ${key.rotation_interval_days} days`;
@@ -205,6 +221,8 @@ export function attention(keys: Key[], now: Date, maxLifetimeDays = 0): Attentio
     if (rotation) items.push({ name: key.name, ...rotation });
     const lifetime = lifetimeNote(key, maxLifetimeDays);
     if (lifetime) items.push({ name: key.name, ...lifetime });
+    const owner = ownerNote(key);
+    if (owner) items.push({ name: key.name, ...owner });
     const note =
       key.status === "budget_used" || key.status === "throttled" || key.status === "over_budget"
         ? budgetNote(key, now)
@@ -423,6 +441,11 @@ function fieldChange(field: Field, before: KeyFields, after: KeyFields): Describ
   }
 }
 
+function signInText(signIn: SignIn | undefined): string {
+  if (!signIn) return "?";
+  return signIn.name ? `${signIn.name} (${signIn.subject})` : signIn.subject;
+}
+
 function intervalText(days: number | null | undefined): string {
   return days ? `every ${days} days` : "none";
 }
@@ -433,6 +456,9 @@ const ACTIONS: Record<string, string> = {
   rotated: "Rotated",
   previous_revoked: "Previous key revoked",
   rotation_due: "Rotation due",
+  owner_bound: "Owner bound",
+  owner_unbound: "Owner unbound",
+  owner_ambiguous: "Owner ambiguous",
   revoked: "Revoked",
   expired: "Expired",
   removed: "Removed",
@@ -492,6 +518,20 @@ export function describe(rev: Revision): Described {
             .filter(Boolean)
             .join(", "),
         ].filter(Boolean),
+      };
+    case "owner_bound":
+      return {
+        title: "Owner bound",
+        detail: [`${contactLabel(after.owner)} to the sign-in of ${signInText(after.sign_ins?.[0])}`],
+      };
+    case "owner_unbound":
+      return { title: "Owner unbound", detail: [`${contactLabel(before.owner)} matches by e-mail address again`] };
+    case "owner_ambiguous":
+      return {
+        title: "Owner ambiguous",
+        detail: [
+          `${after.owner?.email ?? contactLabel(after.owner)} signed in as ${(after.sign_ins ?? []).map(signInText).join(", ")}`,
+        ],
       };
     case "removed":
       return {

@@ -544,3 +544,82 @@ func TestOwner_concurrentRotations(t *testing.T) {
 		t.Errorf("generations = %v, want the first and the one rotation that won", gens)
 	}
 }
+
+func TestOwner_boundPerson(t *testing.T) {
+	t.Parallel()
+
+	e := newOwnerEnv(t)
+	twin := identity.Actor{Name: "jane (guest)", Subject: "sub-jane-guest", Issuer: issuer, Email: "jane@example.org"}
+	cleaner := keys.NewCleaner(e.svc["default"], func(context.Context) ([]identity.SignIn, error) {
+		return []identity.SignIn{{Actor: jane, Since: now}}, nil
+	}, slog.New(slog.DiscardHandler))
+
+	if err := cleaner.RunOnce(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	k := e.current(t, "default", "jane-key")
+	if k.Owner.Subject != jane.Subject || k.Owner.Issuer != issuer {
+		t.Fatalf("owner = %+v, want it bound to jane's sign-in", k.Owner)
+	}
+
+	for _, act := range actions("jane-key") {
+		req := request{method: act.method, path: "/api/v1/me/keys/jane-key" + act.suffix, body: act.body, actor: &twin, headers: ifMatchOf(k.ResourceVersion)}
+		e.refused(t, act.method+act.suffix+" by another person with jane's e-mail address", "default", "jane-key", req, http.StatusNotFound, "not_found")
+	}
+
+	listed := func(a identity.Actor) []string {
+		w := send(t, e.mux, request{method: http.MethodGet, path: "/api/v1/me/keys", actor: &a})
+		expectCode(t, "GET /api/v1/me/keys as "+a.Name, w, http.StatusOK, "")
+
+		return keyNames(decode[map[string][]keyJSON](t, w)["keys"])
+	}
+
+	renamed := jane
+	renamed.Email = "jane.doe@example.org"
+
+	if got := listed(twin); slices.Contains(got, "default/jane-key") {
+		t.Errorf("keys of another person with jane's e-mail address = %v, want no jane-key", got)
+	}
+
+	if got := listed(renamed); !slices.Contains(got, "default/jane-key") {
+		t.Errorf("keys of jane with a new e-mail address = %v, want jane-key", got)
+	}
+
+	w := send(t, e.mux, request{
+		method: http.MethodPatch, path: "/api/v1/me/keys/jane-key", body: `{"alerts":{"channel":"billing"},"reason":"r"}`,
+		actor: &renamed, headers: ifMatchOf(k.ResourceVersion),
+	})
+	expectCode(t, "PATCH by jane with a new e-mail address", w, http.StatusOK, "")
+}
+
+func TestOwner_ambiguousPerson(t *testing.T) {
+	t.Parallel()
+
+	e := newOwnerEnv(t)
+	twin := identity.Actor{Name: "jane (guest)", Subject: "sub-jane-guest", Issuer: issuer, Email: "jane@example.org"}
+	cleaner := keys.NewCleaner(e.svc["default"], func(context.Context) ([]identity.SignIn, error) {
+		return []identity.SignIn{{Actor: jane, Since: now}, {Actor: twin, Since: now}}, nil
+	}, slog.New(slog.DiscardHandler))
+
+	if err := cleaner.RunOnce(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	k := e.current(t, "default", "jane-key")
+	if !k.Owner.Ambiguous() {
+		t.Fatalf("owner = %+v, want it marked ambiguous", k.Owner)
+	}
+
+	for _, actor := range []identity.Actor{jane, twin} {
+		for _, act := range actions("jane-key") {
+			req := request{method: act.method, path: "/api/v1/me/keys/jane-key" + act.suffix, body: act.body, actor: &actor, headers: ifMatchOf(k.ResourceVersion)}
+			e.refused(t, act.method+act.suffix+" of the ambiguous key as "+actor.Name, "default", "jane-key", req, http.StatusNotFound, "not_found")
+		}
+
+		w := send(t, e.mux, request{method: http.MethodGet, path: "/api/v1/me/keys", actor: &actor})
+		if got := keyNames(decode[map[string][]keyJSON](t, w)["keys"]); slices.Contains(got, "default/jane-key") {
+			t.Errorf("keys of %s = %v, want no ambiguous jane-key", actor.Name, got)
+		}
+	}
+}

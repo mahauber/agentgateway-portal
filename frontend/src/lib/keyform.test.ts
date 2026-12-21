@@ -199,6 +199,25 @@ describe("requests", () => {
     });
   });
 
+  it("keeps the owner of a bound person out of the patch unless an editable field changes", () => {
+    const bound: Key = {
+      ...KEY,
+      owner: {
+        kind: "person",
+        email: "jane@example.org",
+        name: "Jane",
+        subject: "sub-jane",
+        issuer: "https://id.example",
+        bound_at: "2026-12-20T09:00:00Z",
+      },
+    };
+    expect(toPatch(formOf(bound), bound, "r")).toBeNull();
+    expect(toPatch({ ...formOf(bound), ownerName: "Jane Doe" }, bound, "r")).toEqual({
+      owner: { kind: "person", email: "jane@example.org", name: "Jane Doe" },
+      reason: "r",
+    });
+  });
+
   it("sends only the changed fields with the reason", () => {
     const form = { ...formOf(KEY), budget: "2", models: ["medium", "low"] };
     expect(toPatch(form, KEY, " more calls ")).toEqual({ monthly_budget: "2.00", reason: "more calls" });

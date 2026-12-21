@@ -61,7 +61,8 @@ model the key does not name is refused, an expired generation is refused, the bu
 key with a soft budget keeps answering 200 past it, a throttled key gets its requests per minute and
 429 beyond them, with a Retry-After of at most a minute, once its budget is used up and both show as such in the key list, a
 model without a price works, does not count on the budget and is journalled at 0 marked unpriced, a
-free one works, a revoked key gets 401 within seconds, and that the access log reaches the journal
+free one works, a revoked key gets 401 within seconds, a key owned by employee1's e-mail address is
+bound to employee1's subject once employee1 signs in, and that the access log reaches the journal
 with the cost per direction and the FOCUS 1.5 export in EUR. Without --release it also checks that /me
 names EUR, and budgets beyond
 keys on the listener people, whose policy test/kind/stack.yaml gives JWT authentication by the
@@ -546,6 +547,39 @@ async function checks(portal: Portal, gateway: string): Promise<string> {
     return [
       ok,
       `owner ${JSON.stringify(key.owner)}, metadata ${JSON.stringify(key.metadata)}, ${others.length} other key(s) of the run`,
+    ];
+  });
+
+  await check("a person owner is bound to the sign-in of its e-mail address", async () => {
+    const owned = `e2e-${run}-person`;
+    await createKey(portal, owned, ["stub-priced"], "1", { owner: { kind: "person", email: "employee1@example.org" } });
+    const employee = new Portal(portal.base, portal.issuer);
+    await employee.signIn("employee1");
+    type Owner = { kind: string; email?: string; subject?: string; issuer?: string; bound_at?: string } | null;
+    const start = Date.now();
+    let owner: Owner = null;
+    while (Date.now() - start < 150_000) {
+      const res = await portal.call("GET", `/keys/${owned}`);
+      owner = res.status === 200 ? (JSON.parse(res.text) as { key: { owner: Owner } }).key.owner : null;
+      if (owner?.subject) break;
+      await sleep(2000);
+    }
+    const mine = await employee.call("GET", "/me/keys");
+    const listed =
+      mine.status === 200 && (JSON.parse(mine.text) as { keys: { name: string }[] }).keys.some((k) => k.name === owned);
+    const audit = await portal.call("GET", `/audit?kind=key&key=${owned}`);
+    const revision =
+      audit.status === 200 &&
+      (JSON.parse(audit.text) as { action: string; actor: string; result: string }[]).some(
+        (r) => r.action === "owner_bound" && r.actor === "portal" && r.result === "done",
+      );
+    return [
+      owner?.subject === "9c4e1f20-employee1" &&
+        owner.issuer === IN_CLUSTER_ISSUER &&
+        Boolean(owner.bound_at) &&
+        listed &&
+        revision,
+      `owner ${JSON.stringify(owner)} after ${Math.round((Date.now() - start) / 1000)} s; on employee1's My usage: ${listed}; owner_bound revision: ${revision}`,
     ];
   });
 
