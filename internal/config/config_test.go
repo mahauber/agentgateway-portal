@@ -712,6 +712,7 @@ func TestLoad_budgets(t *testing.T) {
 		{"entries", def.Entries, map[string]budgets.Mapping{"tier": {Field: budgets.Tier, Label: "Tier"}, "user": {Field: budgets.Caller}, "project": {}}},
 		{"rate limit", def.RateLimit, budgets.RateLimit{Namespace: "ai-gateway", Name: "budget-ratelimit-default"}},
 		{"address", lab.RateLimit.Address, "ratelimit.lab.svc:8081"},
+		{"key policy", []budgets.PolicyRef{def.KeyPolicy, lab.KeyPolicy}, []budgets.PolicyRef{{Namespace: "ai-keys", Name: "virtual-keys"}, {Namespace: "lab", Name: "lab-keys"}}},
 	}
 
 	for _, tt := range tests {

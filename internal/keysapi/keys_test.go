@@ -656,8 +656,8 @@ func TestAudit(t *testing.T) {
 	w := s.admin(t, http.MethodGet, "/api/v1/audit.csv", "", nil)
 	body := w.Body.String()
 	expect(t, "csv", []any{
-		w.Header().Get("Content-Type"), strings.HasPrefix(body, "time,key,revision,actor,action,result,reason,change,actor_subject,actor_issuer,count,last_time,kind,budget,values,month,amount,previous_amount\n"),
-		strings.Contains(body, ",sub-admin1,https://id.example,2,2026-12-11T10:00:00Z,key,,,,,\n"), strings.Contains(body, ",sub-admin1,https://id.example,1,,key,,,,,\n"),
+		w.Header().Get("Content-Type"), strings.HasPrefix(body, "time,key,revision,actor,action,result,reason,change,actor_subject,actor_issuer,count,last_time,kind,budget,values,month,amount,previous_amount,request_id,raise_id,error\n"),
+		strings.Contains(body, ",sub-admin1,https://id.example,2,2026-12-11T10:00:00Z,key,,,,,,,,\n"), strings.Contains(body, ",sub-admin1,https://id.example,1,,key,,,,,,,,\n"),
 	},
 		[]any{"text/csv; charset=utf-8", true, true, true})
 
@@ -716,7 +716,7 @@ func TestGateways(t *testing.T) {
 	w := s.admin(t, http.MethodGet, "/api/v1/gateways", "", nil)
 	expect(t, "gateways", []any{w.Code, strings.TrimSpace(w.Body.String())}, []any{
 		http.StatusOK,
-		`{"gateways":[{"name":"default","display_name":"Production","default":true},{"name":"staging","display_name":"Staging","default":false}]}`,
+		`{"gateways":[{"name":"default","display_name":"Production","default":true,"budgets":false},{"name":"staging","display_name":"Staging","default":false,"budgets":true}]}`,
 	})
 
 	w = s.admin(t, http.MethodPost, "/api/v1/keys?gateway=staging", fmt.Sprintf(createBody, "team-a"), nil)

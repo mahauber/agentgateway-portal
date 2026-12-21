@@ -114,7 +114,7 @@ func entryOf(e alerts.Entry) entryJSON {
 		out.Key = ptr(e.Subject)
 	case alerts.RulePriceLoss:
 		out.Model, out.RealModel = ptr(e.Subject), ptr(e.RealModel)
-	case alerts.RuleTest:
+	case alerts.RuleBudgetRequest, alerts.RuleTest:
 	}
 
 	return out

@@ -14,14 +14,29 @@ import (
 // Kind is what a row of the budget audit log records.
 type Kind string
 
-// KindAmount is a change of an amount made through the portal.
-const KindAmount Kind = "amount"
+// The kinds of rows. KindAmount is a change of an amount made through the portal, KindRequest a
+// person's request for more budget, KindDecline an admin's decline of a request and KindRaise a
+// credit at the counter, granted for a request or not.
+const (
+	KindAmount  Kind = "amount"
+	KindRequest Kind = "request"
+	KindDecline Kind = "decline"
+	KindRaise   Kind = "raise"
+)
 
 // Kinds lists every Kind.
-var Kinds = []Kind{KindAmount}
+var Kinds = []Kind{KindAmount, KindRequest, KindDecline, KindRaise}
+
+// The results of a row: every row but a failed raise is done.
+const (
+	ResultDone   = "done"
+	ResultFailed = "failed"
+)
 
 // AuditRow is one row of the budget audit log: who changed which budget of which gateway, for
-// which month, from what to what, and why. Units and PreviousUnits are nil for no amount.
+// which month, from what to what, and why. Units and PreviousUnits are nil for no amount. A row of
+// a request, a decline or a raise names its Target; Units is the amount asked for, declined or
+// credited, and PreviousUnits of a raise is the counter before the credit.
 type AuditRow struct {
 	ID            int64
 	At            time.Time
@@ -34,6 +49,11 @@ type AuditRow struct {
 	Units         *int64
 	PreviousUnits *int64
 	Reason        string
+	TargetKind    TargetKind
+	RequestID     *int64
+	RaiseID       *int64
+	Result        string
+	Error         string
 }
 
 // AuditFilter selects rows of one gateway; an empty field selects any. Month is the month, YYYY-MM
@@ -45,7 +65,7 @@ type AuditFilter struct {
 	Kind    Kind
 }
 
-// AuditLog is the append-only budget audit log in Postgres (journal migration 021).
+// AuditLog is the append-only budget audit log in Postgres (journal migrations 021 and 022).
 type AuditLog struct {
 	pool *pgxpool.Pool
 }
@@ -55,16 +75,29 @@ func NewAuditLog(pool *pgxpool.Pool) *AuditLog {
 	return &AuditLog{pool: pool}
 }
 
+type querier interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
 const recordSQL = `
 INSERT INTO budget_audit (gateway, kind, actor, actor_subject, actor_issuer, descriptor, budget_values, month,
-    units, previous_units, reason)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+    units, previous_units, reason, target_kind, request_id, raise_id, result, error)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NULLIF($12, ''), $13, $14, $15, $16)
 RETURNING id, at`
 
 // Record appends r and returns it with its id and time.
 func (l *AuditLog) Record(ctx context.Context, r AuditRow) (AuditRow, error) {
-	if err := l.pool.QueryRow(ctx, recordSQL, r.Gateway, string(r.Kind), r.Actor.Name, r.Actor.Subject, r.Actor.Issuer,
-		nonNil(r.Descriptor), nonNil(r.Values), r.Month, r.Units, r.PreviousUnits, r.Reason,
+	return record(ctx, l.pool, r)
+}
+
+func record(ctx context.Context, q querier, r AuditRow) (AuditRow, error) {
+	if r.Result == "" {
+		r.Result = ResultDone
+	}
+
+	if err := q.QueryRow(ctx, recordSQL, r.Gateway, string(r.Kind), r.Actor.Name, r.Actor.Subject, r.Actor.Issuer,
+		nonNil(r.Descriptor), nonNil(r.Values), r.Month, r.Units, r.PreviousUnits, r.Reason, string(r.TargetKind),
+		r.RequestID, r.RaiseID, r.Result, r.Error,
 	).Scan(&r.ID, &r.At); err != nil {
 		return AuditRow{}, fmt.Errorf("budgets: record audit: %w", err)
 	}
@@ -76,7 +109,7 @@ func (l *AuditLog) Record(ctx context.Context, r AuditRow) (AuditRow, error) {
 
 const listSQL = `
 SELECT id, at, gateway, kind, actor, actor_subject, actor_issuer, descriptor, budget_values, month, units,
-    previous_units, reason
+    previous_units, reason, coalesce(target_kind, ''), request_id, raise_id, result, error
 FROM budget_audit
 WHERE gateway = $1
     AND ($2 = '' OR (at >= to_date($2, 'YYYY-MM')::timestamp AT TIME ZONE 'UTC'
@@ -94,13 +127,14 @@ func (l *AuditLog) List(ctx context.Context, f AuditFilter) ([]AuditRow, error) 
 
 	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (AuditRow, error) {
 		var (
-			a    AuditRow
-			kind string
+			a            AuditRow
+			kind, target string
 		)
 
 		err := r.Scan(&a.ID, &a.At, &a.Gateway, &kind, &a.Actor.Name, &a.Actor.Subject, &a.Actor.Issuer,
-			&a.Descriptor, &a.Values, &a.Month, &a.Units, &a.PreviousUnits, &a.Reason)
-		a.Kind, a.At = Kind(kind), a.At.UTC()
+			&a.Descriptor, &a.Values, &a.Month, &a.Units, &a.PreviousUnits, &a.Reason, &target, &a.RequestID, &a.RaiseID,
+			&a.Result, &a.Error)
+		a.Kind, a.TargetKind, a.At = Kind(kind), TargetKind(target), a.At.UTC()
 
 		return a, err
 	})

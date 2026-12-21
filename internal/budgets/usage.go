@@ -30,6 +30,7 @@ type Usage struct {
 	reader   client.Reader
 	journal  Journal
 	service  RateLimitClient
+	credit   CreditService
 	now      func() time.Time
 
 	discovery cached[Discovery]

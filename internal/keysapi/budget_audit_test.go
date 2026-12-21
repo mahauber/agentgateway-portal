@@ -27,7 +27,7 @@ func (f *fakeBudgetAudit) List(_ context.Context, filter budgets.AuditFilter) ([
 	var out []budgets.AuditRow
 
 	for _, r := range f.rows {
-		if r.Gateway == filter.Gateway && (filter.Actor == "" || r.Actor.Name == filter.Actor) {
+		if r.Gateway == filter.Gateway && (filter.Actor == "" || r.Actor.Name == filter.Actor) && (filter.Kind == "" || r.Kind == filter.Kind) {
 			out = append(out, r)
 		}
 	}
@@ -108,10 +108,68 @@ func checkKindKey(t *testing.T, s *server) {
 		}
 	}
 
-	expect(t, "bad kind", s.admin(t, http.MethodGet, "/api/v1/audit?kind=raise", "", nil).Code, http.StatusBadRequest)
+	expect(t, "bad kind", s.admin(t, http.MethodGet, "/api/v1/audit?kind=carry_over", "", nil).Code, http.StatusBadRequest)
 
 	body := s.admin(t, http.MethodGet, "/api/v1/audit.csv?kind=amount", "", nil).Body.String()
-	if !strings.Contains(body, ",admin2,amount_set,done,finance plan,,sub-admin2,,1,,amount,cost_center,'=CC-1,2026-12,50.00,0.0025\n") {
+	if !strings.Contains(body, ",admin2,amount_set,done,finance plan,,sub-admin2,,1,,amount,cost_center,'=CC-1,2026-12,50.00,0.0025,,,\n") {
 		t.Fatalf("csv = %s", body)
+	}
+}
+
+func TestAudit_requestsAndRaises(t *testing.T) {
+	t.Parallel()
+
+	s := newServer(t)
+	at := testNow.Add(time.Hour)
+	s.budgets.rows = []budgets.AuditRow{
+		{
+			At: at, Gateway: "default", Kind: budgets.KindRaise, Actor: identity.Actor{Name: "admin1"}, TargetKind: budgets.TargetKey,
+			Descriptor: []string{}, Values: []string{"ci-nightly"}, Month: "2026-12", Units: new(int64(300_000)),
+			PreviousUnits: new(int64(900_000)), Reason: "release", RequestID: new(int64(4)), RaiseID: new(int64(9)), Result: budgets.ResultDone,
+		},
+		{
+			At: at.Add(-time.Minute), Gateway: "default", Kind: budgets.KindRaise, Actor: identity.Actor{Name: "admin1"}, TargetKind: budgets.TargetKey,
+			Descriptor: []string{}, Values: []string{"ci-nightly"}, Month: "2026-12", Units: new(int64(300_000)),
+			PreviousUnits: new(int64(900_000)), Reason: "release", RaiseID: new(int64(8)), Result: budgets.ResultFailed, Error: "deadline exceeded",
+		},
+		{
+			At: at.Add(-time.Hour), Gateway: "default", Kind: budgets.KindRequest, Actor: identity.Actor{Name: "alice", Subject: "sub-alice"},
+			TargetKind: budgets.TargetBudget, Descriptor: []string{"tier", "user"}, Values: []string{"large", "sub-alice"}, Month: "2026-12",
+			Units: new(int64(500_000)), Reason: "deadline", RequestID: new(int64(4)), Result: budgets.ResultDone,
+		},
+	}
+
+	checkRaiseRows(t, decodeBody[[]map[string]any](t, s.admin(t, http.MethodGet, "/api/v1/audit?kind=raise", "", nil)))
+
+	for query, want := range map[string]int{
+		"kind=request":             1,
+		"action=budget_requested":  1,
+		"action=failed&kind=raise": 1,
+		"key=nightly&kind=raise":   2,
+		"kind=decline":             0,
+	} {
+		if rows := decodeBody[[]map[string]any](t, s.admin(t, http.MethodGet, "/api/v1/audit?"+query, "", nil)); len(rows) != want {
+			t.Errorf("%s: %d rows, want %d: %v", query, len(rows), want, rows)
+		}
+	}
+
+	body := s.admin(t, http.MethodGet, "/api/v1/audit.csv?kind=raise", "", nil).Body.String()
+	if !strings.Contains(body, ",ci-nightly,,admin1,budget_raised,failed,release,,,,1,,raise,,ci-nightly,2026-12,3.00,9.00,,8,deadline exceeded\n") {
+		t.Fatalf("csv = %s", body)
+	}
+}
+
+func checkRaiseRows(t *testing.T, raises []map[string]any) {
+	t.Helper()
+
+	if len(raises) != 2 || raises[0]["action"] != "budget_raised" || raises[0]["result"] != "done" || raises[1]["result"] != "failed" ||
+		raises[1]["message"] != "deadline exceeded" {
+		t.Fatalf("raises = %v", raises)
+	}
+
+	budget, ok := raises[0]["budget"].(map[string]any)
+	if !ok || budget["key"] != "ci-nightly" || budget["target"] != "key" || budget["amount"] != "3.00" || budget["previous_amount"] != "9.00" ||
+		budget["request_id"] != float64(4) || budget["raise_id"] != float64(9) {
+		t.Fatalf("raise = %v", raises[0])
 	}
 }

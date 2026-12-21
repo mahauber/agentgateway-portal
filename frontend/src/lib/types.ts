@@ -213,6 +213,7 @@ export interface MyGateway {
   base_url?: string;
   rotation_overlaps: number[];
   alert_channels: string[];
+  budgets?: boolean;
 }
 
 export interface MyKeys {
@@ -289,23 +290,32 @@ export interface BudgetChange {
   month: string;
   amount: string | null;
   previous_amount: string | null;
+  target?: "budget" | "key";
+  key?: string;
+  request_id?: number;
+  raise_id?: number;
 }
 
+export type BudgetAuditKind = "amount" | "request" | "decline" | "raise";
+
+export type BudgetAction = "amount_set" | "amount_removed" | "budget_requested" | "request_declined" | "budget_raised";
+
 export interface AmountRevision {
-  kind: "amount";
+  kind: BudgetAuditKind;
   time: string;
   actor: string;
   actor_subject?: string | null;
   actor_issuer?: string | null;
-  action: "amount_set" | "amount_removed";
-  result: "done";
+  action: BudgetAction;
+  result: "done" | "failed";
   reason: string;
+  message?: string;
   budget: BudgetChange;
 }
 
 export type AuditRow = Revision | AmountRevision;
 
-export type AuditKind = "key" | "amount";
+export type AuditKind = "key" | BudgetAuditKind;
 
 export interface KeyDetail {
   key: Key;
@@ -414,6 +424,7 @@ export interface GatewayInfo {
   name: string;
   display_name: string;
   default: boolean;
+  budgets?: boolean;
 }
 
 export interface GatewayList {
@@ -619,4 +630,84 @@ export interface AmountChange {
   amount: string | null;
   seen: string | null;
   reason: string;
+}
+
+export interface RaiseTarget {
+  kind: "budget" | "key";
+  dimension?: string;
+  values?: string[];
+  key?: string;
+  entries?: BudgetEntryValue[];
+}
+
+export interface RequestActor {
+  name: string;
+  subject?: string;
+}
+
+export type RaiseState = "pending" | "applied" | "failed";
+
+export interface BudgetRaise {
+  id: number;
+  gateway: string;
+  month: string;
+  created: string;
+  actor: RequestActor;
+  target: RaiseTarget;
+  requested: string;
+  amount: string;
+  counter: string;
+  capped: boolean;
+  reason: string;
+  request_id: number | null;
+  state: RaiseState;
+  error?: string;
+  remaining: string | null;
+  used_up: boolean | null;
+  done_at: string | null;
+}
+
+export type RequestState = "open" | "granted" | "declined" | "expired";
+
+export interface BudgetRequest {
+  id: number;
+  gateway: string;
+  month: string;
+  created: string;
+  requester: RequestActor;
+  target: RaiseTarget;
+  amount: string;
+  reason: string;
+  state: RequestState;
+  pending: boolean;
+  decided_at: string | null;
+  decided_by: RequestActor | null;
+  decision: string;
+  granted: string | null;
+  raise: BudgetRaise | null;
+}
+
+export interface BudgetRequestList {
+  gateway: string;
+  month: string;
+  months: string[];
+  open: number;
+  requests: BudgetRequest[];
+}
+
+export interface MyBudgetRequests {
+  requests: BudgetRequest[];
+}
+
+export interface NewBudgetRequest {
+  target: RaiseTarget;
+  amount: string;
+  reason: string;
+}
+
+export interface NewRaise {
+  target?: RaiseTarget;
+  amount?: string;
+  reason: string;
+  request_id?: number;
 }

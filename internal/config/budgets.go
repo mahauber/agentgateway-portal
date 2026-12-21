@@ -105,6 +105,7 @@ func budgetSettings(e budgetEntry, gateways []Gateway) (budgets.Settings, []stri
 		problems = append(problems, fmt.Sprintf("gateway %q runs in another cluster; budgets are controlled in the portal's own cluster only", e.Gateway))
 	default:
 		s.UnitsPerEuro = gateways[i].Keys.UnitsPerEuro
+		s.KeyPolicy = budgets.PolicyRef{Namespace: gateways[i].Check.PolicyNamespace, Name: gateways[i].Check.PolicyName}
 	}
 
 	for field, v := range map[string]string{"namespace": e.Namespace, "rateLimit.namespace": e.RateLimit.Namespace, "rateLimit.configMap": e.RateLimit.ConfigMap} {

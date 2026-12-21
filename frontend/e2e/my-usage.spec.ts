@@ -31,7 +31,7 @@ test.describe("for a person without the admin role", () => {
     await expect(byDay.locator("tbody tr").first()).toContainText("medium");
 
     const paths = [...new Set(api.calls.map((c) => c.path))].sort();
-    expect(paths).toEqual(["/me", "/me/keys", "/me/usage"]);
+    expect(paths).toEqual(["/me", "/me/budget-requests", "/me/keys", "/me/usage"]);
   });
 
   test("the month selector reads earlier months and keeps the month in the address", async ({ page, api }) => {
@@ -75,7 +75,7 @@ test.describe("for a person without the admin role", () => {
     await expect(rows.first()).toContainText("€18.20 in");
     await expect(rows.first().getByRole("img", { name: "91 percent of the budget used" })).toBeVisible();
     await expect(keys.getByRole("link")).toHaveCount(0);
-    await expect(keys.getByRole("button")).toHaveText(["Rotate", "Alerts: none", "Revoke"]);
+    await expect(keys.getByRole("button")).toHaveText(["Request more", "Rotate", "Alerts: none", "Revoke"]);
     await expect(keys.getByRole("columnheader", { name: "Gateway" })).toHaveCount(0);
   });
 
@@ -173,6 +173,7 @@ test.describe("for the person named as a key's owner", () => {
 
     const rotating = keys.getByRole("row", { name: /grafana-assistant/ });
     await expect(rotating.getByRole("button")).toHaveText([
+      "Request more",
       "Rotate",
       "Revoke previous key",
       "Alerts: billing",

@@ -277,23 +277,25 @@ func start(ctx context.Context, cfg config.Config, log *slog.Logger, p probes) e
 		return fmt.Errorf("manager: %w", err)
 	}
 
-	notifier := newNotifier(cfg, gateways, store, alerts.NewStore(pool), log)
-	if err := mgr.Add(notifier); err != nil {
-		return fmt.Errorf("manager: %w", err)
-	}
-
 	budgetLog := budgets.NewAuditLog(pool)
+	requests := budgets.NewRequests(pool)
 
-	budgetGateways, err := newBudgets(mgr, cfg.Budgets, store, budgetLog, log)
+	budgetGateways, err := newBudgets(mgr, cfg.Budgets, gateways, store, budgetLog, log)
 	if err != nil {
 		return err
+	}
+
+	notifier := newNotifier(cfg, gateways, store, alerts.NewStore(pool), log).
+		WithRequests(budgets.Feed{Requests: requests, Usages: usagesOf(budgetGateways)})
+	if err := mgr.Add(notifier); err != nil {
+		return fmt.Errorf("manager: %w", err)
 	}
 
 	keyDeps := keysapi.Deps{
 		Gateways: gateways, Usage: store, Log: log, DefaultMonthlyBudget: cfg.DefaultMonthlyBudget,
 		DefaultThrottleRequestsPerMinute: cfg.DefaultThrottleRequestsPerMinute, BudgetWarnings: cfg.BudgetWarnings,
 		AlertBudgetThresholds: cfg.Alerts.Rules.BudgetThresholds, BudgetAudit: budgetLog, UnitsPerEuro: cfg.Keys.UnitsPerEuro,
-		IntakeWarning: intakeWarning(cfg),
+		IntakeWarning: intakeWarning(cfg), BudgetGateways: budgetNames(budgetGateways),
 	}
 	p.metrics.MustRegister(keysapi.NewWarningCollector(keyDeps), keysapi.NewRotationCollector(keyDeps))
 
@@ -302,9 +304,9 @@ func start(ctx context.Context, cfg config.Config, log *slog.Logger, p probes) e
 		costs:   costsapi.New(store, exporter, p.journal, log),
 		calls:   callsapi.New(store, cfg.Calls, log),
 		alerts:  alertsapi.New(notifier, log),
-		mine:    meapi.New(store, ownGateways(gateways, cfg.Gateways), usagesOf(budgetGateways), log),
+		mine:    meapi.New(store, ownGateways(gateways, cfg.Gateways), usagesOf(budgetGateways), log).WithRequests(requests),
 		usage:   usageapi.New(store, usageGateways(gateways), usagesOf(budgetGateways), log),
-		budgets: budgetsapi.New(budgetGateways, gatewayNames(gateways), budgetLog, log),
+		budgets: budgetsapi.New(budgetGateways, gatewayNames(gateways), budgetLog, log).WithRequests(requests),
 	}
 
 	ui := server.Handler(server.Options{
@@ -357,10 +359,18 @@ func (a apis) register(mux *http.ServeMux) {
 
 const budgetSyncInterval = 15 * time.Second
 
-func newBudgets(mgr manager.Manager, list []budgets.Settings, j *journal.Store, audit *budgets.AuditLog, log *slog.Logger) ([]budgetsapi.Gateway, error) {
+func newBudgets(mgr manager.Manager, list []budgets.Settings, gateways []keysapi.Gateway, j *journal.Store, audit *budgets.AuditLog, log *slog.Logger) ([]budgetsapi.Gateway, error) {
 	out := make([]budgetsapi.Gateway, 0, len(list))
 
 	for _, s := range list {
+		var keySvc budgetsapi.KeyReader
+
+		for _, g := range gateways {
+			if g.Name == s.Gateway {
+				keySvc = g.Keys
+			}
+		}
+
 		store := budgets.NewStore(s, mgr.GetAPIReader(), mgr.GetClient())
 		syncer := &budgets.Syncer{
 			Settings: s, Store: store, Log: audit, Policies: mgr.GetAPIReader(), Reader: mgr.GetAPIReader(),
@@ -373,11 +383,20 @@ func newBudgets(mgr manager.Manager, list []budgets.Settings, j *journal.Store, 
 		}
 
 		out = append(out, budgetsapi.Gateway{
-			Name: s.Gateway, Store: store, Usage: budgets.NewUsage(s, mgr.GetAPIReader(), mgr.GetAPIReader(), j, nil),
+			Name: s.Gateway, Store: store, Usage: budgets.NewUsage(s, mgr.GetAPIReader(), mgr.GetAPIReader(), j, nil), Keys: keySvc,
 		})
 	}
 
 	return out, nil
+}
+
+func budgetNames(list []budgetsapi.Gateway) []string {
+	out := make([]string, 0, len(list))
+	for _, g := range list {
+		out = append(out, g.Name)
+	}
+
+	return out
 }
 
 func usagesOf(list []budgetsapi.Gateway) []*budgets.Usage {

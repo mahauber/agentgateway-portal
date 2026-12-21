@@ -38,7 +38,7 @@ test("an edit moves a key's alerts to another channel and stops them", async ({ 
   const details = page.getByRole("region", { name: "Details" });
   await expect(details).toHaveText(/Alerts\s*None/);
 
-  await page.getByRole("button", { name: "Edit" }).click();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
   let dialog = page.getByRole("dialog", { name: "Edit demo" });
   await dialog.getByLabel("Alert channel").selectOption("billing");
   await dialog.getByLabel("Reason").fill("Billing watches the demo");
@@ -46,7 +46,7 @@ test("an edit moves a key's alerts to another channel and stops them", async ({ 
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(details).toHaveText(/Alerts\s*To billing, at 80 %, 100 % of the budget/);
 
-  await page.getByRole("button", { name: "Edit" }).click();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
   dialog = page.getByRole("dialog", { name: "Edit demo" });
   await expect(dialog.getByLabel("Alert channel")).toHaveValue("billing");
   await dialog.getByLabel("Alert channel").selectOption("");

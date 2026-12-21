@@ -1,6 +1,8 @@
 // Package budgetsapi serves the admin-only budget amounts of each gateway under /api/v1/budgets:
 // the budget dimensions its policies name, the amounts from Git and from the portal with whether
-// the rate limit service applies them, and the change of an amount with its audit row.
+// the rate limit service applies them, and the change of an amount with its audit row; and the
+// requests for more budget under /api/v1/budget-requests with their decline, and the raises at the
+// counter under /api/v1/raises.
 package budgetsapi
 
 import (
@@ -43,11 +45,12 @@ type Audit interface {
 	Record(ctx context.Context, r budgets.AuditRow) (budgets.AuditRow, error)
 }
 
-// Gateway is one gateway whose budgets the portal controls.
+// Gateway is one gateway whose budgets the portal controls, with its keys for the raises of keys.
 type Gateway struct {
 	Name  string
 	Store *budgets.Store
 	Usage *budgets.Usage
+	Keys  KeyReader
 }
 
 // API holds the handlers.
@@ -55,6 +58,7 @@ type API struct {
 	gateways []Gateway
 	all      []string
 	audit    Audit
+	requests Requests
 	log      *slog.Logger
 	now      func() time.Time
 }
@@ -65,12 +69,23 @@ func New(gateways []Gateway, all []string, audit Audit, log *slog.Logger) *API {
 	return &API{gateways: gateways, all: all, audit: audit, log: log, now: time.Now}
 }
 
-// Register adds GET /api/v1/budgets and PUT /api/v1/budgets/amounts to mux. Both answer 401
-// without an actor, 403 for one who is not an admin, and take the gateway from the query parameter
-// gateway, the default without one.
+// WithRequests makes the routes of requests and raises keep them in r, and returns the API.
+func (a *API) WithRequests(r Requests) *API {
+	a.requests = r
+
+	return a
+}
+
+// Register adds GET /api/v1/budgets, PUT /api/v1/budgets/amounts, GET /api/v1/budget-requests,
+// POST /api/v1/budget-requests/{id}/decline and POST /api/v1/raises to mux. All answer 401 without
+// an actor, 403 for one who is not an admin, and take the gateway from the query parameter gateway,
+// the default without one.
 func (a *API) Register(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/budgets", a.admin(a.get))
 	mux.Handle("PUT /api/v1/budgets/amounts", a.admin(a.put))
+	mux.Handle("GET /api/v1/budget-requests", a.admin(a.listRequests))
+	mux.Handle("POST /api/v1/budget-requests/{id}/decline", a.admin(a.decline))
+	mux.Handle("POST /api/v1/raises", a.admin(a.raise))
 }
 
 func (a *API) admin(next func(http.ResponseWriter, *http.Request, identity.Actor, *Gateway)) http.Handler {

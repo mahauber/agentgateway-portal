@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"log/slog"
 	"maps"
@@ -19,6 +20,7 @@ import (
 	"time"
 
 	"github.com/mahauber/agentgateway-portal/internal/alertsapi"
+	"github.com/mahauber/agentgateway-portal/internal/budgets"
 	"github.com/mahauber/agentgateway-portal/internal/budgetsapi"
 	"github.com/mahauber/agentgateway-portal/internal/callsapi"
 	"github.com/mahauber/agentgateway-portal/internal/costsapi"
@@ -36,14 +38,25 @@ const testOrigin = "https://portal.example.org"
 var (
 	routePattern = regexp.MustCompile(`"((?:GET|HEAD|POST|PUT|PATCH|DELETE) /api/v1/[^"]*)"`)
 	pathValue    = regexp.MustCompile(`\{[^}]+\}`)
-	openRoutes   = []string{"GET /api/v1/me", "GET /api/v1/me/usage", "GET /api/v1/me/keys"}
+	openRoutes   = []string{"GET /api/v1/me", "GET /api/v1/me/usage", "GET /api/v1/me/keys", "GET /api/v1/me/budget-requests"}
 	ownerRoutes  = map[string]string{
 		"POST /api/v1/me/keys/{name}/rotate":          `{"overlap_days":0,"reason":"r"}`,
 		"POST /api/v1/me/keys/{name}/revoke-previous": `{"reason":"r"}`,
 		"POST /api/v1/me/keys/{name}/revoke":          `{"reason":"r","confirm_name":"x"}`,
 		"PATCH /api/v1/me/keys/{name}":                `{"alerts":{"channel":""},"reason":"r"}`,
+		"POST /api/v1/me/budget-requests":             `{"target":{"kind":"key","key":"x"},"amount":"1.00","reason":"r"}`,
 	}
 )
+
+type noRequests struct{}
+
+func (noRequests) Open(context.Context, budgets.Request) (budgets.Request, error) {
+	return budgets.Request{}, errors.New("not used")
+}
+
+func (noRequests) List(context.Context, budgets.RequestFilter) ([]budgets.Request, error) {
+	return []budgets.Request{}, nil
+}
 
 type noKeys struct{}
 
@@ -134,7 +147,7 @@ func uiHandler() http.Handler {
 		costs:   costsapi.New(nil, nil, nil, log),
 		calls:   callsapi.New(nil, callsapi.Options{}, log),
 		alerts:  alertsapi.New(nil, log),
-		mine:    meapi.New(emptyJournal{}, []meapi.Gateway{{Name: "default", Keys: noKeys{}}}, nil, log),
+		mine:    meapi.New(emptyJournal{}, []meapi.Gateway{{Name: "default", Keys: noKeys{}}}, nil, log).WithRequests(noRequests{}),
 		usage:   usageapi.New(nil, nil, nil, log),
 		budgets: budgetsapi.New(nil, []string{"default"}, nil, log),
 	}

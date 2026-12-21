@@ -1,8 +1,10 @@
 // Package meapi serves a signed-in person their own usage and keys: GET /api/v1/me/usage and
-// GET /api/v1/me/keys, and the actions of a key's owner under /api/v1/me/keys/{name}: rotate,
-// revoke the previous key, revoke and choose the alert channel. All are open to every signed-in
-// person, admin or not, and take the person from the actor of the request alone, never from a
-// query parameter, a header or the body; the actions are taken only on a key the person owns.
+// GET /api/v1/me/keys, the actions of a key's owner under /api/v1/me/keys/{name}: rotate,
+// revoke the previous key, revoke and choose the alert channel, and the person's requests for
+// more budget under /api/v1/me/budget-requests. All are open to every signed-in person, admin or
+// not, and take the person from the actor of the request alone, never from a query parameter, a
+// header or the body; the actions are taken only on a key the person owns, and a request only for
+// the person's own budget or a key the person owns.
 package meapi
 
 import (
@@ -57,6 +59,7 @@ type API struct {
 	journal  Journal
 	gateways []Gateway
 	budgets  []*budgets.Usage
+	requests Requests
 	log      *slog.Logger
 	now      func() time.Time
 }
@@ -67,12 +70,14 @@ func New(j Journal, gateways []Gateway, b []*budgets.Usage, log *slog.Logger) *A
 	return &API{journal: j, gateways: gateways, budgets: b, log: log, now: time.Now}
 }
 
-// Register adds GET /api/v1/me/usage, GET /api/v1/me/keys and the owner's actions on a key to mux.
-// All answer 401 without an actor in the request context, which the session or bearer middleware
-// puts there.
+// Register adds GET /api/v1/me/usage, GET /api/v1/me/keys, the owner's actions on a key and
+// GET and POST /api/v1/me/budget-requests to mux. All answer 401 without an actor in the request
+// context, which the session or bearer middleware puts there.
 func (a *API) Register(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/me/usage", signedIn(a.usage))
 	mux.Handle("GET /api/v1/me/keys", signedIn(a.keys))
+	mux.Handle("GET /api/v1/me/budget-requests", signedIn(a.myRequests))
+	mux.Handle("POST /api/v1/me/budget-requests", a.write(a.request))
 	mux.Handle("POST /api/v1/me/keys/{name}/rotate", a.write(a.rotate))
 	mux.Handle("POST /api/v1/me/keys/{name}/revoke-previous", a.write(a.revokePrevious))
 	mux.Handle("POST /api/v1/me/keys/{name}/revoke", a.write(a.revoke))
@@ -238,6 +243,7 @@ type gatewayJSON struct {
 	BaseURL          string   `json:"base_url,omitempty"`
 	RotationOverlaps []int    `json:"rotation_overlaps"`
 	AlertChannels    []string `json:"alert_channels"`
+	Budgets          bool     `json:"budgets"`
 }
 
 type keysJSON struct {
@@ -262,7 +268,9 @@ func (a *API) keys(w http.ResponseWriter, r *http.Request, actor identity.Actor)
 	out := keysJSON{Keys: []keyJSON{}, Gateways: make([]gatewayJSON, 0, len(a.gateways))}
 
 	for _, g := range a.gateways {
-		out.Gateways = append(out.Gateways, gatewayOf(g))
+		gj := gatewayOf(g)
+		gj.Budgets = a.usageOf(g.Name) != nil
+		out.Gateways = append(out.Gateways, gj)
 
 		owned, err := ownedKeys(r.Context(), g.Keys, actor)
 		if err != nil {

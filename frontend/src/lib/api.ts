@@ -7,6 +7,9 @@ import type {
   AmountChange,
   AuditRow,
   BudgetPage,
+  BudgetRaise,
+  BudgetRequest,
+  BudgetRequestList,
   CallList,
   CostSummary,
   FocusPreview,
@@ -19,11 +22,14 @@ import type {
   Me,
   Metadata,
   Model,
+  MyBudgetRequests,
   MyIssued,
   MyKeys,
   MyUpdated,
   MyUsage,
+  NewBudgetRequest,
   NewKey,
+  NewRaise,
   Revoked,
   Updated,
   UsageTable,
@@ -135,6 +141,14 @@ export const api = {
   budgets: (gateway?: string) => call<BudgetPage>("GET", at("/budgets", gateway)),
   setBudgetAmount: (change: AmountChange, gateway?: string) =>
     call<unknown>("PUT", at("/budgets/amounts", gateway), change),
+  budgetRequests: (gateway?: string, month?: string) =>
+    call<BudgetRequestList>("GET", at("/budget-requests", gateway, { month })),
+  declineRequest: (id: number, reason: string, gateway?: string) =>
+    call<{ request: BudgetRequest }>("POST", at(`/budget-requests/${id}/decline`, gateway), { reason }),
+  raise: (input: NewRaise, gateway?: string) => call<{ raise: BudgetRaise }>("POST", at("/raises", gateway), input),
+  myRequests: () => call<MyBudgetRequests>("GET", "/me/budget-requests"),
+  requestBudget: (gateway: string, input: NewBudgetRequest) =>
+    call<{ request: BudgetRequest }>("POST", at("/me/budget-requests", gateway), input),
   alerts: () => call<AlertList>("GET", "/alerts"),
   testChannel: (name: string) =>
     call<{ alert: AlertEntry }>("POST", `/alerts/channels/${encodeURIComponent(name)}/test`),

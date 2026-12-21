@@ -8,6 +8,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -52,7 +53,10 @@ type Deps struct {
 	// keys; nil leaves them out. UnitsPerEuro converts its amounts.
 	BudgetAudit  BudgetAudit
 	UnitsPerEuro int64
-	Now          func() time.Time
+	// BudgetGateways names the gateways whose budgets the portal controls, so that their keys can
+	// be raised.
+	BudgetGateways []string
+	Now            func() time.Time
 }
 
 type handler struct {
@@ -145,12 +149,13 @@ type gatewayJSON struct {
 	Name        string `json:"name"`
 	DisplayName string `json:"display_name"`
 	Default     bool   `json:"default"`
+	Budgets     bool   `json:"budgets"`
 }
 
 func (h *handler) gateways(w http.ResponseWriter) {
 	out := make([]gatewayJSON, len(h.Gateways))
 	for i, g := range h.Gateways {
-		out[i] = gatewayJSON{Name: g.Name, DisplayName: g.DisplayName, Default: i == 0}
+		out[i] = gatewayJSON{Name: g.Name, DisplayName: g.DisplayName, Default: i == 0, Budgets: slices.Contains(h.BudgetGateways, g.Name)}
 	}
 
 	writeJSON(w, http.StatusOK, map[string][]gatewayJSON{"gateways": out})

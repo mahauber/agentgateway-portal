@@ -23,15 +23,27 @@ var monthPattern = regexp.MustCompile(`^[0-9]{4}-(0[1-9]|1[0-2])$`)
 
 // The kinds of rows of the audit log.
 const (
-	KindKey    = "key"
-	KindAmount = string(budgets.KindAmount)
+	KindKey     = "key"
+	KindAmount  = string(budgets.KindAmount)
+	KindRequest = string(budgets.KindRequest)
+	KindDecline = string(budgets.KindDecline)
+	KindRaise   = string(budgets.KindRaise)
 )
 
-// The actions of amount rows.
+// The actions of budget rows.
 const (
-	ActionAmountSet     = "amount_set"
-	ActionAmountRemoved = "amount_removed"
+	ActionAmountSet       = "amount_set"
+	ActionAmountRemoved   = "amount_removed"
+	ActionBudgetRequested = "budget_requested"
+	ActionRequestDeclined = "request_declined"
+	ActionBudgetRaised    = "budget_raised"
 )
+
+var budgetKinds = []string{KindAmount, KindRequest, KindDecline, KindRaise}
+
+var budgetActions = map[budgets.Kind]string{
+	budgets.KindRequest: ActionBudgetRequested, budgets.KindDecline: ActionRequestDeclined, budgets.KindRaise: ActionBudgetRaised,
+}
 
 // BudgetAudit lists the rows of the budget audit log; *budgets.AuditLog is one.
 type BudgetAudit interface {
@@ -61,6 +73,10 @@ type budgetChangeJSON struct {
 	Month          string       `json:"month"`
 	Amount         *money.Units `json:"amount"`
 	PreviousAmount *money.Units `json:"previous_amount"`
+	Target         string       `json:"target,omitempty"`
+	Key            string       `json:"key,omitempty"`
+	RequestID      *int64       `json:"request_id,omitempty"`
+	RaiseID        *int64       `json:"raise_id,omitempty"`
 }
 
 type amountJSON struct {
@@ -72,6 +88,7 @@ type amountJSON struct {
 	Action       string           `json:"action"`
 	Result       keys.Result      `json:"result"`
 	Reason       string           `json:"reason"`
+	Message      string           `json:"message,omitempty"`
 	Budget       budgetChangeJSON `json:"budget"`
 }
 
@@ -90,20 +107,41 @@ func revisionOf(r keys.Revision) revisionJSON {
 	}
 }
 
-func (h *handler) amountOf(r budgets.AuditRow) amountJSON {
-	action := ActionAmountSet
-	if r.Units == nil {
-		action = ActionAmountRemoved
+func actionOf(r budgets.AuditRow) string {
+	switch {
+	case r.Kind != budgets.KindAmount:
+		return budgetActions[r.Kind]
+	case r.Units == nil:
+		return ActionAmountRemoved
 	}
 
-	return amountJSON{
-		Kind: KindAmount, Time: r.At.UTC(), Actor: r.Actor.Name, ActorSubject: r.Actor.Subject, ActorIssuer: r.Actor.Issuer,
-		Action: action, Result: keys.ResultDone, Reason: r.Reason,
+	return ActionAmountSet
+}
+
+func resultOf(r budgets.AuditRow) keys.Result {
+	if r.Result == budgets.ResultFailed {
+		return keys.ResultFailed
+	}
+
+	return keys.ResultDone
+}
+
+func (h *handler) amountOf(r budgets.AuditRow) amountJSON {
+	out := amountJSON{
+		Kind: string(r.Kind), Time: r.At.UTC(), Actor: r.Actor.Name, ActorSubject: r.Actor.Subject, ActorIssuer: r.Actor.Issuer,
+		Action: actionOf(r), Result: resultOf(r), Reason: r.Reason, Message: r.Error,
 		Budget: budgetChangeJSON{
 			Dimension: budgets.DimensionID(r.Descriptor), Values: r.Values, Month: r.Month,
-			Amount: h.euro(r.Units), PreviousAmount: h.euro(r.PreviousUnits),
+			Amount: h.euro(r.Units), PreviousAmount: h.euro(r.PreviousUnits), Target: string(r.TargetKind),
+			RequestID: r.RequestID, RaiseID: r.RaiseID,
 		},
 	}
+
+	if r.TargetKind == budgets.TargetKey && len(r.Values) == 1 {
+		out.Budget.Key = r.Values[0]
+	}
+
+	return out
 }
 
 func (h *handler) euro(units *int64) *money.Units {
@@ -129,15 +167,15 @@ func (h *handler) auditRows(w http.ResponseWriter, r *http.Request) ([]auditRow,
 		h.fail(w, r, &requestError{msg: "month must be YYYY-MM"})
 
 		return nil, false
-	case kind != "" && kind != KindKey && kind != KindAmount:
-		h.fail(w, r, &requestError{msg: "kind must be key or amount"})
+	case kind != "" && kind != KindKey && !slices.Contains(budgetKinds, kind):
+		h.fail(w, r, &requestError{msg: "kind must be key, amount, request, decline or raise"})
 
 		return nil, false
 	}
 
 	var out []auditRow
 
-	if kind != KindAmount {
+	if kind == "" || kind == KindKey {
 		revs, err := h.gw.Keys.Audit(r.Context(), f)
 		if err != nil {
 			h.fail(w, r, err)
@@ -151,7 +189,7 @@ func (h *handler) auditRows(w http.ResponseWriter, r *http.Request) ([]auditRow,
 	}
 
 	if kind != KindKey {
-		amounts, err := h.amountRows(r.Context(), f)
+		amounts, err := h.amountRows(r.Context(), f, budgets.Kind(kind))
 		if err != nil {
 			h.fail(w, r, err)
 
@@ -166,15 +204,12 @@ func (h *handler) auditRows(w http.ResponseWriter, r *http.Request) ([]auditRow,
 	return out, true
 }
 
-func (h *handler) amountRows(ctx context.Context, f keys.AuditFilter) ([]auditRow, error) {
-	switch {
-	case f.Key != "" || h.BudgetAudit == nil:
-		return nil, nil
-	case f.Action != "" && f.Action != ActionAmountSet && f.Action != ActionAmountRemoved && f.Action != string(keys.ResultDone):
+func (h *handler) amountRows(ctx context.Context, f keys.AuditFilter, kind budgets.Kind) ([]auditRow, error) {
+	if h.BudgetAudit == nil {
 		return nil, nil
 	}
 
-	rows, err := h.BudgetAudit.List(ctx, budgets.AuditFilter{Gateway: h.gw.Name, Month: f.Month, Actor: f.Actor, Kind: budgets.KindAmount})
+	rows, err := h.BudgetAudit.List(ctx, budgets.AuditFilter{Gateway: h.gw.Name, Month: f.Month, Actor: f.Actor, Kind: kind})
 	if err != nil {
 		return nil, err
 	}
@@ -182,11 +217,16 @@ func (h *handler) amountRows(ctx context.Context, f keys.AuditFilter) ([]auditRo
 	var out []auditRow
 
 	for i := range rows {
-		if f.Action == ActionAmountSet && rows[i].Units == nil || f.Action == ActionAmountRemoved && rows[i].Units != nil {
+		row := rows[i]
+
+		switch {
+		case f.Key != "" && (row.TargetKind != budgets.TargetKey || len(row.Values) != 1 || !strings.Contains(row.Values[0], f.Key)):
+			continue
+		case f.Action != "" && f.Action != actionOf(row) && f.Action != string(resultOf(row)):
 			continue
 		}
 
-		out = append(out, auditRow{time: rows[i].At, amount: &rows[i]})
+		out = append(out, auditRow{time: row.At, amount: &rows[i]})
 	}
 
 	return out, nil
@@ -225,7 +265,7 @@ func (h *handler) auditCSV(w http.ResponseWriter, r *http.Request, _ identity.Ac
 	out := csv.NewWriter(w)
 	_ = out.Write([]string{
 		"time", "key", "revision", "actor", "action", "result", "reason", "change", "actor_subject", "actor_issuer", "count", "last_time",
-		"kind", "budget", "values", "month", "amount", "previous_amount",
+		"kind", "budget", "values", "month", "amount", "previous_amount", "request_id", "raise_id", "error",
 	})
 
 	for _, row := range rows {
@@ -258,7 +298,7 @@ func keyLine(rev keys.Revision) []string {
 		defuse(rev.ActorIssuer),
 		strconv.Itoa(max(rev.Count, 1)),
 		lastTime(rev),
-		KindKey, "", "", "", "", "",
+		KindKey, "", "", "", "", "", "", "", "",
 	}
 }
 
@@ -271,15 +311,24 @@ func amountLine(a amountJSON) []string {
 		return u.String()
 	}
 
+	id := func(n *int64) string {
+		if n == nil {
+			return ""
+		}
+
+		return strconv.FormatInt(*n, 10)
+	}
+
 	values := make([]string, 0, len(a.Budget.Values))
 	for _, v := range a.Budget.Values {
 		values = append(values, defuse(v))
 	}
 
 	return []string{
-		a.Time.Format(time.RFC3339), "", "", defuse(a.Actor), a.Action, string(a.Result), defuse(a.Reason), "",
+		a.Time.Format(time.RFC3339), defuse(a.Budget.Key), "", defuse(a.Actor), a.Action, string(a.Result), defuse(a.Reason), "",
 		defuse(a.ActorSubject), defuse(a.ActorIssuer), "1", "",
-		KindAmount, defuse(a.Budget.Dimension), strings.Join(values, "/"), a.Budget.Month, text(a.Budget.Amount), text(a.Budget.PreviousAmount),
+		a.Kind, defuse(a.Budget.Dimension), strings.Join(values, "/"), a.Budget.Month, text(a.Budget.Amount), text(a.Budget.PreviousAmount),
+		id(a.Budget.RequestID), id(a.Budget.RaiseID), defuse(a.Message),
 	}
 }
 

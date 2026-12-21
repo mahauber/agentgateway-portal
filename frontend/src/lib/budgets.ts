@@ -2,7 +2,7 @@ import type { Tone } from "./keys";
 import { compareAmounts, formatEuro } from "./money";
 import type { AmountRevision, AmountState, Budget, BudgetAmount, BudgetDimension } from "./types";
 
-export const AMOUNT_ACTIONS = ["amount_set", "amount_removed"];
+export const AMOUNT_ACTIONS = ["amount_set", "amount_removed", "budget_requested", "request_declined", "budget_raised"];
 
 export function dimensionLabel(dim: BudgetDimension): string {
   if (dim.organisation) return "Organisation";
@@ -87,12 +87,24 @@ export function tightest(list: Budget[]): Budget | null {
 }
 
 export function amountChange(r: AmountRevision): string {
-  const from = r.budget.previous_amount === null ? "none" : formatEuro(r.budget.previous_amount);
-  const to = r.budget.amount === null ? "none" : formatEuro(r.budget.amount);
-  return `${from} → ${to}`;
+  const amount = r.budget.amount === null ? "none" : formatEuro(r.budget.amount);
+  switch (r.kind) {
+    case "request":
+      return `asks for ${amount} more`;
+    case "decline":
+      return `${amount} declined`;
+    case "raise":
+      return `${amount} credited${r.budget.previous_amount === null ? "" : `, ${formatEuro(r.budget.previous_amount)} used before`}`;
+    default: {
+      const from = r.budget.previous_amount === null ? "none" : formatEuro(r.budget.previous_amount);
+      return `${from} → ${amount}`;
+    }
+  }
 }
 
 export function amountTarget(r: AmountRevision): string {
+  if (r.budget.target === "key") return `key ${r.budget.key ?? r.budget.values[0] ?? ""}`;
+  if (r.kind !== "amount") return `${r.budget.dimension}: ${r.budget.values.join(" · ")}`;
   const first = r.budget.dimension.split("/")[0];
   return r.budget.values.length
     ? `${r.budget.dimension}: ${r.budget.values.join(" · ")}`

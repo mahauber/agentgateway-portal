@@ -10,6 +10,7 @@ import (
 
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 
+	"github.com/mahauber/agentgateway-portal/internal/budgets"
 	"github.com/mahauber/agentgateway-portal/internal/keys"
 	"github.com/mahauber/agentgateway-portal/internal/usage"
 )
@@ -80,7 +81,22 @@ type Notifier struct {
 	ledger   Ledger
 	poster   Poster
 	opts     Options
+	requests Requests
 	log      *slog.Logger
+}
+
+// Requests lists the open requests for more budget of a month, YYYY-MM, as the API shows them;
+// budgets.Feed is one.
+type Requests interface {
+	OpenRequests(ctx context.Context, month string) ([]budgets.RequestJSON, error)
+}
+
+// WithRequests makes the notifier alert the admin channel of each open request of the current
+// month that r lists, and returns it.
+func (n *Notifier) WithRequests(r Requests) *Notifier {
+	n.requests = r
+
+	return n
 }
 
 var _ manager.LeaderElectionRunnable = (*Notifier)(nil)
@@ -166,6 +182,15 @@ func (n *Notifier) RunOnce(ctx context.Context) error {
 		}
 
 		due = append(due, PriceLossAlerts(losses, n.opts.AdminChannel)...)
+	}
+
+	if n.opts.AdminChannel != "" && n.requests != nil {
+		open, err := n.requests.OpenRequests(ctx, monthOf(now).Format("2006-01"))
+		if err != nil {
+			errs = append(errs, fmt.Errorf("alerts: budget requests: %w", err))
+		}
+
+		due = append(due, BudgetRequestAlerts(open, n.opts.AdminChannel)...)
 	}
 
 	for _, a := range due {

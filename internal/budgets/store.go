@@ -67,6 +67,8 @@ type Settings struct {
 	// UnitsPerEuro is the number of budget units in one euro, the factor of the gateway's cost
 	// expression.
 	UnitsPerEuro int64
+	// KeyPolicy is the gateway's key policy, whose budget descriptor a raise of a key sends.
+	KeyPolicy PolicyRef
 }
 
 // AmountsName is the name of the ConfigMap of the amounts set in the portal.
