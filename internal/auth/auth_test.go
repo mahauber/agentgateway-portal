@@ -302,6 +302,26 @@ func TestAuth_signIn(t *testing.T) {
 	}
 }
 
+func TestAuth_signIn_recordsIssuer(t *testing.T) {
+	t.Parallel()
+
+	p := newPortal(t, false)
+	p.signIn(t, "employee1")
+
+	p.sessions.mu.Lock()
+	defer p.sessions.mu.Unlock()
+
+	if len(p.sessions.sessions) != 1 {
+		t.Fatalf("%d sessions, want 1", len(p.sessions.sessions))
+	}
+
+	for _, s := range p.sessions.sessions {
+		if s.Issuer != p.iss.URL() || s.Subject != "9c4e1f20-employee1" {
+			t.Errorf("session = %q at %q, want employee1 at the ID token's issuer %q", s.Subject, s.Issuer, p.iss.URL())
+		}
+	}
+}
+
 func TestAuth_signIn_return(t *testing.T) {
 	t.Parallel()
 

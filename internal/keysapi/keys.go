@@ -36,6 +36,7 @@ type keyJSON struct {
 	Status            keys.Status       `json:"status"`
 	Managed           bool              `json:"managed"`
 	Owner             *identity.Contact `json:"owner"`
+	OwnerAmbiguous    bool              `json:"owner_ambiguous"`
 	Metadata          map[string]string `json:"metadata"`
 	Alerts            *keys.Alerts      `json:"alerts"`
 	Purpose           string            `json:"purpose"`
@@ -142,6 +143,7 @@ func (h *handler) keyJSON(k keys.Key, total usage.Total, known bool) keyJSON {
 		Name:              k.Name,
 		Status:            keys.StatusOf(k, total.Spend, known, now),
 		Managed:           k.Managed,
+		OwnerAmbiguous:    k.OwnerAmbiguous(),
 		Metadata:          map[string]string{},
 		Purpose:           k.Purpose,
 		CostCenter:        k.CostCenter,
@@ -707,19 +709,19 @@ func (h *handler) revokeKey(w http.ResponseWriter, r *http.Request, a identity.A
 	writeJSON(w, http.StatusOK, map[string]any{"name": name, "revoked": true})
 }
 
-type revokePreviousRequest struct {
+type reasonRequest struct {
 	Reason string `json:"reason"`
 }
 
-func (h *handler) revokePrevious(w http.ResponseWriter, r *http.Request, a identity.Actor) {
-	var req revokePreviousRequest
+func (h *handler) withReason(w http.ResponseWriter, r *http.Request, act func(reason string) (keys.Key, error)) {
+	var req reasonRequest
 	if err := decode(r, &req); err != nil {
 		h.fail(w, r, err)
 
 		return
 	}
 
-	k, err := h.gw.Keys.RevokePrevious(r.Context(), a, r.PathValue("name"), ifMatch(r), keys.RevokePreviousInput{Reason: req.Reason})
+	k, err := act(req.Reason)
 	if err != nil {
 		h.fail(w, r, err)
 
@@ -728,4 +730,16 @@ func (h *handler) revokePrevious(w http.ResponseWriter, r *http.Request, a ident
 
 	w.Header().Set("ETag", `"`+k.ResourceVersion+`"`)
 	h.writeKey(w, r, k)
+}
+
+func (h *handler) revokePrevious(w http.ResponseWriter, r *http.Request, a identity.Actor) {
+	h.withReason(w, r, func(reason string) (keys.Key, error) {
+		return h.gw.Keys.RevokePrevious(r.Context(), a, r.PathValue("name"), ifMatch(r), keys.RevokePreviousInput{Reason: reason})
+	})
+}
+
+func (h *handler) unbindOwner(w http.ResponseWriter, r *http.Request, a identity.Actor) {
+	h.withReason(w, r, func(reason string) (keys.Key, error) {
+		return h.gw.Keys.UnbindOwner(r.Context(), a, r.PathValue("name"), ifMatch(r), keys.UnbindInput{Reason: reason})
+	})
 }

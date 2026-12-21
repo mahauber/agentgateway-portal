@@ -12,11 +12,15 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/mahauber/agentgateway-portal/internal/identity"
 )
 
-// Session is a signed-in person as the ID token named them at sign-in.
+// Session is a signed-in person as the ID token named them at sign-in. Issuer is the ID token's
+// issuer; sessions from before it was recorded have none.
 type Session struct {
 	Subject string
+	Issuer  string
 	Name    string
 	Email   string
 	Groups  []string
@@ -72,9 +76,9 @@ func (s *Sessions) Create(ctx context.Context, sess Session, expires time.Time) 
 			return err
 		}
 
-		_, err := tx.Exec(ctx, `INSERT INTO auth_session (token_hash, subject, name, email, groups, admin, id_token, expires_at)
-			VALUES ($1, $2, $3, $4, coalesce($5, '{}'::text[]), $6, $7, $8)`,
-			hash(token), sess.Subject, sess.Name, sess.Email, sess.Groups, sess.Admin, sess.IDToken, expires)
+		_, err := tx.Exec(ctx, `INSERT INTO auth_session (token_hash, subject, issuer, name, email, groups, admin, id_token, expires_at)
+			VALUES ($1, $2, $3, $4, $5, coalesce($6, '{}'::text[]), $7, $8, $9)`,
+			hash(token), sess.Subject, sess.Issuer, sess.Name, sess.Email, sess.Groups, sess.Admin, sess.IDToken, expires)
 
 		return err
 	})
@@ -89,9 +93,9 @@ func (s *Sessions) Create(ctx context.Context, sess Session, expires time.Time) 
 func (s *Sessions) Lookup(ctx context.Context, token string) (Session, bool, error) {
 	var sess Session
 
-	err := s.pool.QueryRow(ctx, `SELECT subject, name, email, groups, admin, id_token FROM auth_session
+	err := s.pool.QueryRow(ctx, `SELECT subject, issuer, name, email, groups, admin, id_token FROM auth_session
 		WHERE token_hash = $1 AND expires_at > $2`, hash(token), s.now(),
-	).Scan(&sess.Subject, &sess.Name, &sess.Email, &sess.Groups, &sess.Admin, &sess.IDToken)
+	).Scan(&sess.Subject, &sess.Issuer, &sess.Name, &sess.Email, &sess.Groups, &sess.Admin, &sess.IDToken)
 
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
@@ -101,6 +105,30 @@ func (s *Sessions) Lookup(ctx context.Context, token string) (Session, bool, err
 	}
 
 	return sess, true, nil
+}
+
+// SignedIn returns the people with a session of issuer that has not ended and an e-mail address:
+// one per subject and address, with the name and the start of the newest such session. A session
+// without a recorded issuer is never returned.
+func (s *Sessions) SignedIn(ctx context.Context, issuer string) ([]identity.SignIn, error) {
+	rows, err := s.pool.Query(ctx, `SELECT DISTINCT ON (subject, email) subject, name, email, created_at FROM auth_session
+		WHERE expires_at > $1 AND email <> '' AND issuer <> '' AND issuer = $2
+		ORDER BY subject, email, created_at DESC`, s.now(), issuer)
+	if err != nil {
+		return nil, fmt.Errorf("auth: read sign-ins: %w", err)
+	}
+
+	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (identity.SignIn, error) {
+		in := identity.SignIn{Actor: identity.Actor{Issuer: issuer}}
+		err := row.Scan(&in.Actor.Subject, &in.Actor.Name, &in.Actor.Email, &in.Since)
+
+		return in, err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("auth: read sign-ins: %w", err)
+	}
+
+	return out, nil
 }
 
 // Delete removes the session of token.

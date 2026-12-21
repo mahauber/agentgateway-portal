@@ -33,8 +33,13 @@ const (
 	DefaultSelectorKey   = "agentgateway-portal.dev/key"
 	DefaultSelectorValue = "true"
 
-	// SystemActor is the actor of the revisions the cleanup loop writes.
+	// SystemActor is the actor of the revisions the cleanup loop writes, but for the binding of
+	// owners.
 	SystemActor = "system"
+
+	// PortalActor is the actor of the revisions the cleanup loop writes when it binds a person
+	// owner to a sign-in or finds the owner ambiguous.
+	PortalActor = "portal"
 )
 
 // Errors that the service returns; test them with errors.Is.

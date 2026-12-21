@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/mahauber/agentgateway-portal/internal/focus"
+	"github.com/mahauber/agentgateway-portal/internal/identity"
 	"github.com/mahauber/agentgateway-portal/internal/journal"
 )
 
@@ -93,8 +94,8 @@ func TestMigrate(t *testing.T) {
 	auth := count(t, pool, "SELECT count(*) FROM schema_migration WHERE app = 'auth'")
 	jrnl := count(t, pool, "SELECT count(*) FROM schema_migration WHERE app = 'journal'")
 
-	if auth != 3 || jrnl != before {
-		t.Errorf("schema_migration holds %d auth and %d journal rows, want 3 and %d", auth, jrnl, before)
+	if auth != 4 || jrnl != before {
+		t.Errorf("schema_migration holds %d auth and %d journal rows, want 4 and %d", auth, jrnl, before)
 	}
 
 	if err := journal.Migrate(t.Context(), pool, slog.New(slog.DiscardHandler), focus.Migrations()); err != nil {
@@ -148,7 +149,7 @@ func TestSessions(t *testing.T) {
 	s := NewSessions(pool, func() time.Time { return clock() })
 
 	want := Session{
-		Subject: "sub-1", Name: "admin1", Email: "admin1@example.org", Groups: []string{"platform-admin", "team@example.org"},
+		Subject: "sub-1", Issuer: "https://id.example", Name: "admin1", Email: "admin1@example.org", Groups: []string{"platform-admin", "team@example.org"},
 		Admin: true, IDToken: "a.b.c",
 	}
 	token := mustCreate(t, s, want, now.Add(time.Hour))
@@ -188,5 +189,67 @@ func TestSessions(t *testing.T) {
 
 	if _, ok := found(t, s, "unknown"); ok {
 		t.Error("Lookup found an unknown token")
+	}
+}
+
+func TestSessions_SignedIn(t *testing.T) {
+	t.Parallel()
+
+	pool := freshPool(t)
+	if err := Migrate(t.Context(), pool, slog.New(slog.DiscardHandler)); err != nil {
+		t.Fatal(err)
+	}
+
+	now := time.Date(2026, time.December, 20, 9, 0, 0, 0, time.UTC)
+
+	var mu sync.Mutex
+
+	at := now
+	s := NewSessions(pool, func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+
+		return at
+	})
+
+	const iss = "https://id.example"
+
+	mustCreate(t, s, Session{Subject: "sub-1", Issuer: iss, Name: "Employee One", Email: "employee1@example.org"}, now.Add(time.Hour))
+	mustCreate(t, s, Session{Subject: "sub-1", Issuer: iss, Name: "employee1", Email: "employee1@example.org"}, now.Add(2*time.Hour))
+	mustCreate(t, s, Session{Subject: "sub-2", Issuer: iss, Name: "other", Email: "employee1@example.org"}, now.Add(time.Hour))
+	mustCreate(t, s, Session{Subject: "sub-3", Issuer: iss, Name: "no address"}, now.Add(time.Hour))
+	mustCreate(t, s, Session{Subject: "sub-4", Issuer: iss, Name: "short", Email: "short@example.org"}, now.Add(time.Minute))
+	mustCreate(t, s, Session{Subject: "sub-5", Issuer: "https://old.example", Name: "old issuer", Email: "employee1@example.org"}, now.Add(time.Hour))
+	mustCreate(t, s, Session{Subject: "sub-6", Name: "before issuers were recorded", Email: "employee1@example.org"}, now.Add(time.Hour))
+
+	var newest time.Time
+	if err := pool.QueryRow(t.Context(), "SELECT max(created_at) FROM auth_session WHERE subject = 'sub-1'").Scan(&newest); err != nil {
+		t.Fatal(err)
+	}
+
+	mu.Lock()
+	at = now.Add(2 * time.Minute)
+	mu.Unlock()
+
+	got, err := s.SignedIn(t.Context(), iss)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(got) != 2 || got[0].Since.IsZero() || !got[0].Since.Equal(newest) || got[1].Since.IsZero() {
+		t.Fatalf("SignedIn = %+v, want two sign-ins, the first since %s", got, newest)
+	}
+
+	actors := []identity.Actor{got[0].Actor, got[1].Actor}
+	want := []identity.Actor{
+		{Name: "employee1", Subject: "sub-1", Issuer: iss, Email: "employee1@example.org"},
+		{Name: "other", Subject: "sub-2", Issuer: iss, Email: "employee1@example.org"},
+	}
+	if !reflect.DeepEqual(actors, want) {
+		t.Errorf("SignedIn = %+v, want %+v", actors, want)
+	}
+
+	if none, err := s.SignedIn(t.Context(), ""); err != nil || len(none) != 0 {
+		t.Errorf("SignedIn of no issuer = %+v, %v; want none", none, err)
 	}
 }
