@@ -159,6 +159,7 @@ const TIER: BudgetDimension = {
   max_values: 1,
   per_person: true,
   organisation: false,
+  alerts: null,
 };
 
 const COST_CENTRE: BudgetDimension = {
@@ -168,6 +169,7 @@ const COST_CENTRE: BudgetDimension = {
   max_values: 1,
   per_person: false,
   organisation: false,
+  alerts: { channel: "billing", thresholds: [90, 100] },
 };
 
 const ORGANISATION: BudgetDimension = {
@@ -177,6 +179,7 @@ const ORGANISATION: BudgetDimension = {
   max_values: 0,
   per_person: false,
   organisation: true,
+  alerts: { channel: "platform-admins", thresholds: [80, 100] },
 };
 
 export function budgetPage(): BudgetPage {
@@ -335,6 +338,9 @@ export const ALERTS: AlertList = {
       key: "opencode-team-alpha",
       model: null,
       real_model: null,
+      budget: null,
+      value: null,
+      request_id: null,
       threshold: 80,
       month: "2026-12",
       channel: "search-team",
@@ -353,6 +359,9 @@ export const ALERTS: AlertList = {
       key: null,
       model: "chat-preview",
       real_model: "chat-preview",
+      budget: null,
+      value: null,
+      request_id: null,
       threshold: null,
       month: "2026-12",
       channel: "platform-admins",
@@ -371,6 +380,9 @@ export const ALERTS: AlertList = {
       key: "ci-nightly",
       model: null,
       real_model: null,
+      budget: null,
+      value: null,
+      request_id: null,
       threshold: null,
       month: "2026-12",
       channel: "billing",
@@ -381,6 +393,27 @@ export const ALERTS: AlertList = {
         "Key ci-nightly on gateway staging expires on 15 December 2026 00:00 UTC. Extend it, or replace it before then.",
       first_at: "2026-12-08T00:01:00Z",
       last_at: "2026-12-08T00:01:00Z",
+    },
+    {
+      id: 0,
+      rule: "cost_center_budget",
+      gateway: "default",
+      key: null,
+      model: null,
+      real_model: null,
+      budget: "cost_center",
+      value: "CC-1001",
+      request_id: null,
+      threshold: 90,
+      month: "2026-12",
+      channel: "billing",
+      status: "sent",
+      attempts: 1,
+      error: null,
+      message:
+        "The budget Cost centre CC-1001 on gateway default has reached 90%: 270.00 EUR of 300.00 EUR used in December 2026, as the rate limit service counts it. At 100% the gateway refuses the calls that count on it.",
+      first_at: "2026-12-07T16:20:00Z",
+      last_at: "2026-12-07T16:20:00Z",
     },
   ],
 };

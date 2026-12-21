@@ -8,6 +8,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/mahauber/agentgateway-portal/internal/alerts"
@@ -76,6 +77,9 @@ type entryJSON struct {
 	Key       *string       `json:"key"`
 	Model     *string       `json:"model"`
 	RealModel *string       `json:"real_model"`
+	Budget    *string       `json:"budget"`
+	Value     *string       `json:"value"`
+	RequestID *int64        `json:"request_id"`
 	Threshold *int          `json:"threshold"`
 	Month     string        `json:"month"`
 	Channel   string        `json:"channel"`
@@ -114,7 +118,18 @@ func entryOf(e alerts.Entry) entryJSON {
 		out.Key = ptr(e.Subject)
 	case alerts.RulePriceLoss:
 		out.Model, out.RealModel = ptr(e.Subject), ptr(e.RealModel)
-	case alerts.RuleBudgetRequest, alerts.RuleTest:
+	case alerts.RuleOrganisationBudget, alerts.RuleCostCenterBudget, alerts.RuleModelBudget:
+		dimension, value := alerts.SplitSharedSubject(e.Subject)
+		out.Budget, out.Threshold = ptr(dimension), ptr(e.Threshold)
+
+		if e.Rule != alerts.RuleOrganisationBudget {
+			out.Value = ptr(value)
+		}
+	case alerts.RuleBudgetRequest:
+		if id, err := strconv.ParseInt(e.Subject, 10, 64); err == nil {
+			out.RequestID = ptr(id)
+		}
+	case alerts.RuleTest:
 	}
 
 	return out

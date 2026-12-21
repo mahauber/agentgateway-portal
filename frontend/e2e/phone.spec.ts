@@ -33,3 +33,13 @@ test("on a phone the keys are cards and a floating button adds one", async ({ pa
   await cards.first().getByRole("link").click();
   await expect(page.getByRole("heading", { level: 1, name: "jira-summaries" })).toBeVisible();
 });
+
+test("on a phone a budget's alerts wrap below its title inside the card", async ({ page }) => {
+  await page.goto("/budgets");
+  const cc = page.getByRole("region", { name: "Cost centre" });
+  const line = cc.getByText("Alerts to billing at 90 %, 100 % of each amount");
+  await expect(line).toBeVisible();
+  const card = await cc.boundingBox();
+  const box = await line.boundingBox();
+  expect(card && box && box.x >= card.x && box.x + box.width <= card.x + card.width).toBe(true);
+});

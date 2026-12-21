@@ -10,6 +10,14 @@ export function dimensionLabel(dim: BudgetDimension): string {
   return dim.per_person ? `${shown.join(" · ") || "Everyone"}, per person` : shown.join(" · ");
 }
 
+export function alertsLine(dim: BudgetDimension): string | null {
+  const a = dim.alerts;
+  if (!a) return null;
+  if (!a.channel || a.thresholds.length === 0) return "No alerts";
+  const counter = dim.organisation ? "the amount" : "each amount";
+  return `Alerts to ${a.channel} at ${a.thresholds.map((t) => `${t} %`).join(", ")} of ${counter}`;
+}
+
 export function valuesLabel(dim: BudgetDimension | undefined, values: string[]): string {
   if (dim?.organisation) return "Every call";
   if (values.length === 0) {

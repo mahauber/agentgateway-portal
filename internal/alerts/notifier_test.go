@@ -208,7 +208,7 @@ type fixture struct {
 	logs   *bytes.Buffer
 }
 
-func newFixture(gateways []Gateway, admin string) *fixture {
+func newFixture(gateways []Gateway, admin string, mutate ...func(*Options)) *fixture {
 	now := testNow
 	f := &fixture{
 		usage:  &fakeUsage{totals: map[string]map[string]usage.Total{}},
@@ -224,6 +224,10 @@ func newFixture(gateways []Gateway, admin string) *fixture {
 		AdminChannel: admin,
 		Rules:        testRules,
 		Now:          func() time.Time { return *f.clock },
+	}
+
+	for _, m := range mutate {
+		m(&opts)
 	}
 
 	f.n = NewNotifier(gateways, f.usage, f.ledger, f.poster, opts, slog.New(slog.NewTextHandler(f.logs, nil)))
@@ -446,5 +450,36 @@ func TestNotifier_RunOnce_budgetRequestsToTheAdminChannelOnce(t *testing.T) {
 
 	if got, want := with.poster.take(), []string{"admins:budget_request default/7 0"}; !slices.Equal(got, want) {
 		t.Errorf("sent %q, want %q", got, want)
+	}
+}
+
+func TestNotifier_RunOnce_sendsBudgetRequestsBeforeSharedBudgets(t *testing.T) {
+	t.Parallel()
+
+	def := &fakeShared{}
+	def.set(costCenter("CC-1", 100, 200))
+
+	f := newFixture([]Gateway{{Name: "default", Keys: keyList{}, Budgets: def}}, "admins", func(o *Options) {
+		o.MaxSendsPerRun = 1
+	})
+	f.n.WithRequests(openRequests{{
+		ID: 7, Gateway: "default", Month: "2026-12", State: budgets.RequestOpen, Requester: budgets.ActorJSON{Name: "Alice"},
+		Target: budgets.TargetJSON{Kind: budgets.TargetKey, Key: "ci"}, Amount: 5 * money.PerUnit, Reason: "release",
+	}})
+
+	if err := f.n.RunOnce(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	if got, want := f.poster.take(), []string{"admins:budget_request default/7 0"}; !slices.Equal(got, want) {
+		t.Errorf("first run sent %q, want %q", got, want)
+	}
+
+	if err := f.n.RunOnce(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	if got, want := f.poster.take(), []string{`admins:cost_center_budget default/["cost_center","CC-1"] 80`}; !slices.Equal(got, want) {
+		t.Errorf("second run sent %q, want %q", got, want)
 	}
 }

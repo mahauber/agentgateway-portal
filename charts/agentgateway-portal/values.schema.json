@@ -114,6 +114,24 @@
             }
           }
         },
+        "alerts": {
+          "type": "object",
+          "description": "Alerts of the budgets that many share, the organisation's and each cost centre's and model's (docs/alerts.md), by budget, its entry names joined by / as the page Budgets shows them: a channel of alerts.channels, and thresholds, shares of an amount in percent, ascending, at most 10. A budget without a channel alerts to alerts.adminChannel, one without thresholds at alerts.budgetThresholds; thresholds: [] sends none.",
+          "propertyNames": { "minLength": 1 },
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "channel": { "type": "string" },
+              "thresholds": {
+                "type": "array",
+                "items": { "type": "integer", "minimum": 1, "maximum": 1000 },
+                "uniqueItems": true,
+                "maxItems": 10
+              }
+            }
+          }
+        },
         "rateLimit": {
           "type": "object",
           "additionalProperties": false,
@@ -621,7 +639,7 @@
         },
         "adminChannel": {
           "type": "string",
-          "description": "Name of the channel that receives a model that lost its price; empty sends none. Keys cannot choose it (ALERT_ADMIN_CHANNEL)."
+          "description": "Name of the channel that receives a model that lost its price and the alerts of a budget whose budgets.alerts names no channel; empty sends neither. Keys cannot choose it (ALERT_ADMIN_CHANNEL)."
         },
         "budgetThresholds": {
           "type": "array",
@@ -629,7 +647,7 @@
           "uniqueItems": true,
           "minItems": 1,
           "maxItems": 10,
-          "description": "Shares of a key's monthly budget in percent, ascending, at most 10, at which a key with a channel alerts, unless the key names its own (ALERT_BUDGET_THRESHOLDS)."
+          "description": "Shares of a key's monthly budget in percent, ascending, at most 10, at which a key with a channel alerts, unless the key names its own, and of an amount at which a budget alerts, unless budgets.alerts names its own (ALERT_BUDGET_THRESHOLDS)."
         },
         "expiryDays": {
           "type": "integer",

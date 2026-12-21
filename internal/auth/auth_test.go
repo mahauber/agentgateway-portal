@@ -400,6 +400,7 @@ func TestReturnPath(t *testing.T) {
 		{name: "audit", input: "/audit", expected: "/audit"},
 		{name: "costs", input: "/costs", expected: "/costs"},
 		{name: "alerts", input: "/alerts", expected: "/alerts"},
+		{name: "budgets", input: "/budgets?gateway=eu", expected: "/budgets?gateway=eu"},
 		{name: "usage", input: "/usage?tab=person&cost_center=CC-1", expected: "/usage?tab=person&cost_center=CC-1"},
 		{name: "my usage", input: "/my-usage?month=2026-11", expected: "/my-usage?month=2026-11"},
 		{name: "budgets", input: "/budgets?gateway=staging", expected: "/budgets?gateway=staging"},

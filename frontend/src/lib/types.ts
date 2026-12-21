@@ -18,7 +18,17 @@ export interface KeyAlerts {
   budget_thresholds?: number[] | null;
 }
 
-export type AlertRule = "budget" | "expiry" | "rotation_overlap" | "rotation_due" | "price_loss" | "test";
+export type AlertRule =
+  | "budget"
+  | "expiry"
+  | "rotation_overlap"
+  | "rotation_due"
+  | "price_loss"
+  | "organisation_budget"
+  | "cost_center_budget"
+  | "model_budget"
+  | "budget_request"
+  | "test";
 
 export type ChannelType = "webhook" | "slack" | "teams" | "email";
 
@@ -35,6 +45,9 @@ export interface AlertEntry {
   key: string | null;
   model: string | null;
   real_model: string | null;
+  budget: string | null;
+  value: string | null;
+  request_id: number | null;
   threshold: number | null;
   month: string;
   channel: string;
@@ -606,6 +619,12 @@ export interface BudgetDimension {
   max_values: number;
   per_person: boolean;
   organisation: boolean;
+  alerts: BudgetAlerts | null;
+}
+
+export interface BudgetAlerts {
+  channel: string | null;
+  thresholds: number[];
 }
 
 export type AmountSource = "portal" | "default";

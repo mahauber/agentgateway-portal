@@ -154,7 +154,14 @@ hard
 {{- with $b.rateLimit.address }}{{ $_ := set $rl "address" . }}{{ end }}
 {{- $managed := true }}
 {{- if hasKey $b "portalManaged" }}{{ $managed = $b.portalManaged }}{{ end }}
-{{- toJson (dict "gateway" .gateway "namespace" $ns "portalManaged" $managed "policies" $policies "entries" $entries "rateLimit" $rl "defaults" $defaults) }}
+{{- $alerts := dict }}
+{{- range $name, $a := $b.alerts }}
+{{- $one := dict }}
+{{- with $a.channel }}{{ $_ := set $one "channel" . }}{{ end }}
+{{- if hasKey $a "thresholds" }}{{ $_ := set $one "thresholds" (default list $a.thresholds) }}{{ end }}
+{{- $_ := set $alerts $name $one }}
+{{- end }}
+{{- toJson (dict "gateway" .gateway "namespace" $ns "portalManaged" $managed "policies" $policies "entries" $entries "rateLimit" $rl "defaults" $defaults "alerts" $alerts) }}
 {{- end }}
 
 {{- define "agp.budgetGateways" -}}

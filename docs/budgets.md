@@ -332,6 +332,17 @@ Amounts, the journal and the FOCUS export stay as they are.
   budget warning and the gauge `keys_budget_warning` take the credits off the spend, as the counter
   does, so a credited key that may call again shows as active. The alert rule `budget` keeps the
   journal's spend; a threshold it alerted once this month does not alert again.
+- The alerts of the organisation's, a cost centre's and a model's budget read the counter, so they
+  see a raise at once; a threshold that alerted once this month does not alert again after a raise
+  takes the counter below it and the use climbs past it again.
+
+## Alerts
+
+The organisation-wide budget and each cost centre's and model's budget alert when their counter's
+use reaches a share of the amount: to `alerts.adminChannel` at `alerts.budgetThresholds`, or to the
+channel and at the thresholds that `budgets.alerts` names for the budget. The page Budgets shows
+where each budget's alerts go. Tiers per person do not alert. Details are in
+[alerts.md](alerts.md#budgets-beyond-keys).
 
 ## Not here yet
 

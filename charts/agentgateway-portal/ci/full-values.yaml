@@ -150,6 +150,8 @@ budgets:
     - {descriptor: [tier, user], values: [small], amount: "20"}
     - {descriptor: [tier, user], values: [large], amount: "100.5"}
     - {descriptor: [cost_center], amount: "5000"}
+  alerts:
+    cost_center: {channel: billing, thresholds: [90, 100]}
   rateLimit:
     namespace: ratelimit
     address: ratelimit-headless.ratelimit.svc:8081

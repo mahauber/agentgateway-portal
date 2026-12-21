@@ -455,6 +455,23 @@ now". The rest of the run: migrations 010 to 021 339 s, history 689 s, FOCUS 1.5
 month 88 s (CSV) and 85 s (Parquet), writes 2,645 entries a second alone and 1,655 with two
 dashboard readers; `monthly-equals-daily` without mismatches.
 
+### Budget alerts (#177)
+
+Once a minute the leader reads the cost centres of the month from `journal_monthly` when the
+cost-centre budget has an amount for every other cost centre (`journal.Store.MonthCostCenters`), and
+asks the rate limit service for every such cost centre's counter, besides the pots with an amount of
+their own and the organisation's (`budgets.Usage.Shared`, [alerts.md](alerts.md#budgets-beyond-keys)).
+Measured on 2026-12-21 on the Apple M4 Max in one run of `mise run test:scale -- --ci` (a tenth of
+the people and cost centres), five runs per query, while other work ran in the same VM:
+
+| Query | p50 | p95 |
+|---|--:|--:|
+| Cost centres of the month (999) | 5.3 ms | 6.1 ms |
+| The leader's minute of budget alerts: those cost centres and 999 counters in one request | 14.6 ms | 16.7 ms |
+
+The full size, 10,000 cost centres, was not run for this; the service gets ten requests of 1,000
+descriptors (`ratelimit.Client.CheckMany`) a minute.
+
 ## Limits proposed
 
 For the owner to agree, at the size above on a database of 4 CPUs and 4 GiB:
