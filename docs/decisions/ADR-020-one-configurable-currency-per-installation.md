@@ -80,7 +80,8 @@ over the naming part of [#103](https://github.com/mahauber/agentgateway-portal/i
   set `currency: EUR`; a downgrade needs the old keys back in the values.
 - No journal migration and no change of the FOCUS views. The views still default to `EUR` when a
   client other than the portal reads them without setting `agentgateway_portal.billing_currency`,
-  so a Superset role sets it to `currency` ([superset.md](../superset.md)).
+  so `superset/focus-reader.sql` sets it on the role `focus_reader` from its psql variable
+  `currency` ([superset.md](../superset.md)).
 - Gateways in other clusters must price in the same currency; the portal cannot check that, and
   [gateway.md](../gateway.md#currency) says so.
 - `test/kind` and the demo price in EUR and set `currency: EUR`; `mise run test:e2e-real` runs with

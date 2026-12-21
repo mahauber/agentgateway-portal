@@ -46,6 +46,7 @@ const RELEASE_IMAGE = "ghcr.io/mahauber/agentgateway-portal";
 const RELEASE_CHART = "ghcr.io/mahauber/charts/agentgateway-portal";
 const IDENTITY = `https://github.com/${REPOSITORY}/.github/workflows/release.yml@refs/heads/main`;
 const ISSUER = "https://token.actions.githubusercontent.com";
+export const CURRENCY = "EUR";
 export const IN_CLUSTER_ISSUER = "http://fixtures.agp-fixtures.svc.cluster.local:8080";
 
 export const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
@@ -383,7 +384,7 @@ export class Kind {
       const [repository, tag] = image.split(":");
       return {
         chart: join(root, "charts/agentgateway-portal"),
-        sets: [`image.repository=${repository}`, `image.tag=${tag}`, "currency=EUR"],
+        sets: [`image.repository=${repository}`, `image.tag=${tag}`, `currency=${CURRENCY}`],
         describe: `the working tree (${image})`,
         image,
       };

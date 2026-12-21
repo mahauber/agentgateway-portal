@@ -81,7 +81,7 @@ With --second-cluster that gateway runs in a second kind cluster <name>-2 (defau
 API server the portal reaches over the kind network, and which sends its access log to a NodePort of
 the portal's OTLP port; the second cluster is created, reused and deleted like the first. With --superset it also installs the Superset
 Kubernetes Operator ${SUPERSET.operatorVersion} and Superset (${SUPERSET.tag.split("@")[0]}) with sign-in
-through the OpenID provider, creates the role focus_reader of superset/focus-reader.sql, imports the
+through the OpenID provider, creates the role focus_reader of superset/focus-reader.sql with currency EUR, imports the
 assets of superset/assets with a Job and checks that a chart of the dashboard returns the FOCUS rows of
 the keys and the calls without a price, also filtered by the dashboard's filters Gateway and Key
 metadata, read as admin1, and that employee1 may not read it. Prints

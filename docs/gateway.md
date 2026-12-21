@@ -419,8 +419,9 @@ which one that is, for the whole installation (ADR-020):
   the export without converting it. Choose it once at installation: `USD` with agentgateway's
   built-in catalog, the currency of your rates with a catalog of your own.
 - A client other than the portal that reads the FOCUS views directly, such as Superset, sees
-  `BillingCurrency` `EUR` until its role sets `agentgateway_portal.billing_currency`
-  ([superset.md](superset.md)).
+  `BillingCurrency` `EUR` unless its role sets `agentgateway_portal.billing_currency`;
+  `superset/focus-reader.sql` sets it on the role `focus_reader` to its `--set currency`, which
+  must name the same code ([superset.md](superset.md)).
 
 ## Calls without a price
 

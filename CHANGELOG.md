@@ -136,8 +136,10 @@ without it.
   to `keys.unitsPerCurrencyUnit` (without the chart: `FOCUS_BILLING_CURRENCY` to `CURRENCY`,
   `BUDGET_UNITS_PER_EURO` to `BUDGET_UNITS_PER_CURRENCY_UNIT`); 2. if your price catalogs are in
   EUR, set `currency: EUR`: the default is now `USD`, the currency of agentgateway's built-in model
-  catalog. A downgrade needs the old keys back in the values. No journal migration, and the FOCUS
-  views keep their columns.
+  catalog; 3. with Superset, run `superset/focus-reader.sql` again with `--set currency=<currency>`:
+  it now sets `BillingCurrency` on the role `focus_reader` (default `USD`), where Superset saw the
+  views' `EUR` before ([docs/superset.md](docs/superset.md)). A downgrade needs the old keys back in
+  the values. No journal migration, and the FOCUS views keep their columns.
 
 ## [0.3.0] - 2026-12-16
 
