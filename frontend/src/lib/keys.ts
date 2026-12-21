@@ -202,7 +202,7 @@ export function ownerBinding(owner: Contact | null | undefined): string | null {
 export function ownerNote(key: Key): { text: string; short: string } | null {
   if (!key.owner_ambiguous) return null;
   return {
-    text: `has an ambiguous owner: more than one person signed in with ${key.owner?.email ?? "its e-mail address"}, so the key is bound to none of them.`,
+    text: `has an ambiguous owner: more than one person signed in with ${key.owner?.email ?? "its e-mail address"}, so no one owns the key until an admin edits the owner.`,
     short: "owner ambiguous",
   };
 }

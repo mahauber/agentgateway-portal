@@ -384,8 +384,8 @@ func runKeys(t *testing.T, admin, portal client.Client, ns string) {
 		t.Fatal(err)
 	}
 
-	if len(secrets.Items) != 0 || len(revisions.Items) != 6 {
-		t.Errorf("after cleanup: %d Secrets and %d revisions, want 0 and 6", len(secrets.Items), len(revisions.Items))
+	if len(secrets.Items) != 0 || len(revisions.Items) != 5 {
+		t.Errorf("after cleanup: %d Secrets and %d revisions, want 0 and 5", len(secrets.Items), len(revisions.Items))
 	}
 }
 
@@ -401,8 +401,8 @@ func bindAndUnbind(t *testing.T, s *keys.Service, actor identity.Actor, settings
 	}
 
 	employee1 := identity.Actor{Name: "employee1", Subject: "sub-employee1", Issuer: "https://id.example", Email: "employee1@example.org"}
-	cleaner := keys.NewCleaner(s, func(context.Context) ([]identity.Actor, error) {
-		return []identity.Actor{employee1}, nil
+	cleaner := keys.NewCleaner(s, func(context.Context) ([]identity.SignIn, error) {
+		return []identity.SignIn{{Actor: employee1, Since: testNow}}, nil
 	}, slog.New(slog.DiscardHandler))
 
 	if err := cleaner.RunOnce(ctx); err != nil {

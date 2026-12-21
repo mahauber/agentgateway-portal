@@ -427,7 +427,7 @@ test.describe("an ambiguous owner", () => {
     await page.goto("/");
     const attention = page.getByRole("region", { name: "Needs attention · 5" });
     await expect(attention).toContainText(
-      "demo has an ambiguous owner: more than one person signed in with admin1@example.org, so the key is bound to none of them.",
+      "demo has an ambiguous owner: more than one person signed in with admin1@example.org, so no one owns the key until an admin edits the owner.",
     );
     const row = page.getByRole("row").filter({ has: page.getByRole("link", { name: "demo", exact: true }) });
     await expect(row).toContainText("owner ambiguous");
@@ -436,8 +436,20 @@ test.describe("an ambiguous owner", () => {
     ).toContainText("bound to a sign-in on 2 Dec 2026");
 
     await page.goto("/keys/demo");
-    await expect(page.getByRole("status").filter({ hasText: "ambiguous owner" })).toContainText(
-      "Check who owns the key and edit the owner",
-    );
+    const notice = page.getByRole("status").filter({ hasText: "ambiguous owner" });
+    await expect(notice).toContainText("the key is missing from My usage and only admins act on it");
+    await expect(notice).toContainText("Check who owns the key and edit the owner");
   });
+
+  test("leaves the key out of My usage", async ({ page }) => {
+    await page.goto("/my-usage");
+    const mine = page.getByRole("region", { name: "My keys" });
+    await expect(mine.getByText("ci-report-generator", { exact: true })).toBeVisible();
+    await expect(mine.getByText("demo", { exact: true })).toHaveCount(0);
+  });
+});
+
+test("My usage lists a key the signed-in person owns by e-mail address", async ({ page }) => {
+  await page.goto("/my-usage");
+  await expect(page.getByRole("region", { name: "My keys" }).getByText("demo", { exact: true })).toBeVisible();
 });

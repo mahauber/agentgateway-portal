@@ -21,6 +21,13 @@ type Actor struct {
 	Admin   bool
 }
 
+// SignIn is a session of the portal that has not ended: the person as its sign-in named them, with
+// the subject and issuer of the ID token, and when the session began.
+type SignIn struct {
+	Actor Actor
+	Since time.Time
+}
+
 // ContactKind says how a contact is reached.
 type ContactKind string
 
@@ -90,11 +97,11 @@ func (a Actor) Contact() Contact {
 }
 
 // Includes reports whether the actor is c or belongs to it: a person bound to a sign-in by subject
-// and issuer only, a person not bound by the e-mail address of the sign-in, a group by its Group
-// among the actor's groups, or by its Email when it has no Group, a subject by subject and issuer.
-// A person's e-mail address compares without regard to case; a group compares exactly with a value
-// of the groups claim, case and every "/" included. An empty address, group, subject or issuer
-// matches nothing.
+// and issuer only, an ambiguous person not at all, another person by the e-mail address of the
+// sign-in, a group by its Group among the actor's groups, or by its Email when it has no Group, a
+// subject by subject and issuer. A person's e-mail address compares without regard to case; a group
+// compares exactly with a value of the groups claim, case and every "/" included. An empty address,
+// group, subject or issuer matches nothing.
 func (c Contact) Includes(a Actor) bool {
 	switch c.Kind {
 	case ContactPerson:
@@ -102,7 +109,7 @@ func (c Contact) Includes(a Actor) bool {
 			return c.sameSubject(a)
 		}
 
-		return c.Email != "" && strings.EqualFold(c.Email, a.Email)
+		return c.AmbiguousSince.IsZero() && c.Email != "" && strings.EqualFold(c.Email, a.Email)
 	case ContactGroup:
 		group := c.Group
 		if group == "" {

@@ -67,8 +67,13 @@ func TestContact_Unbound(t *testing.T) {
 		t.Errorf("Ambiguous = %v, %v, %v; want true, false, false", ambiguous.Ambiguous(), unbound.Ambiguous(), bound.Ambiguous())
 	}
 
-	if !ambiguous.Includes(Actor{Email: "Employee1@example.org"}) {
-		t.Error("an ambiguous owner does not match by e-mail address")
+	for _, a := range []Actor{
+		{Subject: "s1", Issuer: "https://id.example", Email: "employee1@example.org"},
+		{Subject: "s2", Issuer: "https://id.example", Email: "Employee1@example.org"},
+	} {
+		if ambiguous.Includes(a) {
+			t.Errorf("an ambiguous owner matches %+v", a)
+		}
 	}
 }
 

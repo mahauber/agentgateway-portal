@@ -550,8 +550,8 @@ func TestOwner_boundPerson(t *testing.T) {
 
 	e := newOwnerEnv(t)
 	twin := identity.Actor{Name: "jane (guest)", Subject: "sub-jane-guest", Issuer: issuer, Email: "jane@example.org"}
-	cleaner := keys.NewCleaner(e.svc["default"], func(context.Context) ([]identity.Actor, error) {
-		return []identity.Actor{jane}, nil
+	cleaner := keys.NewCleaner(e.svc["default"], func(context.Context) ([]identity.SignIn, error) {
+		return []identity.SignIn{{Actor: jane, Since: now}}, nil
 	}, slog.New(slog.DiscardHandler))
 
 	if err := cleaner.RunOnce(t.Context()); err != nil {
@@ -591,4 +591,35 @@ func TestOwner_boundPerson(t *testing.T) {
 		actor: &renamed, headers: ifMatchOf(k.ResourceVersion),
 	})
 	expectCode(t, "PATCH by jane with a new e-mail address", w, http.StatusOK, "")
+}
+
+func TestOwner_ambiguousPerson(t *testing.T) {
+	t.Parallel()
+
+	e := newOwnerEnv(t)
+	twin := identity.Actor{Name: "jane (guest)", Subject: "sub-jane-guest", Issuer: issuer, Email: "jane@example.org"}
+	cleaner := keys.NewCleaner(e.svc["default"], func(context.Context) ([]identity.SignIn, error) {
+		return []identity.SignIn{{Actor: jane, Since: now}, {Actor: twin, Since: now}}, nil
+	}, slog.New(slog.DiscardHandler))
+
+	if err := cleaner.RunOnce(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	k := e.current(t, "default", "jane-key")
+	if !k.Owner.Ambiguous() {
+		t.Fatalf("owner = %+v, want it marked ambiguous", k.Owner)
+	}
+
+	for _, actor := range []identity.Actor{jane, twin} {
+		for _, act := range actions("jane-key") {
+			req := request{method: act.method, path: "/api/v1/me/keys/jane-key" + act.suffix, body: act.body, actor: &actor, headers: ifMatchOf(k.ResourceVersion)}
+			e.refused(t, act.method+act.suffix+" of the ambiguous key as "+actor.Name, "default", "jane-key", req, http.StatusNotFound, "not_found")
+		}
+
+		w := send(t, e.mux, request{method: http.MethodGet, path: "/api/v1/me/keys", actor: &actor})
+		if got := keyNames(decode[map[string][]keyJSON](t, w)["keys"]); slices.Contains(got, "default/jane-key") {
+			t.Errorf("keys of %s = %v, want no ambiguous jane-key", actor.Name, got)
+		}
+	}
 }

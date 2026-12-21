@@ -222,7 +222,10 @@
   {#if ambiguous}
     <div class="card notice" role="status">
       <strong>{key.name} {ambiguous.text}</strong>
-      <span>The address matches as before. Check who owns the key and edit the owner, for example to the owner's subject.</span>
+      <span
+        >Nobody matches the owner by its e-mail address now: the key is missing from My usage and only admins act on it.
+        Check who owns the key and edit the owner, for example to the owner's subject.</span
+      >
     </div>
   {/if}
 

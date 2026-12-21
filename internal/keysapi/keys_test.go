@@ -466,6 +466,17 @@ func TestKeys_ownerAndMetadata(t *testing.T) {
 	expect(t, "detail", []any{got.Owner.Email, got.Metadata}, []any{"jane@example.org", map[string]string{"project": "search-relaunch"}})
 }
 
+func signedIn(actors ...identity.Actor) keys.SignIns {
+	return func(context.Context) ([]identity.SignIn, error) {
+		out := make([]identity.SignIn, 0, len(actors))
+		for _, a := range actors {
+			out = append(out, identity.SignIn{Actor: a, Since: testNow})
+		}
+
+		return out, nil
+	}
+}
+
 type countingReader struct {
 	client.Reader
 
@@ -526,7 +537,7 @@ func TestListKeys_ambiguousOwnerFromTheAnnotation(t *testing.T) {
 		{Name: "twin", Subject: "sub-twin-2", Issuer: "https://id.example", Email: "twin@example.org"},
 	}
 
-	if err := keys.NewCleaner(svc, func(context.Context) ([]identity.Actor, error) { return signIns, nil }, slog.New(slog.DiscardHandler)).RunOnce(t.Context()); err != nil {
+	if err := keys.NewCleaner(svc, signedIn(signIns...), slog.New(slog.DiscardHandler)).RunOnce(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -591,7 +602,7 @@ func TestKeys_ownerBinding(t *testing.T) {
 		{Name: "twin", Subject: "sub-twin-1", Issuer: "https://id.example", Email: "twin@example.org"},
 		{Name: "twin", Subject: "sub-twin-2", Issuer: "https://id.example", Email: "twin@example.org"},
 	}
-	cleaner := keys.NewCleaner(s.deps.Gateways[0].Keys, func(context.Context) ([]identity.Actor, error) { return signIns, nil }, slog.New(slog.DiscardHandler))
+	cleaner := keys.NewCleaner(s.deps.Gateways[0].Keys, signedIn(signIns...), slog.New(slog.DiscardHandler))
 
 	if err := cleaner.RunOnce(t.Context()); err != nil {
 		t.Fatal(err)

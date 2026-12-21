@@ -121,7 +121,7 @@ describe("owner binding", () => {
       NOW,
     );
     expect(notes.map((n) => `${n.name} ${n.short}: ${n.text}`)).toEqual([
-      "twins owner ambiguous: has an ambiguous owner: more than one person signed in with jane@example.org, so the key is bound to none of them.",
+      "twins owner ambiguous: has an ambiguous owner: more than one person signed in with jane@example.org, so no one owns the key until an admin edits the owner.",
     ]);
   });
 

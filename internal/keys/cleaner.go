@@ -33,7 +33,7 @@ var _ manager.Runnable = (*Cleaner)(nil)
 var systemActor = identity.Actor{Name: SystemActor}
 
 // NewCleaner returns the background loop of s; it binds person owners to the sign-ins signIns
-// returns.
+// returns that began after the owner's last change, and none when signIns is nil.
 func NewCleaner(s *Service, signIns SignIns, log *slog.Logger) *Cleaner {
 	return &Cleaner{s: s, signIns: signIns, log: log}
 }
@@ -108,12 +108,12 @@ func (c *Cleaner) RunOnce(ctx context.Context) error {
 
 type signInsOnce struct {
 	read SignIns
-	list []identity.Actor
+	list []identity.SignIn
 	err  error
 	done bool
 }
 
-func (o *signInsOnce) get(ctx context.Context) ([]identity.Actor, error) {
+func (o *signInsOnce) get(ctx context.Context) ([]identity.SignIn, error) {
 	if !o.done {
 		o.list, o.err = o.read(ctx)
 		o.done = true
@@ -148,7 +148,7 @@ func (c *Cleaner) runKey(ctx context.Context, gens []generation, revs []Revision
 		}
 	}
 
-	if removed || !unboundPerson(k) {
+	if removed || signIns.read == nil || !unboundPerson(k) {
 		return errs
 	}
 
@@ -159,9 +159,9 @@ func (c *Cleaner) runKey(ctx context.Context, gens []generation, revs []Revision
 	return errs
 }
 
-func (c *Cleaner) bindOwner(ctx context.Context, k Key, revs []Revision, signIns []identity.Actor) error {
-	holders := holdersOf(signIns, k.Owner.Email)
+func (c *Cleaner) bindOwner(ctx context.Context, k Key, revs []Revision, signIns []identity.SignIn) error {
 	amb := ambiguityOf(revs)
+	holders := holdersOf(signIns, k.Owner.Email, amb.counts)
 
 	var err error
 

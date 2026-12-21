@@ -19,7 +19,7 @@ func (c *clock) Set(t time.Time) {
 	c.t = t
 }
 
-func noSignIns(context.Context) ([]identity.Actor, error) {
+func noSignIns(context.Context) ([]identity.SignIn, error) {
 	return nil, nil
 }
 

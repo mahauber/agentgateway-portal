@@ -355,7 +355,7 @@ export class MockApi {
     const plain = (v: string) => v.replace(/^\//, "").toLowerCase();
     const groups = (this.data.memberships[me.name] ?? []).map(plain);
     return (
-      (k.owner?.kind === "person" && k.owner.email === me.contact?.email) ||
+      (k.owner?.kind === "person" && !k.owner.ambiguous_since && k.owner.email === me.contact?.email) ||
       (k.owner?.kind === "group" && groups.includes(plain(k.owner.group || k.owner.email || "")))
     );
   }

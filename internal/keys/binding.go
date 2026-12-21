@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -13,9 +14,10 @@ import (
 	"github.com/mahauber/agentgateway-portal/internal/identity"
 )
 
-// SignIns returns the people signed in to the portal now, each with the subject and issuer of the
-// sign-in, the name shown and the e-mail address the portal counts for the sign-in.
-type SignIns func(ctx context.Context) ([]identity.Actor, error)
+// SignIns returns the sessions of the portal that have not ended, each with the subject and issuer
+// of its sign-in, the name shown, the e-mail address the portal counts for the sign-in and when it
+// began.
+type SignIns func(ctx context.Context) ([]identity.SignIn, error)
 
 var portalActor = identity.Actor{Name: PortalActor}
 
@@ -192,8 +194,9 @@ func unboundPerson(k Key) bool {
 }
 
 type ambiguity struct {
-	since int
-	sets  [][]SignIn
+	since     int
+	sets      [][]SignIn
+	changedAt time.Time
 }
 
 func ambiguityOf(revs []Revision) ambiguity {
@@ -204,11 +207,17 @@ func ambiguityOf(revs []Revision) ambiguity {
 		case r.Action == ActionOwnerAmbiguous && (r.Result == ResultDone || r.Result == ResultPending) && r.Change.After != nil:
 			a.sets = append(a.sets, r.Change.After.SignIns)
 		case r.Action == ActionUpdated && r.Result == ResultDone && ownerChanged(r.Change):
-			a = ambiguity{since: r.Number}
+			a = ambiguity{since: r.Number, changedAt: r.Time}
+		case r.Action == ActionOwnerUnbound && r.Result == ResultDone:
+			a.changedAt = r.Time
 		}
 	}
 
 	return a
+}
+
+func (a ambiguity) counts(in identity.SignIn) bool {
+	return a.changedAt.IsZero() || !in.Since.Before(a.changedAt.Add(time.Second))
 }
 
 func ownerChanged(c Change) bool {
@@ -225,11 +234,12 @@ func ownerChanged(c Change) bool {
 	return encodeOwner(before) != encodeOwner(after)
 }
 
-func holdersOf(signIns []identity.Actor, email string) []identity.Actor {
+func holdersOf(signIns []identity.SignIn, email string, counts func(identity.SignIn) bool) []identity.Actor {
 	var out []identity.Actor
 
-	for _, a := range signIns {
-		if a.Subject == "" || a.Email == "" || !strings.EqualFold(a.Email, email) {
+	for _, in := range signIns {
+		a := in.Actor
+		if a.Subject == "" || a.Issuer == "" || a.Email == "" || !strings.EqualFold(a.Email, email) || !counts(in) {
 			continue
 		}
 

@@ -261,9 +261,7 @@ func start(ctx context.Context, cfg config.Config, log *slog.Logger, p probes) e
 		return err
 	}
 
-	gateways, clusters, err := newGateways(mgr, cfg.Gateways, func(ctx context.Context) ([]identity.Actor, error) {
-		return sessions.SignedIn(ctx, cfg.OIDC.Issuer)
-	}, log)
+	gateways, clusters, err := newGateways(mgr, cfg.Gateways, ownerSignIns(cfg.OIDC, sessions), log)
 	if err != nil {
 		return err
 	}
@@ -401,6 +399,16 @@ func gatewayNames(list []keysapi.Gateway) []string {
 	}
 
 	return out
+}
+
+func ownerSignIns(oidc config.OIDC, sessions *auth.Sessions) keys.SignIns {
+	if oidc.TrustUnverifiedEmail {
+		return nil
+	}
+
+	return func(ctx context.Context) ([]identity.SignIn, error) {
+		return sessions.SignedIn(ctx, oidc.Issuer)
+	}
 }
 
 func ownGateways(list []keysapi.Gateway, conf []config.Gateway) []meapi.Gateway {

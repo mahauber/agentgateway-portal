@@ -294,16 +294,29 @@ func TestService_UnbindOwner(t *testing.T) {
 
 type signInSource struct {
 	mu    sync.Mutex
-	list  []identity.Actor
+	list  []identity.SignIn
 	err   error
 	reads int
 }
 
 func (f *signInSource) set(list ...identity.Actor) {
+	f.setSince(testNow.Add(-time.Hour), list...)
+}
+
+func (f *signInSource) setSince(since time.Time, list ...identity.Actor) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	f.list = list
+	f.list = signedIn(since, list...)
+}
+
+func signedIn(since time.Time, list ...identity.Actor) []identity.SignIn {
+	out := make([]identity.SignIn, 0, len(list))
+	for _, a := range list {
+		out = append(out, identity.SignIn{Actor: a, Since: since})
+	}
+
+	return out
 }
 
 func (f *signInSource) fail(err error) {
@@ -313,7 +326,7 @@ func (f *signInSource) fail(err error) {
 	f.err = err
 }
 
-func (f *signInSource) read(context.Context) ([]identity.Actor, error) {
+func (f *signInSource) read(context.Context) ([]identity.SignIn, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -461,6 +474,11 @@ func TestCleaner_ambiguousOwner(t *testing.T) {
 
 			src.set(jane, janeTwin)
 			runTwice(t, c, concurrently)
+			expect(t, "sessions from before the edit", []any{countRevisions(revisionsOf(t, s, "jane-key"), ActionOwnerAmbiguous), ambiguousOf(t, s, "jane-key")},
+				[]any{2, false})
+
+			src.setSince(testNow.Add(time.Second), jane, janeTwin)
+			runTwice(t, c, concurrently)
 			expect(t, "the first pair after the edit", []any{countRevisions(revisionsOf(t, s, "jane-key"), ActionOwnerAmbiguous), ambiguousOf(t, s, "jane-key")},
 				[]any{3, true})
 
@@ -472,7 +490,7 @@ func TestCleaner_ambiguousOwner(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			src.set(jane)
+			src.setSince(testNow.Add(time.Second), jane)
 			runTwice(t, c, concurrently)
 
 			bound := janeOwner()
@@ -520,4 +538,84 @@ func TestCleaner_eachGateway(t *testing.T) {
 
 		expect(t, gateway, ownersOf(t, s, "jane-key"), []identity.Contact{boundJane()})
 	}
+}
+
+func TestCleaner_bindsOnlySessionsAfterTheOwnerChanged(t *testing.T) {
+	t.Parallel()
+
+	s, _, clk := envService(t)
+	src := &signInSource{}
+	c := NewCleaner(s, src.read, slog.New(slog.DiscardHandler))
+
+	createOwned(t, s, "jane-key", janeOwner())
+	src.set(jane)
+
+	if err := c.RunOnce(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	k, _, err := s.Get(t.Context(), "jane-key")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	clk.Add(time.Hour)
+
+	if _, err := s.UnbindOwner(t.Context(), admin2, "jane-key", k.ResourceVersion, UnbindInput{Reason: "provider moved"}); err != nil {
+		t.Fatal(err)
+	}
+
+	unbound := clk.Now()
+
+	for _, since := range []time.Time{testNow, unbound, unbound.Add(999 * time.Millisecond)} {
+		src.setSince(since, jane)
+
+		if err := c.RunOnce(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+
+		expect(t, "owner with a session from "+since.Format(time.RFC3339Nano), ownersOf(t, s, "jane-key"), []identity.Contact{janeOwner()})
+	}
+
+	src.setSince(unbound.Add(time.Second), janeTwin)
+
+	if err := c.RunOnce(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	rebound := janeOwner()
+	rebound.Subject, rebound.Issuer, rebound.BoundAt = janeTwin.Subject, janeTwin.Issuer, unbound
+	expect(t, "owner with a session after the unbinding", ownersOf(t, s, "jane-key"), []identity.Contact{rebound})
+}
+
+func TestCleaner_withoutSignIns(t *testing.T) {
+	t.Parallel()
+
+	s, _, _ := envService(t)
+	createOwned(t, s, "jane-key", janeOwner())
+
+	if err := NewCleaner(s, nil, slog.New(slog.DiscardHandler)).RunOnce(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	expect(t, "owner", ownersOf(t, s, "jane-key"), []identity.Contact{janeOwner()})
+	expect(t, "revisions", actionsOf(revisionsOf(t, s, "jane-key")), []string{"created done admin1"})
+}
+
+func TestCleaner_signInsWithoutIssuer(t *testing.T) {
+	t.Parallel()
+
+	s, _, _ := envService(t)
+	createOwned(t, s, "jane-key", janeOwner())
+
+	src := &signInSource{}
+	noIssuer := jane
+	noIssuer.Issuer = ""
+	src.set(noIssuer)
+
+	if err := NewCleaner(s, src.read, slog.New(slog.DiscardHandler)).RunOnce(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	expect(t, "owner", ownersOf(t, s, "jane-key"), []identity.Contact{janeOwner()})
 }
