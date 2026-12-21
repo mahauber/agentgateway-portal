@@ -24,9 +24,12 @@ test("the budgets page lists each budget with its amounts, their source and stat
   await expect(page.getByText(/at most €42,949\.67 a counter and month/)).toBeVisible();
   await expect(cc.getByRole("row", { name: /CC-1001/ })).toContainText("€61.30");
   await expect(cc.getByRole("row", { name: /Every other cost centre/ })).toContainText("€200.00");
+  await expect(cc.getByText("Alerts to billing at 90 %, 100 % of each amount")).toBeVisible();
 
   const org = page.getByRole("region", { name: "Organisation" });
   await expect(org.getByRole("row", { name: /Every call/ })).toContainText("Not confirmed");
+  await expect(org.getByText("Alerts to platform-admins at 80 %, 100 % of the amount")).toBeVisible();
+  await expect(tier.getByText(/Alerts to|No alerts/)).toHaveCount(0);
 });
 
 test("an admin sets an amount for a cost centre with a reason", async ({ page, api }) => {

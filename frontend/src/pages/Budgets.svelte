@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Bell from "@lucide/svelte/icons/bell";
   import Pencil from "@lucide/svelte/icons/pencil";
   import Plus from "@lucide/svelte/icons/plus";
   import Trash from "@lucide/svelte/icons/trash-2";
@@ -6,7 +7,7 @@
   import Status from "../components/Status.svelte";
   import Tone from "../components/Tone.svelte";
   import { api } from "../lib/api";
-  import { amountsOf, dimensionLabel, stateHint, stateLabel, stateTone, valuesLabel } from "../lib/budgets";
+  import { alertsLine, amountsOf, dimensionLabel, stateHint, stateLabel, stateTone, valuesLabel } from "../lib/budgets";
   import { formatRecent } from "../lib/format";
   import { gateways } from "../lib/gateways.svelte";
   import { formatEuro } from "../lib/money";
@@ -62,10 +63,12 @@
 
   {#each data.dimensions as dim (dim.id)}
     {@const rows = amountsOf(data.amounts, dim)}
+    {@const alerts = alertsLine(dim)}
     <section class="card titled" aria-labelledby="dim-{dim.id}">
       <div class="card-head dimhead">
         <h2 id="dim-{dim.id}">{dimensionLabel(dim)}</h2>
         <span class="small muted mono">{dim.id}</span>
+        {#if alerts}<span class="small muted alerts"><Bell size={14} aria-hidden="true" />{alerts}</span>{/if}
         {#if editable && !(dim.organisation && rows.some((r) => r.source === "portal"))}
           <button type="button" class="btn" onclick={() => (editing = { dimension: dim, current: null, remove: false })}>
             <Plus size={16} />Set amount
@@ -155,6 +158,8 @@
   .dimhead {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
+    justify-content: flex-start;
     gap: 12px;
   }
 
@@ -165,6 +170,12 @@
 
   .dimhead .btn {
     margin-left: auto;
+  }
+
+  .dimhead .alerts {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
   }
 
   .actions-cell {

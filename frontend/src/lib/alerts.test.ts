@@ -6,6 +6,7 @@ import {
   ruleLabel,
   subjectHref,
   subjectOf,
+  thresholdOf,
   thresholdsError,
 } from "./alerts";
 import type { AlertEntry } from "./types";
@@ -17,6 +18,8 @@ const ENTRY: AlertEntry = {
   key: "team-a",
   model: null,
   real_model: null,
+  budget: null,
+  value: null,
   threshold: 80,
   month: "2026-12",
   channel: "search-team",
@@ -56,6 +59,24 @@ describe("entries", () => {
     expect([subjectOf(loss), subjectHref(loss)]).toEqual(["chat → chat-2", "/costs"]);
     const test = { ...ENTRY, rule: "test" as const, key: null, gateway: null };
     expect([subjectOf(test), subjectHref(test)]).toEqual(["search-team", null]);
+    expect([thresholdOf(ENTRY), thresholdOf({ ...ENTRY, rule: "rotation_overlap", threshold: 2 })]).toEqual([80, null]);
+  });
+
+  it("names the budget an alert is about and links to the page Budgets", () => {
+    const cc = {
+      ...ENTRY,
+      rule: "cost_center_budget" as const,
+      key: null,
+      budget: "cost_center",
+      value: "CC-1",
+      threshold: 90,
+    };
+    expect(ruleLabel(cc.rule)).toBe("Cost centre budget");
+    expect([subjectOf(cc), subjectHref(cc), thresholdOf(cc)]).toEqual(["CC-1", "/budgets", 90]);
+    expect(subjectHref({ ...cc, gateway: "staging" })).toBe("/budgets?gateway=staging");
+    const org = { ...cc, rule: "organisation_budget" as const, budget: "organisation", value: null };
+    expect([ruleLabel(org.rule), subjectOf(org)]).toEqual(["Organisation budget", "Every call"]);
+    expect(ruleLabel("model_budget")).toBe("Model budget");
   });
 
   it("sums up a key's alerts", () => {

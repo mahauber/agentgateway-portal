@@ -90,7 +90,7 @@ test("the alerts page lists the channels by name and the history, newest first",
 
   const history = page.getByRole("region", { name: "Sent alerts" });
   const rows = history.getByRole("row");
-  await expect(rows).toHaveCount(4);
+  await expect(rows).toHaveCount(5);
   await expect(rows.nth(1)).toContainText("Budget threshold 80 %");
   await expect(rows.nth(1).getByRole("link", { name: "opencode-team-alpha" })).toHaveAttribute(
     "href",
@@ -104,6 +104,8 @@ test("the alerts page lists the channels by name and the history, newest first",
     "href",
     "/keys/ci-nightly?gateway=staging",
   );
+  await expect(rows.nth(4)).toContainText("Cost centre budget 90 %");
+  await expect(rows.nth(4).getByRole("link", { name: "CC-1001" })).toHaveAttribute("href", "/budgets");
 });
 
 test("a test message per channel reports whether it was sent and lands in the history", async ({ page, api }) => {
@@ -122,7 +124,7 @@ test("a test message per channel reports whether it was sent and lands in the hi
     ["POST", "/alerts/channels/billing/test", "1"],
   ]);
   const rows = page.getByRole("region", { name: "Sent alerts" }).getByRole("row");
-  await expect(rows).toHaveCount(6);
+  await expect(rows).toHaveCount(7);
   await expect(rows.nth(1)).toContainText("Test message");
   await expect(rows.nth(1)).toContainText("billing");
 });
