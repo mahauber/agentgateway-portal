@@ -33,18 +33,24 @@ owners to the subject and issuer of the portal's own sign-in. The owner accepted
   address as before. The e-mail address stays the contact. Group and subject owners are
   unchanged.
 - **The leader binds** in the cleanup loop of each gateway (`keys.Cleaner`), which passes over
-  every key once a minute: it reads the sessions that have not ended (`auth_session`: subject and
-  the e-mail address the portal counts) with the configured issuer, and for each unbound person
-  owner whose address belongs to exactly one subject among them writes the binding to every
+  every key once a minute: it reads the sessions that have not ended (`auth_session`: subject,
+  the issuer the session records since session migration 004, the e-mail address the portal
+  counts and when the session began) of the configured issuer, and for each unbound person owner
+  whose address belongs to exactly one subject among the sessions that began after the owner's
+  newest change (an unbinding or an admin's edit of the owner) writes the binding to every
   generation through the key service, with the `resourceVersion` it read and a revision
   `owner_bound` (actor `portal`, with the name of the session it bound from). Sign-in itself
-  writes nothing.
+  writes nothing. Sessions without a recorded issuer never bind (review of PR #196).
+- **No binding when unverified addresses are trusted.** With `oidc.trustUnverifiedEmail` an
+  address may not be verified, so the loop binds nothing and person owners keep matching by
+  e-mail address (review of PR #196).
 - **Two or more subjects with the address at once bind nothing.** The loop writes
   `ambiguous_since` into the owner annotation of every generation, with a revision
   `owner_ambiguous`, and one more such revision per further set of subjects. The key list's
   attention box and the key page show the key as "owner ambiguous", read from the annotation,
   until an admin edits its owner, which drops `ambiguous_since`; the loop does not bind it before
-  (owner decision on PR #196).
+  (owner decision on PR #196). Until then nobody matches the owner by e-mail address: the key is
+  missing from My usage and only admins act on it (owner decision on the review of PR #196).
 - **Binding and ambiguity live in the owner annotation**, not in an annotation of their own, and
   the revisions are the audit record only (owner decision on PR #196): before 1.0.0 the downgrade
   break below is acceptable, and reading the annotation spares the key list a read of all
@@ -67,7 +73,11 @@ owners to the subject and issuer of the portal's own sign-in. The owner accepted
 - Until a key is bound the address matches as before, so the delay of up to a minute changes
   nothing for the person.
 - Holding back the binding of an ambiguous owner until an admin has looked keeps the loop from
-  picking whoever happens to stay signed in.
+  picking whoever happens to stay signed in, and refusing the address meanwhile keeps a second
+  holder of it away from the key.
+- Counting only sessions that began after the owner's last change keeps an unbinding from being
+  undone by a session that was still open, and an owner edit from being bound to a sign-in of
+  the former holder.
 
 ## Alternatives considered
 
@@ -92,4 +102,15 @@ owners to the subject and issuer of the portal's own sign-in. The owner accepted
   `POST /keys/{name}/owner/unbind` and the revision actions `owner_bound`, `owner_unbound` and
   `owner_ambiguous` are contracts of [compatibility.md](../compatibility.md). They are additive
   for clients, but a downgrade breaks: release 0.3.0 ignores the binding and matches by e-mail
-  address again, and refuses an edit of a bound key that leaves the owner alone.
+  address again; its API refuses an edit of a bound key that leaves the owner alone, and its UI
+  sends the owner with every edit, which silently drops the binding.
+- Session migration 004 adds the column `issuer` to `auth_session`; sessions from before it have
+  none and bind nothing until their person signs in again.
+
+## Migration
+
+Additive for keys. A person owner keeps matching by e-mail address until its person signs in
+after the upgrade, which writes a session with an issuer, and the loop binds it. A key without an
+owner annotation belongs to its creator by subject and issuer (`WithOwners`); the loop does not
+bind it, and an edit or a rotation stores that creator as an owner of the kind `subject`, which
+needs no binding. Such a key gets a person owner, and then a binding, only when an edit names one.

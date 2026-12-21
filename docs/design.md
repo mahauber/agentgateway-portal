@@ -147,8 +147,8 @@ Name `vk-<name>-<generation>`, generation starting at 1.
   of its newest `created` revision with result `done`, by subject and issuer, and an edit or a
   rotation stores that; a key whose created revision is gone or names no subject shows none until
   an edit names one. A signed-in person owns a key (the page My usage) when its owner is of the kind
-  `person` bound to the subject and issuer of the sign-in, of the kind `person` not bound and with
-  the e-mail address of the sign-in, of the kind `group` whose `group` equals one of
+  `person` bound to the subject and issuer of the sign-in, of the kind `person` neither bound nor
+  ambiguous and with the e-mail address of the sign-in, of the kind `group` whose `group` equals one of
   the values of the person's groups claim (a group owner without `group`: whose `email` does, as
   before), or of the kind `subject` with the subject and issuer
   of the sign-in; a person's e-mail address compares without regard to case, a group exactly, case
@@ -163,9 +163,13 @@ Name `vk-<name>-<generation>`, generation starting at 1.
   "Owner actions").
 - **Owner binding** (RFC #192, ADR-019): an e-mail address is no stable name of a person, so the
   background loop binds every person owner that is not bound to the sign-in that holds its
-  address. Once a minute it reads the sessions that have not ended and carry an e-mail address
-  (`auth_session`: subject and the address the portal counts for the sign-in, see Owner above)
-  with the configured issuer; for a person owner whose address (without regard to case) belongs to
+  address. Once a minute it reads the sessions that have not ended, carry an e-mail address and
+  were signed in at the configured issuer (`auth_session`: subject, issuer, the address the portal
+  counts for the sign-in, see Owner above, and when the session began; sessions from before session
+  migration 004 have no issuer and never count). For a key it takes only the sessions that began at
+  least a second after the newest change of its owner, an `owner_unbound` revision or an `updated`
+  revision whose owner differs before and after, so a session that was open at an unbinding or an
+  owner edit binds nothing. For a person owner whose address (without regard to case) belongs to
   exactly one subject among them it writes `subject`, `issuer` and `bound_at` into the owner
   annotation of every generation through the key service, with the `resourceVersion` it read and
   an `owner_bound` revision (actor `portal`, `change.after.sign_ins` the sign-in with the name of
@@ -175,14 +179,21 @@ Name `vk-<name>-<generation>`, generation starting at 1.
   `portal`, `change.after.sign_ins` all of them), and one more `owner_ambiguous` revision for each
   further set of subjects. The key shows `owner_ambiguous` in the API, the attention box of the key
   list and on its page, read from the annotation alone, and is not bound until an edit that names
-  the owner, which drops `ambiguous_since`. The
+  the owner, which drops `ambiguous_since`. While it is ambiguous nobody matches the owner by
+  e-mail address (owner decision on PR #196): the key is missing from My usage, its owner actions
+  answer 404, and only admins act on it. The
   subjects the journal records from the gateway's tokens are never a source: Entra ID issues
-  pairwise subjects per application. Until a key is bound its owner matches by e-mail address as
-  before; sign-in itself writes nothing. An edit that names a person owner with the bound
+  pairwise subjects per application. With `oidc.trustUnverifiedEmail` the loop binds nothing and
+  person owners keep matching by e-mail address, since the address of such a sign-in may not be
+  verified. Until a key is bound its owner matches by e-mail address as
+  before; sign-in itself writes nothing. A key without an owner annotation belongs to its creator
+  by subject and issuer (see Owner above) and is never bound; it gets a person owner, and with it a
+  binding, only when an edit names one. An edit that names a person owner with the bound
   address (without regard to case) keeps the binding; one that changes the address or the kind
   drops it. A rotation copies it. An admin removes it with `POST /keys/{name}/owner/unbind`
   (revision `owner_unbound`, the admin as actor), for example after a provider migration changed
-  the subjects; the loop binds it again on its next pass with exactly one sign-in of the address. A person whose subject changes
+  the subjects; the loop binds it again once exactly one session of the address began after the
+  unbinding. A person whose subject changes
   at the provider no longer owns the key until an admin unbinds it.
 
 Life cycle:
@@ -597,10 +608,11 @@ counts them; `organisation` the organisation budget of each such gateway; `budge
 true when the service does not answer ([budgets.md](budgets.md#use)). `total` sums every row the filters select
 (`{rows, cost, tokens, requests}`). The filters stack: `cost_center` or `without_cost_center`
 keeps the calls of that cost centre, `caller_kind` and `caller` the calls of that caller, and for
-`by=key` with `caller_kind=person` the calls of the keys that person owns instead, as
-`identity.Contact.Includes` decides for the person the journal knows: the subject with the issuer
-of the admin's sign-in, and the newest recorded name as e-mail address (so an owner by e-mail
-matches when the name claim carries the address). The journal holds no groups of a person, so
+`by=key` with `caller_kind=person` the calls of the keys that person owns instead, for the person
+the journal knows: an owner of the kind `person` by the newest recorded name as e-mail address,
+bound to a sign-in or not (so it matches when the name claim carries the address; the journal's
+subject is the gateway's, which Entra ID issues per application and which then differs from the
+portal's), an owner of the kind `subject` by the subject with the issuer of the admin's sign-in. The journal holds no groups of a person, so
 keys owned by a group appear under Keys, never under a person. `q` keeps
 the rows whose identity, or a person's name, holds it, ignoring case. Rows are ordered by `sort`,
 then by identity; `next_cursor` is opaque, null on the last page, and continues behind the page's

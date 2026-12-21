@@ -21,7 +21,7 @@ FOCUS 1.5 or 1.4. One Go binary with an embedded Svelte 5 frontend.
 | `cmd/agentgateway-portal/` | `main.go`: reads the config, opens the metrics listener (`whileProbed`; `/readyz` behind a `server.Gate` until the rest has started), opens and migrates Postgres (the migrations under `DATABASE_MIGRATION_TIMEOUT`), discovers the OIDC provider, starts the controller-runtime manager (cache restricted to the default gateway's keys namespace, Secrets and ConfigMaps never cached on it or on a remote cluster (`uncachedKeys`), leader election by a Lease there, a `cluster.Cluster` per gateway in another cluster, a `keys.Service`, `gateway.Checker` and leader-only `keys.Cleaner` per gateway, the journal maintenance and the `alerts.Notifier` as leader-only runnables) and serves the UI and OTLP listeners until SIGTERM; `start_integration_test.go` runs the start against Postgres with a migration held back by an advisory lock; `dist/` holds the built frontend, embedded with `//go:embed all:dist` |
 | `internal/config/` | every setting from the environment, secrets from the files `DATABASE_URL_FILE` and `OIDC_CLIENT_SECRET_FILE` name, the further gateways from the JSON file `GATEWAYS_FILE` names (the default gateway from the single-gateway settings first); `Load` reports every problem at once |
 | `internal/kubeconfig/` | `Load` reads the kubeconfig of a gateway in another cluster and refuses anything but a bearer token or token file over verified https (ADR-003) |
-| `internal/auth/` | OIDC sign-in (code flow with PKCE, `/auth/login`, `/auth/callback`, `POST /auth/logout` with `id_token_hint`), sessions with the e-mail address and the groups (`OIDC_GROUPS_CLAIM`) of the sign-in in the table `auth_session` under the SHA-256 of an opaque cookie (migrations in `migrations/`, app `auth` in `schema_migration`), `Sessions.SignedIn` (the subject, newest name and e-mail address of the sessions that have not ended, for the owner binding of the key cleanup loop), bearer JWTs of tools, and the middleware that puts the `identity.Actor` into the context |
+| `internal/auth/` | OIDC sign-in (code flow with PKCE, `/auth/login`, `/auth/callback`, `POST /auth/logout` with `id_token_hint`), sessions with the issuer, the e-mail address and the groups (`OIDC_GROUPS_CLAIM`) of the sign-in in the table `auth_session` under the SHA-256 of an opaque cookie (migrations in `migrations/`, app `auth` in `schema_migration`), `Sessions.SignedIn` (the subject, newest name, e-mail address and start of the sessions of one issuer that have not ended, for the owner binding of the key cleanup loop), bearer JWTs of tools, and the middleware that puts the `identity.Actor` into the context |
 | `internal/oidctest/` | an OpenID provider for tests (users admin1, admin2, employee1, their roles in `realm_access.roles` and in `groups`; a chooser page without `login_hint`; sends the browser back only to a redirect or post-logout redirect URI registered in its `Client`, and answers 400 to any other); never imported by the binary |
 | `internal/redact/` | the `slog` `ReplaceAttr` that masks key values (`vk-` + 43 base64url characters) anywhere and the values of `Authorization`, `Cookie` and `Set-Cookie` |
 | `internal/intake/` | the check of who sends to the OTLP intake (ADR-018): `Tokens`, the gateways' token hashes from a mounted Secret, read again every ten seconds and compared in constant time; `ServiceAccounts`, the Collectors' projected tokens checked with a `Reviewer` (a TokenReview in the Collector's cluster) and cached; `Guard`, the middleware in front of the journal's `Ingest` that answers 401 or 503 when it enforces, restricts the journal to the credential's gateways (`journal.WithGateways`) and serves its metrics |
@@ -501,9 +501,12 @@ package cannot be made private again.
   the toolbar replaces it. Its top-10 chart draws the first ten rows of the first page as the
   server ordered them, and the change against the previous period is the only arithmetic in the
   browser. The keys tab with a person in the address lists the keys that person owns, not the
-  person's calls: `identity.Contact.Includes` with an actor built from the journal (the subject,
-  the issuer of the admin's sign-in, the newest recorded name as e-mail address, no groups), so a
-  group's keys never show under a person, only under Keys.
+  person's calls, with an actor built from the journal (the subject, the issuer of the admin's
+  sign-in, the newest recorded name as e-mail address, no groups): a person owner matches by that
+  address alone, bound or not (`ownedBy` in `internal/usageapi`), because the journal's subject is
+  the gateway's and differs from the portal's sign-in where the provider issues subjects per
+  application (Entra ID); other owners by `identity.Contact.Includes`. A group's keys never show
+  under a person, only under Keys. Do not use `Includes` alone there.
 - The call log's "Load more" passes back the `from` and `to` of the first page with the cursor; a
   new `now` (Refresh, a changed filter) starts at the first page again.
 - A key's metadata names must not be one of the FOCUS tags the journal writes itself (`caller`,
@@ -926,8 +929,14 @@ package cannot be made private again.
   sends `email_verified: true` with every address; a fixture provider without it leaves every
   actor without an e-mail address.
 - A person owner is bound to a sign-in only by the cleanup loop (`Cleaner.bindOwner`), from the
-  sessions of `auth_session` with the configured `OIDC_ISSUER`, never from the journal's subjects
-  (Entra ID's `sub` is pairwise per application), and never at sign-in. Once bound it matches by
+  sessions of `auth_session` whose recorded `issuer` (session migration 004) equals `OIDC_ISSUER`,
+  never from sessions without one, never from the journal's subjects (Entra ID's `sub` is pairwise
+  per application), never at sign-in, and not at all with `OIDC_TRUST_UNVERIFIED_EMAIL`
+  (`ownerSignIns` in `main.go` passes no source, and `NewCleaner` then binds nothing). Per key it
+  counts only sessions that began at least a second after the newest `owner_unbound` revision or
+  owner-changing `updated` revision (`ambiguity.counts`), so a session still open at an unbinding
+  cannot bind the old subject again; revision times are whole seconds, the session's start is not,
+  hence the second. Once bound it matches by
   `subject` and `issuer` only (`identity.Contact.Bound`); `subject`, `issuer` or `bound_at` alone
   makes it bound and then it matches nobody without both. No create or edit accepts them, or
   `ambiguous_since`, on a person (`keys.checkOwnerInput` on the request's owner, not on the stored
@@ -938,16 +947,19 @@ package cannot be made private again.
 - An owner is ambiguous while its annotation carries `ambiguous_since` (`identity.Contact.Ambiguous`),
   which the loop writes with the first `owner_ambiguous` revision and which only an edit that names
   the owner removes; the key list and the key page read it from the annotation, never from the
-  revisions. The loop binds such a key to no one, also when only one of the sign-ins is left. It
+  revisions. While it is set nobody matches the owner by e-mail address (`Includes` fails closed,
+  owner decision on PR #196): the key is missing from My usage and only admins act on it. The loop
+  binds such a key to no one, also when only one of the sign-ins is left. It
   writes a further `owner_ambiguous` revision, without touching the Secrets, only for a set of
   subjects not recorded since the owner's last edit (`ambiguityOf` over the revisions it reads
   anyway). A binding or marking that meets a changed Secret deletes its pending revision instead
   of recording a refusal, so passes of the loop that lose a race leave nothing behind; the
   revisions of the binding take the actor `portal`, the rest of the loop `system`.
 - Release 0.3.0 checks a stored person owner with `subject` or `issuer` as invalid, so after a
-  downgrade it refuses any edit of a bound key that leaves the owner alone; an edit that names the
-  owner again works and drops the binding. The owner accepted this downgrade break before 1.0.0
-  (PR #196); the binding stays in the owner annotation, not in an annotation of its own.
+  downgrade its API refuses any edit of a bound key that leaves the owner alone, while its UI,
+  whose `sameContact` compares `subject` and `issuer`, sends the owner with every edit and so drops
+  the binding without saying so. The owner accepted this downgrade break before 1.0.0 (PR #196);
+  the binding stays in the owner annotation, not in an annotation of its own.
 - An AgentgatewayPolicy targets a Gateway of its own namespace and reads key Secrets of that
   namespace only, so the chart's policy template needs `gateway.namespace` equal to the keys
   namespace. The config does not check that, since the portal only reads the policy.
