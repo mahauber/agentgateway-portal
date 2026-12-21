@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -42,6 +43,11 @@ function canonical(o: Record<string, string>): string {
 const THROTTLE = 2;
 
 const REMOTE = { GATEWAY: "remote", NAMESPACE: "ai-gateway-2" };
+const ALERTS = {
+  channel: "finops",
+  secret: "kind-alerts",
+  url: "http://alert-receiver.agp-fixtures.svc.cluster.local/hook",
+};
 const OTLP_NODE_PORT = "31318";
 
 const HELP = `Usage: bun run hack/test-kind.ts [--agentgateway-version <version>] [--release <version>] [--superset] [--second-cluster] [--cluster <name>] [--keep] [--logs <dir>]
@@ -68,7 +74,9 @@ provider and the budget descriptors of a tier per person and of a cost centre, w
 fixtures sign: that the tier's amount from budgets.defaults is rendered into the rate limit service's
 ConfigMap, reloaded and confirmed, that the gateway refuses a person once it is used up and only that
 person, that an amount set in the portal applies without a restart of the rate limit service, that a
-cost centre's pot limits everyone in it, that the audit log and a hand edit of the amounts show it,
+cost centre's pot limits everyone in it and, used up, alerts the webhook channel that budgets.alerts
+names for cost centres once at 80 and once at 100 percent (failed, since the channel's URL answers
+nobody), that the audit log and a hand edit of the amounts show it,
 that the page Usage shows an opened person's tier and use as the rate limit service counts them, and both tiers of a person whose tier changes, and that a change of the rendered ConfigMap is set back. Without --release it also runs a second
 gateway, ${REMOTE.GATEWAY}, in the namespace ${REMOTE.NAMESPACE} with a stub upstream of its own, and gives the
 portal access to it the way a gateway in another cluster gets it: hack/remote-gateway.sh creates a
@@ -1308,6 +1316,24 @@ async function cleanup() {
   await second?.down();
 }
 
+async function alertSetup(): Promise<Record<string, unknown>> {
+  const secret = {
+    apiVersion: "v1",
+    kind: "Secret",
+    metadata: { name: ALERTS.secret, namespace: "agentgateway-portal" },
+    stringData: { url: ALERTS.url, "signing-key": randomBytes(32).toString("hex") },
+  };
+  await kind.must(
+    ["kubectl", "--kubeconfig", kind.kubeconfig, "apply", "--server-side", "--force-conflicts", "-f", "-"],
+    JSON.stringify(secret),
+  );
+  const ref = (key: string) => ({ secretKeyRef: { name: ALERTS.secret, key } });
+  return {
+    alerts: { channels: [{ name: ALERTS.channel, type: "webhook", url: ref("url"), signingKey: ref("signing-key") }] },
+    budgets: { alerts: { cost_center: { channel: ALERTS.channel } } },
+  };
+}
+
 async function remoteSetup(fixtures: string): Promise<(cidrs: string[]) => string> {
   const target = second ?? kind;
   const vars: Record<string, string> = {
@@ -1431,7 +1457,14 @@ async function main(): Promise<number> {
         )
       : undefined;
     const remoteValues = values.release ? undefined : await remoteSetup(fixtures);
-    await kind.installPortal(source, `http://127.0.0.1:${portalPort}`, IN_CLUSTER_ISSUER, [], remoteValues);
+    const alertValues = values.release ? {} : await alertSetup();
+    await kind.installPortal(
+      source,
+      `http://127.0.0.1:${portalPort}`,
+      IN_CLUSTER_ISSUER,
+      [],
+      remoteValues && ((cidrs) => JSON.stringify({ ...JSON.parse(remoteValues(cidrs)), ...alertValues })),
+    );
     const portalURL = await kind.forward("agentgateway-portal", "agentgateway-portal", 8080, portalPort);
     const gateway = await kind.forward("ai-gateway", "agentgateway", 8080, await freePort());
     const issuer = await kind.forward("agp-fixtures", "fixtures", 8080, await freePort());
@@ -1442,7 +1475,16 @@ async function main(): Promise<number> {
       const people = await kind.forward("ai-gateway", "agentgateway", 8082, await freePort());
       const mint = await kind.forward("agp-fixtures", "fixtures", 8082, await freePort());
       kind.say("running the checks of budgets beyond keys");
-      await budgetChecks({ kind, portal, check, gateway: people, mint, run, perCall: PRICED.total });
+      await budgetChecks({
+        kind,
+        portal,
+        check,
+        gateway: people,
+        mint,
+        run,
+        perCall: PRICED.total,
+        alertChannel: ALERTS.channel,
+      });
     }
     if (remoteValues) {
       const remoteGateway = await (second ?? kind).forward(REMOTE.NAMESPACE, "agentgateway", 8080, await freePort());

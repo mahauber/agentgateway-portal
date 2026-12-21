@@ -257,7 +257,10 @@ listener `people` (`hack/budgets-kind.ts`) with tokens of `POST /mint`: the smal
 `budgets.defaults` turns active (rendered, reloaded and confirmed by both replicas of the rate limit
 service), a person gets 429 once it is used up while another of the tier still gets 200, an amount
 set through `PUT /api/v1/budgets/amounts` turns active without a restart of the rate limit pods and
-lets the person call again, a cost centre's pot limits a person of the large tier in it, the audit
+lets the person call again, a cost centre's pot limits a person of the large tier in it and, used
+up, alerts the webhook channel `finops` that `budgets.alerts` names for `cost_center` once at 80 and
+once at 100 percent, still two rows a minute later (the Secret `kind-alerts` points the channel at a
+host that does not exist, so both fail and are retried), the audit
 log lists the changes, Usage shows an opened person's tier and use from the rate limit service and both tiers of a person whose tier changes in the month, a hand edit of `budget-amounts-default`
 is taken over with a row by "outside the portal", and a change of `budget-ratelimit-default` is set
 back. It then runs a second gateway `remote` from
