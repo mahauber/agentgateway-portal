@@ -45,6 +45,7 @@ func (s *Service) Create(ctx context.Context, actor identity.Actor, in CreateInp
 
 	problems := append(s.checkSettings(in.Settings), s.checkOffered(in.BudgetMode)...)
 	problems = append(problems, checkNamedOwner(in.Owner)...)
+	problems = append(problems, checkOwnerInput(in.Owner)...)
 	problems = append(problems, s.checkInterval(in.RotationInterval)...)
 	problems = append(problems, s.checkMetadata(in.Metadata, nil)...)
 	problems = append(problems, s.checkAlertChannel(in.Alerts)...)
@@ -138,9 +139,10 @@ type Limits struct {
 // EditInput changes a key. Nil fields stay as they are. A ThrottleRequestsPerMinute applies in
 // the budget mode budget.Throttle only; a RotationInterval of 0 ends scheduled rotation. A Metadata
 // that is not nil replaces every pair of the key; an empty one removes them. Alerts that are not nil
-// replace the key's; a zero Alerts stops them. AsOwner makes it an owner's edit, taken as an owner's
-// rotation is (RotateInput): it may set the alert channel only, and the key keeps its budget
-// thresholds.
+// replace the key's; a zero Alerts stops them. An Owner of the kind person with the e-mail address
+// of a person owner bound to a sign-in keeps the binding; any other Owner drops it. AsOwner makes it
+// an owner's edit, taken as an owner's rotation is (RotateInput): it may set the alert channel
+// only, and the key keeps its budget thresholds.
 type EditInput struct {
 	Owner                     *identity.Contact
 	Metadata                  map[string]string
@@ -193,7 +195,7 @@ func (in EditInput) apply(v Settings) Settings {
 	v.Metadata = maps.Clone(v.Metadata)
 
 	if in.Owner != nil {
-		v.Owner = *in.Owner
+		v.Owner = keptBinding(v.Owner, *in.Owner)
 	}
 
 	if in.Metadata != nil {
@@ -375,6 +377,7 @@ func (s *Service) checkEdit(in EditInput, cur, next Settings) []string {
 
 	if in.Owner != nil && !in.Owner.IsZero() {
 		problems = append(problems, checkNamedOwner(next.Owner)...)
+		problems = append(problems, checkOwnerInput(*in.Owner)...)
 	}
 
 	problems = append(problems, s.checkChanged(cur, next)...)

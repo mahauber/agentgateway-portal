@@ -119,6 +119,8 @@ export const api = {
     call<Issued>("POST", at(`${keyUrl(name)}/rotate`, gateway), { overlap_days: overlapDays, reason }),
   revokePrevious: (name: string, etag: string, reason: string, gateway?: string) =>
     call<Updated>("POST", at(`${keyUrl(name)}/revoke-previous`, gateway), { reason }, { "If-Match": etag }),
+  unbindOwner: (name: string, etag: string, reason: string, gateway?: string) =>
+    call<Updated>("POST", at(`${keyUrl(name)}/owner/unbind`, gateway), { reason }, { "If-Match": etag }),
   revokeKey: (name: string, reason: string, confirmName: string, gateway?: string) =>
     call<Revoked>("POST", at(`${keyUrl(name)}/revoke`, gateway), { reason, confirm_name: confirmName }),
   audit: (filter: AuditFilter) => call<AuditRow[]>("GET", withQuery("/audit", filter)),

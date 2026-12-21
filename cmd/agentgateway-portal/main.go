@@ -38,6 +38,7 @@ import (
 	"github.com/mahauber/agentgateway-portal/internal/costsapi"
 	"github.com/mahauber/agentgateway-portal/internal/focus"
 	"github.com/mahauber/agentgateway-portal/internal/gateway"
+	"github.com/mahauber/agentgateway-portal/internal/identity"
 	"github.com/mahauber/agentgateway-portal/internal/journal"
 	"github.com/mahauber/agentgateway-portal/internal/keys"
 	"github.com/mahauber/agentgateway-portal/internal/keysapi"
@@ -242,6 +243,8 @@ func start(ctx context.Context, cfg config.Config, log *slog.Logger, p probes) e
 	discoverCtx, cancel := context.WithTimeout(ctx, startTimeout)
 	defer cancel()
 
+	sessions := auth.NewSessions(pool, nil)
+
 	signIn, err := auth.New(discoverCtx, auth.Options{
 		Issuer: cfg.OIDC.Issuer, ClientID: cfg.OIDC.ClientID, ClientSecret: cfg.OIDC.ClientSecret,
 		RedirectURL: cfg.OIDC.RedirectURL, Scopes: cfg.OIDC.Scopes, AdminClaim: cfg.OIDC.AdminClaim,
@@ -249,7 +252,7 @@ func start(ctx context.Context, cfg config.Config, log *slog.Logger, p probes) e
 		EmailVerifiedClaim: cfg.OIDC.EmailVerifiedClaim, TrustUnverifiedEmail: cfg.OIDC.TrustUnverifiedEmail,
 		BearerAudience: cfg.OIDC.BearerAudience, PublicURL: cfg.PublicURL, SessionMaxAge: cfg.SessionMaxAge,
 		CookieSecure: cfg.CookieSecure, HTTP: client,
-	}, auth.NewSessions(pool, nil), log)
+	}, sessions, log)
 	if err != nil {
 		return err
 	}
@@ -259,7 +262,7 @@ func start(ctx context.Context, cfg config.Config, log *slog.Logger, p probes) e
 		return err
 	}
 
-	gateways, clusters, err := newGateways(mgr, cfg.Gateways, log)
+	gateways, clusters, err := newGateways(mgr, cfg.Gateways, ownerSignIns(cfg.OIDC, sessions), log)
 	if err != nil {
 		return err
 	}
@@ -402,6 +405,16 @@ func gatewayNames(list []keysapi.Gateway) []string {
 	return out
 }
 
+func ownerSignIns(oidc config.OIDC, sessions *auth.Sessions) keys.SignIns {
+	if oidc.TrustUnverifiedEmail {
+		return nil
+	}
+
+	return func(ctx context.Context) ([]identity.SignIn, error) {
+		return sessions.SignedIn(ctx, oidc.Issuer)
+	}
+}
+
 func ownGateways(list []keysapi.Gateway, conf []config.Gateway) []meapi.Gateway {
 	out := make([]meapi.Gateway, 0, len(list))
 	for i, g := range list {
@@ -411,7 +424,7 @@ func ownGateways(list []keysapi.Gateway, conf []config.Gateway) []meapi.Gateway 
 	return out
 }
 
-func newGateways(mgr manager.Manager, list []config.Gateway, log *slog.Logger) ([]keysapi.Gateway, map[string]kubeCluster, error) {
+func newGateways(mgr manager.Manager, list []config.Gateway, signIns keys.SignIns, log *slog.Logger) ([]keysapi.Gateway, map[string]kubeCluster, error) {
 	out := make([]keysapi.Gateway, 0, len(list))
 	clusters := map[string]kubeCluster{"": {client: mgr.GetClient(), config: mgr.GetConfig()}}
 
@@ -435,7 +448,7 @@ func newGateways(mgr manager.Manager, list []config.Gateway, log *slog.Logger) (
 			return nil, nil, fmt.Errorf("gateway %s: %w", g.Name, err)
 		}
 
-		if err := mgr.Add(keys.NewCleaner(keySvc, log.With("gateway", g.Name))); err != nil {
+		if err := mgr.Add(keys.NewCleaner(keySvc, signIns, log.With("gateway", g.Name))); err != nil {
 			return nil, nil, fmt.Errorf("manager: %w", err)
 		}
 

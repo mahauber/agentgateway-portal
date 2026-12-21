@@ -594,7 +594,14 @@ export function keys(): Key[] {
       last_call: "2026-12-11T13:58:00Z",
       managed: true,
       purpose: "Grafana's assistant for the operations team.",
-      owner: { kind: "person", email: "employee2@example.org", name: "employee2" },
+      owner: {
+        kind: "person",
+        email: "employee2@example.org",
+        name: "employee2",
+        subject: "7e3b5d10-employee2",
+        issuer: "https://id.example.org",
+        bound_at: "2026-12-02T08:40:00Z",
+      },
       alerts: { channel: "billing", budget_thresholds: [50, 90] },
     },
     {

@@ -392,13 +392,21 @@ func (a *API) owned(ctx context.Context, req *request, list map[string][]keys.Ke
 
 	for gateway, ks := range list {
 		for _, k := range ks {
-			if k.Owner.Includes(owner) {
+			if ownedBy(k.Owner, owner) {
 				refs = append(refs, journal.KeyRef{Gateway: gateway, Name: k.Name})
 			}
 		}
 	}
 
 	return refs, nil
+}
+
+func ownedBy(c identity.Contact, person identity.Actor) bool {
+	if c.Kind == identity.ContactPerson {
+		return c.Email != "" && strings.EqualFold(c.Email, person.Email)
+	}
+
+	return c.Includes(person)
 }
 
 func totalOf(r journal.Ranking) (totalJSON, error) {

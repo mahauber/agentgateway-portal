@@ -364,7 +364,7 @@ func runKeys(t *testing.T, admin, portal client.Client, ns string) {
 		}
 	}
 
-	cleaner := keys.NewCleaner(s, slog.New(slog.DiscardHandler))
+	cleaner := bindAndUnbind(t, s, actor, settings)
 
 	for _, at := range []time.Time{settings.Expires.Add(time.Minute), settings.Expires.Add(721 * time.Hour), testNow.AddDate(0, 14, 0)} {
 		clk.Set(at)
@@ -384,9 +384,41 @@ func runKeys(t *testing.T, admin, portal client.Client, ns string) {
 		t.Fatal(err)
 	}
 
-	if len(secrets.Items) != 0 || len(revisions.Items) != 3 {
-		t.Errorf("after cleanup: %d Secrets and %d revisions, want 0 and 3", len(secrets.Items), len(revisions.Items))
+	if len(secrets.Items) != 0 || len(revisions.Items) != 5 {
+		t.Errorf("after cleanup: %d Secrets and %d revisions, want 0 and 5", len(secrets.Items), len(revisions.Items))
 	}
+}
+
+func bindAndUnbind(t *testing.T, s *keys.Service, actor identity.Actor, settings keys.Settings) *keys.Cleaner {
+	t.Helper()
+
+	ctx := t.Context()
+	person := keys.CreateInput{Name: "team-c", Settings: settings}
+	person.Owner = identity.Contact{Kind: identity.ContactPerson, Email: "employee1@example.org"}
+
+	if _, _, err := s.Create(ctx, actor, person); err != nil {
+		t.Fatalf("create with a person owner: %v", err)
+	}
+
+	employee1 := identity.Actor{Name: "employee1", Subject: "sub-employee1", Issuer: "https://id.example", Email: "employee1@example.org"}
+	cleaner := keys.NewCleaner(s, func(context.Context) ([]identity.SignIn, error) {
+		return []identity.SignIn{{Actor: employee1, Since: testNow}}, nil
+	}, slog.New(slog.DiscardHandler))
+
+	if err := cleaner.RunOnce(ctx); err != nil {
+		t.Fatalf("bind the owner: %v", err)
+	}
+
+	bound, _, err := s.Get(ctx, "team-c")
+	if err != nil || !bound.Owner.Bound() {
+		t.Fatalf("after binding: %+v, %v; want a bound owner", bound.Owner, err)
+	}
+
+	if _, err := s.UnbindOwner(ctx, actor, "team-c", bound.ResourceVersion, keys.UnbindInput{Reason: "provider moved"}); err != nil {
+		t.Fatalf("unbind: %v", err)
+	}
+
+	return cleaner
 }
 
 func runGateway(t *testing.T, admin, portal client.Client, ns string) {

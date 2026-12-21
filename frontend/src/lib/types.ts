@@ -7,6 +7,8 @@ export interface Contact {
   subject?: string;
   issuer?: string;
   name?: string;
+  bound_at?: string;
+  ambiguous_since?: string;
 }
 
 export type Metadata = Record<string, string>;
@@ -90,6 +92,7 @@ export interface Key {
   name: string;
   status: KeyStatus;
   owner?: Contact | null;
+  owner_ambiguous?: boolean;
   metadata?: Metadata;
   alerts?: KeyAlerts | null;
   cost_center?: string | null;
@@ -246,6 +249,9 @@ export type RevisionAction =
   | "rotated"
   | "previous_revoked"
   | "rotation_due"
+  | "owner_bound"
+  | "owner_unbound"
+  | "owner_ambiguous"
   | "revoked"
   | "expired"
   | "removed"
@@ -270,6 +276,13 @@ export interface KeyFields {
   rotation_interval_days?: number | null;
   rotation_due?: string | null;
   alerts?: KeyAlerts | null;
+  sign_ins?: SignIn[] | null;
+}
+
+export interface SignIn {
+  subject: string;
+  issuer: string;
+  name?: string;
 }
 
 export interface Change {
