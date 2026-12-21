@@ -40,11 +40,11 @@ FOCUS 1.5 or 1.4. One Go binary with an embedded Svelte 5 frontend.
 | `internal/kubetest/` | starts envtest for the tests of the packages above; `ClientAs` impersonates a ServiceAccount, so RBAC and admission policies apply |
 | `internal/journal/` | the journal, ported from the platform this portal was extracted from: OTLP/HTTP intake `Ingest` for `/v1/logs` with its `Limits` and `WithGateways`, which limits a request to its sender's gateways and answers the rest with an OTLP partial success, the mapping of access log attributes (`DefaultMapping`), `Store` with the write statement, partitions, retention, `Migrate` and `LockMigrations` (the migration lock with its wait log, shared with `internal/auth`), migrations in `migrations/` (010: the monthly sums `journal_monthly`, kept by triggers on `journal_daily`, and the view `usage_monthly`; 011: `journal_event.duration_ms` and the call log's indexes; 014: the key metadata in `journal_event.tags` and `journal_daily.tags`; 016: the metadata in the keys of `journal_daily` and `journal_monthly` and in `usage_monthly`; 017: the table `alert` of `internal/alerts`; 019: the caller's name per call, and the time and name of the newest call in the daily and monthly sums; 021: the append-only table `budget_audit` of `internal/budgets`), a person's newest cost centre for budgets (`CallerFacts`), `usage.Source` (`Totals`, `Detail`, `PriceLosses`), the single calls of the call log (`Calls`), and the counters `Metrics` |
 | `internal/focus/` | FOCUS 1.4 and 1.5: the views `focus_v1_4` and `focus_v1_5` on `focus_token_charge` over `journal_daily` (migrations 004, 006, 007, 009, 013, 015 and 020 in `migrations/`, and 016 of the journal; 018 the index `journal_daily_focus_period`), and the `Exporter` that streams a range of either as CSV or Parquet, `Options.MaxConcurrent` exports at once, returns its first rows for the preview (`Preview`, `Record`) and counts its rows from `journal_daily` (`Count`); `testdata/` holds the golden view rows and CSV of each version |
-| `internal/alerts/` | the alerts ([docs/alerts.md](docs/alerts.md)): the rules (`KeyAlerts`, `PriceLossAlerts`), the `Sender` of webhook (HMAC-SHA256, `Sign`), Slack and Teams bodies, the `Store` of sent and failed alerts in the table `alert` (journal migration 017), and the leader-only `Notifier` that evaluates once a minute, trims the history to `RetentionMonths` and sends test messages |
-| `internal/meapi/` | the routes of the page My usage, `GET /api/v1/me/usage` (`journal.Store.CallerMonth`), `GET /api/v1/me/keys` (the keys `Contact.Includes` gives the person, with `journal.Store.TotalsOf`, and each gateway's overlaps and alert channels) and the owner actions `POST /api/v1/me/keys/{name}/rotate`, `…/revoke-previous`, `…/revoke` and `PATCH /api/v1/me/keys/{name}` (alert channel only) through the key service with `AsOwner` (ADR-015), open to every signed-in person, the person from the request's actor only; `New(journal, gateways, log).Register(mux)` |
-| `internal/ratelimit/` | envoyproxy/ratelimit: `Config`, the configuration of one domain with monthly limits, checked as the service would (`Add`), with the defaults copied below values (`InheritOpen`), matched as the service matches (`Lookup`), encoded as one file of at most 900 KB (`File`) and read back (`Parse`); `Client`, which resolves every address of the service and asks for descriptors' limits with `hits_addend` 0 over gRPC, many in one request (`CheckMany`, at most `MaxDescriptorsPerRequest` and `MaxRequestBytes` a request) |
-| `internal/budgets/` | budgets beyond keys (ADR-016, docs/budgets.md): the budget dimensions from the policies' descriptors (`Discover`), the amounts in the ConfigMaps `budget-amounts-<gateway>` and `budget-defaults-<gateway>` (`Store`: `Load`, `Set` with optimistic retries, `Adopt` of a hand edit), the render of defaults and portal amounts (`Render`), the rendered ConfigMap with its status annotation (`WriteRendered`, `ReadRendered`), the confirmation at the service (`Confirm`), the leader-only `Syncer`, the append-only `AuditLog` in Postgres, and what a budget allows this month as the rate limit service counts it (`Usage`, `Usage.Ask` with a `Query` of a page in one request, `Of` across gateways, `OfPerson`, `OfPeople`, `OfValues`) |
-| `internal/budgetsapi/` | the admin-only routes `GET /api/v1/budgets` and `PUT /api/v1/budgets/amounts`; `New(gateways, names, audit, log).Register(mux)` |
+| `internal/alerts/` | the alerts ([docs/alerts.md](docs/alerts.md)): the rules (`KeyAlerts`, `PriceLossAlerts`, `BudgetRequestAlerts`), the `Sender` of webhook (HMAC-SHA256, `Sign`), Slack and Teams bodies, the `Store` of sent and failed alerts in the table `alert` (journal migration 017), and the leader-only `Notifier` that evaluates once a minute, trims the history to `RetentionMonths` and sends test messages |
+| `internal/meapi/` | the routes of the page My usage, `GET /api/v1/me/usage` (`journal.Store.CallerMonth`), `GET /api/v1/me/keys` (the keys `Contact.Includes` gives the person, with `journal.Store.TotalsOf`, and each gateway's overlaps and alert channels) and the owner actions `POST /api/v1/me/keys/{name}/rotate`, `…/revoke-previous`, `…/revoke` and `PATCH /api/v1/me/keys/{name}` (alert channel only) through the key service with `AsOwner` (ADR-015), and `GET` and `POST /api/v1/me/budget-requests`, the person's requests for more budget on an own budget of the month or an own key (ADR-022), open to every signed-in person, the person from the request's actor only; `New(journal, gateways, log).WithRequests(requests).Register(mux)` |
+| `internal/ratelimit/` | envoyproxy/ratelimit: `Config`, the configuration of one domain with monthly limits, checked as the service would (`Add`), with the defaults copied below values (`InheritOpen`), matched as the service matches (`Lookup`), encoded as one file of at most 900 KB (`File`) and read back (`Parse`); `Client`, which resolves every address of the service and asks for descriptors' limits with `hits_addend` 0 over gRPC, many in one request (`CheckMany`, at most `MaxDescriptorsPerRequest` and `MaxRequestBytes` a request), reads one `Descriptor` with an optional monthly limit override (`Read`) and lowers its counter with `is_negative_hits` (`Credit`) |
+| `internal/budgets/` | budgets beyond keys (ADR-016, docs/budgets.md): the budget dimensions from the policies' descriptors (`Discover`), the amounts in the ConfigMaps `budget-amounts-<gateway>` and `budget-defaults-<gateway>` (`Store`: `Load`, `Set` with optimistic retries, `Adopt` of a hand edit), the render of defaults and portal amounts (`Render`), the rendered ConfigMap with its status annotation (`WriteRendered`, `ReadRendered`), the confirmation at the service (`Confirm`), the leader-only `Syncer`, the append-only `AuditLog` in Postgres, and what a budget allows this month as the rate limit service counts it (`Usage`, `Usage.Ask` with a `Query` of a page in one request, `Of` across gateways, `OfPerson`, `OfPeople`, `OfValues`); the requests for more budget and the raises (ADR-022): `Requests` in Postgres (journal migration 022: `Open`, `List`, `Get`, `Decline`, `BeginRaise` with the cap under an advisory lock, `FinishRaise`, each with its audit row), the counter of a budget or a key as the gateway sends it (`Usage.BudgetCounter`, `Usage.KeyCounter` from the key policy), `Credit` (read, cap, pending row, one credit, record), `CreditOf`, the API views (`RequestView`, `RaiseView`, `TargetJSON`) and `Feed`, the open requests for the alerts |
+| `internal/budgetsapi/` | the admin-only routes `GET /api/v1/budgets`, `PUT /api/v1/budgets/amounts`, `GET /api/v1/budget-requests`, `POST /api/v1/budget-requests/{id}/decline` and `POST /api/v1/raises`; `New(gateways, names, audit, log).WithRequests(requests).Register(mux)` |
 | `internal/alertsapi/` | the admin-only routes `GET /api/v1/alerts` and `POST /api/v1/alerts/channels/{name}/test`; `New(notifier, log).Register(mux)` |
 | `internal/callsapi/` | the admin-only call log `GET /api/v1/calls` on `journal.Store.Calls` (filters, cursor paging, the trace link of `TRACE_URL_TEMPLATE`); `New(journal, options, log).Register(mux)` |
 | `internal/usageapi/` | the admin-only usage view `GET /api/v1/usage` and `GET /api/v1/usage.csv` on `journal.Store.Rank` (people, applications (callers of kind `machine`), cost centres, keys, agents and models of a range of months, cursor paging, the budgets and owners of keys from each gateway's `keys.Service`, and from `budgets.Usage` those of the rows of a page in one request, of the person or cost centre the filter names and of the organisation); `New(journal, gateways, budgets, log).Register(mux)` |
@@ -265,7 +265,12 @@ set through `PUT /api/v1/budgets/amounts` turns active without a restart of the 
 lets the person call again, a cost centre's pot limits a person of the large tier in it, the audit
 log lists the changes, Usage shows an opened person's tier and use from the rate limit service and both tiers of a person whose tier changes in the month, a hand edit of `budget-amounts-default`
 is taken over with a row by "outside the portal", and a change of `budget-ratelimit-default` is set
-back. It then runs a second gateway `remote` from
+back. It then checks budget requests and raises (`requestChecks`): employee1, with a token of the
+test provider's subject, uses up the small tier, asks for more on My usage, admin1 grants it and the
+next call gets 200; a second request is declined and a grant of it afterwards gets 409; a credit of
+5.00 for a used-up person is cut to the counter, the counter in Valkey ends at 0 and the next raise
+gets 409 `nothing_to_credit`; a key owned by employee1 that got 429 is granted part of a request
+and calls again; the audit log lists the requests, the decline and the raises. It then runs a second gateway `remote` from
 `test/kind/remote.yaml` in the namespace `ai-gateway-2` with a stub upstream and key and access log
 policies of its own, runs `hack/remote-gateway.sh` against it with the server
 `https://kubernetes.default.svc`, installs the portal with it in `gateways` through that kubeconfig
@@ -566,7 +571,20 @@ package cannot be made private again.
   files, not `frontend/src`.
 - Playwright's `getByLabel` matches part of a label, case-insensitively: a field whose label holds
   "Name" breaks every test that fills `getByLabel("Name")` of the key form. The owner's name field
-  is labelled "Owner shown as" for that reason.
+  is labelled "Owner shown as" for that reason. `getByRole` with a `name` does the same: the key
+  page's "Credit" contains "edit", so its "Edit" button is found with `exact: true`.
+- A raise reads the counter with `hits_addend` 0 and credits at most that, less the credits of the
+  same counter and month still pending (`budgets.CreditOf`), under an advisory lock per counter and
+  month (`budgets.Requests.BeginRaise`). Above its limit the service answers only the limit, so
+  the cap is then the limit and the overshoot of the last call stays on the counter. A pending
+  raise counts against the cap until it is applied or failed; one left pending by a stopped portal
+  keeps counting for the rest of that month. A credit that matched no limit still answers OK, so
+  `Credit` checks the answer's limit and records such a raise as failed.
+- A key's raise sends the key policy's budget descriptor with the limitOverride the chart's
+  expression yields (`budgets.Usage.KeyCounter`); the counter key holds the entries and the window,
+  not the limit, so another override reaches the same counter. A key policy written by hand whose
+  override expression differs still gets the credit, but the raise's `remaining` follows the
+  chart's override.
 - The journal keeps a call whose `duration` attribute is missing or not `<n>ms` without a
   duration instead of refusing it, unlike every other attribute it reads: the cost must not be
   lost over a field the cost does not need.
@@ -904,8 +922,11 @@ package cannot be made private again.
   sends the browser there. Only `/`, `/alerts`, `/audit`, `/calls`, `/costs`, `/my-usage`, `/usage` and `/keys/<name>` with an optional query
   pass (`returnPathPattern` in `internal/auth`); anything else lands on `/`. A new route of the
   frontend's router returns to `/` until that pattern admits it.
-- Every route under `/api/v1` is admin-only but `GET /me`, `GET /me/usage`, `GET /me/keys` and the
-  owner actions under `/me/keys/{name}` (rotate, revoke-previous, revoke, `PATCH`).
+- Every route under `/api/v1` is admin-only but `GET /me`, `GET /me/usage`, `GET /me/keys`,
+  `GET /me/budget-requests`, the owner actions under `/me/keys/{name}` (rotate, revoke-previous,
+  revoke, `PATCH`) and `POST /me/budget-requests`, which `ownerRoutes` checks with a key the person
+  does not own; it checks the key before whether the gateway's budgets are controlled, so that such
+  a key answers 404 `not_found` on any gateway.
   `TestRoutes_adminOnlyButMine` in `cmd/agentgateway-portal` finds every `"<METHOD> /api/v1/…"`
   pattern in the non-test sources of `internal/` and calls each through the real handler as a
   person who is not an admin: a new route that answers such a person with anything but 403 fails

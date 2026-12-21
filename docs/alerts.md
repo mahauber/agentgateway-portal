@@ -1,7 +1,7 @@
 # Alerts
 
 The portal tells the people behind a key before something breaks, and the admins when a model lost
-its price. Alerts go to channels: a signed webhook, a Slack incoming webhook, a Microsoft Teams
+its price or a person asks for more budget. Alerts go to channels: a signed webhook, a Slack incoming webhook, a Microsoft Teams
 webhook of the Workflows app or e-mail through SMTP. Channels are defined by name in the chart
 values; their URLs, signing keys and SMTP credentials come from Kubernetes Secrets and never reach
 the UI, the API or the log. The decision and its alternatives are in
@@ -22,12 +22,15 @@ go to the people who own them.
 | `rotation_overlap` | after a rotation with overlap, the previous value stops working within `alerts.rotationOverlapEndingDays` (default 1) | the key's channel |
 | `rotation_due` | the key's rotation reminder falls due: its current generation is as old as its rotation interval and the key has not expired, as the key list shows "rotation due" (`alerts.rotationDue`, default on) | the key's channel |
 | `price_loss` | a model whose calls had a price has calls without one, as the cost page warns (`price_losses`, the last 7 days) | `alerts.adminChannel` |
+| `budget_request` | a person asks for more budget on My usage and the request of the current month is still open ([budgets.md](budgets.md#requests-and-raises)) | `alerts.adminChannel` |
 
-Each alert is sent at most once per key or model, rule, threshold and month: the month of the spend
+Each alert is sent at most once per key, model or request, rule, threshold and month: the month of the spend
 for `budget`, the month of the expiry for `expiry` and `rotation_overlap` (one per generation whose
 overlap ends), the month of the due date for `rotation_due` (one per due date, so the date the next
 rotation falls due alerts again; the history stores the due date as the threshold `YYYYMMDD`), and
-the month of the first call without a price for `price_loss`. The portal does not rotate on its
+the month of the first call without a price for `price_loss`, and the request's month for
+`budget_request`, whose subject is the request's id. The person who asked gets no alert; My usage
+shows the request's state. The portal does not rotate on its
 own ([ADR-010](decisions/ADR-010-rotation-reminders-not-automatic-rotation.md)); the alert reminds
 the key's channel to rotate and hand the new value to its users. A budget that
 crosses 80 and 100 percent between two evaluations sends both. A key whose channel changes keeps
@@ -171,7 +174,7 @@ The portal posts an Adaptive Card 1.4 with the message and a button **Open in th
 
 The portal sends a plain-text UTF-8 message in English, with the subject
 `Portal for agentgateway: <alert text>` and a body with the alert text and the link to the
-portal (the key page, the cost page or the alerts page). It always uses TLS and verifies the
+portal (the key page, the cost page, the page Budgets or the alerts page). It always uses TLS and verifies the
 server's certificate: `starttls` refuses a server that does not offer STARTTLS, and `implicit`
 connects with TLS from the start. It authenticates with PLAIN only when username and password are
 set. The connection and the whole send time out after 15 seconds. CR and LF in header values are
@@ -202,9 +205,11 @@ exact body with the channel's signing key. Any 2xx answer counts as delivered.
 
 | Field | Rules | Content |
 |---|---|---|
-| `rule` | all | `budget`, `expiry`, `rotation_overlap`, `rotation_due`, `price_loss` or `test` |
+| `rule` | all | `budget`, `expiry`, `rotation_overlap`, `rotation_due`, `price_loss`, `budget_request` or `test` |
 | `gateway` | all but `test` | the gateway's name, `default` for the portal's own cluster |
-| `key` | `budget`, `expiry`, `rotation_overlap`, `rotation_due` | the key's name |
+| `key` | `budget`, `expiry`, `rotation_overlap`, `rotation_due`; `budget_request` for a key | the key's name |
+| `request_id`, `requester`, `amount`, `reason` | `budget_request` | the request's id, the person's display name, the amount asked for, a decimal string in `currency`, and the person's reason |
+| `budget`, `values` | `budget_request` for a budget of the policies | the budget's dimension and the value of each entry, the person's subject included |
 | `model`, `real_model` | `price_loss` | the model as callers named it and the model that served it |
 | `channel` | all | the channel's name |
 | `threshold` | `budget` | the share of the budget in percent |
@@ -213,7 +218,7 @@ exact body with the channel's signing key. Any 2xx answer counts as delivered.
 | `text` | all | the message in English |
 | `url` | all | the page of the portal it is about |
 | `spend`, `monthly_budget` | `budget` | decimal strings in `currency` |
-| `currency` | `budget` | the ISO 4217 code of the installation's currency (`currency`, `CURRENCY`), which the texts also name after each amount |
+| `currency` | `budget`, `budget_request` | the ISO 4217 code of the installation's currency (`currency`, `CURRENCY`), which the texts also name after each amount |
 | `expires` | `expiry`, `rotation_overlap` | when the key or the previous value stops working, RFC 3339 |
 | `due_at`, `rotation_interval_days` | `rotation_due` | when the rotation fell due, RFC 3339, and the key's rotation interval |
 | `last_priced`, `first_unpriced`, `unpriced_calls` | `price_loss` | the last call with a price, the first without, and how many followed |
@@ -221,8 +226,8 @@ exact body with the channel's signing key. Any 2xx answer counts as delivered.
 
 A field that does not apply is left out. New fields may come in a minor release; a receiver
 ignores fields it does not know. A failed alert is sent again with the same content and a new
-`sent_at`, so a receiver that must not act twice keys on `rule`, `gateway`, `key` or `model`,
-`threshold`, `generation` or `due_at`, and `month`.
+`sent_at`, so a receiver that must not act twice keys on `rule`, `gateway`, `key`, `model` or
+`request_id`, `threshold`, `generation` or `due_at`, and `month`.
 
 Check the signature over the raw body, before parsing it, with a comparison in constant time, and
 refuse a body whose `sent_at` is older than a few minutes:

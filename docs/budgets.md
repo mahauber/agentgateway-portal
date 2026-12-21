@@ -158,7 +158,9 @@ added `USE_CALENDAR_MONTH_RATE_LIMIT`; check it as [gateway.md](gateway.md#check
 `e91c104`, which contains it. It also has the `hits_addend` per descriptor of `38500fe`
 (2024-12-27) that the portal's reads rely on: a service before it takes the request's `hits_addend`,
 for which 0 means 1, and counts every read of the portal as a call (read in its source, not
-tried).
+tried). Raises rely on `is_negative_hits` of `17b1956` (2026-08-12), which `ce84dae` contains. Leave
+`LOCAL_CACHE_SIZE_IN_BYTES` at 0: a counter over its limit in the local cache keeps refusing calls
+until the window ends, a raise notwithstanding.
 
 ## Amounts
 
@@ -266,8 +268,57 @@ with keys included. A policy of your own adds the same descriptor. It is an emer
 Budgets shows it as "Organisation" with one amount, which applies to every call once set; Usage shows
 how much of it is used.
 
+## Requests and raises
+
+A person who needs more asks on My usage, an admin grants it as a raise for the rest of the month
+or declines it, and an admin can raise any budget directly
+([ADR-022](decisions/ADR-022-budget-requests-and-raises-at-the-counter.md), #157).
+
+### Requests
+
+- My usage offers "Request more" on each of the person's own budgets of the current month, those
+  with the person's entry such as the tier per person, and on each key the person owns that has a
+  monthly budget and has not expired, on a gateway whose budgets the portal controls. A request has
+  an amount and a reason; the person comes from the sign-in alone.
+- A counter has one open request per month. A new open request goes once to the admin channel
+  (rule `budget_request`, [alerts.md](alerts.md)), linking to the page Budgets.
+- The page Budgets lists the month's requests under Requests with the number of open ones. An admin
+  grants one, the full amount or less with a reason, or declines it with a reason. My usage lists
+  the person's requests of the last 13 months with their state, the amount credited and the
+  admin's reason.
+- An open request of a past month has expired: nobody can grant or decline it any more.
+
+### Raises
+
+A raise credits a counter for the rest of the month: the portal sends one request to the rate limit
+service with the counter's descriptor exactly as the gateway sends it and `is_negative_hits`, with
+`hits_addend` the credit in budget units. The counter lives in the service's store, so every replica
+sees it at once; the raise ends with the month, because the next month's counter has another key.
+Amounts, the journal and the FOCUS export stay as they are.
+
+- **What can be raised**: any budget of the policies, by its descriptor and the value of each
+  entry (Usage offers Credit on the budgets of an opened person, application or cost centre), and a
+  key's budget (Credit on the key's page). A key's raise sends the key policy's budget descriptor,
+  the one entry `apiKey.name` with the limitOverride of `monthly_budget_units`, with the override
+  the chart's expression yields: the key's units for a hard budget, the largest counter otherwise.
+  The key policy must send to the budgets' rate limit service.
+- **Cap**: the portal reads the counter first, as the limit less what remains, or the limit when
+  the counter stands above it, and credits at most that less the credits of the same counter still
+  being applied. A larger credit is cut to the cap and the answer says so; with nothing left the raise
+  is refused. The counter therefore never goes below zero; the service floors it at zero as well.
+- **States**: `pending` from the check until the service answers, then `applied` with what remains,
+  or `failed` with the error. A failed grant leaves the request open. A raise stays pending only when
+  the portal stops between the credit and its record; its credit is then kept off the cap of that
+  counter for the month.
+- **Audit**: every request, decline and raise has a row in the audit log (`kind` `request`,
+  `decline`, `raise`). A raise's row holds the credit as the amount and the counter before it as the
+  previous amount, and a failed raise the result `failed` with the error.
+- A raise touches only the counter it names: a person blocked by a cost centre's pot needs a raise
+  of that pot.
+- A key's status and spend come from the journal and do not change with a raise; the gateway lets
+  the key's calls through again once its counter is below the limit.
+
 ## Not here yet
 
-Raises at the counter, the reconciliation of journal and counter and the carry-over at a tier change
-follow in later releases of #62; budget requests by people are #157; budgets of gateways in another
-cluster are #175.
+The reconciliation of journal and counter and the carry-over at a tier change follow in later
+releases of #62; budgets of gateways in another cluster are #175.

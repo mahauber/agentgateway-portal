@@ -34,6 +34,18 @@ without it.
   `values`, `month`, `amount` and `previous_amount`.
 - An optional organisation-wide budget, an emergency cap on every call through the key policy
   (`gatewayPolicy.rateLimit.organisationBudget`).
+- Budget requests and raises (#157, ADR-022, docs/budgets.md): a person asks for more on My usage
+  for an own budget of the month or an own key, with an amount and a reason, and sees the answer
+  there; the admin channel gets the new alert rule `budget_request`. Admins grant a request on the
+  page Budgets, in full or less with a reason, or decline it with a reason, and credit any budget
+  of an opened person, application or cost centre on Usage or a key on its page. A raise lowers the
+  month's counter at the rate limit service as negative hits (`is_negative_hits`), capped by what the
+  counter stands at, so it never goes below zero, and ends with the month. Requests, declines and
+  raises are in the audit log (`kind` `request`, `decline`, `raise`); `/audit.csv` adds the columns
+  `request_id`, `raise_id` and `error`. The rate limit service must keep its local cache off
+  (`LOCAL_CACHE_SIZE_IN_BYTES` 0, the default).
+- Migration 022 is new, the tables `budget_request` and `budget_raise` and new columns of
+  `budget_audit`: a downgrade to 0.3.0 needs the database from before the upgrade.
 - Migration 021 is new, the table `budget_audit`: a downgrade to 0.3.0 needs the database from
   before the upgrade.
 - `GET /api/v1/me` answers `currency`, and the UI formats every amount in it with the currency's
