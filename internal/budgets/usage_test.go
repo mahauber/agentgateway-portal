@@ -116,7 +116,7 @@ func usageCluster(t *testing.T, service *fakeService, extra ...Amount) (*Usage, 
 		RateLimit: RateLimit{Namespace: "ai-gateway", Name: "budget-ratelimit-default"},
 	}
 
-	d, err := Discover(t.Context(), p, settings.Policies, entries)
+	d, err := Discover(t.Context(), p, settings.Policies, entries, settings.PersonClaim)
 	if err != nil {
 		t.Fatal(err)
 	}

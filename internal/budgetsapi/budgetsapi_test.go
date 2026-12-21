@@ -68,8 +68,14 @@ func (c cluster) Get(ctx context.Context, key client.ObjectKey, obj client.Objec
 
 	descriptor := func(names ...string) any {
 		entries := []any{}
+
 		for _, n := range names {
-			entries = append(entries, map[string]any{"name": n, "expression": "x"})
+			expression := "x"
+			if n == "user" {
+				expression = "jwt.sub"
+			}
+
+			entries = append(entries, map[string]any{"name": n, "expression": expression})
 		}
 
 		return map[string]any{"entries": entries, "unit": "Tokens", "cost": "c"}

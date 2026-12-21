@@ -5,6 +5,7 @@
 package budgets
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -174,8 +175,9 @@ type policySpec struct {
 
 // Discover reads the policies through r. A budget dimension is a descriptor of unit Tokens with a
 // cost and without a limitOverride; descriptors with an override, such as the key budget, are
-// left out. The same entry names in several policies are one dimension.
-func Discover(ctx context.Context, r client.Reader, policies []PolicyRef, entries map[string]Mapping) (Discovery, error) {
+// left out. The same entry names in several policies are one dimension. An entry of the person
+// whose expression does not read personClaim (sub when empty) gets a warning.
+func Discover(ctx context.Context, r client.Reader, policies []PolicyRef, entries map[string]Mapping, personClaim string) (Discovery, error) {
 	d := Discovery{Dimensions: []Dimension{}, Warnings: []string{}}
 	agree := true
 
@@ -195,7 +197,7 @@ func Discover(ctx context.Context, r client.Reader, policies []PolicyRef, entrie
 			return Discovery{}, fmt.Errorf("budgets: get policy %s: %w", ref, err)
 		}
 
-		if !d.read(ref, u, entries) {
+		if !d.read(ref, u, entries, cmp.Or(personClaim, "sub")) {
 			agree = false
 		}
 	}
@@ -212,7 +214,7 @@ func Discover(ctx context.Context, r client.Reader, policies []PolicyRef, entrie
 	return d, nil
 }
 
-func (d *Discovery) read(ref PolicyRef, u *unstructured.Unstructured, entries map[string]Mapping) bool {
+func (d *Discovery) read(ref PolicyRef, u *unstructured.Unstructured, entries map[string]Mapping, personClaim string) bool {
 	var p policySpec
 
 	b, err := json.Marshal(u.Object)
@@ -245,7 +247,7 @@ func (d *Discovery) read(ref PolicyRef, u *unstructured.Unstructured, entries ma
 	}
 
 	for _, desc := range budgetDescriptors(p) {
-		d.add(ref, desc, entries)
+		d.add(ref, desc, entries, personClaim)
 	}
 
 	return true
@@ -274,10 +276,18 @@ func budgetDescriptors(p policySpec) [][]descriptorEntry {
 	return out
 }
 
-func (d *Discovery) add(ref PolicyRef, desc []descriptorEntry, entries map[string]Mapping) {
+func (d *Discovery) add(ref PolicyRef, desc []descriptorEntry, entries map[string]Mapping, personClaim string) {
 	names := make([]string, 0, len(desc))
 	for _, e := range desc {
 		names = append(names, e.name)
+	}
+
+	for _, e := range desc {
+		if entries[e.name].Field == Caller && !readsClaim(e.expression, personClaim) {
+			d.Warnings = append(d.Warnings, fmt.Sprintf(
+				"the entry %q of %s in %s does not read the claim %s that names people (people.idClaim): the portal finds no person's budget of it",
+				e.name, DimensionID(names), ref, personClaim))
+		}
 	}
 
 	for i := range d.Dimensions {
@@ -338,4 +348,38 @@ func labelOf(name string, m Mapping) string {
 	}
 
 	return name
+}
+
+func readsClaim(expression, claim string) bool {
+	var double, single strings.Builder
+
+	double.WriteString("jwt")
+	single.WriteString("jwt")
+
+	for part := range strings.SplitSeq(claim, ".") {
+		double.WriteString(`["` + part + `"]`)
+		single.WriteString("['" + part + "']")
+	}
+
+	if strings.Contains(expression, double.String()) || strings.Contains(expression, single.String()) {
+		return true
+	}
+
+	dotted := "jwt." + claim
+
+	for rest := expression; ; {
+		i := strings.Index(rest, dotted)
+		if i < 0 {
+			return false
+		}
+
+		rest = rest[i+len(dotted):]
+		if rest == "" || !identifier(rest[0]) {
+			return true
+		}
+	}
+}
+
+func identifier(c byte) bool {
+	return c == '_' || '0' <= c && c <= '9' || 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z'
 }

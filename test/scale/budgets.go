@@ -69,7 +69,7 @@ func budgetSettings(address string) budgets.Settings {
 func budgetConfig(ctx context.Context) ([]byte, error) {
 	s := budgetSettings("")
 
-	d, err := budgets.Discover(ctx, budgetCluster{}, s.Policies, s.Entries)
+	d, err := budgets.Discover(ctx, budgetCluster{}, s.Policies, s.Entries, s.PersonClaim)
 	if err != nil {
 		return nil, err
 	}
