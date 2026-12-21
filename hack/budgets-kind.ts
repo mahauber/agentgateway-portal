@@ -397,7 +397,7 @@ export async function requestChecks(r: BudgetRun & { keys: string }) {
   );
 
   await check(
-    "a person asks for more on an own key that used up its budget; the grant lets the key call again",
+    "a granted request on an own key that used up its budget lets it call again, is not repeated, and shows on the key as credited and active",
     async () => {
       const name = `e2e-${run}-credit`;
       const key = await portal.createKey({
@@ -416,14 +416,30 @@ export async function requestChecks(r: BudgetRun & { keys: string }) {
       }
       if (statuses.at(-1) !== 429) return [false, `the key never got 429: ${statuses.join(",")}`];
       const asked = await myRequest(person, { kind: "key", key: name }, "0.02", "kind end-to-end test");
+      const grant = { request_id: asked.id };
       const raise = body<{ raise: Raise }>(
-        await portal.call("POST", "/raises", { request_id: asked.id, amount: "0.01", reason: "half of it" }),
+        await portal.call("POST", "/raises", grant, { "idempotency-key": `kind-${run}-credit` }),
         201,
         "POST /raises",
       ).raise;
+      const repeat = await portal.call("POST", "/raises", grant, { "idempotency-key": `kind-${run}-credit` });
       const after = (await chat(r.keys, key, "stub-priced")).status;
-      const ok = raise.state === "applied" && raise.amount === "0.01" && after === 200;
-      return [ok, `key calls ${statuses.join(",")}; raise ${JSON.stringify(raise)}; next call ${after}`];
+      const state = body<{ key: { status: string; credited_month?: string } }>(
+        await portal.call("GET", `/keys/${name}`),
+        200,
+        `GET /keys/${name}`,
+      ).key;
+      const ok =
+        raise.state === "applied" &&
+        raise.amount === "0.02" &&
+        repeat.status === 200 &&
+        after === 200 &&
+        state.status === "active" &&
+        state.credited_month === "0.02";
+      return [
+        ok,
+        `key calls ${statuses.join(",")}; raise ${JSON.stringify(raise)}; repeat ${repeat.status}; next call ${after}; key ${JSON.stringify(state)}`,
+      ];
     },
   );
 

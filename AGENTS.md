@@ -269,8 +269,9 @@ back. It then checks budget requests and raises (`requestChecks`): employee1, wi
 test provider's subject, uses up the small tier, asks for more on My usage, admin1 grants it and the
 next call gets 200; a second request is declined and a grant of it afterwards gets 409; a credit of
 5.00 for a used-up person is cut to the counter, the counter in Valkey ends at 0 and the next raise
-gets 409 `nothing_to_credit`; a key owned by employee1 that got 429 is granted part of a request
-and calls again; the audit log lists the requests, the decline and the raises. It then runs a second gateway `remote` from
+gets 409 `nothing_to_credit`; a key owned by employee1 that got 429 is granted its request with an
+`Idempotency-Key`, whose repeat answers 200 without a second credit, calls again and shows as active
+with `credited_month`; the audit log lists the requests, the decline and the raises. It then runs a second gateway `remote` from
 `test/kind/remote.yaml` in the namespace `ai-gateway-2` with a stub upstream and key and access log
 policies of its own, runs `hack/remote-gateway.sh` against it with the server
 `https://kubernetes.default.svc`, installs the portal with it in `gateways` through that kubeconfig
