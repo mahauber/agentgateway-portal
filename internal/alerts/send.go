@@ -311,14 +311,18 @@ type adaptiveCard struct {
 	Schema  string           `json:"$schema"`
 	Type    string           `json:"type"`
 	Version string           `json:"version"`
-	Body    []cardTextBlock  `json:"body"`
+	Body    []cardRichText   `json:"body"`
 	Actions []cardOpenAction `json:"actions"`
 }
 
-type cardTextBlock struct {
+type cardRichText struct {
+	Type    string        `json:"type"`
+	Inlines []cardTextRun `json:"inlines"`
+}
+
+type cardTextRun struct {
 	Type string `json:"type"`
 	Text string `json:"text"`
-	Wrap bool   `json:"wrap"`
 }
 
 type cardOpenAction struct {
@@ -336,7 +340,7 @@ func teamsCard(text, link string) teamsMessage {
 				Schema:  "http://adaptivecards.io/schemas/adaptive-card.json",
 				Type:    "AdaptiveCard",
 				Version: "1.4",
-				Body:    []cardTextBlock{{Type: "TextBlock", Text: text, Wrap: true}},
+				Body:    []cardRichText{{Type: "RichTextBlock", Inlines: []cardTextRun{{Type: "TextRun", Text: text}}}},
 				Actions: []cardOpenAction{{Type: "Action.OpenUrl", Title: "Open in the portal", URL: link}},
 			},
 		}},

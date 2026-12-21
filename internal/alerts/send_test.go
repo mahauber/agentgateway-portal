@@ -210,7 +210,7 @@ func TestSend_teams(t *testing.T) {
 
 	want := `{"type":"message","attachments":[{"contentType":"application/vnd.microsoft.card.adaptive","content":{` +
 		`"$schema":"http://adaptivecards.io/schemas/adaptive-card.json","type":"AdaptiveCard","version":"1.4",` +
-		`"body":[{"type":"TextBlock","text":` + string(text) + `,"wrap":true}],` +
+		`"body":[{"type":"RichTextBlock","inlines":[{"type":"TextRun","text":` + string(text) + `}]}],` +
 		`"actions":[{"type":"Action.OpenUrl","title":"Open in the portal","url":"https://portal.example.org/costs"}]}}]}`
 
 	var got, expected any
