@@ -1,12 +1,14 @@
 <script lang="ts">
   import Ban from "@lucide/svelte/icons/ban";
   import Bell from "@lucide/svelte/icons/bell";
+  import HandCoins from "@lucide/svelte/icons/hand-coins";
   import RotateCw from "@lucide/svelte/icons/rotate-cw";
   import TimerOff from "@lucide/svelte/icons/timer-off";
   import AlertChannelDialog from "../components/AlertChannelDialog.svelte";
   import Bar from "../components/Bar.svelte";
   import BudgetTable from "../components/BudgetTable.svelte";
   import RevokeDialog from "../components/RevokeDialog.svelte";
+  import RequestDialog from "../components/RequestDialog.svelte";
   import RevokePreviousDialog from "../components/RevokePreviousDialog.svelte";
   import RotateDialog from "../components/RotateDialog.svelte";
   import Status from "../components/Status.svelte";
@@ -21,14 +23,17 @@
   import { formatAmount, formatZero } from "../lib/money";
   import { Resource } from "../lib/resource.svelte";
   import { router } from "../lib/router.svelte";
-  import type { Me, MyGateway, MyKey, MyKeys, MyUsage } from "../lib/types";
+  import { budgetTarget, hasOpenRequest, isPerPerson, keyTarget, requestStateLabel, requestStateTone, targetLabel, wire } from "../lib/requests";
+  import type { Me, MyBudgetRequests, MyGateway, MyKey, MyKeys, MyUsage, RaiseTarget } from "../lib/types";
 
   let { me }: { me: Me } = $props();
 
   const now = new Date();
   const usage = new Resource<MyUsage>();
   const keys = new Resource<MyKeys>();
+  const requests = new Resource<MyBudgetRequests>();
   keys.load(() => api.myKeys());
+  requests.load(() => api.myRequests());
 
   $effect(() => {
     const month = router.param("month");
@@ -40,8 +45,28 @@
   const rows = $derived(dayRows(data?.by_day ?? []));
   const owned = $derived(keys.data?.keys ?? []);
   const withGateway = $derived(severalGateways(owned));
-  const withActions = $derived(owned.some((k) => ownerActions(k, now).any));
+  const mine = $derived(requests.data?.requests ?? []);
+  const current = $derived(data !== null && data.month === data.months[0]);
+  const withActions = $derived(owned.some((k) => ownerActions(k, now).any || requestable(k)));
   const columns = $derived(6 + (withGateway ? 1 : 0) + (withActions ? 1 : 0));
+  let asking: { target: RaiseTarget; gateway: string } | null = $state(null);
+
+  function requestable(key: MyKey): boolean {
+    return (
+      key.monthly_budget !== null &&
+      !["expired", "revoked", "removed"].includes(key.status) &&
+      keys.data !== null &&
+      gatewayOf(keys.data, key.gateway).budgets === true
+    );
+  }
+
+  function requested(gateway: string, target: RaiseTarget): boolean {
+    return hasOpenRequest(mine, gateway, target);
+  }
+
+  function reloadRequests() {
+    requests.load(() => api.myRequests());
+  }
 
   type Action = "rotate" | "revoke-previous" | "alerts" | "revoke";
   let open: { kind: Action; key: MyKey; options: MyGateway } | null = $state(null);
@@ -118,10 +143,25 @@
         {#if data.budgets_unavailable}
           <p class="muted none" role="status">Budget not available right now.</p>
         {:else}
-          <BudgetTable budgets={data.budgets} />
+          <BudgetTable budgets={data.budgets}>
+            {#snippet action(b)}
+              {#if current && isPerPerson(b)}
+                {#if requested(b.gateway, budgetTarget(b))}
+                  <span class="small muted">Requested</span>
+                {:else}
+                  <button
+                    type="button"
+                    class="btn compact"
+                    aria-label="Request more of {targetLabel(budgetTarget(b))}"
+                    onclick={() => (asking = { target: budgetTarget(b), gateway: b.gateway })}><HandCoins size={14} />Request more</button
+                  >
+                {/if}
+              {/if}
+            {/snippet}
+          </BudgetTable>
           <p class="small muted none">
             The use is the gateway's counter and can differ by cents from the sum of your calls. Once a budget is used
-            up, calls get 429 until the month ends or an admin raises it.
+            up, calls get 429 until the month ends or an admin raises it; ask for more with Request more.
           </p>
         {/if}
       </div>
@@ -244,7 +284,8 @@
                     <Bar percent={key.used_percent} />
                     <span class="small muted"
                       >{formatAmount(key.spend_month)} in {formatCount(key.calls_month ?? 0)}
-                      {key.calls_month === 1 ? "call" : "calls"}</span
+                      {key.calls_month === 1 ? "call" : "calls"}{#if key.credited_month}{" "}· {formatAmount(key.credited_month)}
+                        credited{/if}</span
                     >
                   {/if}
                 </td>
@@ -264,24 +305,38 @@
                   {@const can = ownerActions(key, now)}
                   {@const channels = gatewayOf(list, key.gateway).alert_channels}
                   <td>
-                    {#if can.any}
+                    {#if can.any || requestable(key)}
                       <div class="acts" role="group" aria-label="Actions on {key.name}">
-                        <button type="button" class="btn compact" onclick={() => act("rotate", key, list)}
-                          ><RotateCw size={14} />Rotate</button
-                        >
-                        {#if can.revokePrevious}
-                          <button type="button" class="btn compact" onclick={() => act("revoke-previous", key, list)}
-                            ><TimerOff size={14} />Revoke previous key</button
+                        {#if requestable(key)}
+                          {#if requested(key.gateway, keyTarget(key.name))}
+                            <span class="small muted">More requested</span>
+                          {:else}
+                            <button
+                              type="button"
+                              class="btn compact"
+                              onclick={() => (asking = { target: keyTarget(key.name), gateway: key.gateway })}
+                              ><HandCoins size={14} />Request more</button
+                            >
+                          {/if}
+                        {/if}
+                        {#if can.any}
+                          <button type="button" class="btn compact" onclick={() => act("rotate", key, list)}
+                            ><RotateCw size={14} />Rotate</button
+                          >
+                          {#if can.revokePrevious}
+                            <button type="button" class="btn compact" onclick={() => act("revoke-previous", key, list)}
+                              ><TimerOff size={14} />Revoke previous key</button
+                            >
+                          {/if}
+                          {#if channels.length || key.alerts}
+                            <button type="button" class="btn compact" onclick={() => act("alerts", key, list)}
+                              ><Bell size={14} />Alerts: {key.alerts?.channel || "none"}</button
+                            >
+                          {/if}
+                          <button type="button" class="btn compact bad" onclick={() => act("revoke", key, list)}
+                            ><Ban size={14} />Revoke</button
                           >
                         {/if}
-                        {#if channels.length || key.alerts}
-                          <button type="button" class="btn compact" onclick={() => act("alerts", key, list)}
-                            ><Bell size={14} />Alerts: {key.alerts?.channel || "none"}</button
-                          >
-                        {/if}
-                        <button type="button" class="btn compact bad" onclick={() => act("revoke", key, list)}
-                          ><Ban size={14} />Revoke</button
-                        >
                       </div>
                     {/if}
                   </td>
@@ -301,6 +356,53 @@
     {/if}
   </div>
 </section>
+
+{#if mine.length || requests.error}
+  <section class="card titled" aria-labelledby="mine-requests">
+    <h2 id="mine-requests" class="card-head">My requests for more budget</h2>
+    <div class="card-body">
+      <Status loading={requests.loading} error={requests.error} hasData={requests.data !== null} what="Your requests" />
+      <div class="scroll">
+        <table class="small">
+          <thead>
+            <tr>
+              <th scope="col">Asked</th>
+              <th scope="col">For</th>
+              <th scope="col" class="num">Amount</th>
+              <th scope="col">Reason</th>
+              <th scope="col">State</th>
+            </tr>
+          </thead>
+          <tbody>
+            {#each mine as r (`${r.gateway}/${r.id}`)}
+              <tr>
+                <td class="nowrap">{formatRecent(r.created, now)}</td>
+                <td>{targetLabel(r.target)}{#if withGateway}<br /><span class="small muted">{r.gateway}</span>{/if}</td>
+                <td class="num">{formatAmount(r.amount)}</td>
+                <td>{r.reason}</td>
+                <td>
+                  <Tone tone={requestStateTone(r)} label={requestStateLabel(r)} />
+                  {#if r.granted}<br /><span class="small">{formatAmount(r.granted)} credited for {monthLabel(r.month)}</span>{/if}
+                  {#if r.decision}<br /><span class="small muted">“{r.decision}”{#if r.decided_by}{" "}· {r.decided_by.name}{/if}</span>{/if}
+                </td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+{/if}
+
+{#if asking}
+  {@const a = asking}
+  <RequestDialog
+    target={a.target}
+    send={(amount, reason) => api.requestBudget(a.gateway, { target: wire(a.target), amount, reason })}
+    onclose={() => (asking = null)}
+    onsent={reloadRequests}
+  />
+{/if}
 
 {#if open}
   {@const key = open.key}

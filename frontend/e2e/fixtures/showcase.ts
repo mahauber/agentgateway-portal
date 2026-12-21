@@ -1,6 +1,7 @@
 import type {
   Budget,
   BudgetPage,
+  BudgetRequest,
   Call,
   Contact,
   FocusRecord,
@@ -629,8 +630,93 @@ function showcaseBudgetPage(): BudgetPage {
   };
 }
 
+function showcaseRequest(
+  id: number,
+  name: string,
+  subject: string,
+  tier: string,
+  amount: string,
+  reason: string,
+  created: string,
+): BudgetRequest {
+  return {
+    id,
+    gateway: "default",
+    month: "2026-12",
+    created,
+    requester: { name, subject },
+    target: {
+      kind: "budget",
+      dimension: "tier/user",
+      values: [tier, subject],
+      entries: [
+        { name: "tier", label: "Tier", field: "tier", value: tier },
+        { name: "user", label: "Person", field: "caller", value: subject },
+      ],
+    },
+    amount,
+    reason,
+    state: "open",
+    pending: false,
+    decided_at: null,
+    decided_by: null,
+    decision: "",
+    granted: null,
+    raise: null,
+  };
+}
+
+function showcaseRequests(): BudgetRequest[] {
+  const lea = showcaseRequest(
+    7,
+    "Lea Okonkwo",
+    "c41b77e0-2f3d",
+    "small",
+    "10.00",
+    "Contract review for the Q1 bid",
+    "2026-12-11T11:42:00Z",
+  );
+  const granted = showcaseRequest(
+    5,
+    "Mira Hollstein",
+    "3f9a1c22-4b7e",
+    "large",
+    "15.00",
+    "Search relevance tests",
+    "2026-12-09T08:15:00Z",
+  );
+  const declined = showcaseRequest(
+    4,
+    "employee1",
+    "sub-employee1",
+    "small",
+    "25.00",
+    "Prototype for the help desk",
+    "2026-12-04T16:20:00Z",
+  );
+  return [
+    lea,
+    {
+      ...granted,
+      state: "granted",
+      granted: "10.00",
+      decided_at: "2026-12-09T09:02:00Z",
+      decided_by: { name: "admin1" },
+      decision: "10 € now, more after the tests",
+    },
+    {
+      ...declined,
+      state: "declined",
+      decided_at: "2026-12-05T08:30:00Z",
+      decided_by: { name: "admin2" },
+      decision: "Please use the team key opencode-team-alpha",
+    },
+  ];
+}
+
 export const SHOWCASE: Fixtures = {
   budgets: showcaseBudgetPage,
+  budgetRequests: showcaseRequests,
   personBudgets: showcaseBudgets,
   amountRevisions: () => [
     {

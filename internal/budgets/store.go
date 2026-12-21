@@ -70,6 +70,8 @@ type Settings struct {
 	// Alerts are the alert settings by dimension ID; a dimension without one alerts to the admin
 	// channel at the default thresholds.
 	Alerts map[string]Alerting
+	// KeyPolicy is the gateway's key policy, whose budget descriptor a raise of a key sends.
+	KeyPolicy PolicyRef
 }
 
 // AmountsName is the name of the ConfigMap of the amounts set in the portal.

@@ -94,7 +94,7 @@ test("an edit keeps an expiry beyond the maximum lifetime unless it is changed",
     "ci-report-generator expires on 1 Jun 2028, later than the maximum lifetime of 365 days allows. Edit the key and choose an expiry within the limit.",
   );
 
-  await page.getByRole("button", { name: "Edit" }).click();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Edit ci-report-generator" });
   await expect(dialog.getByText("Later than the maximum lifetime allows. At most one year: 11 Dec 2027")).toBeVisible();
   await dialog.getByRole("group", { name: "Rotation reminder" }).getByRole("button", { name: "180 days" }).click();
@@ -105,7 +105,7 @@ test("an edit keeps an expiry beyond the maximum lifetime unless it is changed",
   const [write] = api.writes();
   expect(write.body).toEqual({ rotation_interval_days: 180, reason: "Rotate twice a year" });
 
-  await page.getByRole("button", { name: "Edit" }).click();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
   const again = page.getByRole("dialog", { name: "Edit ci-report-generator" });
   await again.getByLabel("Expires").fill("2028-01-01");
   await again.getByLabel("Reason").fill("Still too long");
@@ -135,5 +135,5 @@ test("a key not from the portal beyond the maximum lifetime is listed and read-o
   await expect(page.getByRole("status").filter({ hasText: "maximum lifetime" })).toContainText(
     "It was not created in the portal; change its expiry where it was written.",
   );
-  await expect(page.getByRole("button", { name: "Edit" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Edit", exact: true })).toHaveCount(0);
 });

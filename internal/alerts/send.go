@@ -108,6 +108,10 @@ type Payload struct {
 	Value         string     `json:"value,omitempty"`
 	Amount        string     `json:"amount,omitempty"`
 	Used          string     `json:"used,omitempty"`
+	RequestID     int64      `json:"request_id,omitempty"`
+	Requester     string     `json:"requester,omitempty"`
+	Reason        string     `json:"reason,omitempty"`
+	Values        []string   `json:"values,omitempty"`
 	SentAt        time.Time  `json:"sent_at"`
 }
 
@@ -145,6 +149,11 @@ func PayloadOf(a Alert, publicURL string, now time.Time) Payload {
 		p.Threshold, p.Budget, p.Amount, p.Used, p.Currency = a.Threshold, a.Dimension, a.Amount.String(), a.Used.String(), a.Currency
 		if a.Rule != RuleOrganisationBudget {
 			p.Value = a.Value
+		}
+	case RuleBudgetRequest:
+		if r := a.Request; r != nil {
+			p.RequestID, p.Requester, p.Amount, p.Currency, p.Reason = r.ID, r.Requester.Name, r.Amount.String(), a.Currency, r.Reason
+			p.Key, p.Budget, p.Values = r.Target.Key, r.Target.Dimension, r.Target.Values
 		}
 	case RuleTest:
 	}
@@ -309,14 +318,18 @@ type adaptiveCard struct {
 	Schema  string           `json:"$schema"`
 	Type    string           `json:"type"`
 	Version string           `json:"version"`
-	Body    []cardTextBlock  `json:"body"`
+	Body    []cardRichText   `json:"body"`
 	Actions []cardOpenAction `json:"actions"`
 }
 
-type cardTextBlock struct {
+type cardRichText struct {
+	Type    string        `json:"type"`
+	Inlines []cardTextRun `json:"inlines"`
+}
+
+type cardTextRun struct {
 	Type string `json:"type"`
 	Text string `json:"text"`
-	Wrap bool   `json:"wrap"`
 }
 
 type cardOpenAction struct {
@@ -334,7 +347,7 @@ func teamsCard(text, link string) teamsMessage {
 				Schema:  "http://adaptivecards.io/schemas/adaptive-card.json",
 				Type:    "AdaptiveCard",
 				Version: "1.4",
-				Body:    []cardTextBlock{{Type: "TextBlock", Text: text, Wrap: true}},
+				Body:    []cardRichText{{Type: "RichTextBlock", Inlines: []cardTextRun{{Type: "TextRun", Text: text}}}},
 				Actions: []cardOpenAction{{Type: "Action.OpenUrl", Title: "Open in the portal", URL: link}},
 			},
 		}},

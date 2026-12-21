@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/mahauber/agentgateway-portal/internal/budget"
+	"github.com/mahauber/agentgateway-portal/internal/budgets"
 	"github.com/mahauber/agentgateway-portal/internal/keys"
 	"github.com/mahauber/agentgateway-portal/internal/money"
 	"github.com/mahauber/agentgateway-portal/internal/usage"
@@ -188,6 +189,24 @@ func TestAlert_TextAndLink(t *testing.T) {
 			alert: Alert{Rule: RulePriceLoss, Gateway: "default", Subject: "chat", RealModel: "chat", UnpricedCalls: 1, FirstUnpriced: testNow, LastPriced: testNow.Add(-time.Hour), Currency: "JPY"},
 			text:  "Model chat on gateway default has no price since 16 December 2026 10:00 UTC: 1 call was recorded at 0 JPY. Its last call with a price was on 16 December 2026 09:00 UTC. Check the gateway's price catalog.",
 			link:  "https://portal.example.org/costs",
+		},
+		{
+			alert: Alert{Rule: RuleBudgetRequest, Gateway: "staging", Subject: "7", Month: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), Currency: "EUR", Request: &budgets.RequestJSON{
+				ID: 7, Requester: budgets.ActorJSON{Name: "Alice Example"}, Amount: 20 * money.PerUnit, Reason: "conference demo",
+				Target: budgets.TargetJSON{Kind: budgets.TargetBudget, Dimension: "tier/user", Entries: []budgets.EntryValue{
+					{Name: "tier", Label: "Tier", Field: budgets.Tier, Value: "large"}, {Name: "user", Label: "Person", Field: budgets.Caller, Value: "sub-alice"},
+				}},
+			}},
+			text: `Alice Example asks for 20.00 EUR more on the budget Tier large of gateway staging in December 2026: "conference demo". Grant or decline it on the page Budgets.`,
+			link: "https://portal.example.org/budgets?gateway=staging",
+		},
+		{
+			alert: Alert{Rule: RuleBudgetRequest, Gateway: "default", Subject: "8", Month: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), Currency: "USD", Request: &budgets.RequestJSON{
+				ID: 8, Requester: budgets.ActorJSON{Name: "Bob"}, Amount: money.PerUnit, Reason: "release",
+				Target: budgets.TargetJSON{Kind: budgets.TargetKey, Key: "ci-nightly"},
+			}},
+			text: `Bob asks for 1.00 USD more on key ci-nightly of gateway default in December 2026: "release". Grant or decline it on the page Budgets.`,
+			link: "https://portal.example.org/budgets",
 		},
 		{
 			alert: Alert{Rule: RuleTest, Subject: "team"},

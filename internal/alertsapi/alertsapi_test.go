@@ -52,6 +52,10 @@ func (f *fakeAlerts) History(context.Context, int) ([]alerts.Entry, error) {
 
 	return []alerts.Entry{
 		{
+			ID: 5, Rule: alerts.RuleBudgetRequest, Gateway: "default", Subject: "17", Month: month,
+			Channel: "admins", Status: alerts.StatusSent, Attempts: 1, Message: "employee1 asks …", FirstAt: testNow, LastAt: testNow,
+		},
+		{
 			ID: 4, Rule: alerts.RuleCostCenterBudget, Gateway: "lab", Subject: alerts.SharedSubject("cost_center", "CC 1=a"), Threshold: 100, Month: month,
 			Channel: "team", Status: alerts.StatusSent, Attempts: 1, Message: "The budget Cost centre …", FirstAt: testNow, LastAt: testNow,
 		},
@@ -141,10 +145,11 @@ func TestList(t *testing.T) {
 
 	want := `{"channels":[{"name":"team","type":"slack","admin":false},{"name":"admins","type":"webhook","admin":true}],` +
 		`"alerts":[` +
-		`{"id":4,"rule":"cost_center_budget","gateway":"lab","key":null,"model":null,"real_model":null,"budget":"cost_center","value":"CC 1=a","threshold":100,"month":"2026-12","channel":"team","status":"sent","attempts":1,"error":null,"message":"The budget Cost centre …","first_at":"2026-12-16T10:00:00Z","last_at":"2026-12-16T10:00:00Z"},` +
-		`{"id":3,"rule":"organisation_budget","gateway":"default","key":null,"model":null,"real_model":null,"budget":"organisation","value":null,"threshold":80,"month":"2026-12","channel":"admins","status":"sent","attempts":1,"error":null,"message":"The organisation budget …","first_at":"2026-12-16T10:00:00Z","last_at":"2026-12-16T10:00:00Z"},` +
-		`{"id":2,"rule":"budget","gateway":"default","key":"team-a","model":null,"real_model":null,"budget":null,"value":null,"threshold":80,"month":"2026-12","channel":"team","status":"sent","attempts":1,"error":null,"message":"Key team-a …","first_at":"2026-12-16T10:00:00Z","last_at":"2026-12-16T10:00:00Z"},` +
-		`{"id":1,"rule":"price_loss","gateway":"default","key":null,"model":"chat","real_model":"chat-2","budget":null,"value":null,"threshold":null,"month":"2026-12","channel":"admins","status":"failed","attempts":3,"error":"post: timeout","message":"Model chat …","first_at":"2026-12-16T09:00:00Z","last_at":"2026-12-16T10:00:00Z"}]}`
+		`{"id":5,"rule":"budget_request","gateway":"default","key":null,"model":null,"real_model":null,"budget":null,"value":null,"request_id":17,"threshold":null,"month":"2026-12","channel":"admins","status":"sent","attempts":1,"error":null,"message":"employee1 asks …","first_at":"2026-12-16T10:00:00Z","last_at":"2026-12-16T10:00:00Z"},` +
+		`{"id":4,"rule":"cost_center_budget","gateway":"lab","key":null,"model":null,"real_model":null,"budget":"cost_center","value":"CC 1=a","request_id":null,"threshold":100,"month":"2026-12","channel":"team","status":"sent","attempts":1,"error":null,"message":"The budget Cost centre …","first_at":"2026-12-16T10:00:00Z","last_at":"2026-12-16T10:00:00Z"},` +
+		`{"id":3,"rule":"organisation_budget","gateway":"default","key":null,"model":null,"real_model":null,"budget":"organisation","value":null,"request_id":null,"threshold":80,"month":"2026-12","channel":"admins","status":"sent","attempts":1,"error":null,"message":"The organisation budget …","first_at":"2026-12-16T10:00:00Z","last_at":"2026-12-16T10:00:00Z"},` +
+		`{"id":2,"rule":"budget","gateway":"default","key":"team-a","model":null,"real_model":null,"budget":null,"value":null,"request_id":null,"threshold":80,"month":"2026-12","channel":"team","status":"sent","attempts":1,"error":null,"message":"Key team-a …","first_at":"2026-12-16T10:00:00Z","last_at":"2026-12-16T10:00:00Z"},` +
+		`{"id":1,"rule":"price_loss","gateway":"default","key":null,"model":"chat","real_model":"chat-2","budget":null,"value":null,"request_id":null,"threshold":null,"month":"2026-12","channel":"admins","status":"failed","attempts":3,"error":"post: timeout","message":"Model chat …","first_at":"2026-12-16T09:00:00Z","last_at":"2026-12-16T10:00:00Z"}]}`
 
 	if got := strings.TrimSpace(w.Body.String()); got != want {
 		t.Errorf("body\n%s\nwant\n%s", got, want)

@@ -103,11 +103,26 @@ type Notifier struct {
 	ledger   Ledger
 	poster   Poster
 	opts     Options
+	requests Requests
 	log      *slog.Logger
 	deferred prometheus.Counter
 
 	mu     sync.Mutex
 	warned map[string]bool
+}
+
+// Requests lists the open requests for more budget of a month, YYYY-MM, as the API shows them;
+// budgets.Feed is one.
+type Requests interface {
+	OpenRequests(ctx context.Context, month string) ([]budgets.RequestJSON, error)
+}
+
+// WithRequests makes the notifier alert the admin channel of each open request of the current
+// month that r lists, and returns it.
+func (n *Notifier) WithRequests(r Requests) *Notifier {
+	n.requests = r
+
+	return n
 }
 
 var _ manager.LeaderElectionRunnable = (*Notifier)(nil)
@@ -174,8 +189,8 @@ func (n *Notifier) Start(ctx context.Context) error {
 }
 
 // RunOnce deletes the alerts whose latest try is older than RetentionMonths, evaluates the rules
-// and sends the due alerts that were not sent before: those of keys and lost prices first, then
-// those of shared budgets, at most MaxSendsPerRun and none once less than SendReserve is left of
+// and sends the due alerts that were not sent before: those of keys, lost prices and requests for
+// more budget first, then those of shared budgets, at most MaxSendsPerRun and none once less than SendReserve is left of
 // RunTimeout; the rest waits for the next run and counts in alerts_deferred_total. A failed send
 // is recorded and tried again at the next run. Within MonthStartQuiet of the start of a month the
 // shared budgets are not evaluated.
@@ -220,6 +235,15 @@ func (n *Notifier) RunOnce(ctx context.Context) error {
 		}
 
 		due = append(due, PriceLossAlerts(losses, n.opts.AdminChannel)...)
+	}
+
+	if n.opts.AdminChannel != "" && n.requests != nil {
+		open, err := n.requests.OpenRequests(ctx, monthOf(now).Format("2006-01"))
+		if err != nil {
+			errs = append(errs, fmt.Errorf("alerts: budget requests: %w", err))
+		}
+
+		due = append(due, BudgetRequestAlerts(open, n.opts.AdminChannel)...)
 	}
 
 	if now.Sub(monthOf(now)) >= MonthStartQuiet {

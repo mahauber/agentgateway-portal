@@ -6,6 +6,7 @@ import type {
   Budget,
   BudgetDimension,
   BudgetPage,
+  BudgetRequest,
   Call,
   CallerKind,
   CostSummary,
@@ -49,6 +50,7 @@ export interface Fixtures {
   personBudgets: (caller: string) => Budget[];
   organisation: Budget[];
   amountRevisions?: () => AmountRevision[];
+  budgetRequests?: () => BudgetRequest[];
 }
 
 export const NOW = "2026-12-11T14:10:00Z";
@@ -338,6 +340,7 @@ export const ALERTS: AlertList = {
       real_model: null,
       budget: null,
       value: null,
+      request_id: null,
       threshold: 80,
       month: "2026-12",
       channel: "search-team",
@@ -358,6 +361,7 @@ export const ALERTS: AlertList = {
       real_model: "chat-preview",
       budget: null,
       value: null,
+      request_id: null,
       threshold: null,
       month: "2026-12",
       channel: "platform-admins",
@@ -378,6 +382,7 @@ export const ALERTS: AlertList = {
       real_model: null,
       budget: null,
       value: null,
+      request_id: null,
       threshold: null,
       month: "2026-12",
       channel: "billing",
@@ -398,6 +403,7 @@ export const ALERTS: AlertList = {
       real_model: null,
       budget: "cost_center",
       value: "CC-1001",
+      request_id: null,
       threshold: 90,
       month: "2026-12",
       channel: "billing",
@@ -463,8 +469,8 @@ export const GATEWAY: Gateway = {
 };
 
 export const GATEWAYS: GatewayInfo[] = [
-  { name: "default", display_name: "Production", default: true },
-  { name: "staging", display_name: "Staging", default: false },
+  { name: "default", display_name: "Production", default: true, budgets: true },
+  { name: "staging", display_name: "Staging", default: false, budgets: false },
 ];
 
 export const STAGING_NAMESPACE = "ai-staging-keys";
@@ -1102,8 +1108,57 @@ function monthly(): MonthlySum[] {
   ];
 }
 
+export function budgetRequests(): BudgetRequest[] {
+  const tier = (subject: string, value = "small") => ({
+    kind: "budget" as const,
+    dimension: "tier/user",
+    values: [value, subject],
+    entries: [
+      { name: "tier", label: "Tier", field: "tier" as const, value },
+      { name: "user", label: "Person", field: "caller" as const, value: subject },
+    ],
+  });
+  return [
+    {
+      id: 12,
+      gateway: "default",
+      month: "2026-12",
+      created: "2026-12-11T09:30:00Z",
+      requester: { name: "Ada Brenner", subject: "7c1d0a52-ada" },
+      target: tier("7c1d0a52-ada"),
+      amount: "15.00",
+      reason: "Quarter-end report runs",
+      state: "open",
+      pending: false,
+      decided_at: null,
+      decided_by: null,
+      decision: "",
+      granted: null,
+      raise: null,
+    },
+    {
+      id: 11,
+      gateway: "default",
+      month: "2026-12",
+      created: "2026-12-08T16:05:00Z",
+      requester: { name: "employee1", subject: "sub-employee1" },
+      target: { kind: "key", key: "opencode-team-alpha" },
+      amount: "40.00",
+      reason: "Migration sprint",
+      state: "declined",
+      pending: false,
+      decided_at: "2026-12-09T08:00:00Z",
+      decided_by: { name: "admin1" },
+      decision: "Use the team budget from January",
+      granted: null,
+      raise: null,
+    },
+  ];
+}
+
 export const FIXTURES: Fixtures = {
   budgets: budgetPage,
+  budgetRequests,
   personBudgets,
   organisation: ORGANISATION_BUDGET,
   now: NOW,

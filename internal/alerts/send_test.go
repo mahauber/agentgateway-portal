@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mahauber/agentgateway-portal/internal/budgets"
 	"github.com/mahauber/agentgateway-portal/internal/money"
 )
 
@@ -209,7 +210,7 @@ func TestSend_teams(t *testing.T) {
 
 	want := `{"type":"message","attachments":[{"contentType":"application/vnd.microsoft.card.adaptive","content":{` +
 		`"$schema":"http://adaptivecards.io/schemas/adaptive-card.json","type":"AdaptiveCard","version":"1.4",` +
-		`"body":[{"type":"TextBlock","text":` + string(text) + `,"wrap":true}],` +
+		`"body":[{"type":"RichTextBlock","inlines":[{"type":"TextRun","text":` + string(text) + `}]}],` +
 		`"actions":[{"type":"Action.OpenUrl","title":"Open in the portal","url":"https://portal.example.org/costs"}]}}]}`
 
 	var got, expected any
@@ -263,5 +264,37 @@ func TestSend_failures(t *testing.T) {
 				t.Errorf("the error shows the channel's URL: %v", err)
 			}
 		})
+	}
+}
+
+func TestPayloadOf_budgetRequest(t *testing.T) {
+	t.Parallel()
+
+	a := Alert{
+		Rule: RuleBudgetRequest, Gateway: "default", Subject: "7", Month: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC),
+		Channel: "admins", Currency: "EUR", Request: &budgets.RequestJSON{
+			ID: 7, Requester: budgets.ActorJSON{Name: "Alice"}, Amount: 5 * money.PerUnit, Reason: "release",
+			Target: budgets.TargetJSON{Kind: budgets.TargetKey, Key: "ci"},
+		},
+	}
+
+	b, err := json.Marshal(PayloadOf(a, "https://portal.example.org", testNow))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var got map[string]any
+	if err := json.Unmarshal(b, &got); err != nil {
+		t.Fatal(err)
+	}
+
+	want := map[string]any{
+		"rule": "budget_request", "request_id": float64(7), "requester": "Alice", "amount": "5.00", "currency": "EUR",
+		"reason": "release", "key": "ci", "url": "https://portal.example.org/budgets",
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("%s = %v, want %v (body %s)", k, got[k], v, b)
+		}
 	}
 }

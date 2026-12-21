@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mahauber/agentgateway-portal/internal/budgets"
 	"github.com/mahauber/agentgateway-portal/internal/keys"
 	"github.com/mahauber/agentgateway-portal/internal/money"
 	"github.com/mahauber/agentgateway-portal/internal/usage"
@@ -400,5 +401,85 @@ func TestOptions_KeyChannels(t *testing.T) {
 	o := Options{Channels: []Channel{{Name: "team"}, {Name: "admins"}, {Name: "other"}}, AdminChannel: "admins"}
 	if got, want := o.KeyChannels(), []string{"team", "other"}; !slices.Equal(got, want) {
 		t.Errorf("KeyChannels() = %q, want %q", got, want)
+	}
+}
+
+type openRequests []budgets.RequestJSON
+
+func (o openRequests) OpenRequests(_ context.Context, month string) ([]budgets.RequestJSON, error) {
+	var out []budgets.RequestJSON
+
+	for _, r := range o {
+		if r.Month == month {
+			out = append(out, r)
+		}
+	}
+
+	return out, nil
+}
+
+func TestNotifier_RunOnce_budgetRequestsToTheAdminChannelOnce(t *testing.T) {
+	t.Parallel()
+
+	requests := openRequests{
+		{
+			ID: 7, Gateway: "default", Month: "2026-12", State: budgets.RequestOpen, Requester: budgets.ActorJSON{Name: "Alice"},
+			Target: budgets.TargetJSON{Kind: budgets.TargetKey, Key: "ci"}, Amount: 5 * money.PerUnit, Reason: "release",
+		},
+		{
+			ID: 8, Gateway: "default", Month: "2026-11", State: budgets.RequestOpen, Requester: budgets.ActorJSON{Name: "Bob"},
+			Target: budgets.TargetJSON{Kind: budgets.TargetKey, Key: "ci"}, Amount: money.PerUnit, Reason: "old",
+		},
+	}
+
+	without := newFixture(nil, "")
+	without.n.WithRequests(requests)
+
+	with := newFixture(nil, "admins")
+	with.n.WithRequests(requests)
+
+	for _, f := range []*fixture{without, with, with} {
+		if err := f.n.RunOnce(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if got := without.poster.take(); len(got) != 0 {
+		t.Errorf("without an admin channel sent %q", got)
+	}
+
+	if got, want := with.poster.take(), []string{"admins:budget_request default/7 0"}; !slices.Equal(got, want) {
+		t.Errorf("sent %q, want %q", got, want)
+	}
+}
+
+func TestNotifier_RunOnce_sendsBudgetRequestsBeforeSharedBudgets(t *testing.T) {
+	t.Parallel()
+
+	def := &fakeShared{}
+	def.set(costCenter("CC-1", 100, 200))
+
+	f := newFixture([]Gateway{{Name: "default", Keys: keyList{}, Budgets: def}}, "admins", func(o *Options) {
+		o.MaxSendsPerRun = 1
+	})
+	f.n.WithRequests(openRequests{{
+		ID: 7, Gateway: "default", Month: "2026-12", State: budgets.RequestOpen, Requester: budgets.ActorJSON{Name: "Alice"},
+		Target: budgets.TargetJSON{Kind: budgets.TargetKey, Key: "ci"}, Amount: 5 * money.PerUnit, Reason: "release",
+	}})
+
+	if err := f.n.RunOnce(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	if got, want := f.poster.take(), []string{"admins:budget_request default/7 0"}; !slices.Equal(got, want) {
+		t.Errorf("first run sent %q, want %q", got, want)
+	}
+
+	if err := f.n.RunOnce(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	if got, want := f.poster.take(), []string{`admins:cost_center_budget default/["cost_center","CC-1"] 80`}; !slices.Equal(got, want) {
+		t.Errorf("second run sent %q, want %q", got, want)
 	}
 }

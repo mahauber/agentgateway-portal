@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/mahauber/agentgateway-portal/internal/budget"
+	"github.com/mahauber/agentgateway-portal/internal/budgets"
 	"github.com/mahauber/agentgateway-portal/internal/identity"
 	"github.com/mahauber/agentgateway-portal/internal/keys"
 	"github.com/mahauber/agentgateway-portal/internal/money"
@@ -57,6 +58,7 @@ type keyJSON struct {
 	CreatedBy         string            `json:"created_by,omitempty"`
 	Generations       []generationJSON  `json:"generations"`
 	SpendMonth        *money.Units      `json:"spend_month"`
+	CreditedMonth     *money.Units      `json:"credited_month,omitempty"`
 	UsedPercent       *int              `json:"used_percent"`
 	LastCall          *time.Time        `json:"last_call"`
 	ResourceVersion   string            `json:"resource_version"`
@@ -139,9 +141,11 @@ func (h *handler) month() time.Time {
 
 func (h *handler) keyJSON(k keys.Key, total usage.Total, known bool) keyJSON {
 	now := h.Now()
+	credited := h.credits[k.Name]
+	spent := budgets.Effective(total.Spend, credited)
 	out := keyJSON{
 		Name:              k.Name,
-		Status:            keys.StatusOf(k, total.Spend, known, now),
+		Status:            keys.StatusOf(k, spent, known, now),
 		Managed:           k.Managed,
 		OwnerAmbiguous:    k.OwnerAmbiguous(),
 		Metadata:          map[string]string{},
@@ -202,20 +206,29 @@ func (h *handler) keyJSON(k keys.Key, total usage.Total, known bool) keyJSON {
 	}
 
 	if known {
-		spend, pct := total.Spend, money.Percent(total.Spend, k.MonthlyBudget)
-		out.SpendMonth, out.UsedPercent = &spend, &pct
-
-		if w := h.BudgetWarnings.Reached(total.Spend, k.MonthlyBudget); w > 0 && k.Ended == "" {
-			out.BudgetWarning = &w
-		}
-
-		if !total.LastCall.IsZero() {
-			last := total.LastCall.UTC()
-			out.LastCall = &last
-		}
+		h.addSpend(&out, k, total, credited)
 	}
 
 	return out
+}
+
+func (h *handler) addSpend(out *keyJSON, k keys.Key, total usage.Total, credited money.Units) {
+	spent := budgets.Effective(total.Spend, credited)
+	spend, pct := total.Spend, money.Percent(spent, k.MonthlyBudget)
+	out.SpendMonth, out.UsedPercent = &spend, &pct
+
+	if credited > 0 {
+		out.CreditedMonth = &credited
+	}
+
+	if w := h.BudgetWarnings.Reached(spent, k.MonthlyBudget); w > 0 && k.Ended == "" {
+		out.BudgetWarning = &w
+	}
+
+	if !total.LastCall.IsZero() {
+		last := total.LastCall.UTC()
+		out.LastCall = &last
+	}
 }
 
 func withRevoked(r *http.Request) (bool, error) {
@@ -276,6 +289,8 @@ func (h *handler) listKeys(w http.ResponseWriter, r *http.Request, _ identity.Ac
 
 		totals = nil
 	}
+
+	h.withCredits(r.Context())
 
 	out := make([]keyJSON, 0, len(list))
 	listed := make(map[string]bool, len(list))
@@ -390,6 +405,8 @@ func (h *handler) getKey(w http.ResponseWriter, r *http.Request, _ identity.Acto
 	if k.Managed && !ended {
 		w.Header().Set("ETag", `"`+k.ResourceVersion+`"`)
 	}
+
+	h.withCredits(r.Context())
 
 	writeJSON(w, http.StatusOK, keyDetail{Key: h.keyJSON(k, d.Total, err == nil), Usage: use, Revisions: revisionsJSON(revs)})
 }
@@ -652,6 +669,7 @@ func (h *handler) writeKey(w http.ResponseWriter, r *http.Request, k keys.Key) {
 		h.usageUnavailable(r.Context(), err)
 	}
 
+	h.withCredits(r.Context())
 	writeJSON(w, http.StatusOK, keyEnvelope{Key: h.keyJSON(k, t[k.Name], err == nil)})
 }
 

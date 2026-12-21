@@ -1,8 +1,10 @@
 // Package meapi serves a signed-in person their own usage and keys: GET /api/v1/me/usage and
-// GET /api/v1/me/keys, and the actions of a key's owner under /api/v1/me/keys/{name}: rotate,
-// revoke the previous key, revoke and choose the alert channel. All are open to every signed-in
-// person, admin or not, and take the person from the actor of the request alone, never from a
-// query parameter, a header or the body; the actions are taken only on a key the person owns.
+// GET /api/v1/me/keys, the actions of a key's owner under /api/v1/me/keys/{name}: rotate,
+// revoke the previous key, revoke and choose the alert channel, and the person's requests for
+// more budget under /api/v1/me/budget-requests. All are open to every signed-in person, admin or
+// not, and take the person from the actor of the request alone, never from a query parameter, a
+// header or the body; the actions are taken only on a key the person owns, and a request only for
+// the person's own budget or a key the person owns.
 package meapi
 
 import (
@@ -57,6 +59,7 @@ type API struct {
 	journal  Journal
 	gateways []Gateway
 	budgets  []*budgets.Usage
+	requests Requests
 	log      *slog.Logger
 	now      func() time.Time
 }
@@ -67,12 +70,14 @@ func New(j Journal, gateways []Gateway, b []*budgets.Usage, log *slog.Logger) *A
 	return &API{journal: j, gateways: gateways, budgets: b, log: log, now: time.Now}
 }
 
-// Register adds GET /api/v1/me/usage, GET /api/v1/me/keys and the owner's actions on a key to mux.
-// All answer 401 without an actor in the request context, which the session or bearer middleware
-// puts there.
+// Register adds GET /api/v1/me/usage, GET /api/v1/me/keys, the owner's actions on a key and
+// GET and POST /api/v1/me/budget-requests to mux. All answer 401 without an actor in the request
+// context, which the session or bearer middleware puts there.
 func (a *API) Register(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/me/usage", signedIn(a.usage))
 	mux.Handle("GET /api/v1/me/keys", signedIn(a.keys))
+	mux.Handle("GET /api/v1/me/budget-requests", signedIn(a.myRequests))
+	mux.Handle("POST /api/v1/me/budget-requests", a.write(a.request))
 	mux.Handle("POST /api/v1/me/keys/{name}/rotate", a.write(a.rotate))
 	mux.Handle("POST /api/v1/me/keys/{name}/revoke-previous", a.write(a.revokePrevious))
 	mux.Handle("POST /api/v1/me/keys/{name}/revoke", a.write(a.revoke))
@@ -221,6 +226,7 @@ type keyJSON struct {
 	MonthlyBudget *money.Units     `json:"monthly_budget"`
 	BudgetMode    budget.Mode      `json:"budget_mode"`
 	SpendMonth    *money.Units     `json:"spend_month"`
+	CreditedMonth *money.Units     `json:"credited_month,omitempty"`
 	CallsMonth    *int64           `json:"calls_month"`
 	UsedPercent   *int             `json:"used_percent"`
 	LastCall      *time.Time       `json:"last_call"`
@@ -238,6 +244,7 @@ type gatewayJSON struct {
 	BaseURL          string   `json:"base_url,omitempty"`
 	RotationOverlaps []int    `json:"rotation_overlaps"`
 	AlertChannels    []string `json:"alert_channels"`
+	Budgets          bool     `json:"budgets"`
 }
 
 type keysJSON struct {
@@ -262,7 +269,9 @@ func (a *API) keys(w http.ResponseWriter, r *http.Request, actor identity.Actor)
 	out := keysJSON{Keys: []keyJSON{}, Gateways: make([]gatewayJSON, 0, len(a.gateways))}
 
 	for _, g := range a.gateways {
-		out.Gateways = append(out.Gateways, gatewayOf(g))
+		gj := gatewayOf(g)
+		gj.Budgets = a.usageOf(g.Name) != nil
+		out.Gateways = append(out.Gateways, gj)
 
 		owned, err := ownedKeys(r.Context(), g.Keys, actor)
 		if err != nil {
@@ -282,9 +291,11 @@ func (a *API) keys(w http.ResponseWriter, r *http.Request, actor identity.Actor)
 			a.log.WarnContext(r.Context(), "usage unavailable", "gateway", g.Name, "error", uerr)
 		}
 
+		credits := a.credits(r.Context(), g.Name, month)
+
 		for _, k := range owned {
 			t, ok := totals[k.Name]
-			out.Keys = append(out.Keys, keyOf(g.Name, k, t, uerr == nil && (ok || k.Managed), now))
+			out.Keys = append(out.Keys, keyOf(g.Name, k, t, credits[k.Name], uerr == nil && (ok || k.Managed), now))
 		}
 	}
 
@@ -312,9 +323,24 @@ func ownedKeys(ctx context.Context, k Keys, actor identity.Actor) ([]keys.Key, e
 	return owned, nil
 }
 
-func keyOf(gateway string, k keys.Key, t usage.Total, known bool, now time.Time) keyJSON {
+func (a *API) credits(ctx context.Context, gateway string, month time.Time) map[string]money.Units {
+	u := a.usageOf(gateway)
+	if u == nil || a.requests == nil {
+		return map[string]money.Units{}
+	}
+
+	credits, err := budgets.KeyCreditsOf(ctx, a.requests, gateway, month, u.Settings().UnitsPerCurrencyUnit)
+	if err != nil {
+		a.log.WarnContext(ctx, "key credits unavailable", "gateway", gateway, "error", err)
+	}
+
+	return credits
+}
+
+func keyOf(gateway string, k keys.Key, t usage.Total, credited money.Units, known bool, now time.Time) keyJSON {
+	spent := budgets.Effective(t.Spend, credited)
 	out := keyJSON{
-		Gateway: gateway, Name: k.Name, Status: keys.StatusOf(k, t.Spend, known, now), Owner: k.Owner,
+		Gateway: gateway, Name: k.Name, Status: keys.StatusOf(k, spent, known, now), Owner: k.Owner,
 		Purpose: k.Purpose, CostCenter: k.CostCenter, Models: append([]string{}, k.Models...), BudgetMode: k.BudgetMode,
 		RotationDue: k.RotationDueAt(now), Managed: k.Managed, Previous: previousExpires(k, now),
 	}
@@ -344,7 +370,12 @@ func keyOf(gateway string, k keys.Key, t usage.Total, known bool, now time.Time)
 	}
 
 	if known {
-		spend, calls, pct := t.Spend, t.Calls, money.Percent(t.Spend, k.MonthlyBudget)
+		spend, calls, pct := t.Spend, t.Calls, money.Percent(spent, k.MonthlyBudget)
+
+		if credited > 0 {
+			out.CreditedMonth = &credited
+		}
+
 		out.SpendMonth, out.CallsMonth, out.UsedPercent = &spend, &calls, &pct
 
 		if !t.LastCall.IsZero() {

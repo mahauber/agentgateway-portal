@@ -1,6 +1,7 @@
 <script lang="ts">
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import Ban from "@lucide/svelte/icons/ban";
+  import HandCoins from "@lucide/svelte/icons/hand-coins";
   import Pencil from "@lucide/svelte/icons/pencil";
   import RotateCw from "@lucide/svelte/icons/rotate-cw";
   import TimerOff from "@lucide/svelte/icons/timer-off";
@@ -8,6 +9,7 @@
   import Bar from "../components/Bar.svelte";
   import CallDrawer from "../components/CallDrawer.svelte";
   import CallTable from "../components/CallTable.svelte";
+  import CreditDialog from "../components/CreditDialog.svelte";
   import EditDialog from "../components/EditDialog.svelte";
   import PriceLosses from "../components/PriceLosses.svelte";
   import RevokeDialog from "../components/RevokeDialog.svelte";
@@ -60,6 +62,7 @@
   import { withQuery } from "../lib/links";
   import { contactDetail, contactLabel, isBound, metadataEntries, metadataParams } from "../lib/metadata";
   import { amountOrder, formatAmount, formatZero } from "../lib/money";
+  import { keyTarget } from "../lib/requests";
   import { Resource } from "../lib/resource.svelte";
   import { router } from "../lib/router.svelte";
   import { nextSort, parseSort, type SortKeys, sortParams, sortRows } from "../lib/sort";
@@ -93,7 +96,8 @@
 
   let openCall: Call | null = $state(null);
 
-  let dialog: "edit" | "rotate" | "revoke-previous" | "unbind" | "revoke" | null = $state(null);
+  let dialog: "edit" | "rotate" | "revoke-previous" | "unbind" | "revoke" | "credit" | null = $state(null);
+  const budgetsOn = $derived(gateways.list.find((g) => g.name === (gw || DEFAULT_GATEWAY))?.budgets === true);
   let conflict = $state(false);
 
   const data = $derived(detail.data?.detail ?? null);
@@ -166,6 +170,9 @@
         <button type="button" class="btn" onclick={() => (dialog = "unbind")}><Unlink size={16} />Unbind owner</button>
       {/if}
       <button type="button" class="btn bad" onclick={() => (dialog = "revoke")}><Ban size={16} />Revoke</button>
+    {/if}
+    {#if key && !gone && key.monthly_budget && budgetsOn}
+      <button type="button" class="btn" onclick={() => (dialog = "credit")}><HandCoins size={16} />Credit</button>
     {/if}
     <a class="btn" href={gateways.href("/")}><ArrowLeft size={16} />All keys</a>
   </div>
@@ -251,7 +258,8 @@
       {:else if key.monthly_budget}
         <Bar percent={key.used_percent} />
         <span class="hint">
-          of {formatAmount(key.monthly_budget)} · resets {formatDayTime(nextMonthStart(now).toISOString())} UTC
+          of {formatAmount(key.monthly_budget)}{#if key.credited_month}{" "}· {formatAmount(key.credited_month)} credited this
+            month, the bar counts the rest{/if} · resets {formatDayTime(nextMonthStart(now).toISOString())} UTC
         </span>
       {:else}
         <span class="hint">no budget</span>
@@ -488,6 +496,13 @@
       onclose={() => (dialog = null)}
       onrevoked={reload}
       onconflict={() => (conflict = true)}
+    />
+  {:else if dialog === "credit"}
+    <CreditDialog
+      target={keyTarget(key.name)}
+      credit={(input, key) => api.raise(input, key, gateways.selected)}
+      onclose={() => (dialog = null)}
+      ondone={reload}
     />
   {:else if dialog === "unbind" && detail.data}
     <UnbindOwnerDialog

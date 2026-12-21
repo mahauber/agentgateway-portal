@@ -20,6 +20,7 @@ const ENTRY: AlertEntry = {
   real_model: null,
   budget: null,
   value: null,
+  request_id: null,
   threshold: 80,
   month: "2026-12",
   channel: "search-team",
@@ -69,6 +70,7 @@ describe("entries", () => {
       key: null,
       budget: "cost_center",
       value: "CC-1",
+      request_id: null,
       threshold: 90,
     };
     expect(ruleLabel(cc.rule)).toBe("Cost centre budget");
@@ -78,6 +80,17 @@ describe("entries", () => {
     const org = { ...cc, rule: "organisation_budget" as const, budget: "organisation", value: null };
     expect([ruleLabel(org.rule), subjectOf(org)]).toEqual(["Organisation budget", "organisation"]);
     expect(ruleLabel("model_budget")).toBe("Model budget");
+  });
+
+  it("names a budget request by its id and links to the page Budgets", () => {
+    const req = { ...ENTRY, rule: "budget_request" as const, key: null, request_id: 17, threshold: null };
+    expect([ruleLabel(req.rule), subjectOf(req), subjectHref(req), thresholdOf(req)]).toEqual([
+      "Budget request",
+      "Request 17",
+      "/budgets",
+      null,
+    ]);
+    expect(subjectHref({ ...req, gateway: "staging" })).toBe("/budgets?gateway=staging");
   });
 
   it("sums up a key's alerts", () => {

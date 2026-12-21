@@ -10,6 +10,7 @@ import (
 
 	ratelimitv3 "github.com/envoyproxy/go-control-plane/envoy/extensions/common/ratelimit/v3"
 	rlsv3 "github.com/envoyproxy/go-control-plane/envoy/service/ratelimit/v3"
+	typev3 "github.com/envoyproxy/go-control-plane/envoy/type/v3"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/protobuf/encoding/protowire"
@@ -135,6 +136,61 @@ func requests(domain string, descriptors [][]Entry) []*rlsv3.RateLimitRequest {
 	}
 
 	return out
+}
+
+// Descriptor is one descriptor as the gateway sends it: its entries and, for a descriptor with a
+// limitOverride, the monthly limit the override yields.
+type Descriptor struct {
+	Entries []Entry
+	// MonthlyLimit is the requests per month of the limit override, nil for none.
+	MonthlyLimit *uint32
+}
+
+func (d Descriptor) proto(hits uint64, negative bool) *ratelimitv3.RateLimitDescriptor {
+	out := &ratelimitv3.RateLimitDescriptor{HitsAddend: wrapperspb.UInt64(hits), IsNegativeHits: negative}
+	for _, e := range d.Entries {
+		out.Entries = append(out.Entries, &ratelimitv3.RateLimitDescriptor_Entry{Key: e.Key, Value: e.Value})
+	}
+
+	if d.MonthlyLimit != nil {
+		out.Limit = &ratelimitv3.RateLimitDescriptor_RateLimitOverride{RequestsPerUnit: *d.MonthlyLimit, Unit: typev3.RateLimitUnit_MONTH}
+	}
+
+	return out
+}
+
+// Read asks the service at addr for the counter of d in domain without counting: hits_addend 0.
+func (c *Client) Read(ctx context.Context, addr, domain string, d Descriptor) (Answer, error) {
+	return c.one(ctx, addr, domain, d.proto(0, false))
+}
+
+// Credit lowers the counter of d in domain by units at the service at addr: one request with
+// is_negative_hits and hits_addend units. The service floors the counter at zero and answers OK
+// with what remains after the credit; an answer without a limit matched no counter.
+func (c *Client) Credit(ctx context.Context, addr, domain string, d Descriptor, units uint64) (Answer, error) {
+	if units == 0 {
+		return Answer{}, errors.New("ratelimit: a credit of 0 units")
+	}
+
+	return c.one(ctx, addr, domain, d.proto(units, true))
+}
+
+func (c *Client) one(ctx context.Context, addr, domain string, d *ratelimitv3.RateLimitDescriptor) (Answer, error) {
+	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		return Answer{}, fmt.Errorf("ratelimit: connect %s: %w", addr, err)
+	}
+
+	defer func() { _ = conn.Close() }()
+
+	req := &rlsv3.RateLimitRequest{Domain: domain, Descriptors: []*ratelimitv3.RateLimitDescriptor{d}}
+
+	answers, err := c.ask(ctx, rlsv3.NewRateLimitServiceClient(conn), addr, req)
+	if err != nil {
+		return Answer{}, err
+	}
+
+	return answers[0], nil
 }
 
 func (c *Client) ask(ctx context.Context, service rlsv3.RateLimitServiceClient, addr string, req *rlsv3.RateLimitRequest) ([]Answer, error) {

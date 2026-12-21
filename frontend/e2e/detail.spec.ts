@@ -196,7 +196,7 @@ test("revoking needs the name typed out", async ({ page, api }) => {
 
 test("an edit sends only the changes with If-Match", async ({ page, api }) => {
   await page.goto("/keys/demo");
-  await page.getByRole("button", { name: "Edit" }).click();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Edit demo" });
   await expect(dialog.getByLabel("Monthly budget (EUR)")).toHaveValue("1.00");
   await dialog.getByLabel("Monthly budget (EUR)").fill("2");
@@ -223,7 +223,7 @@ test("an edit sends only the changes with If-Match", async ({ page, api }) => {
 
 test("an edit hands a key to another owner and changes its metadata", async ({ page, api }) => {
   await page.goto("/keys/opencode-team-alpha");
-  await page.getByRole("button", { name: "Edit" }).click();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Edit opencode-team-alpha" });
   await expect(dialog.getByLabel("Kind of owner")).toHaveValue("group");
   await expect(dialog.getByLabel("Group as the groups claim carries it")).toHaveValue("team-alpha@example.org");
@@ -250,7 +250,7 @@ test("an edit hands a key to another owner and changes its metadata", async ({ p
 
 test("an edit of a key whose group owner predates the field group saves the group", async ({ page, api }) => {
   await page.goto("/keys/opencode-team-alpha");
-  await page.getByRole("button", { name: "Edit" }).click();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Edit opencode-team-alpha" });
   await dialog.getByLabel("Group as the groups claim carries it").fill("/teams/alpha");
   await dialog.getByLabel("Reason").fill("group from the groups claim");
@@ -266,7 +266,7 @@ test("an edit of a key whose group owner predates the field group saves the grou
 test("an edit switches the budget mode and the revision says so", async ({ page, api }) => {
   await page.goto("/keys/demo");
   await expect(page.getByRole("region", { name: "Details" })).toContainText("€1.00 · Hard: calls get 429 once used up");
-  await page.getByRole("button", { name: "Edit" }).click();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Edit demo" });
   await dialog.getByRole("group", { name: "Budget mode" }).getByRole("button", { name: "Soft" }).click();
   await dialog.getByLabel("Reason").fill("Demos must not stop");
@@ -299,7 +299,7 @@ test("a key with * warns that models without a price are free for it", async ({ 
     "* admits every model, also those added later; a model without a price in the gateway's catalog is free for this key.";
   await expect(page.getByRole("region", { name: "Details" })).toContainText(warning);
 
-  await page.getByRole("button", { name: "Edit" }).click();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Edit demo" });
   await expect(dialog).toContainText(warning);
   await dialog.getByRole("checkbox", { name: "*" }).click();
@@ -312,7 +312,7 @@ test.describe("when someone else changed the key", () => {
 
   test("an edit gets 409 and offers to reload", async ({ page }) => {
     await page.goto("/keys/demo");
-    await page.getByRole("button", { name: "Edit" }).click();
+    await page.getByRole("button", { name: "Edit", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Edit demo" });
     await dialog.getByLabel("Monthly budget (EUR)").fill("3");
     await dialog.getByLabel("Reason").fill("More demos");
@@ -345,7 +345,7 @@ test.describe("when someone else changed the key", () => {
 test("a key not made in the portal is read-only", async ({ page }) => {
   await page.goto("/keys/manual-test");
   await expect(page.getByRole("heading", { level: 1, name: "manual-test" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Edit" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Edit", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Revoke" })).toHaveCount(0);
   await expect(page.getByText("This key was not created in the portal and has no revisions.")).toBeVisible();
   await expect(page.getByRole("region", { name: "Details" })).toContainText(

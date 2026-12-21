@@ -1,6 +1,7 @@
 package keysapi
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -96,6 +97,57 @@ func TestBudgetModesAndWarnings(t *testing.T) {
 	s.usage.mu.Unlock()
 
 	expect(t, "gauge without the journal", len(gauge(t, reg)), 0)
+}
+
+type keyCredits map[string]int64
+
+func (c keyCredits) KeyCredits(_ context.Context, gateway, _ string) (map[string]int64, error) {
+	if gateway != "default" {
+		return map[string]int64{}, nil
+	}
+
+	return c, nil
+}
+
+func TestCreditedKeys(t *testing.T) {
+	t.Parallel()
+
+	s := newServer(t)
+	s.create(t, "team-a")
+	s.usage.totals["team-a"] = usage.Total{Spend: 15 * money.PerUnit}
+
+	type creditedKey struct {
+		budgetKey
+
+		SpendMonth    string  `json:"spend_month"`
+		CreditedMonth *string `json:"credited_month"`
+		UsedPercent   int     `json:"used_percent"`
+	}
+
+	read := func(deps Deps) (creditedKey, map[string]float64) {
+		mux := http.NewServeMux()
+		Register(mux, deps)
+
+		k := decodeBody[struct {
+			Key creditedKey `json:"key"`
+		}](t, do(t, mux, call{method: http.MethodGet, path: "/api/v1/keys/team-a", actor: admin}))
+
+		reg := prometheus.NewPedanticRegistry()
+		reg.MustRegister(NewWarningCollector(deps))
+
+		return k.Key, gauge(t, reg)
+	}
+
+	before, gaugeBefore := read(s.deps)
+	expect(t, "without a credit", []any{before.Status, before.UsedPercent, *before.BudgetWarning, before.CreditedMonth == nil, gaugeBefore["default hard 100"]},
+		[]any{"budget_used", 100, 100, true, float64(1)})
+
+	deps := s.deps
+	deps.Credits = keyCredits{"team-a": 500_000}
+
+	after, gaugeAfter := read(deps)
+	expect(t, "with a credit", []any{after.Status, after.UsedPercent, after.BudgetWarning == nil, after.SpendMonth, *after.CreditedMonth, gaugeAfter["default hard 100"], gaugeAfter["default hard 80"]},
+		[]any{"active", 67, true, "15.00", "5.00", float64(0), float64(0)})
 }
 
 func gauge(t *testing.T, reg *prometheus.Registry) map[string]float64 {

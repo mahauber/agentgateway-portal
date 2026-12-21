@@ -15,7 +15,9 @@
   import { Resource } from "../lib/resource.svelte";
   import { router } from "../lib/router.svelte";
   import { nextSort, parseSort, type SortKeys, sortParams, sortRows } from "../lib/sort";
-  import type { AuditRow } from "../lib/types";
+  import type { AuditRow, Revision } from "../lib/types";
+
+  const isKeyRevision = (r: AuditRow): r is Revision => r.kind === undefined || r.kind === "key";
 
   const now = new Date();
   const months = recentMonths(now, 13);
@@ -32,8 +34,8 @@
 
   const sortKeys: SortKeys<AuditRow> = {
     time: (r) => r.time,
-    key: (r) => (r.kind === "amount" ? amountTarget(r) : r.name),
-    action: (r) => (r.kind === "amount" ? actionLabel(r.action) : describe(r).title),
+    key: (r) => (isKeyRevision(r) ? r.name : amountTarget(r)),
+    action: (r) => (isKeyRevision(r) ? describe(r).title : actionLabel(r.action)),
     actor: (r) => r.actor,
     result: (r) => resultLabel(r.result),
   };
@@ -89,6 +91,9 @@
     <option value="">Keys and budgets</option>
     <option value="key">Keys</option>
     <option value="amount">Budget amounts</option>
+    <option value="request">Budget requests</option>
+    <option value="decline">Declined requests</option>
+    <option value="raise">Raises</option>
   </select>
   <select
     id="a-month"
@@ -141,15 +146,23 @@
           </tr>
         </thead>
         <tbody>
-          {#each shown as rev (rev.kind === "amount" ? `amount/${rev.time}/${amountTarget(rev)}` : `${rev.name}/${rev.revision}`)}
-            {#if rev.kind === "amount"}
+          {#each shown as rev (isKeyRevision(rev) ? `${rev.name}/${rev.revision}` : `${rev.kind}/${rev.time}/${amountTarget(rev)}`)}
+            {#if !isKeyRevision(rev)}
               <tr>
                 <td class="nowrap">{formatRecent(rev.time, now)}</td>
-                <td><a href={gateways.href("/budgets")} class="mono">{amountTarget(rev)}</a></td>
+                <td>
+                  <a
+                    href={rev.budget.target === "key" && rev.budget.key ? gateways.href(keyPath(rev.budget.key)) : gateways.href("/budgets")}
+                    class="mono">{amountTarget(rev)}</a
+                  >
+                </td>
                 <td>{actionLabel(rev.action)}</td>
                 <td>{rev.actor}</td>
                 <td>{amountChange(rev)}{#if rev.reason}{" · "}“{rev.reason}”{/if}</td>
-                <td><Tone tone={resultTone(rev.result)} label={resultLabel(rev.result)} /></td>
+                <td>
+                  <Tone tone={resultTone(rev.result)} label={resultLabel(rev.result)} />
+                  {#if rev.message}<span class="small">{rev.message}</span>{/if}
+                </td>
               </tr>
             {:else}
               {@const d = describe(rev)}

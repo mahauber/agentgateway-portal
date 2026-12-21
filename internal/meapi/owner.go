@@ -188,7 +188,7 @@ func (a *API) ownedKeyOf(r *http.Request, g Gateway, k keys.Key) keyJSON {
 		a.log.WarnContext(r.Context(), "owner of a key unavailable", "gateway", g.Name, "key", k.Name, "error", err)
 	}
 
-	return keyOf(g.Name, list[0], usage.Total{}, false, a.now())
+	return keyOf(g.Name, list[0], usage.Total{}, 0, false, a.now())
 }
 
 func (a *API) writeKey(w http.ResponseWriter, r *http.Request, g Gateway, k keys.Key) {

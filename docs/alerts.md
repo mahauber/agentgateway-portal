@@ -1,8 +1,8 @@
 # Alerts
 
 The portal tells the people behind a key before something breaks, the admins when a model lost
-its price, and the admins or a channel of their choice when a budget that many share nears its
-amount. Alerts go to channels: a signed webhook, a Slack incoming webhook, a Microsoft Teams
+its price or a person asks for more budget, and the admins or a channel of their choice when a
+budget that many share nears its amount. Alerts go to channels: a signed webhook, a Slack incoming webhook, a Microsoft Teams
 webhook of the Workflows app or e-mail through SMTP. Channels are defined by name in the chart
 values; their URLs, signing keys and SMTP credentials come from Kubernetes Secrets and never reach
 the UI, the API or the log. The decisions and their alternatives are in
@@ -27,13 +27,16 @@ keys, models and budgets and go to the people who own them.
 | `organisation_budget` | the organisation-wide budget's use of the month, as the rate limit service counts it, reaches a share of its amount ([Budgets beyond keys](#budgets-beyond-keys)) | the budget's channel, else `alerts.adminChannel` |
 | `cost_center_budget` | a cost centre's budget, the same way | the budget's channel, else `alerts.adminChannel` |
 | `model_budget` | a model's budget, the same way | the budget's channel, else `alerts.adminChannel` |
+| `budget_request` | a person asks for more budget on My usage and the request of the current month is still open ([budgets.md](budgets.md#requests-and-raises)) | `alerts.adminChannel` |
 
-Each alert is sent at most once per key, model or budget value, rule, threshold and month: the month
-of the spend for `budget` and of the counter for the budgets beyond keys, the month of the expiry
-for `expiry` and `rotation_overlap` (one per generation whose
+Each alert is sent at most once per key, model, budget value or request, rule, threshold and month:
+the month of the spend for `budget` and of the counter for the budgets beyond keys, the month of the
+expiry for `expiry` and `rotation_overlap` (one per generation whose
 overlap ends), the month of the due date for `rotation_due` (one per due date, so the date the next
 rotation falls due alerts again; the history stores the due date as the threshold `YYYYMMDD`), and
-the month of the first call without a price for `price_loss`. The portal does not rotate on its
+the month of the first call without a price for `price_loss`, and the request's month for
+`budget_request`, whose subject is the request's id. The person who asked gets no alert; My usage
+shows the request's state. The portal does not rotate on its
 own ([ADR-010](decisions/ADR-010-rotation-reminders-not-automatic-rotation.md)); the alert reminds
 the key's channel to rotate and hand the new value to its users. A budget that
 crosses 80 and 100 percent between two evaluations sends both. A key whose channel changes keeps
@@ -98,7 +101,7 @@ without thresholds alerts at `alerts.budgetThresholds`, and `thresholds: []` tur
 The page Budgets shows under each budget where its alerts go, and warns about a name in
 `budgets.alerts` that no budget policy has or that does not alert; the leader logs the same warning
 once per gateway and name. The alerts page shows a budget's alert by the budget and its value, such
-as `cost_center · CC-1`.
+as `cost_center · CC-1`, and a budget request's alert as `Request <id>`, linking to the page Budgets.
 
 ## Configuration
 
@@ -209,10 +212,13 @@ Teams receives webhooks through the Workflows app:
 2. Copy the webhook URL of the workflow into the Secret and name the channel with `type: teams`.
 3. Send a test message from the alerts page.
 
-The portal posts an Adaptive Card 1.4 with the message and a button **Open in the portal**:
+The portal posts an Adaptive Card 1.4 with the message as a `TextRun` of a `RichTextBlock` and a
+button **Open in the portal**. A `TextRun` is not read as Markdown (the Adaptive Cards schema 1.5:
+"Markdown is not supported"), so a reason that a person wrote shows as it is; the card was not
+tried in Teams with this body.
 
 ```json
-{"type":"message","attachments":[{"contentType":"application/vnd.microsoft.card.adaptive","content":{"$schema":"http://adaptivecards.io/schemas/adaptive-card.json","type":"AdaptiveCard","version":"1.4","body":[{"type":"TextBlock","text":"…","wrap":true}],"actions":[{"type":"Action.OpenUrl","title":"Open in the portal","url":"https://portal.example.org/keys/team-a"}]}}]}
+{"type":"message","attachments":[{"contentType":"application/vnd.microsoft.card.adaptive","content":{"$schema":"http://adaptivecards.io/schemas/adaptive-card.json","type":"AdaptiveCard","version":"1.4","body":[{"type":"RichTextBlock","inlines":[{"type":"TextRun","text":"…"}]}],"actions":[{"type":"Action.OpenUrl","title":"Open in the portal","url":"https://portal.example.org/keys/team-a"}]}}]}
 ```
 
 ## E-mail
@@ -258,9 +264,11 @@ exact body with the channel's signing key. Any 2xx answer counts as delivered.
 
 | Field | Rules | Content |
 |---|---|---|
-| `rule` | all | `budget`, `expiry`, `rotation_overlap`, `rotation_due`, `price_loss`, `organisation_budget`, `cost_center_budget`, `model_budget` or `test` |
+| `rule` | all | `budget`, `expiry`, `rotation_overlap`, `rotation_due`, `price_loss`, `organisation_budget`, `cost_center_budget`, `model_budget`, `budget_request` or `test` |
 | `gateway` | all but `test` | the gateway's name, `default` for the portal's own cluster |
-| `key` | `budget`, `expiry`, `rotation_overlap`, `rotation_due` | the key's name |
+| `key` | `budget`, `expiry`, `rotation_overlap`, `rotation_due`; `budget_request` for a key | the key's name |
+| `request_id`, `requester`, `amount`, `reason` | `budget_request` | the request's id, the person's display name, the amount asked for, a decimal string in `currency`, and the person's reason |
+| `budget`, `values` | `budget_request` for a budget of the policies | the budget's dimension and the value of each entry, the person's subject included |
 | `model`, `real_model` | `price_loss` | the model as callers named it and the model that served it |
 | `channel` | all | the channel's name |
 | `threshold` | `budget` and the budgets beyond keys | the share of the budget or amount in percent |
@@ -269,7 +277,7 @@ exact body with the channel's signing key. Any 2xx answer counts as delivered.
 | `text` | all | the message in English |
 | `url` | all | the page of the portal it is about |
 | `spend`, `monthly_budget` | `budget` | decimal strings in `currency` |
-| `currency` | `budget` and the budgets beyond keys | the ISO 4217 code of the installation's currency (`currency`, `CURRENCY`), which the texts also name after each amount |
+| `currency` | `budget`, the budgets beyond keys and `budget_request` | the ISO 4217 code of the installation's currency (`currency`, `CURRENCY`), which the texts also name after each amount |
 | `expires` | `expiry`, `rotation_overlap` | when the key or the previous value stops working, RFC 3339 |
 | `due_at`, `rotation_interval_days` | `rotation_due` | when the rotation fell due, RFC 3339, and the key's rotation interval |
 | `last_priced`, `first_unpriced`, `unpriced_calls` | `price_loss` | the last call with a price, the first without, and how many followed |
@@ -281,8 +289,8 @@ exact body with the channel's signing key. Any 2xx answer counts as delivered.
 A field that does not apply is left out. New fields may come in a minor release; a receiver
 ignores fields it does not know. A failed alert is sent again with the content of the minute it is
 tried in (a budget's `used` may have grown) and a new `sent_at`, so a receiver that must not act
-twice keys on `rule`, `gateway`, `key`, `model` or `budget` and `value`, `threshold`, `generation`
-or `due_at`, and `month`.
+twice keys on `rule`, `gateway`, `key`, `model`, `budget` and `value`, or `request_id`,
+`threshold`, `generation` or `due_at`, and `month`.
 
 A cost centre's alert, for example:
 

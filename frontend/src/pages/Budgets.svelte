@@ -4,6 +4,8 @@
   import Plus from "@lucide/svelte/icons/plus";
   import Trash from "@lucide/svelte/icons/trash-2";
   import AmountDialog from "../components/AmountDialog.svelte";
+  import CreditDialog from "../components/CreditDialog.svelte";
+  import DeclineDialog from "../components/DeclineDialog.svelte";
   import Status from "../components/Status.svelte";
   import Tone from "../components/Tone.svelte";
   import { api } from "../lib/api";
@@ -12,19 +14,28 @@
   import { gateways } from "../lib/gateways.svelte";
   import { formatAmount } from "../lib/money";
   import { Resource } from "../lib/resource.svelte";
-  import type { BudgetAmount, BudgetDimension, BudgetPage } from "../lib/types";
+  import { decidable, requestStateLabel, requestStateTone, targetLabel } from "../lib/requests";
+  import type { BudgetAmount, BudgetDimension, BudgetPage, BudgetRequest, BudgetRequestList } from "../lib/types";
 
   const now = new Date();
   const page = new Resource<BudgetPage>();
+  const requests = new Resource<BudgetRequestList>();
   const gateway = gateways.selected;
   let editing: { dimension: BudgetDimension; current: BudgetAmount | null; remove: boolean } | null = $state(null);
+  let deciding: { request: BudgetRequest; grant: boolean } | null = $state(null);
 
   function load() {
     const g = gateway;
     page.load(() => api.budgets(g));
   }
 
+  function loadRequests() {
+    const g = gateway;
+    requests.load(() => api.budgetRequests(g));
+  }
+
   $effect(load);
+  $effect(loadRequests);
 
   const editable = $derived(page.data !== null && page.data.portal_managed && page.data.writable);
 </script>
@@ -40,6 +51,64 @@
 </div>
 
 <Status loading={page.loading} error={page.error} hasData={page.data !== null} what="The budgets" />
+
+{#if requests.data || requests.error}
+  <section class="card titled" aria-labelledby="b-requests">
+    <div class="card-head dimhead">
+      <h2 id="b-requests">Requests</h2>
+      {#if requests.data}
+        <span class="chip {requests.data.open ? 'tone-warn' : ''}" aria-label="{requests.data.open} open">{requests.data.open} open</span>
+      {/if}
+    </div>
+    <Status loading={requests.loading} error={requests.error} hasData={requests.data !== null} what="The requests" />
+    {#if requests.data}
+      <div class="scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Asked</th>
+              <th>By</th>
+              <th>For</th>
+              <th class="num">Amount</th>
+              <th>Reason</th>
+              <th>State</th>
+              <th><span class="sr-only">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {#each requests.data.requests as r (r.id)}
+              <tr>
+                <td class="nowrap">{formatRecent(r.created, now)}</td>
+                <td>{r.requester.name}</td>
+                <td>{targetLabel(r.target)}</td>
+                <td class="num">{formatAmount(r.amount)}</td>
+                <td>{r.reason}</td>
+                <td>
+                  <Tone tone={requestStateTone(r)} label={requestStateLabel(r)} />
+                  {#if r.granted}<div class="small">{formatAmount(r.granted)} credited</div>{/if}
+                  {#if r.decision}<div class="small muted">“{r.decision}”{#if r.decided_by}{" "}· {r.decided_by.name}{/if}</div>{/if}
+                </td>
+                <td class="actions-cell">
+                  {#if decidable(r)}
+                    <button type="button" class="btn" aria-label="Grant request {r.id}" onclick={() => (deciding = { request: r, grant: true })}>Grant</button>
+                    <button type="button" class="btn" aria-label="Decline request {r.id}" onclick={() => (deciding = { request: r, grant: false })}>Decline</button>
+                  {/if}
+                </td>
+              </tr>
+            {:else}
+              <tr><td colspan="7" class="empty-cell">Nobody asked for more budget this month.</td></tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+      {#if requests.data.truncated}
+        <p class="small muted none" role="status">
+          Showing the newest {requests.data.requests.length} requests of the month; the number of open ones counts them all.
+        </p>
+      {/if}
+    {/if}
+  </section>
+{/if}
 
 {#if page.data}
   {@const data = page.data}
@@ -140,6 +209,26 @@
   {:else}
     <p class="muted none">The gateway's budget policies name no budget: a descriptor of unit Tokens with a cost and without a limitOverride.</p>
   {/each}
+{/if}
+
+{#if deciding}
+  {@const d = deciding}
+  {#if d.grant}
+    <CreditDialog
+      target={d.request.target}
+      request={d.request}
+      credit={(input, key) => api.raise(input, key, gateway)}
+      onclose={() => (deciding = null)}
+      ondone={loadRequests}
+    />
+  {:else}
+    <DeclineDialog
+      request={d.request}
+      decline={(reason) => api.declineRequest(d.request.id, reason, gateway)}
+      onclose={() => (deciding = null)}
+      ondeclined={loadRequests}
+    />
+  {/if}
 {/if}
 
 {#if editing && page.data}

@@ -220,3 +220,84 @@ func TestCheckManyKeepsRequestsSmall(t *testing.T) {
 		}
 	}
 }
+
+func TestReadAndCredit(t *testing.T) {
+	t.Parallel()
+
+	limit := uint32(500000)
+
+	tests := []struct {
+		name         string
+		credit       uint64
+		descriptor   Descriptor
+		wantHits     uint64
+		wantNegative bool
+	}{
+		{
+			name:       "read without an override",
+			descriptor: Descriptor{Entries: []Entry{{"tier", "large"}, {"user", "alice"}}},
+		},
+		{
+			name:         "credit with the key's override",
+			credit:       4000,
+			descriptor:   Descriptor{Entries: []Entry{{"virtual_key", "ci"}}, MonthlyLimit: &limit},
+			wantHits:     4000,
+			wantNegative: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := &fakeService{resp: &rlsv3.RateLimitResponse{
+				Statuses: []*rlsv3.RateLimitResponse_DescriptorStatus{{
+					Code:           rlsv3.RateLimitResponse_OK,
+					CurrentLimit:   &rlsv3.RateLimitResponse_RateLimit{RequestsPerUnit: 10000, Unit: rlsv3.RateLimitResponse_RateLimit_MONTH},
+					LimitRemaining: 6000,
+				}},
+			}}
+			addr := serve(t, f)
+			c := &Client{Target: addr}
+
+			var (
+				got Answer
+				err error
+			)
+
+			if tt.credit > 0 {
+				got, err = c.Credit(t.Context(), addr, "budgets", tt.descriptor, tt.credit)
+			} else {
+				got, err = c.Read(t.Context(), addr, "budgets", tt.descriptor)
+			}
+
+			if err != nil || got.Limit == nil || got.Remaining != 6000 {
+				t.Fatalf("answer = %+v, %v", got, err)
+			}
+
+			f.mu.Lock()
+			defer f.mu.Unlock()
+
+			d := f.reqs[0].GetDescriptors()[0]
+			if d.GetHitsAddend().GetValue() != tt.wantHits || d.GetIsNegativeHits() != tt.wantNegative {
+				t.Fatalf("descriptor = %v, want hits %d negative %t", d, tt.wantHits, tt.wantNegative)
+			}
+
+			if (tt.descriptor.MonthlyLimit == nil) != (d.GetLimit() == nil) {
+				t.Fatalf("limit override = %v", d.GetLimit())
+			}
+
+			if o := d.GetLimit(); o != nil && (o.GetRequestsPerUnit() != limit || o.GetUnit().String() != "MONTH") {
+				t.Fatalf("limit override = %v", o)
+			}
+		})
+	}
+}
+
+func TestCreditRefusesNothing(t *testing.T) {
+	t.Parallel()
+
+	if _, err := (&Client{}).Credit(t.Context(), "127.0.0.1:1", "budgets", Descriptor{}, 0); err == nil {
+		t.Fatal("Credit(0) succeeded")
+	}
+}

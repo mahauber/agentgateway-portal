@@ -8,10 +8,12 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/mahauber/agentgateway-portal/internal/budget"
+	"github.com/mahauber/agentgateway-portal/internal/budgets"
 	"github.com/mahauber/agentgateway-portal/internal/gateway"
 	"github.com/mahauber/agentgateway-portal/internal/identity"
 	"github.com/mahauber/agentgateway-portal/internal/keys"
@@ -52,13 +54,20 @@ type Deps struct {
 	// keys; nil leaves them out. UnitsPerCurrencyUnit converts its amounts.
 	BudgetAudit          BudgetAudit
 	UnitsPerCurrencyUnit int64
-	Now                  func() time.Time
+	// BudgetGateways names the gateways whose budgets the portal controls, so that their keys can
+	// be raised.
+	BudgetGateways []string
+	// Credits reads the raises of keys, which a key's status, used share and warning take off its
+	// spend; nil takes none off.
+	Credits budgets.KeyCreditReader
+	Now     func() time.Time
 }
 
 type handler struct {
 	Deps
 
-	gw Gateway
+	gw      Gateway
+	credits map[string]money.Units
 }
 
 // Register adds the routes of gateways, keys, audit, models and the gateway check to mux.
@@ -146,12 +155,13 @@ type gatewayJSON struct {
 	Name        string `json:"name"`
 	DisplayName string `json:"display_name"`
 	Default     bool   `json:"default"`
+	Budgets     bool   `json:"budgets"`
 }
 
 func (h *handler) gateways(w http.ResponseWriter) {
 	out := make([]gatewayJSON, len(h.Gateways))
 	for i, g := range h.Gateways {
-		out[i] = gatewayJSON{Name: g.Name, DisplayName: g.DisplayName, Default: i == 0}
+		out[i] = gatewayJSON{Name: g.Name, DisplayName: g.DisplayName, Default: i == 0, Budgets: slices.Contains(h.BudgetGateways, g.Name)}
 	}
 
 	writeJSON(w, http.StatusOK, map[string][]gatewayJSON{"gateways": out})

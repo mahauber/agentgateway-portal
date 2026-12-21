@@ -1,4 +1,4 @@
-import { chat, type Kind, type Portal, sleep, units } from "./kind.ts";
+import { chat, type Kind, Portal, sleep, units } from "./kind.ts";
 
 type Check = (name: string, body: () => Promise<[boolean, string]>) => Promise<void>;
 
@@ -303,5 +303,197 @@ export async function budgetChecks(r: BudgetRun) {
       await sleep(2000);
     }
     return [false, "still empty after 60 s"];
+  });
+}
+
+type Request = { id: number; state: string; amount: string; decision: string; granted: string | null };
+
+type Raise = {
+  state: string;
+  amount: string;
+  requested: string;
+  counter: string;
+  capped: boolean;
+  used_up: boolean | null;
+};
+
+const EMPLOYEE1 = "9c4e1f20-employee1";
+
+function body<T>(answer: { status: number; text: string }, want: number, what: string): T {
+  if (answer.status !== want) throw new Error(`${what} answered ${answer.status}: ${answer.text}`);
+  return JSON.parse(answer.text) as T;
+}
+
+async function myRequest(person: Portal, target: unknown, amount: string, reason: string): Promise<Request> {
+  const answer = await person.call("POST", "/me/budget-requests", { target, amount, reason });
+  return body<{ request: Request }>(answer, 201, "POST /me/budget-requests").request;
+}
+
+async function mine(person: Portal, id: number): Promise<Request | undefined> {
+  const list = body<{ requests: Request[] }>(
+    await person.call("GET", "/me/budget-requests"),
+    200,
+    "GET /me/budget-requests",
+  );
+  return list.requests.find((r) => r.id === id);
+}
+
+async function counter(kind: Kind, subject: string): Promise<number> {
+  const valkey = ["exec", "--namespace", "agp-ratelimit", "deploy/valkey", "--", "valkey-cli"];
+  const keys = (await kind.kubectl(...valkey, "--scan", "--pattern", `*_tier_small_user_${subject}_*`))
+    .trim()
+    .split("\n");
+  if (keys.length !== 1 || !keys[0]) throw new Error(`counters of ${subject}: ${JSON.stringify(keys)}`);
+  return Number((await kind.kubectl(...valkey, "GET", keys[0])).trim());
+}
+
+export async function requestChecks(r: BudgetRun & { keys: string }) {
+  const { portal, check, gateway, run } = r;
+  const person = new Portal(portal.base, portal.issuer);
+  await person.signIn("employee1");
+  const bearer = await token(r.mint, EMPLOYEE1, [], `CC-${run}`);
+  const tier = { kind: "budget", dimension: "tier/user", values: ["small", EMPLOYEE1] };
+
+  await check("a person who used up the tier asks for more, an admin grants it and the next call passes", async () => {
+    const statuses = await spend(gateway, bearer, 12);
+    if (statuses.at(-1) !== 429) return [false, `the tier was never used up: ${statuses.join(",")}`];
+    const usage = body<{ budgets: Budget[] }>(await person.call("GET", "/me/usage"), 200, "GET /me/usage");
+    const own = usage.budgets.find((b) => b.dimension === "tier/user");
+    const asked = await myRequest(person, tier, "0.03", "kind end-to-end test");
+    const open = body<{ open: number; requests: Request[] }>(
+      await portal.call("GET", "/budget-requests"),
+      200,
+      "GET /budget-requests",
+    );
+    const raise = body<{ raise: Raise }>(
+      await portal.call("POST", "/raises", { request_id: asked.id }),
+      201,
+      "POST /raises",
+    ).raise;
+    const after = (await chat(gateway, bearer, "stub-priced", { prefix: "" })).status;
+    const seen = await mine(person, asked.id);
+    const ok =
+      own?.used_up === true &&
+      open.requests.some((q) => q.id === asked.id && q.state === "open") &&
+      raise.state === "applied" &&
+      raise.amount === "0.03" &&
+      !raise.capped &&
+      raise.used_up === false &&
+      after === 200 &&
+      seen?.state === "granted" &&
+      seen.granted === "0.03";
+    return [
+      ok,
+      `calls ${statuses.join(",")}; own budget ${JSON.stringify(own)}; raise ${JSON.stringify(raise)}; next call ${after}; the person sees ${JSON.stringify(seen)}`,
+    ];
+  });
+
+  await check("an admin declines a request with a reason and the person sees it", async () => {
+    const asked = await myRequest(person, tier, "0.01", "kind end-to-end test, to decline");
+    const again = await person.call("POST", "/me/budget-requests", { target: tier, amount: "0.01", reason: "twice" });
+    const declined = await portal.call("POST", `/budget-requests/${asked.id}/decline`, { reason: "not this month" });
+    const late = await portal.call("POST", "/raises", { request_id: asked.id });
+    const seen = await mine(person, asked.id);
+    const ok =
+      again.status === 409 &&
+      declined.status === 200 &&
+      late.status === 409 &&
+      seen?.state === "declined" &&
+      seen.decision === "not this month";
+    return [
+      ok,
+      `second request ${again.status}, decline ${declined.status}, grant afterwards ${late.status}; ${JSON.stringify(seen)}`,
+    ];
+  });
+
+  await check(
+    "a credit above the counter is cut to it, the counter ends at zero, and then nothing is left to credit",
+    async () => {
+      const subject = `e2e-${run}-ann`;
+      const ann = { kind: "budget", dimension: "tier/user", values: ["small", subject] };
+      const before = await counter(r.kind, subject);
+      const raises: Raise[] = [];
+      let last = { status: 0, text: "" };
+      for (let i = 0; i < 3; i++) {
+        last = await portal.call("POST", "/raises", { target: ann, amount: "5.00", reason: "kind end-to-end test" });
+        if (last.status !== 201) break;
+        raises.push((JSON.parse(last.text) as { raise: Raise }).raise);
+      }
+      const left = await counter(r.kind, subject);
+      const credited = raises.reduce((sum, x) => sum + units(x.amount), 0n);
+      const annToken = await token(r.mint, subject, [], `CC-${run}`);
+      const after = (await chat(gateway, annToken, "stub-priced", { prefix: "" })).status;
+      const ok =
+        raises.length >= 1 &&
+        raises.every((x) => x.state === "applied" && x.capped && units(x.amount) === units(x.counter)) &&
+        units(raises[0].amount) === units("0.04") &&
+        credited === BigInt(before) * 10n ** 13n &&
+        left === 0 &&
+        last.status === 409 &&
+        (JSON.parse(last.text) as { error: { code: string } }).error.code === "nothing_to_credit" &&
+        after === 200;
+      return [
+        ok,
+        `counter ${before} units before, ${left} after; raises ${JSON.stringify(raises)}; then ${last.status} ${last.text.trim()}; next call ${after}`,
+      ];
+    },
+  );
+
+  await check(
+    "a granted request on an own key that used up its budget lets it call again, is not repeated, and shows on the key as credited and active",
+    async () => {
+      const name = `e2e-${run}-credit`;
+      const key = await portal.createKey({
+        name,
+        purpose: "kind end-to-end test",
+        cost_center: "CC-E2E",
+        models: ["stub-priced"],
+        monthly_budget: "0.02",
+        days: 30,
+        owner: { kind: "person", email: "employee1@example.org" },
+      });
+      const statuses = [(await chat(r.keys, key, "stub-priced")).status];
+      for (let i = 0; i < 8 && statuses.at(-1) !== 429; i++) {
+        await sleep(500);
+        statuses.push((await chat(r.keys, key, "stub-priced")).status);
+      }
+      if (statuses.at(-1) !== 429) return [false, `the key never got 429: ${statuses.join(",")}`];
+      const asked = await myRequest(person, { kind: "key", key: name }, "0.02", "kind end-to-end test");
+      const grant = { request_id: asked.id };
+      const raise = body<{ raise: Raise }>(
+        await portal.call("POST", "/raises", grant, { "idempotency-key": `kind-${run}-credit` }),
+        201,
+        "POST /raises",
+      ).raise;
+      const repeat = await portal.call("POST", "/raises", grant, { "idempotency-key": `kind-${run}-credit` });
+      const after = (await chat(r.keys, key, "stub-priced")).status;
+      const state = body<{ key: { status: string; credited_month?: string } }>(
+        await portal.call("GET", `/keys/${name}`),
+        200,
+        `GET /keys/${name}`,
+      ).key;
+      const ok =
+        raise.state === "applied" &&
+        raise.amount === "0.02" &&
+        repeat.status === 200 &&
+        after === 200 &&
+        state.status === "active" &&
+        state.credited_month === "0.02";
+      return [
+        ok,
+        `key calls ${statuses.join(",")}; raise ${JSON.stringify(raise)}; repeat ${repeat.status}; next call ${after}; key ${JSON.stringify(state)}`,
+      ];
+    },
+  );
+
+  await check("the audit log lists the requests, the decline and the raises", async () => {
+    const kinds = await Promise.all(
+      ["request", "decline", "raise"].map(async (kind) => {
+        const rows = body<AuditRow[]>(await portal.call("GET", `/audit?kind=${kind}`), 200, `GET /audit?kind=${kind}`);
+        return [kind, rows.length] as const;
+      }),
+    );
+    const count = Object.fromEntries(kinds);
+    return [count.request >= 3 && count.decline >= 1 && count.raise >= 3, JSON.stringify(count)];
   });
 }

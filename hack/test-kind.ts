@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { budgetChecks } from "./budgets-kind.ts";
+import { budgetChecks, requestChecks } from "./budgets-kind.ts";
 import {
   chat,
   freePort,
@@ -79,7 +79,10 @@ person, that an amount set in the portal applies without a restart of the rate l
 cost centre's pot limits everyone in it and, used up, alerts the webhook channel that budgets.alerts
 names for cost centres once at 80 and once at 100 percent (failed, since the channel's URL answers
 nobody), that the audit log and a hand edit of the amounts show it,
-that the page Usage shows an opened person's tier and use as the rate limit service counts them, and both tiers of a person whose tier changes, and that a change of the rendered ConfigMap is set back. Without --release it also runs a second
+that the page Usage shows an opened person's tier and use as the rate limit service counts them, and both tiers of a person whose tier changes, and that a change of the rendered ConfigMap is set back;
+and budget requests and raises: a request of employee1 on a used-up tier that admin1 grants lets the
+next call pass, a declined request, a credit above the counter that is cut to it until the counter in
+Valkey is at zero, and a granted request on a key of employee1's that got 429. Without --release it also runs a second
 gateway, ${REMOTE.GATEWAY}, in the namespace ${REMOTE.NAMESPACE} with a stub upstream of its own, and gives the
 portal access to it the way a gateway in another cluster gets it: hack/remote-gateway.sh creates a
 ServiceAccount with its RBAC and admission policy there and the kubeconfig Secret beside the portal,
@@ -1526,6 +1529,8 @@ async function main(): Promise<number> {
         perCall: PRICED.total,
         alertChannel: ALERTS.channel,
       });
+      kind.say("running the checks of budget requests and raises");
+      await requestChecks({ kind, portal, check, gateway: people, mint, run, perCall: PRICED.total, keys: gateway });
     }
     if (remoteValues) {
       const remoteGateway = await (second ?? kind).forward(REMOTE.NAMESPACE, "agentgateway", 8080, await freePort());

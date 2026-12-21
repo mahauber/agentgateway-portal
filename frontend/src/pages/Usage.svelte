@@ -1,9 +1,11 @@
 <script lang="ts">
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import Download from "@lucide/svelte/icons/download";
+  import HandCoins from "@lucide/svelte/icons/hand-coins";
   import Search from "@lucide/svelte/icons/search";
   import Bar from "../components/Bar.svelte";
   import BudgetTable from "../components/BudgetTable.svelte";
+  import CreditDialog from "../components/CreditDialog.svelte";
   import SortHeader from "../components/SortHeader.svelte";
   import Status from "../components/Status.svelte";
   import { api, errorMessage } from "../lib/api";
@@ -16,7 +18,8 @@
   import { Resource } from "../lib/resource.svelte";
   import { router } from "../lib/router.svelte";
   import type { Sort } from "../lib/sort";
-  import type { UsageMeasure, UsageRow, UsageTable } from "../lib/types";
+  import { budgetTarget } from "../lib/requests";
+  import type { Budget, UsageMeasure, UsageRow, UsageTable } from "../lib/types";
   import {
     addressParams,
     apiParams,
@@ -48,6 +51,7 @@
   let loadingMore = $state(false);
   let moreError = $state("");
   let seq = 0;
+  let crediting: Budget | null = $state(null);
 
   const filter = $derived(parseUsage(router.query, now));
   const tab = $derived(TABS.find((t) => t.value === filter.by) ?? TABS[0]);
@@ -75,9 +79,7 @@
     return withQuery("/usage", addressParams(f, now));
   }
 
-  $effect(() => {
-    const f = { ...filter };
-    if (!validRange(f)) return;
+  function loadFirst(f: UsageFilter) {
     const mine = ++seq;
     more = [];
     next = null;
@@ -87,6 +89,11 @@
       if (mine === seq) next = table.next_cursor;
       return table;
     });
+  }
+
+  $effect(() => {
+    const f = { ...filter };
+    if (validRange(f)) loadFirst(f);
   });
 
   $effect(() => {
@@ -245,7 +252,13 @@
           <p class="muted none" role="status">Budget not available right now.</p>
         {/if}
         {#if table.budgets.length}
-          <BudgetTable budgets={table.budgets} />
+          <BudgetTable budgets={table.budgets}>
+            {#snippet action(b)}
+              <button type="button" class="btn" aria-label="Credit {budgetLabel(b)}" onclick={() => (crediting = b)}
+                ><HandCoins size={16} />Credit</button
+              >
+            {/snippet}
+          </BudgetTable>
           <p class="small muted none">The use is the gateway's counter and can differ by cents from the sum of the calls.</p>
         {/if}
       </div>
@@ -362,6 +375,17 @@
       {/if}
     </div>
   {/if}
+{/if}
+
+{#if crediting}
+  {@const b = crediting}
+  <CreditDialog
+    target={budgetTarget(b)}
+    used={b.used}
+    credit={(input, key) => api.raise(input, key, b.gateway)}
+    onclose={() => (crediting = null)}
+    ondone={() => loadFirst({ ...filter })}
+  />
 {/if}
 
 <style>

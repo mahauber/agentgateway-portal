@@ -1,10 +1,11 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import { budgetKey, budgetLabel } from "../lib/budgets";
   import { formatAmount } from "../lib/money";
   import type { Budget } from "../lib/types";
   import Bar from "./Bar.svelte";
 
-  let { budgets }: { budgets: Budget[] } = $props();
+  let { budgets, action }: { budgets: Budget[]; action?: Snippet<[Budget]> } = $props();
 </script>
 
 <div class="scroll">
@@ -15,6 +16,7 @@
         <th scope="col">Used</th>
         <th scope="col" class="num">Amount</th>
         <th scope="col" class="num">Left</th>
+        {#if action}<th scope="col"><span class="sr-only">Actions</span></th>{/if}
       </tr>
     </thead>
     <tbody>
@@ -28,8 +30,16 @@
           </td>
           <td class="num">{formatAmount(b.amount)}</td>
           <td class="num">{formatAmount(b.remaining)}</td>
+          {#if action}<td class="act">{@render action(b)}</td>{/if}
         </tr>
       {/each}
     </tbody>
   </table>
 </div>
+
+<style>
+  .act {
+    text-align: right;
+    white-space: nowrap;
+  }
+</style>

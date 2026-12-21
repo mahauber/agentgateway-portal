@@ -1,5 +1,5 @@
 import type { Page, Request, Route } from "@playwright/test";
-import { sumAmounts } from "../../src/lib/money.ts";
+import { compareAmounts, sumAmounts } from "../../src/lib/money.ts";
 import type {
   AlertEntry,
   AlertList,
@@ -7,6 +7,8 @@ import type {
   AmountRevision,
   AuditRow,
   BudgetPage,
+  BudgetRaise,
+  BudgetRequest,
   Call,
   FocusRecord,
   Issued,
@@ -16,7 +18,10 @@ import type {
   Me,
   MyGateway,
   MyKey,
+  NewBudgetRequest,
   NewKey,
+  NewRaise,
+  RaiseTarget,
   Revision,
   Revoked,
   Updated,
@@ -59,6 +64,7 @@ export interface Scenario {
   usageDown?: boolean;
   budgetsDown?: boolean;
   noAlertChannels?: boolean;
+  creditUnknown?: boolean;
   ambiguousOwner?: boolean;
 }
 
@@ -82,6 +88,7 @@ export class MockApi {
   revoked: Key[];
   revisions: Revision[];
   amountRevisions: AmountRevision[] = [];
+  requests: BudgetRequest[] = [];
   budgetPage: BudgetPage;
   alerts: AlertList = structuredClone(ALERTS);
   exportsRunning = 0;
@@ -108,6 +115,7 @@ export class MockApi {
           keys: stagingKeys,
           revokedKeys: () => [],
           revisions: () => [],
+          budgetRequests: () => [],
         },
         "staging",
       );
@@ -130,6 +138,7 @@ export class MockApi {
     this.revisions = scenario.empty ? [] : data.revisions();
     this.budgetPage = data.budgets();
     this.amountRevisions = data.amountRevisions?.() ?? [];
+    this.requests = scenario.empty ? [] : (data.budgetRequests?.() ?? []);
     for (const k of this.keys) this.versions.set(k.name, 1);
   }
 
@@ -213,6 +222,15 @@ export class MockApi {
     if (path === "/me/keys" && method === "GET") {
       return route.fulfill({ json: { keys: this.myKeys(me), gateways: this.myGateways() } });
     }
+    if (path === "/me/budget-requests" && method === "GET") {
+      return route.fulfill({ json: { requests: this.requests.filter((r) => r.requester.name === me.name) } });
+    }
+    if (path === "/me/budget-requests" && method === "POST") {
+      if (request.headers()["x-portal-request"] !== "1") {
+        return error(route, 403, "csrf", "The request header X-Portal-Request is missing.");
+      }
+      return this.openRequest(route, me, url.searchParams.get("gateway") ?? "default", body as NewBudgetRequest);
+    }
     const owned = /^\/me\/keys\/([^/]+)(?:\/(rotate|revoke-previous|revoke))?$/.exec(path);
     if (owned && (method === "POST") === Boolean(owned[2]) && ["POST", "PATCH"].includes(method)) {
       if (request.headers()["x-portal-request"] !== "1") {
@@ -276,6 +294,21 @@ export class MockApi {
       return route.fulfill({ json: { ...this.budgetPage, amounts, used_unavailable: true } });
     }
     if (path === "/budgets/amounts" && method === "PUT") return this.setAmount(route, body as AmountChange);
+    if (path === "/budget-requests" && method === "GET") {
+      const month = this.data.now.slice(0, 7);
+      return route.fulfill({
+        json: {
+          gateway: this.gatewayName,
+          month,
+          months: [month],
+          open: this.requests.filter((r) => r.state === "open").length,
+          requests: this.requests,
+        },
+      });
+    }
+    const declining = /^\/budget-requests\/(\d+)\/decline$/.exec(path);
+    if (declining && method === "POST") return this.decline(route, Number(declining[1]), body as { reason: string });
+    if (path === "/raises" && method === "POST") return this.raise(route, body as NewRaise);
     if (path === "/audit.csv") {
       return route.fulfill({ contentType: "text/csv", body: "time,key,action,actor,result\n" });
     }
@@ -406,8 +439,104 @@ export class MockApi {
       base_url: this.data.gateway.base_url ?? undefined,
       rotation_overlaps: this.data.limits.rotation_overlaps,
       alert_channels: this.channels(),
+      budgets: this.gatewayName === "default",
     };
     return [own, ...(this.staging?.myGateways() ?? [])];
+  }
+
+  private openRequest(route: Route, me: Me, gateway: string, input: NewBudgetRequest) {
+    if (gateway !== "default")
+      return error(route, 404, "budgets_off", "The portal does not control the budgets of this gateway.");
+    const same = (t: RaiseTarget) => JSON.stringify([t.kind, t.key, t.dimension, t.values]);
+    const wanted = same(input.target);
+    if (this.requests.some((r) => r.state === "open" && r.requester.name === me.name && same(r.target) === wanted)) {
+      return error(route, 409, "conflict", "You already have an open request for this budget this month.");
+    }
+    const target: RaiseTarget =
+      input.target.kind === "key"
+        ? input.target
+        : {
+            ...input.target,
+            entries: this.data.myUsage("")?.budgets.find((b) => b.dimension === input.target.dimension)?.entries,
+          };
+    const created: BudgetRequest = {
+      id: Math.max(0, ...this.requests.map((r) => r.id)) + 1,
+      gateway,
+      month: this.data.now.slice(0, 7),
+      created: this.data.now,
+      requester: { name: me.name },
+      target,
+      amount: input.amount,
+      reason: input.reason,
+      state: "open",
+      pending: false,
+      decided_at: null,
+      decided_by: null,
+      decision: "",
+      granted: null,
+      raise: null,
+    };
+    this.requests.unshift(created);
+    return route.fulfill({ status: 201, json: { request: created } });
+  }
+
+  private decline(route: Route, id: number, input: { reason: string }) {
+    const r = this.requests.find((x) => x.id === id);
+    if (!r) return error(route, 404, "not_found", "no such request");
+    if (r.state !== "open") return error(route, 409, "conflict", "the request was granted or declined");
+    Object.assign(r, {
+      state: "declined",
+      decided_at: this.data.now,
+      decided_by: { name: "admin1" },
+      decision: input.reason,
+    });
+    return route.fulfill({ json: { request: r } });
+  }
+
+  private raise(route: Route, input: NewRaise) {
+    const r = input.request_id === undefined ? undefined : this.requests.find((x) => x.id === input.request_id);
+    if (input.request_id !== undefined && !r) return error(route, 404, "not_found", "no such request");
+    const target = r?.target ?? input.target;
+    if (!target) return error(route, 400, "invalid", "a raise names its target or the request it grants");
+    if (this.scenario.creditUnknown) {
+      return error(
+        route,
+        502,
+        "credit_unknown",
+        "The credit was sent, but the rate limit service did not answer; it may or may not have been taken.",
+      );
+    }
+    const counter = "25.00";
+    const requested = input.amount ?? r?.amount ?? "0";
+    const capped = compareAmounts(requested, counter) > 0;
+    const amount = capped ? counter : requested;
+    const raise: BudgetRaise = {
+      id: 1,
+      gateway: this.gatewayName,
+      month: this.data.now.slice(0, 7),
+      created: this.data.now,
+      actor: { name: "admin1" },
+      target,
+      requested,
+      amount,
+      counter,
+      capped,
+      reason: input.reason,
+      request_id: r?.id ?? null,
+      state: "applied",
+      remaining: amount,
+      used_up: false,
+      done_at: this.data.now,
+    };
+    if (r)
+      Object.assign(r, {
+        state: "granted",
+        granted: amount,
+        decided_at: this.data.now,
+        decided_by: { name: "admin1" },
+        raise,
+      });
+    return route.fulfill({ status: 201, json: { raise } });
   }
 
   ownerAction(route: Route, me: Me, name: string, action: string, body: unknown, ifMatch: string) {
@@ -453,6 +582,7 @@ export class MockApi {
       real_model: null,
       budget: null,
       value: null,
+      request_id: null,
       threshold: null,
       month: this.data.now.slice(0, 7),
       channel: name,
@@ -849,15 +979,16 @@ export class MockApi {
   private audit(q: URLSearchParams): AuditRow[] {
     const month = q.get("month") ?? "";
     const kind = q.get("kind") ?? "";
-    const keys: AuditRow[] = kind === "amount" ? [] : this.revisions.map((r) => ({ ...r, kind: "key" as const }));
-    const amounts: AuditRow[] = kind === "key" || q.get("key") ? [] : this.amountRevisions;
-    return [...keys, ...amounts]
+    const keys: Revision[] = kind && kind !== "key" ? [] : this.revisions.map((r) => ({ ...r, kind: "key" as const }));
+    const amounts: AuditRow[] =
+      kind === "key" || q.get("key") ? [] : this.amountRevisions.filter((r) => !kind || r.kind === kind);
+    const named = keys.filter((r) => !q.get("key") || r.name.includes(q.get("key") ?? ""));
+    return [...named, ...amounts]
       .filter(
         (r) =>
           r.time.startsWith(month) &&
           (!q.get("action") || r.action === q.get("action")) &&
-          (!q.get("actor") || r.actor === q.get("actor")) &&
-          (r.kind === "amount" || !q.get("key") || r.name.includes(q.get("key") ?? "")),
+          (!q.get("actor") || r.actor === q.get("actor")),
       )
       .sort((a, b) => b.time.localeCompare(a.time));
   }

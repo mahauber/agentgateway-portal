@@ -147,7 +147,9 @@ messages may change in any release. The alerts of budgets beyond keys (#177, unr
 `rule` values `organisation_budget`, `cost_center_budget` and `model_budget`, the fields `budget`
 and `value` of an alert in `GET /alerts`, and the webhook fields `budget`, `value`, `amount`, `used`
 and `currency`; a client that knows only the earlier rules shows such an alert by its `rule` and
-`message`.
+`message`. The rule `budget_request` (#157, unreleased) is a new value of `rule` as well, with the
+field `request_id` of an alert in `GET /alerts` and the webhook fields `request_id`, `requester`, `amount` (the amount asked for), `currency`, `reason`,
+and `key` or `budget` and `values`.
 
 The routes `GET /usage` and `GET /usage.csv` were added in 0.3.0. The values of `by` and `sort` are
 documented enumerations; the `cursor` of `GET /usage` is opaque as that of `GET /calls`, and
@@ -167,6 +169,23 @@ only; a client that reads revisions alone filters by `kind`. `/audit.csv` adds t
 code of every amount; amounts stay decimal strings without a currency in every other route. A
 dimension of `GET /budgets` carries `alerts` (#177), its channel and thresholds, null for a dimension
 that does not alert.
+
+The admin routes `GET /budget-requests`, `POST /budget-requests/{id}/decline` and `POST /raises`
+and the routes `GET` and `POST /me/budget-requests` (#157, unreleased) are new; the last two are
+open to every signed-in person for the person's own budgets and keys, a minor change. The values
+of a request's `state` (`open`, `granted`, `declined`, `expired`), a raise's `state` (`pending`,
+`applied`, `failed`, `unknown`) and a target's `kind` (`budget`, `key`) are documented
+enumerations; `POST /raises` takes the optional header `Idempotency-Key`, and the request lists
+answer `truncated`. `GET /audit` gains the kinds `request`, `decline` and `raise` with the actions
+`budget_requested`, `request_declined` and `budget_raised`, the results `pending`, `failed` and
+`unknown` for a raise, the field `message` and the fields `target`, `key`, `request_id` and
+`raise_id` of `budget`; a client that reads amounts alone filters by `kind`. `/audit.csv` adds the
+columns `request_id`, `raise_id` and `error` at the end. `GET /gateways` and the `gateways` of
+`GET /me/keys` gain `budgets`. A key in `GET /keys`, `GET /keys/{name}` and `GET /me/keys` gains
+`credited_month`; its `status`, `used_percent` and `budget_warning`, and the gauge
+`keys_budget_warning`, take the month's applied raises off the journal's spend, while
+`spend_month` stays the journal's sum. The Teams card of an alert carries its text in a
+`RichTextBlock` instead of a `TextBlock`.
 
 The ConfigMaps of budgets ([budgets.md](budgets.md#the-configmaps)) are contracts like the key
 Secrets: `amounts.yaml`, a list of `descriptor`, `values` and `units`, in
@@ -330,7 +349,11 @@ or meaning is a major change.
   sums keep the time and name they had, and the triggers keep the monthly sums exact. 020 replaces
   `focus_v1_5` with the columns `SubAccountId`, `SubAccountName` and `SubAccountType` after
   `RequesterDetails`. 021 (unreleased) the table `budget_audit` of the changes of budget amounts,
-  append-only by trigger ([budgets.md](budgets.md)).
+  append-only by trigger ([budgets.md](budgets.md)). 022 (unreleased) the tables `budget_request`
+  and `budget_raise` of requests for more budget and raises at the counter, and in `budget_audit`
+  the kinds `request`, `decline` and `raise` and the columns `target_kind`, `request_id`,
+  `raise_id`, `result` (`done` by default) and `error`
+  ([budgets.md](budgets.md#requests-and-raises)).
 - A binary refuses to start on a database whose schema is newer than its own migrations
   ("schema is at version N, newer than the M migrations of this binary"). A downgrade across a
   release that added a migration therefore needs the database restored from before the upgrade.

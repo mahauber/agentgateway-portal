@@ -1,18 +1,20 @@
 // Package alerts tells the owners of virtual keys, and the admins about a model that lost its
-// price or a budget that many share, before something breaks: a key's spend crossing a share of its
-// monthly budget, a key about to expire and the end of a rotation's overlap go to the channel the key
-// names, a lost price goes to the admin channel, and the use of the organisation's, a cost centre's
-// or a model's budget crossing a share of its amount goes to the channel of its budget or the admin
-// channel. Each alert is sent at most once per subject, rule, threshold and month; only the leader
-// evaluates.
+// price, a budget that many share or a request for more budget, before something breaks: a key's
+// spend crossing a share of its monthly budget, a key about to expire and the end of a rotation's
+// overlap go to the channel the key names, a lost price and a new request go to the admin channel,
+// and the use of the organisation's, a cost centre's or a model's budget crossing a share of its
+// amount goes to the channel of its budget or the admin channel. Each alert is sent at most once per
+// subject, rule, threshold and month; only the leader evaluates.
 package alerts
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/mahauber/agentgateway-portal/internal/budget"
+	"github.com/mahauber/agentgateway-portal/internal/budgets"
 	"github.com/mahauber/agentgateway-portal/internal/keys"
 	"github.com/mahauber/agentgateway-portal/internal/money"
 	"github.com/mahauber/agentgateway-portal/internal/usage"
@@ -33,6 +35,7 @@ const (
 	RuleOrganisationBudget Rule = "organisation_budget"
 	RuleCostCenterBudget   Rule = "cost_center_budget"
 	RuleModelBudget        Rule = "model_budget"
+	RuleBudgetRequest      Rule = "budget_request"
 	RuleTest               Rule = "test"
 )
 
@@ -51,13 +54,14 @@ type Rules struct {
 // Alert is one message. Month is the first instant in UTC of the month it counts for: the month of
 // the spend for RuleBudget, of the expiry for RuleExpiry and RuleRotationOverlap, of the due date
 // for RuleRotationDue, of the first call without a price for RulePriceLoss, of the counter for the
-// rules of shared budgets. Threshold is the share in percent for RuleBudget and the rules of shared
-// budgets, the generation whose overlap ends for RuleRotationOverlap, the due date as the number
-// YYYYMMDD (UTC) for RuleRotationDue and 0 otherwise. Subject is the key's name, or for
-// RulePriceLoss the model as callers named it, with RealModel the model that served it, or for a
-// shared budget its SharedSubject; for RuleTest it is the channel's name. Currency is the ISO 4217
-// code of Spend, Budget, Amount and Used. Dimension, Label, Value, Amount and Used describe the
-// counter of a shared budget.
+// rules of shared budgets, of the request for RuleBudgetRequest. Threshold is the share in percent
+// for RuleBudget and the rules of shared budgets, the generation whose overlap ends for
+// RuleRotationOverlap, the due date as the number YYYYMMDD (UTC) for RuleRotationDue and 0
+// otherwise. Subject is the key's name, or for RulePriceLoss the model as callers named it, with
+// RealModel the model that served it, or for a shared budget its SharedSubject; for
+// RuleBudgetRequest it is the request's id, and Request the request; for RuleTest it is the
+// channel's name. Currency is the ISO 4217 code of Spend, Budget, Amount, Used and the request's
+// amount. Dimension, Label, Value, Amount and Used describe the counter of a shared budget.
 type Alert struct {
 	Rule      Rule
 	Gateway   string
@@ -82,6 +86,8 @@ type Alert struct {
 	Value     string
 	Amount    money.Units
 	Used      money.Units
+
+	Request *budgets.RequestJSON
 }
 
 const day = 24 * time.Hour
@@ -189,6 +195,49 @@ func PriceLossAlerts(losses []usage.PriceLoss, channel string) []Alert {
 	return out
 }
 
+// BudgetRequestAlerts returns one alert to channel per open request for more budget.
+func BudgetRequestAlerts(requests []budgets.RequestJSON, channel string) []Alert {
+	out := make([]Alert, 0, len(requests))
+
+	for i := range requests {
+		r := requests[i]
+
+		month, err := time.Parse("2006-01", r.Month)
+		if err != nil || r.State != budgets.RequestOpen {
+			continue
+		}
+
+		out = append(out, Alert{
+			Rule: RuleBudgetRequest, Gateway: r.Gateway, Subject: strconv.FormatInt(r.ID, 10), Month: month, Channel: channel,
+			Request: &r,
+		})
+	}
+
+	return out
+}
+
+// RequestTarget says in words what r asks more for: the key, or the budget by the labels and values
+// of its entries but the person's.
+func RequestTarget(r budgets.RequestJSON) string {
+	if r.Target.Kind == budgets.TargetKey {
+		return "key " + r.Target.Key
+	}
+
+	var parts []string
+
+	for _, e := range r.Target.Entries {
+		if e.Field != budgets.Caller {
+			parts = append(parts, e.Label+" "+e.Value)
+		}
+	}
+
+	if len(parts) == 0 {
+		return "the budget " + r.Target.Dimension
+	}
+
+	return "the budget " + strings.Join(parts, ", ")
+}
+
 // Text is the alert as one English sentence or two.
 func (a Alert) Text() string {
 	switch a.Rule {
@@ -212,6 +261,11 @@ func (a Alert) Text() string {
 			a.UnpricedCalls, plural(a.UnpricedCalls, "call was", "calls were"), a.Currency, a.LastPriced.UTC().Format("2 January 2006 15:04 MST"))
 	case RuleOrganisationBudget, RuleCostCenterBudget, RuleModelBudget:
 		return a.sharedText()
+	case RuleBudgetRequest:
+		if r := a.Request; r != nil {
+			return fmt.Sprintf("%s asks for %s %s more on %s of gateway %s in %s: %q. Grant or decline it on the page Budgets.",
+				r.Requester.Name, r.Amount, a.Currency, RequestTarget(*r), a.Gateway, a.Month.Format("January 2006"), r.Reason)
+		}
 	case RuleTest:
 		return fmt.Sprintf("Test message from the Portal for agentgateway to the channel %s.", a.Subject)
 	}
@@ -236,15 +290,15 @@ func plural(n int64, one, many string) string {
 }
 
 // Link is the page of the portal at publicURL that the alert is about: the key's page, the cost
-// data page for a lost price, the page Budgets of the gateway for a shared budget, and the alert
-// history for a test.
+// data page for a lost price, the page Budgets of the gateway for a shared budget or a request, and
+// the alert history for a test.
 func (a Alert) Link(publicURL string) string {
 	base := strings.TrimSuffix(publicURL, "/")
 
 	switch a.Rule {
 	case RuleBudget, RuleExpiry, RuleRotationOverlap, RuleRotationDue:
 		return withGateway(base+"/keys/"+a.Subject, a.Gateway)
-	case RuleOrganisationBudget, RuleCostCenterBudget, RuleModelBudget:
+	case RuleOrganisationBudget, RuleCostCenterBudget, RuleModelBudget, RuleBudgetRequest:
 		return withGateway(base+"/budgets", a.Gateway)
 	case RulePriceLoss:
 		return base + "/costs"
