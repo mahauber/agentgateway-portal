@@ -9,7 +9,7 @@
   import { amountsOf, dimensionLabel, stateHint, stateLabel, stateTone, valuesLabel } from "../lib/budgets";
   import { formatRecent } from "../lib/format";
   import { gateways } from "../lib/gateways.svelte";
-  import { formatEuro } from "../lib/money";
+  import { formatAmount } from "../lib/money";
   import { Resource } from "../lib/resource.svelte";
   import type { BudgetAmount, BudgetDimension, BudgetPage } from "../lib/types";
 
@@ -57,7 +57,7 @@
   {/if}
   <p class="small muted">
     Rate limit domain <span class="mono">{data.domain || "–"}</span> · last rendered
-    {data.rendered_at ? formatRecent(data.rendered_at, now) : "never"} · at most {formatEuro(data.max_amount)} a counter and month
+    {data.rendered_at ? formatRecent(data.rendered_at, now) : "never"} · at most {formatAmount(data.max_amount)} a counter and month
   </p>
 
   {#each data.dimensions as dim (dim.id)}
@@ -88,14 +88,14 @@
             {#each rows as a (`${a.source}/${a.values.join("/")}`)}
               <tr>
                 <td class:muted={a.values.length === 0} class:mono={a.values.length > 0}>{valuesLabel(dim, a.values)}</td>
-                <td class="num">{formatEuro(a.amount)}</td>
+                <td class="num">{formatAmount(a.amount)}</td>
                 <td>
                   {a.source === "portal" ? "Portal" : "Git"}
-                  {#if a.git_amount}<div class="small muted">overrides Git's {formatEuro(a.git_amount)}</div>{/if}
+                  {#if a.git_amount}<div class="small muted">overrides Git's {formatAmount(a.git_amount)}</div>{/if}
                 </td>
                 {#if !dim.per_person}
                   <td class="num">
-                    {#if a.used}{formatEuro(a.used)}{:else if data.used_unavailable && (a.values.length > 0 || dim.organisation)}<span
+                    {#if a.used}{formatAmount(a.used)}{:else if data.used_unavailable && (a.values.length > 0 || dim.organisation)}<span
                         class="small muted">Not available right now</span
                       >{:else}–{/if}
                   </td>

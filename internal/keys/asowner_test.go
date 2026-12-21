@@ -21,7 +21,7 @@ func ownerService(t *testing.T) (*Service, *clock) {
 	c, ns := env.Client(t)
 	clk := &clock{t: testNow}
 
-	s, err := New(c, c, Options{Namespace: ns, MaxMonthlyBudget: 500 * money.PerEuro, AlertChannels: []string{"team", "billing"}, Now: clk.Now})
+	s, err := New(c, c, Options{Namespace: ns, MaxMonthlyBudget: 500 * money.PerUnit, AlertChannels: []string{"team", "billing"}, Now: clk.Now})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +119,7 @@ func TestService_asOwner_group(t *testing.T) {
 		name string
 		in   EditInput
 	}{
-		{"budget", EditInput{Alerts: &Alerts{Channel: "team"}, MonthlyBudget: new(400 * money.PerEuro), Reason: "r", AsOwner: true}},
+		{"budget", EditInput{Alerts: &Alerts{Channel: "team"}, MonthlyBudget: new(400 * money.PerUnit), Reason: "r", AsOwner: true}},
 		{"thresholds", EditInput{Alerts: &Alerts{Channel: "team", BudgetThresholds: []int{10}}, Reason: "r", AsOwner: true}},
 		{"owner", EditInput{Alerts: &Alerts{Channel: "team"}, Owner: &identity.Contact{Kind: identity.ContactPerson, Email: "member@example.org"}, Reason: "r", AsOwner: true}},
 		{"expiry", EditInput{Expires: new(testNow.AddDate(0, 6, 0)), Reason: "r", AsOwner: true}},

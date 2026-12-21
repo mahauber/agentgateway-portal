@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { clientSecret, imageRefs, type Kind, root } from "./kind.ts";
+import { CURRENCY, clientSecret, imageRefs, type Kind, root } from "./kind.ts";
 
 const SUPERSET_IMAGE = imageRefs("superset")[0];
 const BUN = imageRefs("bun")[0];
@@ -221,6 +221,8 @@ export async function createReader(kind: Kind) {
       "postgres",
       "--set",
       `password=${await secretValue(kind, "focus-reader-password")}`,
+      "--set",
+      `currency=${CURRENCY}`,
       "--file",
       "-",
     ],
@@ -470,6 +472,15 @@ export async function supersetChecks(
     ];
   });
 
+  await check("focus_reader reads BillingCurrency as the portal's currency", async () => {
+    const out = await asReader(kind, 'SELECT DISTINCT "BillingCurrency" FROM focus_v1_5');
+    const found = rows(out.output).map(([c]) => c);
+    return [
+      out.code === 0 && found.length === 1 && found[0] === CURRENCY,
+      `BillingCurrency ${found.join(", ")}, want ${CURRENCY}`,
+    ];
+  });
+
   await check("the import Job loads the assets through POST /api/v1/assets/import/", async () => {
     const out = await importAssets(kind);
     return [out.includes('"OK"'), out.slice(0, 200)];
@@ -565,36 +576,37 @@ export async function supersetChecks(
     ),
   );
 
-  await check("chart Calls without a price on usage_monthly equals the unpriced FOCUS rows of the test data", async () => {
-    const chart = charts.find((c) => c.slice_name === "Calls without a price");
-    if (!chart) return [false, "no chart Calls without a price on the dashboard"];
-    const data = await admin.chartData(chart.id);
-    if (data.status !== 200) return [false, `HTTP ${data.status} ${data.text.slice(0, 200)}`];
-    const result = await asReader(
-      kind,
-      `SELECT "Tags" ->> 'agentgateway/caller', "ResourceName", sum("ConsumedQuantity"), sum("BilledCost") FROM focus_v1_5 WHERE "Tags" ->> 'agentgateway/unpriced' = 'true' GROUP BY 1, 2`,
-    );
-    if (result.code !== 0) return [false, result.output.trim()];
-    const want = new Map(
-      rows(result.output).map(([caller, model, tokens, cost]) => [
-        `${caller} ${model}`,
-        `${Number(tokens)}/${Number(cost)}`,
-      ]),
-    );
-    const got = new Map(
-      data.rows.map((r) => [`${r.caller} ${r.model}`, `${Number(r.tokens)}/${Number(r.cost)}`]),
-    );
-    const problems = [...new Set([...want.keys(), ...got.keys()])]
-      .filter((k) => want.get(k) !== got.get(k))
-      .map((k) => `${k}: chart ${got.get(k) ?? "none"}, view ${want.get(k) ?? "none"}`);
-    const ours = [...want.keys()].filter((k) => k.startsWith(prefix));
-    return [
-      problems.length === 0 && ours.length > 0,
-      problems.length > 0
-        ? problems.join("; ")
-        : `${got.size} rows equal the view; this run: ${ours.map((k) => `${k} ${got.get(k)}`).join(", ")}`,
-    ];
-  });
+  await check(
+    "chart Calls without a price on usage_monthly equals the unpriced FOCUS rows of the test data",
+    async () => {
+      const chart = charts.find((c) => c.slice_name === "Calls without a price");
+      if (!chart) return [false, "no chart Calls without a price on the dashboard"];
+      const data = await admin.chartData(chart.id);
+      if (data.status !== 200) return [false, `HTTP ${data.status} ${data.text.slice(0, 200)}`];
+      const result = await asReader(
+        kind,
+        `SELECT "Tags" ->> 'agentgateway/caller', "ResourceName", sum("ConsumedQuantity"), sum("BilledCost") FROM focus_v1_5 WHERE "Tags" ->> 'agentgateway/unpriced' = 'true' GROUP BY 1, 2`,
+      );
+      if (result.code !== 0) return [false, result.output.trim()];
+      const want = new Map(
+        rows(result.output).map(([caller, model, tokens, cost]) => [
+          `${caller} ${model}`,
+          `${Number(tokens)}/${Number(cost)}`,
+        ]),
+      );
+      const got = new Map(data.rows.map((r) => [`${r.caller} ${r.model}`, `${Number(r.tokens)}/${Number(r.cost)}`]));
+      const problems = [...new Set([...want.keys(), ...got.keys()])]
+        .filter((k) => want.get(k) !== got.get(k))
+        .map((k) => `${k}: chart ${got.get(k) ?? "none"}, view ${want.get(k) ?? "none"}`);
+      const ours = [...want.keys()].filter((k) => k.startsWith(prefix));
+      return [
+        problems.length === 0 && ours.length > 0,
+        problems.length > 0
+          ? problems.join("; ")
+          : `${got.size} rows equal the view; this run: ${ours.map((k) => `${k} ${got.get(k)}`).join(", ")}`,
+      ];
+    },
+  );
 
   await check("employee1 signs in to Superset but may not read the charts", async () => {
     const employee = superset();

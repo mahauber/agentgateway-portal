@@ -77,7 +77,7 @@ func testSender(t *testing.T) *Sender {
 
 var budgetAlert = Alert{
 	Rule: RuleBudget, Gateway: "default", Subject: "team-a", Threshold: 80, Month: monthOf(testNow), Channel: "team",
-	Spend: 8 * money.PerEuro, Budget: 10 * money.PerEuro,
+	Currency: "USD", Spend: 8 * money.PerUnit, Budget: 10 * money.PerUnit,
 }
 
 func TestSign(t *testing.T) {
@@ -141,9 +141,9 @@ func TestSend_webhook(t *testing.T) {
 
 	want := map[string]any{
 		"rule": "budget", "gateway": "default", "key": "team-a", "channel": "team", "threshold": float64(80),
-		"month": "2026-12", "spend": "8.00", "monthly_budget": "10.00", "sent_at": "2026-12-16T10:00:00Z",
+		"month": "2026-12", "spend": "8.00", "currency": "USD", "monthly_budget": "10.00", "sent_at": "2026-12-16T10:00:00Z",
 		"url":  "https://portal.example.org/keys/team-a",
-		"text": "Key team-a on gateway default has used 80% of its monthly budget: €8.00 of €10.00 in December 2026.",
+		"text": "Key team-a on gateway default has used 80% of its monthly budget: 8.00 USD of 10.00 USD in December 2026.",
 	}
 
 	if g, w := toJSON(t, p), toJSON(t, want); g != w {

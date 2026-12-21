@@ -15,6 +15,7 @@
   } from "../lib/keyform";
   import { modeLabel, modeText } from "../lib/keys";
   import { CONTACT_KINDS, OWNER_LABELS, OWNER_PLACEHOLDERS } from "../lib/metadata";
+  import { currency } from "../lib/money";
   import type { KeyLimits } from "../lib/types";
   import Segmented from "./Segmented.svelte";
 
@@ -136,7 +137,7 @@
     <span id={id("cc-hint")} class="error-text">{errors.costCenter ?? ""}</span>
   </div>
   <div class="field">
-    <label class="label strong" for={id("budget")}>Monthly budget (EUR)</label>
+    <label class="label strong" for={id("budget")}>Monthly budget ({currency()})</label>
     <input
       id={id("budget")}
       class="input"

@@ -1,5 +1,5 @@
 import type { Tone } from "./keys";
-import { compareAmounts, formatEuro } from "./money";
+import { compareAmounts, currency, formatAmount, withoutCurrency } from "./money";
 import type { AmountRevision, AmountState, Budget, BudgetAmount, BudgetDimension } from "./types";
 
 export const AMOUNT_ACTIONS = ["amount_set", "amount_removed"];
@@ -56,7 +56,7 @@ export function amountsOf(amounts: BudgetAmount[], dim: BudgetDimension): Budget
 }
 
 export function parseAmount(input: string): string | null {
-  const text = input.trim().replace(/^€\s*/, "").replace(",", ".");
+  const text = withoutCurrency(input).replace(",", ".");
   const match = /^(\d+)(?:\.(\d{1,5}))?$/.exec(text);
   if (!match) return null;
   const whole = match[1].replace(/^0+(?=\d)/, "");
@@ -65,9 +65,9 @@ export function parseAmount(input: string): string | null {
 
 export function amountError(input: string, max: string): string {
   const amount = parseAmount(input);
-  if (amount === null) return "Enter an amount in euro with at most five decimals.";
+  if (amount === null) return `Enter an amount in ${currency()} with at most five decimals.`;
   if (compareAmounts(amount, max) > 0)
-    return `The amount may be at most ${formatEuro(max)}, the largest counter of the rate limit service.`;
+    return `The amount may be at most ${formatAmount(max)}, the largest counter of the rate limit service.`;
   return "";
 }
 
@@ -87,8 +87,8 @@ export function tightest(list: Budget[]): Budget | null {
 }
 
 export function amountChange(r: AmountRevision): string {
-  const from = r.budget.previous_amount === null ? "none" : formatEuro(r.budget.previous_amount);
-  const to = r.budget.amount === null ? "none" : formatEuro(r.budget.amount);
+  const from = r.budget.previous_amount === null ? "none" : formatAmount(r.budget.previous_amount);
+  const to = r.budget.amount === null ? "none" : formatAmount(r.budget.amount);
   return `${from} → ${to}`;
 }
 

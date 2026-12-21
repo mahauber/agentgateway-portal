@@ -177,7 +177,7 @@ func newFixture(t *testing.T, portalManaged bool) *fixture {
 	c, ns := env.Client(t)
 	cl := cluster{Client: c}
 	settings := budgets.Settings{
-		Gateway: "default", Namespace: ns, PortalManaged: portalManaged, UnitsPerEuro: 100_000,
+		Gateway: "default", Namespace: ns, PortalManaged: portalManaged, UnitsPerCurrencyUnit: 100_000,
 		Policies: []budgets.PolicyRef{{Namespace: ns, Name: "people"}},
 		Entries: map[string]budgets.Mapping{
 			"tier": {Field: budgets.Tier, Label: "Tier"}, "user": {Field: budgets.Caller, Label: "Person"},

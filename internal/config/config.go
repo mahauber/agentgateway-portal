@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/url"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -36,6 +37,8 @@ const (
 	hstsDefault = 365 * day
 )
 
+var currencyCode = regexp.MustCompile(`^[A-Z]{3}$`)
+
 // Config is the configuration of agentgateway-portal.
 type Config struct {
 	HTTPAddr    string
@@ -56,6 +59,10 @@ type Config struct {
 
 	OIDC          OIDC
 	SessionMaxAge time.Duration
+
+	// Currency is the ISO 4217 code of every gateway's price catalog, the currency of every amount
+	// the portal shows, of the budgets and of BillingCurrency.
+	Currency string
 
 	// Keys and Gateway are the settings of the default gateway, the first of Gateways.
 	Keys                             keys.Options
@@ -160,8 +167,8 @@ func Load(getenv func(string) string, readFile func(string) ([]byte, error)) (Co
 			MaxRecords:    r.integer("OTLP_MAX_RECORDS", 2048, 1, 100_000),
 			MaxConcurrent: r.integer("OTLP_MAX_CONCURRENT_REQUESTS", 4, 1, 64),
 		},
+		Currency: r.currency(),
 		FOCUS: focus.Options{
-			Currency:           r.text("FOCUS_BILLING_CURRENCY", "EUR"),
 			BillingAccountID:   r.text("FOCUS_BILLING_ACCOUNT_ID", "agentgateway"),
 			BillingAccountName: r.text("FOCUS_BILLING_ACCOUNT_NAME", "agentgateway"),
 			ProviderName:       r.text("FOCUS_PROVIDER_NAME", "agentgateway"),
@@ -170,6 +177,7 @@ func Load(getenv func(string) string, readFile func(string) ([]byte, error)) (Co
 		},
 	}
 
+	cfg.FOCUS.Currency = cfg.Currency
 	cfg.PublicURL = r.origin("PORTAL_URL")
 	https := cfg.PublicURL != nil && cfg.PublicURL.Scheme == "https"
 	cfg.CookieSecure = r.boolean("SESSION_COOKIE_SECURE", https)
@@ -183,6 +191,7 @@ func Load(getenv func(string) string, readFile func(string) ([]byte, error)) (Co
 	cfg.OIDC = r.oidc(cfg.PublicURL)
 	cfg.Keys, cfg.DefaultMonthlyBudget = r.keys()
 	cfg.Alerts = r.alerts()
+	cfg.Alerts.Currency = cfg.Currency
 	cfg.Keys.AlertChannels = cfg.Alerts.KeyChannels()
 	cfg.DefaultThrottleRequestsPerMinute = int64(r.integer("KEYS_DEFAULT_THROTTLE_REQUESTS_PER_MINUTE", 2, 1, keys.MaxThrottleRequestsPerMinute))
 	cfg.BudgetWarnings = r.thresholds("KEYS_BUDGET_WARNINGS", "80,100")
@@ -295,11 +304,11 @@ func (r *reader) keys() (keys.Options, money.Units) {
 		SelectorKey:          selKey,
 		SelectorValue:        selValue,
 		MaxLifetime:          r.duration("KEYS_MAX_LIFETIME", 8760*time.Hour),
-		MaxMonthlyBudget:     r.euro("KEYS_MAX_MONTHLY_BUDGET", ""),
+		MaxMonthlyBudget:     r.amount("KEYS_MAX_MONTHLY_BUDGET", ""),
 		RotationOverlaps:     r.days("KEYS_ROTATION_OVERLAP_DAYS", "0,1,7,14"),
 		RemoveAfter:          r.duration("KEYS_REMOVE_AFTER", 720*time.Hour),
 		AuditRetentionMonths: r.integer("AUDIT_RETENTION_MONTHS", 13, 1, 1200),
-		UnitsPerEuro:         int64(r.integer("BUDGET_UNITS_PER_EURO", int(money.PerEuro), 1, 1_000_000_000)),
+		UnitsPerCurrencyUnit: int64(r.integer("BUDGET_UNITS_PER_CURRENCY_UNIT", int(money.PerUnit), 1, 1_000_000_000)),
 		BudgetModes:          r.modes("KEYS_BUDGET_MODES", "hard"),
 		MetadataNames:        r.metadataNames("KEYS_METADATA_NAMES"),
 	}
@@ -314,7 +323,7 @@ func (r *reader) keys() (keys.Options, money.Units) {
 		r.fail("KEYS_REMOVE_AFTER", errors.New("must not be negative"))
 	}
 
-	def := r.euro("KEYS_DEFAULT_MONTHLY_BUDGET", "500")
+	def := r.amount("KEYS_DEFAULT_MONTHLY_BUDGET", "500")
 
 	switch {
 	case def <= 0:
@@ -697,7 +706,25 @@ func (r *reader) duration(name string, fallback time.Duration) time.Duration {
 	return d
 }
 
-func (r *reader) euro(name, fallback string) money.Units {
+func (r *reader) currency() string {
+	for _, renamed := range [][2]string{
+		{"FOCUS_BILLING_CURRENCY", "CURRENCY"},
+		{"BUDGET_UNITS_PER_EURO", "BUDGET_UNITS_PER_CURRENCY_UNIT"},
+	} {
+		if r.getenv(renamed[0]) != "" {
+			r.fail(renamed[0], fmt.Errorf("was renamed to %s; set that instead", renamed[1]))
+		}
+	}
+
+	c := r.text("CURRENCY", "USD")
+	if !currencyCode.MatchString(c) {
+		r.fail("CURRENCY", errors.New("must be an ISO 4217 code of three capital letters such as USD or EUR"))
+	}
+
+	return c
+}
+
+func (r *reader) amount(name, fallback string) money.Units {
 	v := r.text(name, fallback)
 	if v == "" {
 		return 0
@@ -705,7 +732,7 @@ func (r *reader) euro(name, fallback string) money.Units {
 
 	m, err := money.Parse(v)
 	if err != nil {
-		r.fail(name, errors.New("must be an amount in euro such as 500 or 12.50"))
+		r.fail(name, errors.New("must be a decimal amount such as 500 or 12.50"))
 	}
 
 	return m

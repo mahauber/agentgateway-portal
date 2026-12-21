@@ -96,6 +96,7 @@ type Payload struct {
 	Text          string     `json:"text"`
 	URL           string     `json:"url"`
 	Spend         string     `json:"spend,omitempty"`
+	Currency      string     `json:"currency,omitempty"`
 	MonthlyBudget string     `json:"monthly_budget,omitempty"`
 	Expires       *time.Time `json:"expires,omitempty"`
 	DueAt         *time.Time `json:"due_at,omitempty"`
@@ -127,7 +128,7 @@ func PayloadOf(a Alert, publicURL string, now time.Time) Payload {
 
 	switch a.Rule {
 	case RuleBudget:
-		p.Key, p.Threshold, p.Spend, p.MonthlyBudget = a.Subject, a.Threshold, a.Spend.String(), a.Budget.String()
+		p.Key, p.Threshold, p.Spend, p.Currency, p.MonthlyBudget = a.Subject, a.Threshold, a.Spend.String(), a.Currency, a.Budget.String()
 	case RuleExpiry:
 		p.Key = a.Subject
 	case RuleRotationOverlap:

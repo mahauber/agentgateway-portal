@@ -490,12 +490,12 @@ func (s *Usage) budgetOf(q question, a ratelimit.Answer) (Budget, bool, error) {
 		return Budget{}, false, nil
 	}
 
-	amount, err := s.Euro(int64(*a.Limit))
+	amount, err := s.Amount(int64(*a.Limit))
 	if err != nil {
 		return Budget{}, false, err
 	}
 
-	left, err := s.Euro(int64(a.Remaining))
+	left, err := s.Amount(int64(a.Remaining))
 	if err != nil {
 		return Budget{}, false, err
 	}
@@ -517,9 +517,9 @@ func sortBudgets(list []Budget) {
 	slices.SortStableFunc(list, func(a, b Budget) int { return b.Percent() - a.Percent() })
 }
 
-// Euro converts budget units into an amount of money.
-func (s *Usage) Euro(units int64) (money.Units, error) {
-	m, err := money.FromRat(big.NewRat(units, s.settings.UnitsPerEuro))
+// Amount converts budget units into an amount of money.
+func (s *Usage) Amount(units int64) (money.Units, error) {
+	m, err := money.FromRat(big.NewRat(units, s.settings.UnitsPerCurrencyUnit))
 	if err != nil {
 		return 0, fmt.Errorf("budgets: %d units: %w", units, err)
 	}

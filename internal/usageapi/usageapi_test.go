@@ -360,7 +360,7 @@ func keyRanking() journal.Ranking {
 func TestUsage_keyBudgets(t *testing.T) {
 	t.Parallel()
 
-	local := &fakeKeys{list: []keys.Key{key("team-a", 5*money.PerEuro, identity.Contact{})}}
+	local := &fakeKeys{list: []keys.Key{key("team-a", 5*money.PerUnit, identity.Contact{})}}
 	remote := &fakeKeys{list: []keys.Key{key("team-a", 0, identity.Contact{})}}
 	j := &fakeJournal{ranking: keyRanking()}
 	mux := newMux(j, Gateway{Name: "default", Keys: local}, Gateway{Name: "remote", Keys: remote})
@@ -377,7 +377,7 @@ func TestUsage_keyBudgets(t *testing.T) {
 		budgets[i] = r.Budget
 	}
 
-	want := []*budgetJSON{{Used: 4 * money.PerEuro, Limit: 5 * money.PerEuro, Percent: 80}, nil, nil}
+	want := []*budgetJSON{{Used: 4 * money.PerUnit, Limit: 5 * money.PerUnit, Percent: 80}, nil, nil}
 	if !reflect.DeepEqual(budgets, want) {
 		t.Errorf("budgets = %v, want 80 %% of team-a on default only", budgets)
 	}

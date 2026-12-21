@@ -60,7 +60,7 @@ func (f fakeJournal) CallerFacts(_ context.Context, gateway string, _ time.Time,
 
 var december = time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 
-const unitsPerEuro = 100_000
+const unitsPerCurrencyUnit = 100_000
 
 func organisationDescriptor() map[string]any {
 	d := descriptor("Tokens", "c", "", "org")
@@ -93,7 +93,7 @@ func usageCluster(t *testing.T, service *fakeService, extra ...Amount) (*Usage, 
 		"org": {Field: Organisation, Label: "Organisation"},
 	}
 	settings := Settings{
-		Gateway: "default", Policies: []PolicyRef{{"ns", "people"}}, Entries: entries, UnitsPerEuro: unitsPerEuro,
+		Gateway: "default", Policies: []PolicyRef{{"ns", "people"}}, Entries: entries, UnitsPerCurrencyUnit: unitsPerCurrencyUnit,
 		RateLimit: RateLimit{Namespace: "ai-gateway", Name: "budget-ratelimit-default"},
 	}
 
@@ -102,12 +102,12 @@ func usageCluster(t *testing.T, service *fakeService, extra ...Amount) (*Usage, 
 		t.Fatal(err)
 	}
 
-	cfg, _ := Render(d.Domain, d.Dimensions, []Amount{amount(tierUser, []string{"large"}, 20*unitsPerEuro)}, append([]Amount{
-		amount(tierUser, []string{"small"}, 5*unitsPerEuro),
-		amount(pot, []string{"CC-1"}, 500*unitsPerEuro),
-		amount(perCC, nil, 3*unitsPerEuro),
-		amount([]string{"model"}, []string{"high"}, unitsPerEuro),
-		amount([]string{"org"}, nil, 10_000*unitsPerEuro),
+	cfg, _ := Render(d.Domain, d.Dimensions, []Amount{amount(tierUser, []string{"large"}, 20*unitsPerCurrencyUnit)}, append([]Amount{
+		amount(tierUser, []string{"small"}, 5*unitsPerCurrencyUnit),
+		amount(pot, []string{"CC-1"}, 500*unitsPerCurrencyUnit),
+		amount(perCC, nil, 3*unitsPerCurrencyUnit),
+		amount([]string{"model"}, []string{"high"}, unitsPerCurrencyUnit),
+		amount([]string{"org"}, nil, 10_000*unitsPerCurrencyUnit),
 	}, extra...))
 
 	file, err := cfg.File()
@@ -126,7 +126,7 @@ func usageCluster(t *testing.T, service *fakeService, extra ...Amount) (*Usage, 
 	return NewUsage(settings, c, c, j, service).WithClock(func() time.Time { return december.Add(72 * time.Hour) }), c
 }
 
-func euro(t *testing.T, s string) money.Units {
+func parsed(t *testing.T, s string) money.Units {
 	t.Helper()
 
 	u, err := money.Parse(s)
@@ -150,10 +150,10 @@ func TestPersonBudgets(t *testing.T) {
 	t.Parallel()
 
 	service := &fakeService{used: map[string]uint32{
-		"tier=large,user=sub-ada":        21 * unitsPerEuro,
-		"cost_center=CC-1,user=sub-ada":  unitsPerEuro,
-		"cost_center=CC-2,user=sub-ada":  2 * unitsPerEuro,
-		"cost_center=CC-1,user=sub-none": unitsPerEuro,
+		"tier=large,user=sub-ada":        21 * unitsPerCurrencyUnit,
+		"cost_center=CC-1,user=sub-ada":  unitsPerCurrencyUnit,
+		"cost_center=CC-2,user=sub-ada":  2 * unitsPerCurrencyUnit,
+		"cost_center=CC-1,user=sub-none": unitsPerCurrencyUnit,
 	}}
 
 	got, err := usageService(t, service).PersonBudgets(t.Context(), december, "sub-ada")
@@ -177,7 +177,7 @@ func TestPersonBudgets(t *testing.T) {
 func checkAda(t *testing.T, tier, each Budget) {
 	t.Helper()
 
-	if tier.Amount != euro(t, "20") || tier.Used != euro(t, "20") || tier.Remaining() != 0 || !tier.UsedUp || tier.Percent() != 100 {
+	if tier.Amount != parsed(t, "20") || tier.Used != parsed(t, "20") || tier.Remaining() != 0 || !tier.UsedUp || tier.Percent() != 100 {
 		t.Fatalf("tier = %+v", tier)
 	}
 
@@ -185,7 +185,7 @@ func checkAda(t *testing.T, tier, each Budget) {
 		t.Fatalf("tier entries = %+v", tier.Entries)
 	}
 
-	if each.Amount != euro(t, "3") || each.Used != euro(t, "1") || each.UsedUp || each.Percent() != 33 {
+	if each.Amount != parsed(t, "3") || each.Used != parsed(t, "1") || each.UsedUp || each.Percent() != 33 {
 		t.Fatalf("cost centre per person = %+v", each)
 	}
 }
@@ -194,8 +194,8 @@ func TestPersonBudgetsShowEveryTierWithUse(t *testing.T) {
 	t.Parallel()
 
 	service := &fakeService{used: map[string]uint32{
-		"tier=small,user=sub-ada": unitsPerEuro,
-		"tier=large,user=sub-ada": 2 * unitsPerEuro,
+		"tier=small,user=sub-ada": unitsPerCurrencyUnit,
+		"tier=large,user=sub-ada": 2 * unitsPerCurrencyUnit,
 	}}
 
 	got, err := usageService(t, service).PersonBudgets(t.Context(), december, "sub-ada")
@@ -218,7 +218,7 @@ func TestPersonBudgetsWithoutACounter(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !slices.Equal(dimensions(bob), []string{"cost_center/user:CC-2"}) || bob[0].Used != 0 || bob[0].Amount != euro(t, "3") {
+	if !slices.Equal(dimensions(bob), []string{"cost_center/user:CC-2"}) || bob[0].Used != 0 || bob[0].Amount != parsed(t, "3") {
 		t.Fatalf("bob = %+v", bob)
 	}
 
@@ -248,8 +248,8 @@ func TestSingleBudgets(t *testing.T) {
 	t.Parallel()
 
 	service := &fakeService{used: map[string]uint32{
-		"cost_center=CC-1": 100 * unitsPerEuro,
-		"model=high":       unitsPerEuro / 2,
+		"cost_center=CC-1": 100 * unitsPerCurrencyUnit,
+		"model=high":       unitsPerCurrencyUnit / 2,
 	}}
 	s := usageService(t, service)
 
@@ -258,7 +258,7 @@ func TestSingleBudgets(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if len(cc) != 1 || cc["CC-1"][0].Amount != euro(t, "500") || cc["CC-1"][0].Remaining() != euro(t, "400") || cc["CC-1"][0].Percent() != 20 {
+	if len(cc) != 1 || cc["CC-1"][0].Amount != parsed(t, "500") || cc["CC-1"][0].Remaining() != parsed(t, "400") || cc["CC-1"][0].Percent() != 20 {
 		t.Fatalf("cost centres = %+v", cc)
 	}
 
@@ -267,7 +267,7 @@ func TestSingleBudgets(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if len(models) != 1 || models["high"][0].Amount != euro(t, "1") || models["high"][0].Used != euro(t, "0.5") {
+	if len(models) != 1 || models["high"][0].Amount != parsed(t, "1") || models["high"][0].Used != parsed(t, "0.5") {
 		t.Fatalf("models = %+v", models)
 	}
 }
@@ -275,14 +275,14 @@ func TestSingleBudgets(t *testing.T) {
 func TestOrganisationBudget(t *testing.T) {
 	t.Parallel()
 
-	u := usageService(t, &fakeService{used: map[string]uint32{"org=all": 10_000 * unitsPerEuro}})
+	u := usageService(t, &fakeService{used: map[string]uint32{"org=all": 10_000 * unitsPerCurrencyUnit}})
 
 	b, ok, err := u.OrganisationBudget(t.Context(), december)
 	if err != nil || !ok {
 		t.Fatalf("OrganisationBudget() = %v, %t", err, ok)
 	}
 
-	if b.Amount != euro(t, "10000") || b.Used != euro(t, "10000") || !b.UsedUp || b.Dimension != "org" || b.Entries[0].Value != "all" {
+	if b.Amount != parsed(t, "10000") || b.Used != parsed(t, "10000") || !b.UsedUp || b.Dimension != "org" || b.Entries[0].Value != "all" {
 		t.Fatalf("organisation = %+v", b)
 	}
 }
@@ -315,8 +315,8 @@ func TestPeopleBudgetsAskInOneRequest(t *testing.T) {
 	t.Parallel()
 
 	service := &fakeService{used: map[string]uint32{
-		"tier=large,user=sub-ada": unitsPerEuro,
-		"tier=small,user=sub-bob": 2 * unitsPerEuro,
+		"tier=large,user=sub-ada": unitsPerCurrencyUnit,
+		"tier=small,user=sub-bob": 2 * unitsPerCurrencyUnit,
 	}}
 
 	got, err := usageService(t, service).PeopleBudgets(t.Context(), december, []string{"sub-ada", "sub-bob", "sub-none"})
@@ -337,7 +337,7 @@ func TestPeopleBudgetsAskInOneRequest(t *testing.T) {
 func TestPersonBudgetsOfATierWithoutAmount(t *testing.T) {
 	t.Parallel()
 
-	service := &fakeService{used: map[string]uint32{"tier=small,user=sub-ada": unitsPerEuro, "tier=blocked,user=sub-bob": 1}}
+	service := &fakeService{used: map[string]uint32{"tier=small,user=sub-ada": unitsPerCurrencyUnit, "tier=blocked,user=sub-bob": 1}}
 	u := usageService(t, service, amount(tierUser, []string{"blocked"}, 0))
 
 	ada, err := u.PersonBudgets(t.Context(), december, "sub-ada")

@@ -459,7 +459,7 @@ func parseInterval(days *int) (time.Duration, error) {
 func parseBudget(s string) (money.Units, error) {
 	m, err := money.Parse(s)
 	if err != nil {
-		return 0, &requestError{msg: "monthly_budget must be a decimal string in euro with at most five decimals"}
+		return 0, &requestError{msg: "monthly_budget must be a decimal amount such as 500 or 12.50, with at most five decimals"}
 	}
 
 	return m, nil

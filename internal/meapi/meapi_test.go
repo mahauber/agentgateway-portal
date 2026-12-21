@@ -313,7 +313,7 @@ func key(name string, owner identity.Contact) keys.Key {
 		Name: name, Managed: true, Issued: now.Add(-24 * time.Hour),
 		Generations: []keys.Generation{{Number: 1, Expires: now.Add(90 * 24 * time.Hour), Secret: "vk-" + name + "-1"}},
 		Owner:       owner, Purpose: "p " + name, CostCenter: "CC-1", Models: []string{"low"},
-		MonthlyBudget: 10 * money.PerEuro, BudgetMode: budget.Hard, Expires: now.Add(90 * 24 * time.Hour),
+		MonthlyBudget: 10 * money.PerUnit, BudgetMode: budget.Hard, Expires: now.Add(90 * 24 * time.Hour),
 	}
 }
 
@@ -360,11 +360,11 @@ func ownedGateways() (*fakeJournal, []Gateway) {
 
 	j := &fakeJournal{keyTotals: map[string]map[string]usage.Total{
 		"default": {
-			"by-email":     {Spend: 2 * money.PerEuro, Calls: 4, LastCall: now.Add(-time.Hour)},
-			"by-group":     {Spend: 10 * money.PerEuro, Calls: 9},
-			"other-person": {Spend: 3 * money.PerEuro, Calls: 1},
+			"by-email":     {Spend: 2 * money.PerUnit, Calls: 4, LastCall: now.Add(-time.Hour)},
+			"by-group":     {Spend: 10 * money.PerUnit, Calls: 9},
+			"other-person": {Spend: 3 * money.PerUnit, Calls: 1},
 		},
-		"remote": {"by-email": {Spend: money.PerEuro / 2, Calls: 1}, "theirs": {Spend: money.PerEuro, Calls: 1}},
+		"remote": {"by-email": {Spend: money.PerUnit / 2, Calls: 1}, "theirs": {Spend: money.PerUnit, Calls: 1}},
 	}}
 
 	return j, []Gateway{{Name: "default", Keys: def}, {Name: "remote", Keys: remote}}
@@ -439,7 +439,7 @@ func TestKeys_fields(t *testing.T) {
 		byName[k.Gateway+"/"+k.Name] = k
 	}
 
-	spend, calls, pct, budgetOf, last, expires := 2*money.PerEuro, int64(4), 20, 10*money.PerEuro, now.Add(-time.Hour), now.Add(90*24*time.Hour)
+	spend, calls, pct, budgetOf, last, expires := 2*money.PerUnit, int64(4), 20, 10*money.PerUnit, now.Add(-time.Hour), now.Add(90*24*time.Hour)
 	expected := keyJSON{
 		Gateway: "default", Name: "by-email", Status: keys.StatusActive,
 		Owner:   identity.Contact{Kind: identity.ContactPerson, Email: "Employee1@example.org", Name: "employee1"},
@@ -464,7 +464,7 @@ func TestKeys_fields(t *testing.T) {
 		t.Errorf("created-by-me = %+v, want its creator as owner", c)
 	}
 
-	if r := byName["remote/by-email"]; *r.SpendMonth != money.PerEuro/2 {
+	if r := byName["remote/by-email"]; *r.SpendMonth != money.PerUnit/2 {
 		t.Errorf("remote/by-email = %+v, want the spend at remote only", r)
 	}
 }

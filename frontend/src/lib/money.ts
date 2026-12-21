@@ -1,34 +1,76 @@
 const DECIMAL = /^(-?)(\d+)(?:\.(\d+))?$/;
+const MAX_DIGITS = 5;
 
-const euro = new Intl.NumberFormat("en-GB", {
-  style: "currency",
-  currency: "EUR",
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
+interface Formats {
+  code: string;
+  digits: number;
+  amount: Intl.NumberFormat;
+  small: Intl.NumberFormat;
+  zero: string;
+  prefixes: string[];
+}
 
-const smallEuro = new Intl.NumberFormat("en-GB", {
-  style: "currency",
-  currency: "EUR",
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 5,
-});
+function formatsOf(code: string): Formats {
+  const options: Intl.NumberFormatOptions = { style: "currency", currency: code, currencyDisplay: "narrowSymbol" };
+  const digits = new Intl.NumberFormat("en-GB", options).resolvedOptions().maximumFractionDigits ?? 2;
+  const symbol = (display: "narrowSymbol" | "symbol") =>
+    new Intl.NumberFormat("en-GB", { ...options, currencyDisplay: display })
+      .formatToParts(0)
+      .find((p) => p.type === "currency")?.value ?? code;
+  return {
+    code,
+    digits,
+    amount: new Intl.NumberFormat("en-GB", {
+      ...options,
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
+    }),
+    small: new Intl.NumberFormat("en-GB", {
+      ...options,
+      minimumFractionDigits: digits,
+      maximumFractionDigits: Math.max(digits, MAX_DIGITS),
+    }),
+    zero: new Intl.NumberFormat("en-GB", { ...options, minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(0),
+    prefixes: [...new Set([code, symbol("symbol"), symbol("narrowSymbol")])].sort((a, b) => b.length - a.length),
+  };
+}
+
+let formats = formatsOf("USD");
+
+export function setCurrency(code: string): void {
+  if (code !== formats.code) formats = formatsOf(code);
+}
+
+export function currency(): string {
+  return formats.code;
+}
 
 export function isAmount(text: string): boolean {
   return DECIMAL.test(text);
 }
 
-function isBelowOneCent(amount: string): boolean {
+function isBelowSmallestUnit(amount: string, digits: number): boolean {
   const match = DECIMAL.exec(amount);
   if (!match) return false;
-  return /^0+$/.test(match[2]) && (match[3] ?? "").startsWith("00") && !/^0*$/.test(match[3] ?? "");
+  const fraction = match[3] ?? "";
+  return /^0+$/.test(match[2]) && /^0*$/.test(fraction.slice(0, digits)) && !/^0*$/.test(fraction);
 }
 
-export function formatEuro(amount: string | null | undefined): string {
+export function formatAmount(amount: string | null | undefined): string {
   if (amount === null || amount === undefined || amount === "") return "–";
   if (!isAmount(amount)) return amount;
-  const format = isBelowOneCent(amount) ? smallEuro : euro;
+  const format = isBelowSmallestUnit(amount, formats.digits) ? formats.small : formats.amount;
   return format.format(amount as Intl.StringNumericLiteral);
+}
+
+export function formatZero(): string {
+  return formats.zero;
+}
+
+export function withoutCurrency(input: string): string {
+  const text = input.trim();
+  const prefix = formats.prefixes.find((p) => text.toUpperCase().startsWith(p.toUpperCase()));
+  return prefix ? text.slice(prefix.length).trim() : text;
 }
 
 function scaled(amount: string, scale: number): bigint {
@@ -68,7 +110,7 @@ export function compareAmounts(a: string, b: string): number {
 }
 
 export function parseBudget(input: string): string | null {
-  const text = input.trim().replace(/^€\s*/, "").replace(",", ".");
+  const text = withoutCurrency(input).replace(",", ".");
   const match = /^(\d+)(?:\.(\d{1,5}))?$/.exec(text);
   if (!match) return null;
   const whole = match[1].replace(/^0+(?=\d)/, "");

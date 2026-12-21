@@ -76,7 +76,7 @@ func stepService(t *testing.T) (*Service, *steps, *clock) {
 	st := &steps{Client: c, at: -1}
 	clk := &clock{t: testNow}
 
-	s, err := New(st, st, Options{Namespace: ns, MaxMonthlyBudget: 500 * money.PerEuro, Now: clk.Now})
+	s, err := New(st, st, Options{Namespace: ns, MaxMonthlyBudget: 500 * money.PerUnit, Now: clk.Now})
 	if err != nil {
 		t.Fatal(err)
 	}

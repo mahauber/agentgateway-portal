@@ -16,7 +16,7 @@ func alertService(t *testing.T, channels ...string) *Service {
 	c, ns := env.Client(t)
 
 	s, err := New(c, c, Options{
-		Namespace: ns, MaxMonthlyBudget: 500 * money.PerEuro, AlertChannels: channels, Now: func() time.Time { return testNow },
+		Namespace: ns, MaxMonthlyBudget: 500 * money.PerUnit, AlertChannels: channels, Now: func() time.Time { return testNow },
 	})
 	if err != nil {
 		t.Fatal(err)

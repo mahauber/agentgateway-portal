@@ -154,7 +154,7 @@ func budgetUsage(t *testing.T, service *rateLimitService) *budgets.Usage {
 
 	c := budgetCluster{rendered: file}
 	s := budgets.Settings{
-		Gateway: "default", Policies: []budgets.PolicyRef{{Namespace: "ns", Name: "people"}}, UnitsPerEuro: 100_000,
+		Gateway: "default", Policies: []budgets.PolicyRef{{Namespace: "ns", Name: "people"}}, UnitsPerCurrencyUnit: 100_000,
 		Entries: map[string]budgets.Mapping{
 			"tier": {Field: budgets.Tier, Label: "Tier"}, "user": {Field: budgets.Caller, Label: "Person"},
 			"cost_center": {Field: budgets.CostCenter, Label: "Cost centre"}, "model": {Field: budgets.Model},
