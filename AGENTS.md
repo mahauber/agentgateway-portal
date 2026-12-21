@@ -885,7 +885,7 @@ package cannot be made private again.
   migration under it. `/readyz` waits for Postgres and the
   Kubernetes cache.
 - `/auth/login?return=<path>` keeps the page to return to in the flow cookie, and `/auth/callback`
-  sends the browser there. Only `/`, `/alerts`, `/audit`, `/calls`, `/costs`, `/my-usage`, `/usage` and `/keys/<name>` with an optional query
+  sends the browser there. Only `/`, `/alerts`, `/audit`, `/budgets`, `/calls`, `/costs`, `/my-usage`, `/usage` and `/keys/<name>` with an optional query
   pass (`returnPathPattern` in `internal/auth`); anything else lands on `/`. A new route of the
   frontend's router returns to `/` until that pattern admits it.
 - Every route under `/api/v1` is admin-only but `GET /me`, `GET /me/usage`, `GET /me/keys` and the
