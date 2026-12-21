@@ -96,6 +96,7 @@ type Payload struct {
 	Text          string     `json:"text"`
 	URL           string     `json:"url"`
 	Spend         string     `json:"spend,omitempty"`
+	Currency      string     `json:"currency,omitempty"`
 	MonthlyBudget string     `json:"monthly_budget,omitempty"`
 	Expires       *time.Time `json:"expires,omitempty"`
 	DueAt         *time.Time `json:"due_at,omitempty"`
@@ -133,7 +134,7 @@ func PayloadOf(a Alert, publicURL string, now time.Time) Payload {
 
 	switch a.Rule {
 	case RuleBudget:
-		p.Key, p.Threshold, p.Spend, p.MonthlyBudget = a.Subject, a.Threshold, a.Spend.String(), a.Budget.String()
+		p.Key, p.Threshold, p.Spend, p.Currency, p.MonthlyBudget = a.Subject, a.Threshold, a.Spend.String(), a.Currency, a.Budget.String()
 	case RuleExpiry:
 		p.Key = a.Subject
 	case RuleRotationOverlap:
@@ -144,7 +145,7 @@ func PayloadOf(a Alert, publicURL string, now time.Time) Payload {
 		p.Model, p.RealModel = a.Subject, a.RealModel
 	case RuleBudgetRequest:
 		if r := a.Request; r != nil {
-			p.RequestID, p.Requester, p.Amount, p.Reason = r.ID, r.Requester.Name, r.Amount.String(), r.Reason
+			p.RequestID, p.Requester, p.Amount, p.Currency, p.Reason = r.ID, r.Requester.Name, r.Amount.String(), a.Currency, r.Reason
 			p.Key, p.Budget, p.Values = r.Target.Key, r.Target.Dimension, r.Target.Values
 		}
 	case RuleTest:

@@ -50,9 +50,9 @@ type Deps struct {
 	AlertBudgetThresholds            budget.Thresholds
 	IntakeWarning                    string
 	// BudgetAudit is the log of budget changes, which the audit log shows beside the revisions of
-	// keys; nil leaves them out. UnitsPerEuro converts its amounts.
-	BudgetAudit  BudgetAudit
-	UnitsPerEuro int64
+	// keys; nil leaves them out. UnitsPerCurrencyUnit converts its amounts.
+	BudgetAudit          BudgetAudit
+	UnitsPerCurrencyUnit int64
 	// BudgetGateways names the gateways whose budgets the portal controls, so that their keys can
 	// be raised.
 	BudgetGateways []string

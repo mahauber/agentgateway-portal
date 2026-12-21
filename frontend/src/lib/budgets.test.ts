@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import {
   amountChange,
   amountError,
@@ -10,6 +10,7 @@ import {
   tightest,
   valuesLabel,
 } from "./budgets";
+import { setCurrency } from "./money";
 import type { AmountRevision, Budget, BudgetAmount, BudgetDimension } from "./types";
 
 const tier: BudgetDimension = {
@@ -47,6 +48,8 @@ function budget(over: Partial<Budget>): Budget {
   };
 }
 
+beforeEach(() => setCurrency("EUR"));
+
 describe("labels", () => {
   it("names a dimension by its entries, per person or for the organisation", () => {
     expect(dimensionLabel(tier)).toBe("Tier, per person");
@@ -75,8 +78,10 @@ describe("labels", () => {
 });
 
 describe("amounts", () => {
-  it("reads an amount in euro, zero included", () => {
+  it("reads an amount with the currency in front, zero included", () => {
     expect(parseAmount("€ 12,5")).toBe("12.50");
+    expect(parseAmount("eur 3")).toBe("3.00");
+    expect(parseAmount("$ 3")).toBeNull();
     expect(parseAmount("0")).toBe("0.00");
     expect(parseAmount("1.123456")).toBeNull();
     expect(parseAmount("-1")).toBeNull();
@@ -85,7 +90,7 @@ describe("amounts", () => {
   it("refuses an amount above the largest counter", () => {
     expect(amountError("42949.67295", "42949.67295")).toBe("");
     expect(amountError("42949.67296", "42949.67295")).toContain("at most €42,949.67");
-    expect(amountError("x", "1")).toContain("in euro");
+    expect(amountError("x", "1")).toContain("in EUR");
   });
 
   it("explains a state that is not active", () => {

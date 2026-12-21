@@ -132,7 +132,7 @@ func amountOf(u *Usage, units int64) money.Units {
 		return 0
 	}
 
-	m, err := u.Euro(units)
+	m, err := u.Amount(units)
 	if err != nil {
 		return 0
 	}

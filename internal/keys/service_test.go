@@ -79,7 +79,7 @@ func TestService_Create_refused(t *testing.T) {
 	ctx := t.Context()
 
 	over := validSettings()
-	over.MonthlyBudget = 501 * money.PerEuro
+	over.MonthlyBudget = 501 * money.PerUnit
 
 	_, _, err := s.Create(ctx, admin1, CreateInput{Name: "team-b", Settings: over})
 
@@ -147,7 +147,7 @@ func TestService_Edit(t *testing.T) {
 	k, _ := createKey(t, s, "team-c")
 
 	models := []string{"high"}
-	budget := 20 * money.PerEuro
+	budget := 20 * money.PerUnit
 
 	_, err := s.Edit(ctx, admin1, "team-c", "", EditInput{Models: models, Reason: "more"})
 	expectError(t, "Edit without a version", err, ErrPreconditionRequired)

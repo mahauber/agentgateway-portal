@@ -14,7 +14,7 @@
   import { gatewayLabel, keyHref } from "../lib/gateways";
   import { gateways } from "../lib/gateways.svelte";
   import { keyPath, withQuery } from "../lib/links";
-  import { formatEuro } from "../lib/money";
+  import { formatAmount } from "../lib/money";
   import { Resource } from "../lib/resource.svelte";
   import { router } from "../lib/router.svelte";
   import type { Sort } from "../lib/sort";
@@ -139,7 +139,7 @@
   function measureText(value: number): string {
     if (filter.sort === "tokens") return formatTokens(value);
     if (filter.sort === "requests") return formatCount(value);
-    return formatEuro(value.toFixed(2));
+    return formatAmount(value.toFixed(2));
   }
 </script>
 
@@ -217,7 +217,7 @@
     {@const t = first.data.total}
     <span class="summary">
       {formatCount(t.rows)}
-      {t.rows === 1 ? tab.one : tab.many} · {formatEuro(t.cost)} · {formatTokens(t.tokens)} tokens · {formatCount(t.requests)}
+      {t.rows === 1 ? tab.one : tab.many} · {formatAmount(t.cost)} · {formatTokens(t.tokens)} tokens · {formatCount(t.requests)}
       {t.requests === 1 ? "request" : "requests"}
     </span>
   {/if}
@@ -239,7 +239,7 @@
       </div>
       <div class="orgbar">
         <Bar percent={org.percent} />
-        <div class="small muted">{formatEuro(org.used)} of {formatEuro(org.amount)} · {formatEuro(org.remaining)} left</div>
+        <div class="small muted">{formatAmount(org.used)} of {formatAmount(org.amount)} · {formatAmount(org.remaining)} left</div>
         {#if org.used_up}<div class="small tone-bad">Used up</div>{/if}
       </div>
     </section>
@@ -322,8 +322,8 @@
                 {/if}
               </td>
               {#if gatewayColumn}<td class="nowrap">{gatewayLabel(gateways.list, row.gateway ?? "")}</td>{/if}
-              <td class="num">{formatEuro(row.cost)}</td>
-              <td class="num nowrap" class:muted={c.kind === "none"} title="{formatEuro(row.previous_cost)} before">
+              <td class="num">{formatAmount(row.cost)}</td>
+              <td class="num nowrap" class:muted={c.kind === "none"} title="{formatAmount(row.previous_cost)} before">
                 {formatChange(c)}
               </td>
               <td class="num">{formatTokens(row.tokens)}</td>
@@ -335,11 +335,11 @@
                 <td>
                   {#if row.budget}
                     <Bar percent={row.budget.percent} />
-                    <div class="small muted">{formatEuro(row.budget.used)} of {formatEuro(row.budget.limit)}</div>
+                    <div class="small muted">{formatAmount(row.budget.used)} of {formatAmount(row.budget.limit)}</div>
                   {:else if b}
                     <Bar percent={b.percent} />
-                    <div class="small muted" title={row.budgets.map((x) => `${budgetLabel(x)}: ${formatEuro(x.used)} of ${formatEuro(x.amount)}`).join("\n")}>
-                      {formatEuro(b.used)} of {formatEuro(b.amount)} · {budgetLabel(b)}{#if row.budgets.length > 1}{" "}(+{row.budgets.length - 1}){/if}
+                    <div class="small muted" title={row.budgets.map((x) => `${budgetLabel(x)}: ${formatAmount(x.used)} of ${formatAmount(x.amount)}`).join("\n")}>
+                      {formatAmount(b.used)} of {formatAmount(b.amount)} · {budgetLabel(b)}{#if row.budgets.length > 1}{" "}(+{row.budgets.length - 1}){/if}
                     </div>
                     {#if b.used_up}<div class="small tone-bad">Used up</div>{/if}
                   {:else if table.budgets_unavailable && row.id}

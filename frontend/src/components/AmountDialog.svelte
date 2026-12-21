@@ -2,6 +2,7 @@
   import { untrack } from "svelte";
   import { ApiError, errorMessage } from "../lib/api";
   import { amountError, dimensionLabel, parseAmount, valuesLabel } from "../lib/budgets";
+  import { currency, formatAmount } from "../lib/money";
   import type { AmountChange, BudgetAmount, BudgetDimension } from "../lib/types";
   import Dialog from "./Dialog.svelte";
 
@@ -92,7 +93,7 @@
       {#if remove}
         <div>
           The amount set in the portal goes.
-          {#if current?.git_amount}The amount from Git, €{current.git_amount}, applies again.{:else}The default of the budget
+          {#if current?.git_amount}The amount from Git, {formatAmount(current.git_amount)}, applies again.{:else}The default of the budget
             applies, if there is one; otherwise there is no limit.{/if}
         </div>
       {:else if dimension.organisation}
@@ -116,7 +117,7 @@
       {/if}
       {#if !remove}
         <div class="field">
-          <label class="label strong" for="amount-{uid}">Amount a month (€)</label>
+          <label class="label strong" for="amount-{uid}">Amount a month ({currency()})</label>
           <input
             id="amount-{uid}"
             class="input"
@@ -126,7 +127,7 @@
             aria-describedby="amount-hint-{uid}"
           />
           <span id="amount-hint-{uid}" class={errors.amount ? "error-text" : "small muted"}>
-            {errors.amount ?? (current?.git_amount || current?.source === "default" ? `From Git: €${current?.git_amount ?? current?.amount}` : "Applies to the current month at once.")}
+            {errors.amount ?? (current?.git_amount || current?.source === "default" ? `From Git: ${formatAmount(current?.git_amount ?? current?.amount)}` : "Applies to the current month at once.")}
           </span>
         </div>
       {/if}

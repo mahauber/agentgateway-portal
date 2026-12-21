@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { budgetKey, budgetLabel } from "../lib/budgets";
-  import { formatEuro } from "../lib/money";
+  import { formatAmount } from "../lib/money";
   import type { Budget } from "../lib/types";
   import Bar from "./Bar.svelte";
 
@@ -25,11 +25,11 @@
           <td>{budgetLabel(b)}</td>
           <td>
             <Bar percent={b.percent} />
-            <span class="small muted">{formatEuro(b.used)}</span>
+            <span class="small muted">{formatAmount(b.used)}</span>
             {#if b.used_up}<br /><span class="small tone-bad">Used up</span>{/if}
           </td>
-          <td class="num">{formatEuro(b.amount)}</td>
-          <td class="num">{formatEuro(b.remaining)}</td>
+          <td class="num">{formatAmount(b.amount)}</td>
+          <td class="num">{formatAmount(b.remaining)}</td>
           {#if action}<td class="act">{@render action(b)}</td>{/if}
         </tr>
       {/each}

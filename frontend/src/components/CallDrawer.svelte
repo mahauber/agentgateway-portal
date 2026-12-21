@@ -6,7 +6,7 @@
   import { gateways } from "../lib/gateways.svelte";
   import { keyPath } from "../lib/links";
   import { metadataEntries } from "../lib/metadata";
-  import { formatEuro } from "../lib/money";
+  import { formatAmount, formatZero } from "../lib/money";
   import type { Call } from "../lib/types";
   import Dialog from "./Dialog.svelte";
   import Tone from "./Tone.svelte";
@@ -65,10 +65,10 @@
       </dd>
       <dt>Cost</dt>
       <dd>
-        {formatEuro(call.cost)}
+        {formatAmount(call.cost)}
         {#if call.unpriced}
           <span class="chip tone-warn">no price</span>
-          <div class="small">The model had no price in the gateway's catalog; the call is recorded at €0.</div>
+          <div class="small">The model had no price in the gateway's catalog; the call is recorded at {formatZero()}.</div>
         {:else if split}
           <div class="small mono">
             input {split.input} · output {split.output} · cache read {split.cache_read} · cache write {split.cache_write}

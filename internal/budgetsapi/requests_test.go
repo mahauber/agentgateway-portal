@@ -230,7 +230,7 @@ func newRaiseEnv(t *testing.T) *raiseEnv {
 	t.Helper()
 
 	settings := budgets.Settings{
-		Gateway: "default", PortalManaged: true, UnitsPerEuro: 100_000,
+		Gateway: "default", PortalManaged: true, UnitsPerCurrencyUnit: 100_000,
 		Policies:  []budgets.PolicyRef{{Namespace: "ai-gateway", Name: "people"}},
 		KeyPolicy: budgets.PolicyRef{Namespace: "ai-keys", Name: "virtual-keys"},
 		Entries:   map[string]budgets.Mapping{"tier": {Field: budgets.Tier, Label: "Tier"}, "user": {Field: budgets.Caller, Label: "Person"}},
@@ -248,9 +248,9 @@ func newRaiseEnv(t *testing.T) *raiseEnv {
 
 	u := budgets.NewUsage(settings, raisePolicies, nil, noJournal{}, nil).WithCredit(e.service)
 	k := keyReader{
-		"ci":      {Name: "ci", Managed: true, MonthlyBudget: money.PerEuro * 20, BudgetMode: budget.Hard},
-		"soft":    {Name: "soft", Managed: true, MonthlyBudget: money.PerEuro * 20, BudgetMode: budget.Soft},
-		"revoked": {Name: "revoked", Ended: keys.ActionRevoked, MonthlyBudget: money.PerEuro},
+		"ci":      {Name: "ci", Managed: true, MonthlyBudget: money.PerUnit * 20, BudgetMode: budget.Hard},
+		"soft":    {Name: "soft", Managed: true, MonthlyBudget: money.PerUnit * 20, BudgetMode: budget.Soft},
+		"revoked": {Name: "revoked", Ended: keys.ActionRevoked, MonthlyBudget: money.PerUnit},
 	}
 
 	a := New([]Gateway{{Name: "default", Usage: u, Keys: k}}, []string{"default", "staging"}, e.audit, slog.New(slog.DiscardHandler)).

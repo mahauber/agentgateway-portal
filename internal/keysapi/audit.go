@@ -132,7 +132,7 @@ func (h *handler) amountOf(r budgets.AuditRow) amountJSON {
 		Action: actionOf(r), Result: resultOf(r), Reason: r.Reason, Message: r.Error,
 		Budget: budgetChangeJSON{
 			Dimension: budgets.DimensionID(r.Descriptor), Values: r.Values, Month: r.Month,
-			Amount: h.euro(r.Units), PreviousAmount: h.euro(r.PreviousUnits), Target: string(r.TargetKind),
+			Amount: h.amount(r.Units), PreviousAmount: h.amount(r.PreviousUnits), Target: string(r.TargetKind),
 			RequestID: r.RequestID, RaiseID: r.RaiseID,
 		},
 	}
@@ -144,12 +144,12 @@ func (h *handler) amountOf(r budgets.AuditRow) amountJSON {
 	return out
 }
 
-func (h *handler) euro(units *int64) *money.Units {
-	if units == nil || h.UnitsPerEuro <= 0 {
+func (h *handler) amount(units *int64) *money.Units {
+	if units == nil || h.UnitsPerCurrencyUnit <= 0 {
 		return nil
 	}
 
-	m, err := money.FromRat(big.NewRat(*units, h.UnitsPerEuro))
+	m, err := money.FromRat(big.NewRat(*units, h.UnitsPerCurrencyUnit))
 	if err != nil {
 		return nil
 	}

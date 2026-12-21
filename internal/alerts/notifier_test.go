@@ -182,7 +182,7 @@ func (u *fakeUsage) PriceLosses(context.Context, time.Time, string, usage.Caller
 	return slices.Clone(u.losses), u.err
 }
 
-func (u *fakeUsage) spend(gateway, key string, euro int64) {
+func (u *fakeUsage) spend(gateway, key string, whole int64) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 
@@ -190,7 +190,7 @@ func (u *fakeUsage) spend(gateway, key string, euro int64) {
 		u.totals[gateway] = map[string]usage.Total{}
 	}
 
-	u.totals[gateway][key] = usage.Total{Spend: money.Units(euro) * money.PerEuro}
+	u.totals[gateway][key] = usage.Total{Spend: money.Units(whole) * money.PerUnit}
 }
 
 type keyList []keys.Key
@@ -220,6 +220,7 @@ func newFixture(gateways []Gateway, admin string) *fixture {
 
 	opts := Options{
 		Channels:     []Channel{{Name: "team", Type: Slack}, {Name: "other", Type: Teams}, {Name: "admins", Type: Webhook}},
+		Currency:     "EUR",
 		AdminChannel: admin,
 		Rules:        testRules,
 		Now:          func() time.Time { return *f.clock },
@@ -269,6 +270,10 @@ func TestNotifier_RunOnce_sendsOncePerThresholdAndMonth(t *testing.T) {
 	}
 	if got := f.ledger.summary(); !slices.Equal(got, expect) {
 		t.Errorf("ledger = %q, want %q", got, expect)
+	}
+
+	if msg := f.ledger.entries[0].Message; !strings.Contains(msg, "monthly budget: 85.00 EUR of 100.00 EUR in December 2026") {
+		t.Errorf("message = %q, want the amounts in the currency of the options", msg)
 	}
 }
 
@@ -415,11 +420,11 @@ func TestNotifier_RunOnce_budgetRequestsToTheAdminChannelOnce(t *testing.T) {
 	requests := openRequests{
 		{
 			ID: 7, Gateway: "default", Month: "2026-12", State: budgets.RequestOpen, Requester: budgets.ActorJSON{Name: "Alice"},
-			Target: budgets.TargetJSON{Kind: budgets.TargetKey, Key: "ci"}, Amount: 5 * money.PerEuro, Reason: "release",
+			Target: budgets.TargetJSON{Kind: budgets.TargetKey, Key: "ci"}, Amount: 5 * money.PerUnit, Reason: "release",
 		},
 		{
 			ID: 8, Gateway: "default", Month: "2026-11", State: budgets.RequestOpen, Requester: budgets.ActorJSON{Name: "Bob"},
-			Target: budgets.TargetJSON{Kind: budgets.TargetKey, Key: "ci"}, Amount: money.PerEuro, Reason: "old",
+			Target: budgets.TargetJSON{Kind: budgets.TargetKey, Key: "ci"}, Amount: money.PerUnit, Reason: "old",
 		},
 	}
 

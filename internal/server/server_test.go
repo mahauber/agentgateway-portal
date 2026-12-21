@@ -90,7 +90,7 @@ func newFixture(t *testing.T, hsts time.Duration) *fixture {
 
 	spa := SPA(fstest.MapFS{"index.html": {Data: []byte("<!doctype html>")}})
 	f.handler = Handler(Options{
-		PublicURL: public, FormOrigin: "https://id.example.org", HSTSMaxAge: hsts,
+		PublicURL: public, FormOrigin: "https://id.example.org", HSTSMaxAge: hsts, Currency: "EUR",
 		Log: slog.New(slog.NewTextHandler(f.logs, nil)), Metrics: f.metrics,
 	}, fakeAuth{}, register, spa)
 
@@ -197,8 +197,8 @@ func TestHandler_me(t *testing.T) {
 	}
 
 	for _, tt := range []struct{ actor, expected string }{
-		{"admin1", `{"name":"admin1","admin":true,"contact":{"kind":"person","email":"admin1@example.org","name":"admin1"}}`},
-		{"employee1", `{"name":"employee1","admin":false,"contact":{"kind":"subject","subject":"sub-employee1","issuer":"https://id.example","name":"employee1"}}`},
+		{"admin1", `{"name":"admin1","admin":true,"contact":{"kind":"person","email":"admin1@example.org","name":"admin1"},"currency":"EUR"}`},
+		{"employee1", `{"name":"employee1","admin":false,"contact":{"kind":"subject","subject":"sub-employee1","issuer":"https://id.example","name":"employee1"},"currency":"EUR"}`},
 	} {
 		w := f.do(t, http.MethodGet, "/api/v1/me", nil, map[string]string{"X-Test-Actor": tt.actor})
 		if w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != tt.expected || w.Header().Get("Cache-Control") != "no-store" {

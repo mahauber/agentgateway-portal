@@ -15,11 +15,11 @@ test.describe("for a person without the admin role", () => {
     await budgets.getByRole("button", { name: "Request more of Tier small" }).click();
     const dialog = page.getByRole("dialog", { name: "Request more: Tier small" });
     await dialog.getByRole("button", { name: "Send request" }).click();
-    await expect(dialog.getByText("Enter an amount in euro with at most five decimals.")).toBeVisible();
+    await expect(dialog.getByText("Enter an amount in EUR with at most five decimals.")).toBeVisible();
     await expect(dialog.getByText("Say what you need it for.")).toBeVisible();
     expect(api.writes()).toEqual([]);
 
-    await dialog.getByLabel("Amount (€)").fill("10");
+    await dialog.getByLabel("Amount (EUR)").fill("10");
     await dialog.getByLabel("Reason").fill("Customer demo on Friday");
     await dialog.getByRole("button", { name: "Send request" }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -48,7 +48,7 @@ test.describe("for a person without the admin role", () => {
       .getByRole("button", { name: "Request more" })
       .click();
     const dialog = page.getByRole("dialog", { name: "Request more: Key opencode-team-alpha" });
-    await dialog.getByLabel("Amount (€)").fill("12.5");
+    await dialog.getByLabel("Amount (EUR)").fill("12.5");
     await dialog.getByLabel("Reason").fill("Release week");
     await dialog.getByRole("button", { name: "Send request" }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -75,11 +75,11 @@ test("the Budgets page counts open requests, and an admin grants one in part wit
 
   await ada.getByRole("button", { name: "Grant request 12" }).click();
   const dialog = page.getByRole("dialog", { name: "Grant: Tier small" });
-  await expect(dialog.getByLabel("Amount (€)")).toHaveValue("15.00");
-  await dialog.getByLabel("Amount (€)").fill("20");
+  await expect(dialog.getByLabel("Amount (EUR)")).toHaveValue("15.00");
+  await dialog.getByLabel("Amount (EUR)").fill("20");
   await dialog.getByRole("button", { name: "Grant" }).click();
   await expect(dialog.getByText("Grant at most the €15.00 requested.")).toBeVisible();
-  await dialog.getByLabel("Amount (€)").fill("8");
+  await dialog.getByLabel("Amount (EUR)").fill("8");
   await dialog.getByRole("button", { name: "Grant" }).click();
   await expect(dialog.getByText("Say why you grant less than requested.")).toBeVisible();
   expect(api.writes()).toEqual([]);
@@ -127,7 +127,7 @@ test("an admin credits an opened person's budget on Usage and is told when the c
   await opened.getByRole("button", { name: "Credit Tier small, per person" }).click();
   const dialog = page.getByRole("dialog", { name: "Credit: Tier small" });
   await expect(dialog).toContainText("now €25.00");
-  await dialog.getByLabel("Amount (€)").fill("40");
+  await dialog.getByLabel("Amount (EUR)").fill("40");
   await dialog.getByLabel("Reason").fill("Board deck");
   await dialog.getByRole("button", { name: "Credit" }).click();
   await expect(dialog.getByRole("status")).toContainText("Credited €25.00");
@@ -147,7 +147,7 @@ test("an admin credits a key on its page", async ({ page, api }) => {
   await page.goto("/keys/opencode-team-alpha");
   await page.getByRole("button", { name: "Credit" }).click();
   const dialog = page.getByRole("dialog", { name: "Credit: Key opencode-team-alpha" });
-  await dialog.getByLabel("Amount (€)").fill("5");
+  await dialog.getByLabel("Amount (EUR)").fill("5");
   await dialog.getByLabel("Reason").fill("Release night");
   await dialog.getByRole("button", { name: "Credit" }).click();
   await expect(dialog.getByRole("status")).toContainText("Credited €5.00");

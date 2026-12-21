@@ -19,7 +19,7 @@
   import { gateways } from "../lib/gateways.svelte";
   import { distinct } from "../lib/keys";
   import { distinctSorted } from "../lib/calls";
-  import { formatEuro } from "../lib/money";
+  import { currency, formatAmount, formatZero } from "../lib/money";
   import { Resource } from "../lib/resource.svelte";
   import { router } from "../lib/router.svelte";
   import type { CallerKind, CostSummary, KeyList } from "../lib/types";
@@ -167,7 +167,7 @@
   <p class="error-text none" role="alert">Choose a From date that is not after the To date.</p>
 {:else if summary.data}
   <div class="small">
-    One row per day, caller, model and token direction · {formatCount(summary.data.rows)} rows · {formatEuro(
+    One row per day, caller, model and token direction · {formatCount(summary.data.rows)} rows · {formatAmount(
       summary.data.cost,
     )} · {summary.data.currency}
   </div>
@@ -181,14 +181,14 @@
   <div class="tiles">
     <section class="card tile" aria-label="Total">
       <span class="label muted">{monthTitle ? `${monthTitle} total` : "Total"}</span>
-      <span class="big">{formatEuro(s.cost)}</span>
+      <span class="big">{formatAmount(s.cost)}</span>
       <span class="hint">{formatCount(s.calls)} calls · {formatTokens(s.tokens)} tokens</span>
     </section>
     <section class="card tile" aria-label="By caller kind">
       <span class="label muted">By caller kind</span>
       <span class="hint">
         {s.by_caller_kind.length
-          ? s.by_caller_kind.map((k) => `${callerKindLabel(k.caller_kind)} ${formatEuro(k.cost)}`).join(" · ")
+          ? s.by_caller_kind.map((k) => `${callerKindLabel(k.caller_kind)} ${formatAmount(k.cost)}`).join(" · ")
           : "No calls"}
       </span>
     </section>
@@ -197,7 +197,7 @@
         <span class="label muted">By gateway</span>
         <span class="hint">
           {s.by_gateway.length
-            ? s.by_gateway.map((g) => `${gatewayLabel(gateways.list, g.gateway)} ${formatEuro(g.cost)}`).join(" · ")
+            ? s.by_gateway.map((g) => `${gatewayLabel(gateways.list, g.gateway)} ${formatAmount(g.cost)}`).join(" · ")
             : "No calls"}
         </span>
       </section>
@@ -206,7 +206,7 @@
       <span class="label muted">Without a price</span>
       <span class="hint">
         {formatCount(s.unpriced_calls)}
-        {s.unpriced_calls === 1 ? "call" : "calls"} at €0, tagged <code>agentgateway/unpriced</code>
+        {s.unpriced_calls === 1 ? "call" : "calls"} at {formatZero()}, tagged <code>agentgateway/unpriced</code>
         {#if s.journal_start}· journal complete since {formatDate(s.journal_start)}{/if}
       </span>
     </section>
@@ -259,7 +259,7 @@
     <div class="small">
       TokenDirection, TokenCacheAction and ModelId are keys of <code>SkuPriceDetails</code>; shown as columns here.
       Also: <code>BillingCurrency</code>
-      {summary.data?.currency ?? "EUR"}, <code>ChargeCategory</code> Usage, <code>ServiceCategory</code> AI and Machine
+      {summary.data?.currency ?? currency()}, <code>ChargeCategory</code> Usage, <code>ServiceCategory</code> AI and Machine
       Learning, <code>ListCost</code> = <code>EffectiveCost</code> = <code>BilledCost</code>. Columns follow FOCUS 1.5;
       add <code>version=1.4</code> to the address for FOCUS 1.4.
     </div>

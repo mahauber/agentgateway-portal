@@ -61,7 +61,7 @@
   import { rangeStart } from "../lib/calls";
   import { withQuery } from "../lib/links";
   import { contactDetail, contactLabel, isBound, metadataEntries, metadataParams } from "../lib/metadata";
-  import { amountOrder, formatEuro } from "../lib/money";
+  import { amountOrder, formatAmount, formatZero } from "../lib/money";
   import { keyTarget } from "../lib/requests";
   import { Resource } from "../lib/resource.svelte";
   import { router } from "../lib/router.svelte";
@@ -250,7 +250,7 @@
   <div class="tiles">
     <section class="card tile" aria-label="Spend in {month}">
       <span class="label muted">Spend in {month}</span>
-      <span class="big">{usage ? formatEuro(usage.spend) : "–"}</span>
+      <span class="big">{usage ? formatAmount(usage.spend) : "–"}</span>
       {#if !usage}
         <span class="hint">not available: the journal cannot be read</span>
       {:else if gone}
@@ -258,7 +258,7 @@
       {:else if key.monthly_budget}
         <Bar percent={key.used_percent} />
         <span class="hint">
-          of {formatEuro(key.monthly_budget)} · resets {formatDayTime(nextMonthStart(now).toISOString())} UTC
+          of {formatAmount(key.monthly_budget)} · resets {formatDayTime(nextMonthStart(now).toISOString())} UTC
         </span>
       {:else}
         <span class="hint">no budget</span>
@@ -320,7 +320,7 @@
         </dd>
         <dt>Monthly budget</dt>
         <dd>
-          {formatEuro(key.monthly_budget)}{#if !gone}&nbsp;· {modeText(key.budget_mode, key.throttle_requests_per_minute)}{/if}
+          {formatAmount(key.monthly_budget)}{#if !gone}&nbsp;· {modeText(key.budget_mode, key.throttle_requests_per_minute)}{/if}
         </dd>
         {#if key.requests_per_minute || key.tokens_per_minute}
           <dt>Limits</dt>
@@ -393,14 +393,14 @@
                         class="chip tone-warn"
                         title="{formatCount(m.unpriced_calls)} {m.unpriced_calls === 1
                           ? 'call'
-                          : 'calls'} without a price, recorded at €0">no price</span
+                          : 'calls'} without a price, recorded at {formatZero()}">no price</span
                       >
                     {/if}
                   </td>
                   <td class="mono">{m.real_model || "–"}</td>
                   <td class="num">{formatCount(m.calls)}</td>
                   <td class="num">{formatTokens(m.tokens)}</td>
-                  <td class="num">{formatEuro(m.cost)}</td>
+                  <td class="num">{formatAmount(m.cost)}</td>
                 </tr>
               {:else}
                 <tr><td colspan="5" class="empty-cell">No calls in {month} yet.</td></tr>

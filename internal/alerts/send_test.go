@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mahauber/agentgateway-portal/internal/budgets"
 	"github.com/mahauber/agentgateway-portal/internal/money"
 )
 
@@ -77,7 +78,7 @@ func testSender(t *testing.T) *Sender {
 
 var budgetAlert = Alert{
 	Rule: RuleBudget, Gateway: "default", Subject: "team-a", Threshold: 80, Month: monthOf(testNow), Channel: "team",
-	Spend: 8 * money.PerEuro, Budget: 10 * money.PerEuro,
+	Currency: "USD", Spend: 8 * money.PerUnit, Budget: 10 * money.PerUnit,
 }
 
 func TestSign(t *testing.T) {
@@ -141,9 +142,9 @@ func TestSend_webhook(t *testing.T) {
 
 	want := map[string]any{
 		"rule": "budget", "gateway": "default", "key": "team-a", "channel": "team", "threshold": float64(80),
-		"month": "2026-12", "spend": "8.00", "monthly_budget": "10.00", "sent_at": "2026-12-16T10:00:00Z",
+		"month": "2026-12", "spend": "8.00", "currency": "USD", "monthly_budget": "10.00", "sent_at": "2026-12-16T10:00:00Z",
 		"url":  "https://portal.example.org/keys/team-a",
-		"text": "Key team-a on gateway default has used 80% of its monthly budget: €8.00 of €10.00 in December 2026.",
+		"text": "Key team-a on gateway default has used 80% of its monthly budget: 8.00 USD of 10.00 USD in December 2026.",
 	}
 
 	if g, w := toJSON(t, p), toJSON(t, want); g != w {
@@ -263,5 +264,37 @@ func TestSend_failures(t *testing.T) {
 				t.Errorf("the error shows the channel's URL: %v", err)
 			}
 		})
+	}
+}
+
+func TestPayloadOf_budgetRequest(t *testing.T) {
+	t.Parallel()
+
+	a := Alert{
+		Rule: RuleBudgetRequest, Gateway: "default", Subject: "7", Month: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC),
+		Channel: "admins", Currency: "EUR", Request: &budgets.RequestJSON{
+			ID: 7, Requester: budgets.ActorJSON{Name: "Alice"}, Amount: 5 * money.PerUnit, Reason: "release",
+			Target: budgets.TargetJSON{Kind: budgets.TargetKey, Key: "ci"},
+		},
+	}
+
+	b, err := json.Marshal(PayloadOf(a, "https://portal.example.org", testNow))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var got map[string]any
+	if err := json.Unmarshal(b, &got); err != nil {
+		t.Fatal(err)
+	}
+
+	want := map[string]any{
+		"rule": "budget_request", "request_id": float64(7), "requester": "Alice", "amount": "5.00", "currency": "EUR",
+		"reason": "release", "key": "ci", "url": "https://portal.example.org/budgets",
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("%s = %v, want %v (body %s)", k, got[k], v, b)
+		}
 	}
 }

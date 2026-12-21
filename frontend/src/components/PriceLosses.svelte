@@ -2,6 +2,7 @@
   import ExternalLink from "@lucide/svelte/icons/external-link";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import { formatCount, formatDateTime } from "../lib/format";
+  import { formatZero } from "../lib/money";
   import type { PriceLoss } from "../lib/types";
 
   const CATALOG_DOCS = "https://github.com/mahauber/agentgateway-portal/blob/main/docs/gateway.md#a-price-catalog-that-fails-to-parse";
@@ -25,7 +26,7 @@
             had a price until {formatDateTime(loss.last_priced)} UTC; {formatCount(loss.unpriced_calls)}
             {loss.unpriced_calls === 1 ? "call" : "calls"}{ofKey ? " of this key" : ""} since then
             {loss.unpriced_calls === 1 ? "has" : "have"} none and {loss.unpriced_calls === 1 ? "was" : "were"} recorded
-            at €0.
+            at {formatZero()}.
           </div>
         {/each}
         <div class="small">

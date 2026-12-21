@@ -489,8 +489,12 @@ func TestSend_email_asciiHeadersAndMessageID(t *testing.T) {
 	t.Parallel()
 
 	srv := newFakeSMTP(t, true, false)
+	loss := Alert{
+		Rule: RulePriceLoss, Gateway: "default", Subject: "modèle-größe", Month: monthOf(testNow), Channel: "admins",
+		Currency: "EUR", UnpricedCalls: 2, FirstUnpriced: testNow, LastPriced: testNow.Add(-time.Hour),
+	}
 
-	if err := emailSender(t, srv).Send(t.Context(), emailChannel(srv, TLSStartTLS), budgetAlert); err != nil {
+	if err := emailSender(t, srv).Send(t.Context(), emailChannel(srv, TLSStartTLS), loss); err != nil {
 		t.Fatal(err)
 	}
 
@@ -499,8 +503,8 @@ func TestSend_email_asciiHeadersAndMessageID(t *testing.T) {
 		t.Fatal("message has no header separator")
 	}
 
-	if !strings.ContainsFunc(budgetAlert.Text(), func(r rune) bool { return r > 0x7e }) {
-		t.Fatal("the budget alert's text has no character outside ASCII to encode")
+	if !strings.ContainsFunc(loss.Text(), func(r rune) bool { return r > 0x7e }) {
+		t.Fatal("the alert's text has no character outside ASCII to encode")
 	}
 
 	if strings.ContainsFunc(headers, func(r rune) bool { return r > 0x7e }) {

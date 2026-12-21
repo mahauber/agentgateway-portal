@@ -245,7 +245,7 @@ func (a *API) raiseUnits(in raiseInJSON, requested *int64, g *Gateway) (int64, s
 		return 0, "amount is required"
 	}
 
-	u, problem := units(in.Amount, g.Usage.Settings().UnitsPerEuro)
+	u, problem := units(in.Amount, g.Usage.Settings().UnitsPerCurrencyUnit)
 
 	switch {
 	case problem != "":
@@ -279,12 +279,13 @@ func (a *API) counter(ctx context.Context, g *Gateway, t budgets.Target) (budget
 		return budgets.Counter{}, err
 	}
 
-	return g.Usage.KeyCounter(ctx, KeyBudgetOf(k, g.Usage.Settings().UnitsPerEuro))
+	return g.Usage.KeyCounter(ctx, KeyBudgetOf(k, g.Usage.Settings().UnitsPerCurrencyUnit))
 }
 
-// KeyBudgetOf returns the budget the key policy reads from k at perEuro units a euro.
-func KeyBudgetOf(k keys.Key, perEuro int64) budgets.KeyBudget {
-	u, _ := units(&k.MonthlyBudget, perEuro)
+// KeyBudgetOf returns the budget the key policy reads from k at perUnit budget units a unit of the
+// currency.
+func KeyBudgetOf(k keys.Key, perUnit int64) budgets.KeyBudget {
+	u, _ := units(&k.MonthlyBudget, perUnit)
 
 	out := budgets.KeyBudget{Name: k.Name, Mode: k.BudgetMode}
 	if u != nil {

@@ -28,9 +28,11 @@ const (
 // Options configure the alerts. Channels are every channel the values define; AdminChannel names
 // the one that receives the price losses, empty for none, and is never offered to keys. Interval is
 // how often the leader evaluates, by default a minute. RetentionMonths is how long the history keeps
-// an alert after its latest try, by default 13 months.
+// an alert after its latest try, by default 13 months. Currency is the ISO 4217 code of the amounts
+// in the texts and the webhook body.
 type Options struct {
 	Channels        []Channel
+	Currency        string
 	AdminChannel    string
 	Rules           Rules
 	RetentionMonths int
@@ -194,6 +196,7 @@ func (n *Notifier) RunOnce(ctx context.Context) error {
 	}
 
 	for _, a := range due {
+		a.Currency = n.opts.Currency
 		if err := n.deliver(ctx, a, now); err != nil {
 			errs = append(errs, err)
 		}

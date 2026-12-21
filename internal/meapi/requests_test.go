@@ -72,17 +72,17 @@ func newRequestEnv(t *testing.T) *requestEnv {
 
 	service := &rateLimitService{cfg: cfg, used: map[string]uint32{"small/" + employee1.Subject: 500_000, "large/" + employee2.Subject: 100}}
 	u := budgets.NewUsage(budgets.Settings{
-		Gateway: "default", Policies: []budgets.PolicyRef{{Namespace: "ns", Name: "p"}}, UnitsPerEuro: 100_000,
+		Gateway: "default", Policies: []budgets.PolicyRef{{Namespace: "ns", Name: "p"}}, UnitsPerCurrencyUnit: 100_000,
 		Entries: map[string]budgets.Mapping{"tier": {Field: budgets.Tier, Label: "Tier"}, "user": {Field: budgets.Caller}},
 	}, tierCluster{}, tierCluster{}, noFacts{}, service).WithClock(func() time.Time { return now })
 
 	mine := identity.Contact{Kind: identity.ContactPerson, Email: employee1.Email, Name: "employee1"}
 	theirs := identity.Contact{Kind: identity.ContactPerson, Email: employee2.Email, Name: "employee2"}
 	k := fakeKeys{list: []keys.Key{
-		{Name: "ci", Managed: true, Owner: mine, MonthlyBudget: money.PerEuro * 50},
+		{Name: "ci", Managed: true, Owner: mine, MonthlyBudget: money.PerUnit * 50},
 		{Name: "unbudgeted", Managed: true, Owner: mine},
-		{Name: "expired", Managed: true, Owner: mine, MonthlyBudget: money.PerEuro, Expires: now.Add(-time.Hour)},
-		{Name: "theirs", Managed: true, Owner: theirs, MonthlyBudget: money.PerEuro * 50},
+		{Name: "expired", Managed: true, Owner: mine, MonthlyBudget: money.PerUnit, Expires: now.Add(-time.Hour)},
+		{Name: "theirs", Managed: true, Owner: theirs, MonthlyBudget: money.PerUnit * 50},
 	}}
 
 	env := &requestEnv{mux: http.NewServeMux(), requests: &fakeRequests{}}
@@ -222,7 +222,7 @@ func TestMyRequests(t *testing.T) {
 	}
 
 	got := decode[myRequestsJSON](t, w)
-	if len(got.Requests) != 1 || got.Requests[0].Target.Key != "ci" || got.Requests[0].Amount != money.PerEuro {
+	if len(got.Requests) != 1 || got.Requests[0].Target.Key != "ci" || got.Requests[0].Amount != money.PerUnit {
 		t.Fatalf("GET = %+v", got)
 	}
 

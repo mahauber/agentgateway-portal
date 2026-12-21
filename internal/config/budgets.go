@@ -104,7 +104,7 @@ func budgetSettings(e budgetEntry, gateways []Gateway) (budgets.Settings, []stri
 	case gateways[i].Kubeconfig != "":
 		problems = append(problems, fmt.Sprintf("gateway %q runs in another cluster; budgets are controlled in the portal's own cluster only", e.Gateway))
 	default:
-		s.UnitsPerEuro = gateways[i].Keys.UnitsPerEuro
+		s.UnitsPerCurrencyUnit = gateways[i].Keys.UnitsPerCurrencyUnit
 		s.KeyPolicy = budgets.PolicyRef{Namespace: gateways[i].Check.PolicyNamespace, Name: gateways[i].Check.PolicyName}
 	}
 

@@ -355,7 +355,7 @@ func TestKeyCounter(t *testing.T) {
 
 			s := Settings{
 				Gateway: "default", Policies: []PolicyRef{{Namespace: "ai-gateway", Name: "people"}}, Entries: mapping,
-				KeyPolicy: PolicyRef{Namespace: "ai-keys", Name: "virtual-keys"}, UnitsPerEuro: 100000,
+				KeyPolicy: PolicyRef{Namespace: "ai-keys", Name: "virtual-keys"}, UnitsPerCurrencyUnit: 100000,
 				RateLimit: RateLimit{Address: "ratelimit-headless.ai-gateway.svc:8081"},
 			}
 

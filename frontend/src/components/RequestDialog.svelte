@@ -1,7 +1,7 @@
 <script lang="ts">
   import { errorMessage } from "../lib/api";
   import { parseAmount } from "../lib/budgets";
-  import { compareAmounts } from "../lib/money";
+  import { compareAmounts, currency, formatZero } from "../lib/money";
   import { targetLabel } from "../lib/requests";
   import type { RaiseTarget } from "../lib/types";
   import Dialog from "./Dialog.svelte";
@@ -29,8 +29,8 @@
     event.preventDefault();
     const out: Record<string, string> = {};
     const value = parseAmount(amount);
-    if (value === null) out.amount = "Enter an amount in euro with at most five decimals.";
-    else if (compareAmounts(value, "0") <= 0) out.amount = "Ask for more than €0.";
+    if (value === null) out.amount = `Enter an amount in ${currency()} with at most five decimals.`;
+    else if (compareAmounts(value, "0") <= 0) out.amount = `Ask for more than ${formatZero()}.`;
     if (!reason.trim()) out.reason = "Say what you need it for.";
     errors = out;
     failure = "";
@@ -56,7 +56,7 @@
         with a reason. You see the answer here on My usage.
       </div>
       <div class="field">
-        <label class="label strong" for="amount-{uid}">Amount (€)</label>
+        <label class="label strong" for="amount-{uid}">Amount ({currency()})</label>
         <input
           id="amount-{uid}"
           class="input"

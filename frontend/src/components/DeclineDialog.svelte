@@ -1,6 +1,6 @@
 <script lang="ts">
   import { errorMessage } from "../lib/api";
-  import { formatEuro } from "../lib/money";
+  import { formatAmount } from "../lib/money";
   import { targetLabel } from "../lib/requests";
   import type { BudgetRequest } from "../lib/types";
   import Dialog from "./Dialog.svelte";
@@ -44,7 +44,7 @@
 <Dialog title="Decline: {targetLabel(request.target)}" narrow {onclose}>
   {#snippet children(close)}
     <form class="stack" novalidate onsubmit={(e) => submit(e, close)}>
-      <div>{request.requester.name} asks for {formatEuro(request.amount)}: “{request.reason}”. The person sees your reason on My usage.</div>
+      <div>{request.requester.name} asks for {formatAmount(request.amount)}: “{request.reason}”. The person sees your reason on My usage.</div>
       <div class="field">
         <label class="label strong" for="reason-{uid}">Reason</label>
         <input

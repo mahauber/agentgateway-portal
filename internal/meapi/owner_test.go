@@ -113,7 +113,7 @@ func newOwnerEnv(t *testing.T) *ownerEnv {
 
 	for _, g := range []struct{ name, ns string }{{"default", ns}, {"staging", staging}} {
 		svc, err := keys.New(e.writer, c, keys.Options{
-			Namespace: g.ns, MaxMonthlyBudget: 500 * money.PerEuro, AlertChannels: []string{"team", "billing"}, Now: e.clock.Now,
+			Namespace: g.ns, MaxMonthlyBudget: 500 * money.PerUnit, AlertChannels: []string{"team", "billing"}, Now: e.clock.Now,
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -140,7 +140,7 @@ func (e *ownerEnv) create(t *testing.T, gateway, name string, owner identity.Con
 	t.Helper()
 
 	in := keys.CreateInput{
-		Name: name, Owner: owner, Purpose: "p", CostCenter: "CC-1", Models: []string{"low"}, MonthlyBudget: 10 * money.PerEuro,
+		Name: name, Owner: owner, Purpose: "p", CostCenter: "CC-1", Models: []string{"low"}, MonthlyBudget: 10 * money.PerUnit,
 		Expires: now.AddDate(0, 3, 0), Alerts: keys.Alerts{Channel: "team", BudgetThresholds: []int{50, 90}},
 	}
 

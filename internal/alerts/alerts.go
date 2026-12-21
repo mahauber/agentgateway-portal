@@ -52,7 +52,8 @@ type Rules struct {
 // as the number YYYYMMDD (UTC) for RuleRotationDue and 0 otherwise. Subject is the key's name, or
 // for RulePriceLoss the model as callers named it, with RealModel the model that served it; for
 // RuleBudgetRequest it is the request's id, the month the request's, and Request the request; for
-// RuleTest it is the channel's name.
+// RuleTest it is the channel's name. Currency is the ISO 4217 code of Spend, Budget and the
+// request's amount.
 type Alert struct {
 	Rule      Rule
 	Gateway   string
@@ -62,6 +63,7 @@ type Alert struct {
 	Month     time.Time
 	Channel   string
 
+	Currency      string
 	Spend         money.Units
 	Budget        money.Units
 	Expires       time.Time
@@ -225,8 +227,8 @@ func RequestTarget(r budgets.RequestJSON) string {
 func (a Alert) Text() string {
 	switch a.Rule {
 	case RuleBudget:
-		return fmt.Sprintf("Key %s on gateway %s has used %d%% of its monthly budget: €%s of €%s in %s.",
-			a.Subject, a.Gateway, a.Threshold, a.Spend, a.Budget, a.Month.Format("January 2006"))
+		return fmt.Sprintf("Key %s on gateway %s has used %d%% of its monthly budget: %s %s of %s %s in %s.",
+			a.Subject, a.Gateway, a.Threshold, a.Spend, a.Currency, a.Budget, a.Currency, a.Month.Format("January 2006"))
 	case RuleExpiry:
 		return fmt.Sprintf("Key %s on gateway %s expires on %s. Extend it, or replace it before then.",
 			a.Subject, a.Gateway, a.Expires.Format("2 January 2006 15:04 MST"))
@@ -238,14 +240,14 @@ func (a Alert) Text() string {
 			"Rotate it and hand the new value to its users; the portal does not rotate on its own.",
 			a.Subject, a.Gateway, a.DueAt.Format("2 January 2006 15:04 MST"), a.IntervalDays)
 	case RulePriceLoss:
-		return fmt.Sprintf("Model %s on gateway %s has no price since %s: %d %s recorded at €0. "+
+		return fmt.Sprintf("Model %s on gateway %s has no price since %s: %d %s recorded at 0 %s. "+
 			"Its last call with a price was on %s. Check the gateway's price catalog.",
 			modelName(a.Subject, a.RealModel), a.Gateway, a.FirstUnpriced.UTC().Format("2 January 2006 15:04 MST"),
-			a.UnpricedCalls, plural(a.UnpricedCalls, "call was", "calls were"), a.LastPriced.UTC().Format("2 January 2006 15:04 MST"))
+			a.UnpricedCalls, plural(a.UnpricedCalls, "call was", "calls were"), a.Currency, a.LastPriced.UTC().Format("2 January 2006 15:04 MST"))
 	case RuleBudgetRequest:
 		if r := a.Request; r != nil {
-			return fmt.Sprintf("%s asks for €%s more on %s of gateway %s in %s: %q. Grant or decline it on the page Budgets.",
-				r.Requester.Name, r.Amount, RequestTarget(*r), a.Gateway, a.Month.Format("January 2006"), r.Reason)
+			return fmt.Sprintf("%s asks for %s %s more on %s of gateway %s in %s: %q. Grant or decline it on the page Budgets.",
+				r.Requester.Name, r.Amount, a.Currency, RequestTarget(*r), a.Gateway, a.Month.Format("January 2006"), r.Reason)
 		}
 	case RuleTest:
 		return fmt.Sprintf("Test message from the Portal for agentgateway to the channel %s.", a.Subject)

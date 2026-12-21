@@ -2,7 +2,7 @@
   import { untrack } from "svelte";
   import { ApiError, errorMessage } from "../lib/api";
   import { parseAmount } from "../lib/budgets";
-  import { compareAmounts, formatEuro } from "../lib/money";
+  import { compareAmounts, currency, formatAmount, formatZero } from "../lib/money";
   import { targetLabel } from "../lib/requests";
   import type { BudgetRaise, BudgetRequest, NewRaise, RaiseTarget } from "../lib/types";
   import Dialog from "./Dialog.svelte";
@@ -36,10 +36,10 @@
   function check(): Record<string, string> {
     const out: Record<string, string> = {};
     const value = parseAmount(amount);
-    if (value === null) out.amount = "Enter an amount in euro with at most five decimals.";
-    else if (compareAmounts(value, "0") <= 0) out.amount = "Credit more than €0.";
+    if (value === null) out.amount = `Enter an amount in ${currency()} with at most five decimals.`;
+    else if (compareAmounts(value, "0") <= 0) out.amount = `Credit more than ${formatZero()}.`;
     else if (request && compareAmounts(value, request.amount) > 0)
-      out.amount = `Grant at most the ${formatEuro(request.amount)} requested.`;
+      out.amount = `Grant at most the ${formatAmount(request.amount)} requested.`;
     const less = request !== null && value !== null && compareAmounts(value, request.amount) < 0;
     if (!reason.trim() && (!request || less)) out.reason = less ? "Say why you grant less than requested." : "A reason is required.";
     return out;
@@ -71,12 +71,12 @@
     {#if done}
       <div class="stack" role="status">
         <div>
-          Credited <strong>{formatEuro(done.amount)}</strong> for the rest of {done.month}.
+          Credited <strong>{formatAmount(done.amount)}</strong> for the rest of {done.month}.
           {#if done.capped}
-            That is less than the {formatEuro(done.requested)} asked for: the counter stood at {formatEuro(done.counter)},
+            That is less than the {formatAmount(done.requested)} asked for: the counter stood at {formatAmount(done.counter)},
             and a credit never takes it below zero.
           {/if}
-          {#if done.used_up}The budget is still used up.{:else if done.remaining}{formatEuro(done.remaining)} left this month.{/if}
+          {#if done.used_up}The budget is still used up.{:else if done.remaining}{formatAmount(done.remaining)} left this month.{/if}
         </div>
         <div class="actions">
           <button type="button" class="primary" onclick={close}>Done</button>
@@ -86,13 +86,13 @@
       <form class="stack" novalidate onsubmit={submit}>
         <div>
           {#if request}
-            {request.requester.name} asks for {formatEuro(request.amount)}: “{request.reason}”.
+            {request.requester.name} asks for {formatAmount(request.amount)}: “{request.reason}”.
           {/if}
           A credit lowers this month's counter at the rate limit service; it ends with the month. It is capped by what the
-          counter stands at{#if used}, now {formatEuro(used)}{/if}.
+          counter stands at{#if used}, now {formatAmount(used)}{/if}.
         </div>
         <div class="field">
-          <label class="label strong" for="amount-{uid}">Amount (€)</label>
+          <label class="label strong" for="amount-{uid}">Amount ({currency()})</label>
           <input
             id="amount-{uid}"
             class="input"

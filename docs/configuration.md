@@ -8,6 +8,7 @@ exits. The chart sets every variable from its values, each described in
 | Variable | Chart value | Default | Meaning |
 |---|---|---|---|
 | `PORTAL_URL` | `publicURL` | required | origin under which browsers reach the portal; writes must come from it |
+| `CURRENCY` | `currency` | `USD` | ISO 4217 code, in capital letters, of the currency of every gateway's price catalog: costs, budgets, alerts and `BillingCurrency` of the export are in it, nothing is converted ([currency](gateway.md#currency)); `FOCUS_BILLING_CURRENCY`, its name before, is refused |
 | `DATABASE_URL_FILE` | `database.existingSecret`, `database.key` | required | file with the Postgres connection string |
 | `DATABASE_MIGRATION_TIMEOUT` | `database.migrationTimeout` | `1h` | longest time the migrations at start may take, at least `1m`; waiting for another replica's migration counts against it |
 | `OIDC_ISSUER` | `oidc.issuer` | required | issuer URL of the identity provider |
@@ -28,13 +29,13 @@ exits. The chart sets every variable from its values, each described in
 | `KEYS_NAMESPACE` | `keys.namespace` | required (chart: release namespace) | namespace of the key Secrets, revisions and the leader Lease |
 | `KEYS_SELECTOR` | `keys.selector` | `agentgateway-portal.dev/key=true` | label the policy's `secretSelector` matches |
 | `KEYS_MAX_LIFETIME` | `keys.maxLifetime` | `8760h` | latest expiry of a key from now for new keys and edits of the expiry, at least `24h`; keys that expire later are listed in the key list's attention box |
-| `KEYS_DEFAULT_MONTHLY_BUDGET` | `keys.defaultMonthlyBudget` | `500` | monthly budget in euro that the new-key dialog suggests |
-| `KEYS_MAX_MONTHLY_BUDGET` | `keys.maxMonthlyBudget` | none, no upper limit | highest monthly budget of a key in euro |
+| `KEYS_DEFAULT_MONTHLY_BUDGET` | `keys.defaultMonthlyBudget` | `500` | monthly budget in `CURRENCY` that the new-key dialog suggests |
+| `KEYS_MAX_MONTHLY_BUDGET` | `keys.maxMonthlyBudget` | none, no upper limit | highest monthly budget of a key in `CURRENCY` |
 | `KEYS_ROTATION_OVERLAP_DAYS` | `keys.rotationOverlapDays` | `0,1,7,14` | days the old key keeps working after a rotation |
 | `KEYS_ROTATION_INTERVAL_DAYS` | `keys.rotationIntervalDays` | `30,90,180`, those within `KEYS_MAX_LIFETIME` | rotation intervals in days a key may choose, each at most `KEYS_MAX_LIFETIME`; once its current generation is that old, the key is marked "rotation due" |
 | `KEYS_REMOVE_AFTER` | `keys.removeAfter` | `720h` | how long after its expiry a key generation is deleted |
 | `AUDIT_RETENTION_MONTHS` | `keys.auditRetentionMonths` | `13` | months revisions are kept; the newest of each name stays |
-| `BUDGET_UNITS_PER_EURO` | `keys.unitsPerEuro` | `100000` | budget units per euro in the key metadata and the rate limit cost |
+| `BUDGET_UNITS_PER_CURRENCY_UNIT` | `keys.unitsPerCurrencyUnit` | `100000` | budget units per unit of `CURRENCY` in the key metadata and the rate limit cost; `BUDGET_UNITS_PER_EURO`, its name before, is refused |
 | `GATEWAY_POLICY_NAME` | `gateway.policyName` | required (chart: `agentgateway-portal-keys`) | AgentgatewayPolicy with `apiKeyAuthentication` in the keys namespace |
 | `GATEWAY_POLICY_NAMESPACE` | none | `KEYS_NAMESPACE` | must equal `KEYS_NAMESPACE` |
 | `GATEWAY_NAMESPACE` | `gateway.namespace` | required | namespace of the Gateway |
@@ -53,7 +54,6 @@ exits. The chart sets every variable from its values, each described in
 | `OTLP_TOKEN_HASHES_DIR` | `journal.intake.auth.tokenHashesSecret` (mounted) | | folder with one file per gateway, named after it, each line the SHA-256 of one token in lowercase hex; read again every ten seconds |
 | `OTLP_COLLECTORS_FILE` | `journal.intake.auth.collectors` (rendered) | | JSON list of Collectors (`name`, `cluster`, `namespace`, `serviceAccount`, `gateways`) whose ServiceAccount tokens the portal checks with a TokenReview |
 | `OTLP_TOKEN_AUDIENCE` | `journal.intake.auth.tokenAudience` | `agentgateway-portal` | audience the Collectors' tokens must carry, of this installation's own; refused when it is an in-cluster name of the Kubernetes API server or, at start, the service account issuer of a cluster a Collector names |
-| `FOCUS_BILLING_CURRENCY` | `focus.billingCurrency` | `EUR` | `BillingCurrency` of the export |
 | `FOCUS_BILLING_ACCOUNT_ID` | `focus.billingAccountId` | `agentgateway` | `BillingAccountId`; at most 255 bytes of UTF-8 without NUL |
 | `FOCUS_BILLING_ACCOUNT_NAME` | `focus.billingAccountName` | `agentgateway` | `BillingAccountName`; at most 255 bytes of UTF-8 without NUL |
 | `FOCUS_PROVIDER_NAME` | `focus.providerName` | `agentgateway` | provider and invoice issuer names; at most 255 bytes of UTF-8 without NUL |

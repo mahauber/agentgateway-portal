@@ -127,7 +127,7 @@ func (a *API) request(w http.ResponseWriter, r *http.Request, actor identity.Act
 		return
 	}
 
-	units, problem := requestUnits(in.Amount, u.Settings().UnitsPerEuro)
+	units, problem := requestUnits(in.Amount, u.Settings().UnitsPerCurrencyUnit)
 	if problem != "" {
 		writeError(w, http.StatusBadRequest, "invalid", problem)
 
@@ -222,7 +222,7 @@ func requestUnits(amount *money.Units, perEuro int64) (int64, string) {
 		return 0, "amount must be more than 0"
 	}
 
-	r := new(big.Rat).Mul(big.NewRat(int64(*amount), int64(money.PerEuro)), big.NewRat(perEuro, 1))
+	r := new(big.Rat).Mul(big.NewRat(int64(*amount), int64(money.PerUnit)), big.NewRat(perEuro, 1))
 
 	switch {
 	case !r.IsInt():

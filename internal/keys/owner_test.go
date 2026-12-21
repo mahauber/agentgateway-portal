@@ -16,7 +16,7 @@ func metadataService(t *testing.T, c client.Client, ns string, names ...string) 
 	t.Helper()
 
 	s, err := New(c, c, Options{
-		Namespace: ns, MaxMonthlyBudget: 500 * money.PerEuro, MetadataNames: names, Now: func() time.Time { return testNow },
+		Namespace: ns, MaxMonthlyBudget: 500 * money.PerUnit, MetadataNames: names, Now: func() time.Time { return testNow },
 	})
 	if err != nil {
 		t.Fatal(err)
