@@ -226,6 +226,8 @@ target `gateway.name`, listener `gateway.listener`, and a third while `throttle`
   writes as the tag `agentgateway/<name>`. Unless `gatewayPolicy.accessLog.callerNameClaim` is
   empty, it adds `portal.caller_name` with that claim of the caller's token
   (`jwt["preferred_username"]` by default), the name the page Usage shows for each person and application.
+  Unless `people.idClaim` is `sub`, it adds `portal.person` with that claim (`jwt["oid"]` for
+  `oid`), the id under which the journal records people and applications and My usage finds them.
 - With `gatewayPolicy.accessLog.tokenSecret`, the AgentgatewayBackend `<fullname>-otlp` in the keys
   namespace, a static backend at the OTLP Service `<fullname>-otlp`, and the AgentgatewayPolicy
   `<gateway.policyName>-otlp-token` with `backend.auth.secretRef` on it: the access log goes to
@@ -463,6 +465,8 @@ and runs `promtool test rules` against series that rise, stay flat or belong to 
 | oidc.emailVerifiedClaim | string | `"email_verified"` | Claim, or dotted path, of the ID token, or a bearer token's, that says whether its `email` is verified; the address names the person (a key owner of the kind person) only when this claim is `true` or `"true"`. Keycloak: `email_verified`; Entra ID: `xms_edov`, added as an optional claim of the app registration (`OIDC_EMAIL_VERIFIED_CLAIM`). |
 | oidc.trustUnverifiedEmail | bool | `false` | Take the `email` claim also when `emailVerifiedClaim` is missing, for providers that send no verification and whose admins alone set the address, such as AD FS. A claim that is `false` still drops the address (`OIDC_TRUST_UNVERIFIED_EMAIL`). |
 | oidc.bearerAudience | string | `""` | Audience a bearer token of a tool must carry for the read-only API (GET and HEAD), such as the FOCUS export; empty refuses bearer tokens (`OIDC_BEARER_AUDIENCE`). Must differ from `clientId`: the portal refuses to start when both are equal, and refuses every bearer whose audience holds `clientId`. |
+| people | object | see below | How the portal and the gateway name a person. |
+| people.idClaim | string | `"sub"` | Claim, or dotted path, that names a person the same in the gateway's and the portal's tokens (`OIDC_PERSON_CLAIM`). The portal reads it from the ID token at sign-in and finds the person's calls and own budgets on My usage under it. Any other value than `sub` makes the chart's access log policy add it as the attribute `portal.person`, which the journal records as the caller of people and applications instead of `jwt.sub`; a gateway's own access log policy adds the same attribute. Entra ID: `oid`, since its `sub` differs per app registration. A budget policy's entry of the person must read the same claim, such as `jwt.oid`. Calls recorded before a change stay under the old id. |
 | keys | object | see below | Virtual keys as labelled Secrets. |
 | keys.namespace | string | the release namespace | Namespace of the key Secrets, revisions and the leader Lease; must be the AgentgatewayPolicy's. Empty takes the release namespace (`KEYS_NAMESPACE`). |
 | keys.selector | object | see below | Label the policy's `secretSelector` matches (`KEYS_SELECTOR`). |

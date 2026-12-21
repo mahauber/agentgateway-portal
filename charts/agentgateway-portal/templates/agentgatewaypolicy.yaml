@@ -132,6 +132,12 @@ spec:
           - name: portal.caller_name
             expression: {{ $claim | squote }}
           {{- end }}
+          {{- if ne .Values.people.idClaim "sub" }}
+          {{- $person := "jwt" }}
+          {{- range splitList "." .Values.people.idClaim }}{{ $person = printf "%s[%q]" $person . }}{{ end }}
+          - name: portal.person
+            expression: {{ $person | squote }}
+          {{- end }}
           {{- range .Values.keys.metadataNames }}
           - name: {{ printf "portal.tags.%s" . | quote }}
             expression: {{ printf "apiKey.tags[%q]" . | squote }}

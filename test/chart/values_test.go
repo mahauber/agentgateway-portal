@@ -318,3 +318,70 @@ func TestValues_currency(t *testing.T) {
 		})
 	}
 }
+
+func TestValues_personClaim(t *testing.T) {
+	t.Parallel()
+
+	helm, err := exec.LookPath("helm")
+	if err != nil {
+		t.Skip("helm missing: run the tests through mise, for example with `mise run test`")
+	}
+
+	policy := []string{
+		"--set", "gatewayPolicy.enabled=true", "--set", "keys.namespace=ai-gateway",
+		"--set", "gatewayPolicy.rateLimit.backendRef.name=ratelimit", "--set", "gatewayPolicy.rateLimit.domain=keys",
+	}
+
+	tests := []struct {
+		name     string
+		set      []string
+		expected []string
+		absent   []string
+		refused  bool
+	}{
+		{name: "default", set: policy, expected: []string{`OIDC_PERSON_CLAIM: "sub"`}, absent: []string{"portal.person"}},
+		{
+			name:     "oid",
+			set:      append([]string{"--set", "people.idClaim=oid"}, policy...),
+			expected: []string{`OIDC_PERSON_CLAIM: "oid"`, "- name: portal.person\n            expression: 'jwt[\"oid\"]'"},
+		},
+		{
+			name:     "a dotted path",
+			set:      append([]string{"--set", "people.idClaim=ext.person"}, policy...),
+			expected: []string{`OIDC_PERSON_CLAIM: "ext.person"`, `expression: 'jwt["ext"]["person"]'`},
+		},
+		{name: "without the policy", set: []string{"--set", "people.idClaim=oid"}, expected: []string{`OIDC_PERSON_CLAIM: "oid"`}, absent: []string{"portal.person"}},
+		{name: "empty", set: []string{"--set", "people.idClaim="}, expected: []string{"at '/people/idClaim'"}, refused: true},
+		{name: "a quote", set: []string{"--set", `people.idClaim=o"id`}, expected: []string{"at '/people/idClaim'"}, refused: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			args := append([]string{"template", release, chartDir, "-f", chartDir + "/ci/minimal-values.yaml"}, tt.set...)
+
+			var out bytes.Buffer
+
+			cmd := exec.CommandContext(t.Context(), helm, args...)
+			cmd.Stdout, cmd.Stderr = &out, &out
+			err := cmd.Run()
+
+			if (err != nil) != tt.refused {
+				t.Fatalf("helm template: %v, want refused %v: %s", err, tt.refused, out.String())
+			}
+
+			for _, e := range tt.expected {
+				if !strings.Contains(out.String(), e) {
+					t.Errorf("helm template = %s, want %q", out.String(), e)
+				}
+			}
+
+			for _, a := range tt.absent {
+				if strings.Contains(out.String(), a) {
+					t.Errorf("helm template = %s, want no %q", out.String(), a)
+				}
+			}
+		})
+	}
+}
