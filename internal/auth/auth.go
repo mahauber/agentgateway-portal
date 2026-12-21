@@ -53,6 +53,9 @@ type Options struct {
 	// GroupsClaim is a dotted path into the claims whose value, a string or a list of strings,
 	// names the groups of the person; the groups are empty when it is missing.
 	GroupsClaim string
+	// PersonClaim is a dotted path into the claims whose string value is the actor's Person, the
+	// id the journal records the person's own calls under; sub when empty.
+	PersonClaim string
 	// EmailVerifiedClaim is a dotted path into the claims that says whether the e-mail address is
 	// verified, email_verified when empty. The address counts only when its value is true or
 	// "true"; when the claim is missing or null, only with TrustUnverifiedEmail.
@@ -323,9 +326,20 @@ func (a *Auth) complete(r *http.Request, f flow) (Session, time.Time, error) {
 	}
 
 	actor := a.actorOf(idToken.Subject, idToken.Issuer, claims)
+	if actor.Person == "" {
+		a.log.WarnContext(r.Context(), "the ID token names no person id; My usage cannot find the person's calls",
+			"claim", a.personClaim(), "subject", idToken.Subject)
+	}
 
-	return Session{Subject: idToken.Subject, Issuer: idToken.Issuer, Name: actor.Name, Email: actor.Email, Groups: actor.Groups, Admin: actor.Admin, IDToken: raw},
+	return Session{
+			Subject: idToken.Subject, Issuer: idToken.Issuer, Name: actor.Name, Email: actor.Email, Groups: actor.Groups,
+			Admin: actor.Admin, IDToken: raw, Person: actor.Person,
+		},
 		a.sessionEnd(token, idToken.Expiry), nil
+}
+
+func (a *Auth) personClaim() string {
+	return cmp.Or(a.opts.PersonClaim, "sub")
 }
 
 func (a *Auth) actorOf(subject, issuer string, claims map[string]any) identity.Actor {
@@ -339,6 +353,7 @@ func (a *Auth) actorOf(subject, issuer string, claims map[string]any) identity.A
 		Email:  email(claims, cmp.Or(a.opts.EmailVerifiedClaim, "email_verified"), a.opts.TrustUnverifiedEmail),
 		Groups: texts(claims, a.opts.GroupsClaim),
 		Admin:  holds(claims, a.opts.AdminClaim, a.opts.AdminValue),
+		Person: text(claims, a.personClaim()),
 	}
 }
 
@@ -408,11 +423,20 @@ func (a *Auth) Middleware(next http.Handler) http.Handler {
 		if ok {
 			r = r.WithContext(identity.WithActor(r.Context(), identity.Actor{
 				Name: sess.Name, Subject: sess.Subject, Issuer: a.opts.Issuer, Email: sess.Email, Groups: sess.Groups, Admin: sess.Admin,
+				Person: a.personOf(sess),
 			}))
 		}
 
 		next.ServeHTTP(w, r)
 	})
+}
+
+func (a *Auth) personOf(sess Session) string {
+	if sess.Person == "" && a.personClaim() == "sub" {
+		return sess.Subject
+	}
+
+	return sess.Person
 }
 
 func bearerToken(r *http.Request) (string, bool) {

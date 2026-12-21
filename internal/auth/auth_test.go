@@ -113,6 +113,12 @@ type portal struct {
 func newPortal(t *testing.T, secure bool) *portal {
 	t.Helper()
 
+	return newPortalWith(t, secure, "", t.Output())
+}
+
+func newPortalWith(t *testing.T, secure bool, personClaim string, log io.Writer) *portal {
+	t.Helper()
+
 	p := &portal{sessions: newMemSessions(), now: time.Date(2026, time.December, 11, 12, 0, 0, 0, time.UTC)}
 	mux := http.NewServeMux()
 	p.srv = httptest.NewServer(mux)
@@ -132,9 +138,9 @@ func newPortal(t *testing.T, secure bool) *portal {
 		Issuer: p.iss.URL(), ClientID: oidctest.ClientID, ClientSecret: oidctest.ClientSecret,
 		RedirectURL: p.srv.URL + "/auth/callback", Scopes: []string{"openid", "profile"},
 		AdminClaim: "realm_access.roles", AdminValue: oidctest.AdminRole, NameClaim: "preferred_username",
-		GroupsClaim: "groups", BearerAudience: audience, PublicURL: public, SessionMaxAge: 10 * time.Hour, CookieSecure: secure,
-		HTTP: &http.Client{Timeout: 5 * time.Second},
-	}, p.sessions, slog.New(slog.NewTextHandler(t.Output(), nil)))
+		GroupsClaim: "groups", PersonClaim: personClaim, BearerAudience: audience, PublicURL: public, SessionMaxAge: 10 * time.Hour,
+		CookieSecure: secure, HTTP: &http.Client{Timeout: 5 * time.Second},
+	}, p.sessions, slog.New(slog.NewTextHandler(log, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -261,9 +267,9 @@ func TestAuth_signIn(t *testing.T) {
 		user     string
 		expected identity.Actor
 	}{
-		{user: "admin1", expected: identity.Actor{Name: "admin1", Subject: "0b6f3c1e-admin1", Email: "admin1@example.org", Groups: []string{oidctest.AdminRole}, Admin: true}},
-		{user: "admin2", expected: identity.Actor{Name: "admin2", Subject: "5d2a9e47-admin2", Groups: []string{oidctest.AdminRole, "employee"}, Admin: true}},
-		{user: "employee1", expected: identity.Actor{Name: "employee1", Subject: "9c4e1f20-employee1", Email: "employee1@example.org", Groups: []string{"employee"}, Admin: false}},
+		{user: "admin1", expected: identity.Actor{Name: "admin1", Subject: "0b6f3c1e-admin1", Email: "admin1@example.org", Groups: []string{oidctest.AdminRole}, Admin: true, Person: "0b6f3c1e-admin1"}},
+		{user: "admin2", expected: identity.Actor{Name: "admin2", Subject: "5d2a9e47-admin2", Groups: []string{oidctest.AdminRole, "employee"}, Admin: true, Person: "5d2a9e47-admin2"}},
+		{user: "employee1", expected: identity.Actor{Name: "employee1", Subject: "9c4e1f20-employee1", Email: "employee1@example.org", Groups: []string{"employee"}, Admin: false, Person: "9c4e1f20-employee1"}},
 	}
 
 	for _, tt := range tests {
@@ -320,6 +326,55 @@ func TestAuth_signIn_recordsIssuer(t *testing.T) {
 			t.Errorf("session = %q at %q, want employee1 at the ID token's issuer %q", s.Subject, s.Issuer, p.iss.URL())
 		}
 	}
+}
+
+func TestAuth_signIn_personClaim(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name, claim, expected string
+		warns                 bool
+	}{
+		{name: "the default reads the subject", expected: "9c4e1f20-employee1"},
+		{name: "oid", claim: "oid", expected: "oid-c5e8170a-employee1"},
+		{name: "a claim the token lacks", claim: "extension.person", warns: true},
+		{name: "a claim that is no string", claim: "realm_access", warns: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var log strings.Builder
+
+			p := newPortalWith(t, false, tt.claim, &syncWriter{w: &log})
+
+			if done := p.signIn(t, "employee1"); done.status != http.StatusFound {
+				t.Fatalf("callback = %d %s, want a sign-in without the claim too", done.status, done.body)
+			}
+
+			if actor, status := p.me(t, nil); status != http.StatusOK || actor.Person != tt.expected || actor.Subject != "9c4e1f20-employee1" {
+				t.Errorf("me = %d %+v, want the person %q and the subject kept", status, actor, tt.expected)
+			}
+
+			warned := strings.Contains(log.String(), "names no person id") && strings.Contains(log.String(), "claim="+tt.claim)
+			if warned != tt.warns {
+				t.Errorf("log = %q, want a warning naming the claim: %t", log.String(), tt.warns)
+			}
+		})
+	}
+}
+
+type syncWriter struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (s *syncWriter) Write(b []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.w.Write(b)
 }
 
 func TestAuth_signIn_return(t *testing.T) {
@@ -645,8 +700,8 @@ func TestAuth_Middleware_bearer(t *testing.T) {
 		expectedStatus int
 		expected       identity.Actor
 	}{
-		{name: "admin", token: iss.AccessToken("admin1", audience, time.Minute), expectedStatus: http.StatusOK, expected: identity.Actor{Name: "admin1", Subject: "0b6f3c1e-admin1", Issuer: iss.URL(), Email: "admin1@example.org", Groups: []string{oidctest.AdminRole}, Admin: true}},
-		{name: "not an admin", token: iss.AccessToken("employee1", audience, time.Minute), expectedStatus: http.StatusOK, expected: identity.Actor{Name: "employee1", Subject: "9c4e1f20-employee1", Issuer: iss.URL(), Email: "employee1@example.org", Groups: []string{"employee"}}},
+		{name: "admin", token: iss.AccessToken("admin1", audience, time.Minute), expectedStatus: http.StatusOK, expected: identity.Actor{Name: "admin1", Subject: "0b6f3c1e-admin1", Issuer: iss.URL(), Email: "admin1@example.org", Groups: []string{oidctest.AdminRole}, Admin: true, Person: "0b6f3c1e-admin1"}},
+		{name: "not an admin", token: iss.AccessToken("employee1", audience, time.Minute), expectedStatus: http.StatusOK, expected: identity.Actor{Name: "employee1", Subject: "9c4e1f20-employee1", Issuer: iss.URL(), Email: "employee1@example.org", Groups: []string{"employee"}, Person: "9c4e1f20-employee1"}},
 		{name: "other audience", token: iss.AccessToken("admin1", "account", time.Minute), expectedStatus: http.StatusUnauthorized},
 		{name: "the portal's client in the audience", token: alsoPortal, expectedStatus: http.StatusUnauthorized},
 		{name: "expired", token: expired, expectedStatus: http.StatusUnauthorized},
@@ -752,6 +807,44 @@ func TestAuth_Middleware_session(t *testing.T) {
 
 			if w.Code != tt.expectedStatus {
 				t.Errorf("status = %d, want %d", w.Code, tt.expectedStatus)
+			}
+		})
+	}
+}
+
+func TestAuth_Middleware_sessionPerson(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name, claim, recorded, expected string
+	}{
+		{name: "recorded", claim: "oid", recorded: "oid-1", expected: "oid-1"},
+		{name: "recorded with the default", recorded: "sub-1", expected: "sub-1"},
+		{name: "not recorded with the default", expected: "sub-1"},
+		{name: "not recorded with sub", claim: "sub", expected: "sub-1"},
+		{name: "not recorded with another claim", claim: "oid", expected: ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			sessions := newMemSessions()
+			token, _ := sessions.Create(t.Context(), Session{Subject: "sub-1", Name: "employee1", Person: tt.recorded}, time.Now().Add(time.Hour))
+			a := &Auth{sessions: sessions, log: slog.New(slog.DiscardHandler), opts: Options{PersonClaim: tt.claim}}
+
+			var got identity.Actor
+
+			h := a.Middleware(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+				got, _ = identity.ActorFrom(r.Context())
+			}))
+
+			r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/me/usage", nil)
+			r.AddCookie(&http.Cookie{Name: "agp_session", Value: token})
+			h.ServeHTTP(httptest.NewRecorder(), r)
+
+			if got.Person != tt.expected || got.Subject != "sub-1" {
+				t.Errorf("actor = %+v, want the person %q", got, tt.expected)
 			}
 		})
 	}

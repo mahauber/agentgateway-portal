@@ -165,14 +165,14 @@ func (a *API) ownTarget(ctx context.Context, actor identity.Actor, g Gateway, u 
 	switch {
 	case t.Kind == budgets.TargetKey:
 		return a.ownKey(ctx, actor, g, t.Values[0])
-	case u == nil:
+	case u == nil, actor.Person == "":
 		return errNotYours
 	}
 
 	ask, cancel := context.WithTimeout(ctx, budgets.AskWithin)
 	defer cancel()
 
-	mine, err := u.PersonBudgets(ask, month, actor.Subject)
+	mine, err := u.PersonBudgets(ask, month, actor.Person)
 	if err != nil {
 		return err
 	}
@@ -185,7 +185,7 @@ func (a *API) ownTarget(ctx context.Context, actor identity.Actor, g Gateway, u 
 			names, values = append(names, e.Name), append(values, e.Value)
 		}
 
-		if slices.Equal(names, t.Descriptor) && slices.Equal(values, t.Values) && slices.Contains(values, actor.Subject) {
+		if slices.Equal(names, t.Descriptor) && slices.Equal(values, t.Values) && slices.Contains(values, actor.Person) {
 			return nil
 		}
 	}
