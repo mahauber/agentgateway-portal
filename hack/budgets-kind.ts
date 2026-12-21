@@ -82,7 +82,7 @@ async function pods(kind: Kind): Promise<string> {
       "get",
       "pods",
       "--namespace",
-      "ai-gateway",
+      "agp-ratelimit",
       "--selector",
       "app.kubernetes.io/name=ratelimit",
       "--output",
@@ -91,9 +91,9 @@ async function pods(kind: Kind): Promise<string> {
   ).trim();
 }
 
-async function replaceData(kind: Kind, name: string, key: string, data: string) {
+async function replaceData(kind: Kind, namespace: string, name: string, key: string, data: string) {
   const cm = JSON.parse(
-    await kind.kubectl("get", "configmap", "--namespace", "ai-gateway", name, "--output", "json"),
+    await kind.kubectl("get", "configmap", "--namespace", namespace, name, "--output", "json"),
   ) as { data: Record<string, string> };
   cm.data = { [key]: data };
   await kind.kubectlIn(JSON.stringify(cm), "replace", "--filename", "-");
@@ -225,6 +225,7 @@ export async function budgetChecks(r: BudgetRun) {
     );
     await replaceData(
       kind,
+      "ai-gateway",
       "budget-amounts-default",
       "amounts.yaml",
       `${current}- descriptor: [cost_center]\n  values: [${hand}]\n  units: 50000\n`,
@@ -240,6 +241,7 @@ export async function budgetChecks(r: BudgetRun) {
   await check("a change of the rendered configuration is set back", async () => {
     await replaceData(
       kind,
+      "agp-ratelimit",
       "budget-ratelimit-default",
       "config.yaml",
       '{"domain":"agentgateway-portal","descriptors":[]}\n',
@@ -249,7 +251,7 @@ export async function budgetChecks(r: BudgetRun) {
         "get",
         "configmap",
         "--namespace",
-        "ai-gateway",
+        "agp-ratelimit",
         "budget-ratelimit-default",
         "--output",
         "jsonpath={.data.config\\.yaml}",

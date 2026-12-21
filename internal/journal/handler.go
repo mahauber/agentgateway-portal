@@ -52,7 +52,8 @@ func NewIngest(w Writer, mapping Mapping, metrics *Metrics, log *slog.Logger, li
 	}
 }
 
-// ServeHTTP answers 200 when every model call of the request is recorded, 400 for a
+// ServeHTTP answers 200 when every model call of the request is recorded, 200 with an OTLP
+// partial success that counts them when some were refused as ReasonGatewayMismatch, 400 for a
 // request that cannot be read, 413 for one above the limits, and 503, which the sender retries,
 // when the write failed or the intake is busy with other requests.
 func (h *Ingest) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -73,7 +74,8 @@ func (h *Ingest) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	t := h.decide(req, WindowAt(h.Now()))
+	s, limited := senderOf(r.Context())
+	t := h.decide(req, WindowAt(h.Now()), s, limited)
 	entries, ignored := t.entries, t.ignored
 
 	inserted := 0
@@ -92,6 +94,7 @@ func (h *Ingest) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.Metrics.duplicate.Add(uint64(len(entries) - inserted))
 	h.Metrics.unsplit.Add(t.unsplit)
 	h.Metrics.unpriced.Add(t.unpriced)
+	h.Metrics.mismatchObserved.Add(t.observed)
 
 	for reason, n := range ignored {
 		h.Metrics.ignoredOf(reason).Add(n)
@@ -103,19 +106,39 @@ func (h *Ingest) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"too_many_tokens", ignored[ReasonTooManyTokens])
 	}
 
+	for gateway, count := range t.mismatched {
+		if s.observe {
+			h.Log.WarnContext(r.Context(), "records written for a gateway the sender may not write for",
+				"reason", ReasonGatewayMismatch, "sender", s.name, "gateway", gateway, "records", count)
+		}
+	}
+
+	if n := ignored[ReasonGatewayMismatch]; n > 0 {
+		for gateway, count := range t.mismatched {
+			h.Log.WarnContext(r.Context(), "records refused", "reason", ReasonGatewayMismatch,
+				"sender", s.name, "gateway", gateway, "records", count)
+		}
+
+		partialSuccess(w, n)
+
+		return
+	}
+
 	w.Header().Set("Content-Type", protobufType)
 	w.WriteHeader(http.StatusOK)
 }
 
 type tally struct {
-	entries  []Entry
-	ignored  map[Reason]uint64
-	unsplit  uint64
-	unpriced uint64
+	entries    []Entry
+	ignored    map[Reason]uint64
+	mismatched map[string]uint64
+	observed   uint64
+	unsplit    uint64
+	unpriced   uint64
 }
 
-func (h *Ingest) decide(req *logspb.LogsData, window Window) tally {
-	t := tally{entries: []Entry{}, ignored: map[Reason]uint64{}}
+func (h *Ingest) decide(req *logspb.LogsData, window Window, s sender, limited bool) tally {
+	t := tally{entries: []Entry{}, ignored: map[Reason]uint64{}, mismatched: map[string]uint64{}}
 
 	for _, rl := range req.GetResourceLogs() {
 		for _, sl := range rl.GetScopeLogs() {
@@ -125,6 +148,18 @@ func (h *Ingest) decide(req *logspb.LogsData, window Window) tally {
 					t.ignored[d.Reason]++
 
 					continue
+				}
+
+				if limited && !s.allows(d.Entry.Gateway) {
+					t.mismatched[d.Entry.Gateway]++
+
+					if !s.observe {
+						t.ignored[ReasonGatewayMismatch]++
+
+						continue
+					}
+
+					t.observed++
 				}
 
 				t.entries = append(t.entries, d.Entry)

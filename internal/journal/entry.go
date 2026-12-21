@@ -34,16 +34,18 @@ type Reason string
 
 // The reasons for ignoring a record. ReasonNoCost covers records without a model, such as tool
 // calls, and model calls without a cost that did not succeed. ReasonTooManyTokens covers records
-// with a token count above 10^12 in any direction.
+// with a token count above 10^12 in any direction. ReasonGatewayMismatch covers model calls of a
+// gateway that the sender of the export request may not write for (WithGateways).
 const (
-	ReasonNoCost        Reason = "no_cost"
-	ReasonNoCaller      Reason = "no_caller"
-	ReasonInvalid       Reason = "invalid"
-	ReasonOutOfRange    Reason = "out_of_range"
-	ReasonTooManyTokens Reason = "too_many_tokens"
+	ReasonNoCost          Reason = "no_cost"
+	ReasonNoCaller        Reason = "no_caller"
+	ReasonInvalid         Reason = "invalid"
+	ReasonOutOfRange      Reason = "out_of_range"
+	ReasonTooManyTokens   Reason = "too_many_tokens"
+	ReasonGatewayMismatch Reason = "gateway_mismatch"
 )
 
-var reasons = [...]Reason{ReasonNoCost, ReasonNoCaller, ReasonInvalid, ReasonOutOfRange, ReasonTooManyTokens}
+var reasons = [...]Reason{ReasonNoCost, ReasonNoCaller, ReasonInvalid, ReasonOutOfRange, ReasonTooManyTokens, ReasonGatewayMismatch}
 
 // Reasons lists every Reason.
 func Reasons() []Reason {

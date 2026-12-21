@@ -31,3 +31,15 @@
     <span>Route override: {warning}</span>
   </div>
 {/each}
+{#if gateway.intake_warning}
+  <div class="okline">
+    <TriangleAlert size={16} class="tone-warn" />
+    <span>Journal intake: {gateway.intake_warning}</span>
+  </div>
+{/if}
+{#each gateway.token_reference_warnings ?? [] as warning (warning)}
+  <div class="okline">
+    <TriangleAlert size={16} class="tone-warn" />
+    <span>Intake token: {warning}</span>
+  </div>
+{/each}

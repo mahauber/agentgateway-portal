@@ -38,7 +38,7 @@ type Gateway struct {
 // the new-key dialog suggests, DefaultThrottleRequestsPerMinute the rate it suggests for the budget
 // mode throttle; BudgetWarnings are the shares of a key's budget at which a key is marked, and
 // AlertBudgetThresholds those at which a key with an alert channel alerts unless it names its own.
-// Now defaults to time.Now.
+// IntakeWarning, when set, is shown with every gateway check. Now defaults to time.Now.
 type Deps struct {
 	Gateways                         []Gateway
 	Usage                            usage.Source
@@ -47,6 +47,7 @@ type Deps struct {
 	DefaultThrottleRequestsPerMinute int64
 	BudgetWarnings                   budget.Thresholds
 	AlertBudgetThresholds            budget.Thresholds
+	IntakeWarning                    string
 	// BudgetAudit is the log of budget changes, which the audit log shows beside the revisions of
 	// keys; nil leaves them out. UnitsPerEuro converts its amounts.
 	BudgetAudit  BudgetAudit
@@ -190,7 +191,13 @@ func (h *handler) gateway(w http.ResponseWriter, r *http.Request, _ identity.Act
 		return
 	}
 
-	writeJSON(w, http.StatusOK, st)
+	writeJSON(w, http.StatusOK, gatewayCheck{Status: st, IntakeWarning: h.IntakeWarning})
+}
+
+type gatewayCheck struct {
+	gateway.Status
+
+	IntakeWarning string `json:"intake_warning,omitempty"`
 }
 
 type errorBody struct {

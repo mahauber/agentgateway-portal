@@ -13,6 +13,7 @@ import (
 	"github.com/mahauber/agentgateway-portal/internal/budget"
 	"github.com/mahauber/agentgateway-portal/internal/budgets"
 	"github.com/mahauber/agentgateway-portal/internal/focus"
+	"github.com/mahauber/agentgateway-portal/internal/intake"
 	"github.com/mahauber/agentgateway-portal/internal/money"
 )
 
@@ -49,6 +50,16 @@ var files = map[string]string{
 		{"name": "twice", "keysNamespace": "b", "gatewayNamespace": "b", "gatewayName": "b"}
 	]`,
 	"/run/gateways-unknown.json": `[{"name": "x", "cluster": "elsewhere"}]`,
+	"/run/collectors.json": `[
+		{"name": "local", "namespace": "otel", "serviceAccount": "collector", "gateways": ["default", "lab"]},
+		{"name": "relay", "cluster": "staging", "namespace": "otel", "serviceAccount": "relay", "gateways": ["staging"]}
+	]`,
+	"/run/collectors-bad.json": `[
+		{"name": "Local", "cluster": "lab", "namespace": "Otel", "serviceAccount": "", "gateways": []},
+		{"name": "relay", "cluster": "elsewhere", "namespace": "otel", "serviceAccount": "relay", "gateways": ["prod"]},
+		{"name": "relay", "namespace": "otel", "serviceAccount": "relay", "gateways": ["default"]}
+	]`,
+	"/run/collectors-unknown.json": `[{"name": "x", "audience": "a"}]`,
 	"/run/gateways-display.json": `[
 		{"name": "long", "displayName": "` + strings.Repeat("ä", 128) + `", "keysNamespace": "a", "gatewayNamespace": "a", "gatewayName": "a"},
 		{"name": "nul", "displayName": "Prod\u0000", "keysNamespace": "b", "gatewayNamespace": "b", "gatewayName": "b"},
@@ -490,6 +501,85 @@ func TestLoad_rejectsGateways(t *testing.T) {
 
 			if err != nil && strings.Contains(err.Error(), "gateway 3") {
 				t.Errorf("Load() = %v, want no problem with the first of two equal names", err)
+			}
+		})
+	}
+}
+
+func TestLoad_intakeAuth(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		changes  map[string]string
+		expected IntakeAuth
+		checked  bool
+	}{
+		{name: "off", changes: map[string]string{}, expected: IntakeAuth{Audience: "agentgateway-portal"}},
+		{name: "observed", changes: map[string]string{"OTLP_TOKEN_HASHES_DIR": "/run/otlp-tokens"}, expected: IntakeAuth{TokenHashesDir: "/run/otlp-tokens", Audience: "agentgateway-portal"}, checked: true},
+		{name: "enforced", changes: map[string]string{
+			"GATEWAYS_FILE": "/run/gateways.json", "OTLP_AUTH_ENABLED": "true", "OTLP_TOKEN_HASHES_DIR": "/run/otlp-tokens",
+			"OTLP_COLLECTORS_FILE": "/run/collectors.json", "OTLP_TOKEN_AUDIENCE": "portal-intake",
+		}, expected: IntakeAuth{
+			Enforce: true, TokenHashesDir: "/run/otlp-tokens", Audience: "portal-intake", Collectors: []intake.Collector{
+				{Name: "local", Namespace: "otel", ServiceAccount: "collector", Gateways: []string{"default", "lab"}},
+				{Name: "relay", Cluster: "staging", Namespace: "otel", ServiceAccount: "relay", Gateways: []string{"staging"}},
+			},
+		}, checked: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg, err := load(t, with(tt.changes))
+			if err != nil {
+				t.Fatalf("Load() = %v", err)
+			}
+
+			if !reflect.DeepEqual(cfg.IntakeAuth, tt.expected) || cfg.IntakeAuth.Checked() != tt.checked {
+				t.Errorf("IntakeAuth = %+v (checked %v), want %+v (checked %v)", cfg.IntakeAuth, cfg.IntakeAuth.Checked(), tt.expected, tt.checked)
+			}
+		})
+	}
+}
+
+func TestLoad_rejectsIntakeAuth(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		changes  map[string]string
+		expected []string
+	}{
+		{"enabled without credentials", map[string]string{"OTLP_AUTH_ENABLED": "true"}, []string{"OTLP_AUTH_ENABLED: needs OTLP_TOKEN_HASHES_DIR or OTLP_COLLECTORS_FILE"}},
+		{"relative folder", map[string]string{"OTLP_TOKEN_HASHES_DIR": "run/otlp-tokens"}, []string{"OTLP_TOKEN_HASHES_DIR: must be an absolute path"}},
+		{"API server audience", map[string]string{"OTLP_TOKEN_AUDIENCE": "https://kubernetes.default.svc"}, []string{"OTLP_TOKEN_AUDIENCE: must not be an audience of the Kubernetes API server"}},
+		{"API server audience with the cluster domain", map[string]string{"OTLP_TOKEN_AUDIENCE": "https://kubernetes.default.svc.cluster.local/"}, []string{"OTLP_TOKEN_AUDIENCE: must not be"}},
+		{"API server audience without a scheme", map[string]string{"OTLP_TOKEN_AUDIENCE": "kubernetes.default.svc"}, []string{"OTLP_TOKEN_AUDIENCE: must not be"}},
+		{"missing file", map[string]string{"OTLP_COLLECTORS_FILE": "/run/nope.json"}, []string{"OTLP_COLLECTORS_FILE: cannot read the file it names"}},
+		{"unknown field", map[string]string{"OTLP_COLLECTORS_FILE": "/run/collectors-unknown.json"}, []string{"OTLP_COLLECTORS_FILE: must hold a JSON list of collectors"}},
+		{"bad entries", map[string]string{"OTLP_COLLECTORS_FILE": "/run/collectors-bad.json", "GATEWAYS_FILE": "/run/gateways.json"}, []string{
+			"OTLP_COLLECTORS_FILE: collector 1: name must be 1 to 32 characters",
+			`OTLP_COLLECTORS_FILE: collector 1: cluster "lab" must be empty or a gateway with a kubeconfig`,
+			"OTLP_COLLECTORS_FILE: collector 1: namespace must be a namespace name",
+			"OTLP_COLLECTORS_FILE: collector 1: serviceAccount must be a ServiceAccount name",
+			"OTLP_COLLECTORS_FILE: collector 1: gateways must name at least one gateway",
+			`OTLP_COLLECTORS_FILE: collector 2: cluster "elsewhere" must be empty or a gateway with a kubeconfig`,
+			`OTLP_COLLECTORS_FILE: collector 2: gateway "prod" is not configured`,
+			`OTLP_COLLECTORS_FILE: collector 3: name "relay" is taken`,
+		}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := load(t, with(tt.changes))
+			for _, e := range tt.expected {
+				if err == nil || !strings.Contains(err.Error(), e) {
+					t.Errorf("Load() = %v, want an error with %q", err, e)
+				}
 			}
 		})
 	}

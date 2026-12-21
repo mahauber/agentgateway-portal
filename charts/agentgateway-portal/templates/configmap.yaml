@@ -79,6 +79,19 @@ data:
   OTLP_MAX_BODY_MIB: {{ .Values.journal.intake.maxBodyMiB | quote }}
   OTLP_MAX_RECORDS: {{ int .Values.journal.intake.maxRecords | quote }}
   OTLP_MAX_CONCURRENT_REQUESTS: {{ .Values.journal.intake.maxConcurrentRequests | quote }}
+  {{- with .Values.journal.intake.auth }}
+  {{- if and .enabled (not (or .tokenHashesSecret .collectors)) }}
+  {{- fail "journal.intake.auth.enabled needs tokenHashesSecret or collectors: no sender could prove itself" }}
+  {{- end }}
+  OTLP_AUTH_ENABLED: {{ .enabled | quote }}
+  {{- if .tokenHashesSecret }}
+  OTLP_TOKEN_HASHES_DIR: /etc/agentgateway-portal/otlp-tokens
+  {{- end }}
+  {{- if .collectors }}
+  OTLP_COLLECTORS_FILE: /etc/agentgateway-portal/otlp-collectors/collectors.json
+  {{- end }}
+  OTLP_TOKEN_AUDIENCE: {{ .tokenAudience | quote }}
+  {{- end }}
   FOCUS_BILLING_CURRENCY: {{ .Values.focus.billingCurrency | quote }}
   FOCUS_BILLING_ACCOUNT_ID: {{ .Values.focus.billingAccountId | quote }}
   FOCUS_BILLING_ACCOUNT_NAME: {{ .Values.focus.billingAccountName | quote }}
@@ -112,6 +125,19 @@ metadata:
 data:
   channels.json: |
     {{- include "agp.alertChannelsJSON" . | nindent 4 }}
+{{- end }}
+{{- if .Values.journal.intake.auth.collectors }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "agp.fullname" . }}-otlp-collectors
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agp.labels" . | nindent 4 }}
+data:
+  collectors.json: |
+    {{- toPrettyJson .Values.journal.intake.auth.collectors | nindent 4 }}
 {{- end }}
 {{- if .Values.gateways }}
 ---

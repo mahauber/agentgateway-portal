@@ -50,6 +50,25 @@ without it.
   Markdown of the repository with search, navigation by task and a light and dark theme (#178).
 - The UI and API listener sends a `Permissions-Policy` header that turns off browser features the
   UI does not use, such as camera, microphone, geolocation, payment and USB.
+- The OTLP intake can check who sends (#114, ADR-018), off by default: each gateway sends a bearer
+  token of its own, whose SHA-256 the portal reads from a Secret without a restart
+  (`journal.intake.auth.tokenHashesSecret`, `gatewayPolicy.accessLog.tokenSecret`), and an
+  OpenTelemetry Collector its projected ServiceAccount token, checked with a TokenReview
+  (`journal.intake.auth.collectors`). With `journal.intake.auth.enabled` a request without a
+  known credential gets 401 and a call of a gateway the credential may not write for is refused
+  alone and counted as `gateway_mismatch`; without it both are only counted. `hack/otlp-token.ts` issues, rotates and retires the tokens
+  without losing records; `hack/remote-gateway.sh --token-review` lets the portal check Collectors
+  in another cluster. Enforcing needs `AGW_BACKEND_REF_GRANT_MODE=route-and-policy` on the
+  agentgateway controller of every gateway that sends a token (docs/gateway.md). While the check is not enforced and more than one gateway is configured, the
+  gateway check and the log at start warn; the gateway check also names AgentgatewayPolicies of
+  other namespaces that reference the backend carrying a gateway's token.
+- With `gatewayPolicy.enabled` the chart renders a ReferenceGrant for every reference of its
+  policies to another namespace: the access log to the portal's OTLP Service while
+  `gatewayPolicy.accessLog.tokenSecret` is empty and the keys namespace is not the release
+  namespace, and the rate limit Service when `gatewayPolicy.rateLimit.backendRef.namespace` names
+  another namespace. The policies then also work when the agentgateway controller runs with
+  `AGW_BACKEND_REF_GRANT_MODE=route-and-policy`; Helm needs to be allowed to create
+  ReferenceGrants in that rate limit namespace.
 
 ### Changed
 
