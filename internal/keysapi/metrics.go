@@ -9,6 +9,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/mahauber/agentgateway-portal/internal/budget"
+	"github.com/mahauber/agentgateway-portal/internal/budgets"
 	"github.com/mahauber/agentgateway-portal/internal/usage"
 )
 
@@ -16,10 +17,13 @@ const warningTimeout = 5 * time.Second
 
 // WarningCollector reports on every scrape how many keys with a Secret have spent at least each
 // budget warning threshold of their monthly budget in the current month (UTC), by gateway,
-// threshold and budget mode. It reports nothing for a gateway whose keys or journal cannot be read.
+// threshold and budget mode, the spend less what raises credited this month. It reports nothing for
+// a gateway whose keys or journal cannot be read.
 type WarningCollector struct {
 	gateways   []Gateway
 	usage      usage.Source
+	credits    budgets.KeyCreditReader
+	perUnit    int64
 	thresholds budget.Thresholds
 	log        *slog.Logger
 	now        func() time.Time
@@ -35,6 +39,8 @@ func NewWarningCollector(d Deps) *WarningCollector {
 	return &WarningCollector{
 		gateways:   d.Gateways,
 		usage:      d.Usage,
+		credits:    d.Credits,
+		perUnit:    d.UnitsPerCurrencyUnit,
 		thresholds: d.BudgetWarnings,
 		log:        d.Log,
 		now:        d.Now,
@@ -69,12 +75,18 @@ func (c *WarningCollector) collect(ctx context.Context, g Gateway, ch chan<- pro
 	}
 
 	now := c.now().UTC()
+	month := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
 
-	totals, err := c.usage.Totals(ctx, g.Name, usage.VirtualKey, time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC))
+	totals, err := c.usage.Totals(ctx, g.Name, usage.VirtualKey, month)
 	if err != nil {
 		c.log.WarnContext(ctx, "budget warnings unavailable", "gateway", g.Name, "error", err)
 
 		return
+	}
+
+	credits, err := budgets.KeyCreditsOf(ctx, c.credits, g.Name, month, c.perUnit)
+	if err != nil {
+		c.log.WarnContext(ctx, "key credits unavailable", "gateway", g.Name, "error", err)
 	}
 
 	type series struct {
@@ -85,7 +97,7 @@ func (c *WarningCollector) collect(ctx context.Context, g Gateway, ch chan<- pro
 	counts := map[series]int{}
 
 	for _, k := range list {
-		reached := c.thresholds.Reached(totals[k.Name].Spend, k.MonthlyBudget)
+		reached := c.thresholds.Reached(budgets.Effective(totals[k.Name].Spend, credits[k.Name]), k.MonthlyBudget)
 
 		for _, t := range c.thresholds {
 			if t <= reached {

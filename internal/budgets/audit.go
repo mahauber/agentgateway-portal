@@ -27,10 +27,13 @@ const (
 // Kinds lists every Kind.
 var Kinds = []Kind{KindAmount, KindRequest, KindDecline, KindRaise}
 
-// The results of a row: every row but a failed raise is done.
+// The results of a row: every row but those of raises is done. A raise has a row pending when its
+// cap is checked and one done, failed or unknown with its outcome.
 const (
-	ResultDone   = "done"
-	ResultFailed = "failed"
+	ResultDone    = "done"
+	ResultFailed  = "failed"
+	ResultPending = "pending"
+	ResultUnknown = "unknown"
 )
 
 // AuditRow is one row of the budget audit log: who changed which budget of which gateway, for

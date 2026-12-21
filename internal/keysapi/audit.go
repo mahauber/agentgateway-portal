@@ -118,9 +118,17 @@ func actionOf(r budgets.AuditRow) string {
 	return ActionAmountSet
 }
 
+// ResultUnknown is the result of a raise whose credit was sent without an answer.
+const ResultUnknown keys.Result = "unknown"
+
 func resultOf(r budgets.AuditRow) keys.Result {
-	if r.Result == budgets.ResultFailed {
+	switch r.Result {
+	case budgets.ResultFailed:
 		return keys.ResultFailed
+	case budgets.ResultPending:
+		return keys.ResultPending
+	case budgets.ResultUnknown:
+		return ResultUnknown
 	}
 
 	return keys.ResultDone

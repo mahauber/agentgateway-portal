@@ -100,6 +100,11 @@
           </tbody>
         </table>
       </div>
+      {#if requests.data.truncated}
+        <p class="small muted none" role="status">
+          Showing the newest {requests.data.requests.length} requests of the month; the number of open ones counts them all.
+        </p>
+      {/if}
     {/if}
   </section>
 {/if}
@@ -209,7 +214,7 @@
     <CreditDialog
       target={d.request.target}
       request={d.request}
-      credit={(input) => api.raise(input, gateway)}
+      credit={(input, key) => api.raise(input, key, gateway)}
       onclose={() => (deciding = null)}
       ondone={loadRequests}
     />

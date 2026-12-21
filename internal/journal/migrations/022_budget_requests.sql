@@ -43,16 +43,21 @@ CREATE TABLE budget_raise (
     counter_units bigint NOT NULL CHECK (counter_units >= 0),
     reason text NOT NULL,
     request_id bigint REFERENCES budget_request (id),
-    state text NOT NULL DEFAULT 'pending' CHECK (state IN ('pending', 'applied', 'failed')),
+    idempotency_key text CHECK (idempotency_key <> ''),
+    state text NOT NULL DEFAULT 'pending' CHECK (state IN ('pending', 'applied', 'failed', 'unknown')),
     error text NOT NULL DEFAULT '',
     remaining_units bigint CHECK (remaining_units >= 0),
     done_at timestamptz,
     CHECK ((state = 'pending') = (done_at IS NULL))
 );
 
-CREATE UNIQUE INDEX budget_raise_request ON budget_raise (request_id) WHERE state <> 'failed';
+CREATE UNIQUE INDEX budget_raise_request ON budget_raise (request_id) WHERE state IN ('pending', 'applied');
+
+CREATE UNIQUE INDEX budget_raise_idempotency ON budget_raise (gateway, idempotency_key);
 
 CREATE INDEX budget_raise_target ON budget_raise (gateway, month, target_kind, descriptor, budget_values);
+
+CREATE INDEX budget_raise_pending ON budget_raise (created_at) WHERE state = 'pending';
 
 ALTER TABLE budget_audit DROP CONSTRAINT budget_audit_kind_check;
 
@@ -63,7 +68,7 @@ ALTER TABLE budget_audit
     ADD COLUMN target_kind text CHECK (target_kind IN ('budget', 'key')),
     ADD COLUMN request_id bigint,
     ADD COLUMN raise_id bigint,
-    ADD COLUMN result text NOT NULL DEFAULT 'done' CHECK (result IN ('done', 'failed')),
+    ADD COLUMN result text NOT NULL DEFAULT 'done' CHECK (result IN ('done', 'failed', 'pending', 'unknown')),
     ADD COLUMN error text NOT NULL DEFAULT '';
 
 ALTER TABLE budget_audit ADD CONSTRAINT budget_audit_target_kind

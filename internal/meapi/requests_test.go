@@ -16,12 +16,14 @@ import (
 	"github.com/mahauber/agentgateway-portal/internal/keys"
 	"github.com/mahauber/agentgateway-portal/internal/money"
 	"github.com/mahauber/agentgateway-portal/internal/ratelimit"
+	"github.com/mahauber/agentgateway-portal/internal/usage"
 )
 
 type fakeRequests struct {
-	mu     sync.Mutex
-	list   []budgets.Request
-	filter budgets.RequestFilter
+	mu      sync.Mutex
+	list    []budgets.Request
+	filter  budgets.RequestFilter
+	credits map[string]int64
 }
 
 func (f *fakeRequests) Open(_ context.Context, r budgets.Request) (budgets.Request, error) {
@@ -40,7 +42,15 @@ func (f *fakeRequests) Open(_ context.Context, r budgets.Request) (budgets.Reque
 	return r, nil
 }
 
-func (f *fakeRequests) List(_ context.Context, filter budgets.RequestFilter) ([]budgets.Request, error) {
+func (f *fakeRequests) KeyCredits(_ context.Context, gateway, month string) (map[string]int64, error) {
+	if gateway != "default" || month != "2026-12" {
+		return map[string]int64{}, nil
+	}
+
+	return f.credits, nil
+}
+
+func (f *fakeRequests) List(_ context.Context, filter budgets.RequestFilter) ([]budgets.Request, bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -54,7 +64,7 @@ func (f *fakeRequests) List(_ context.Context, filter budgets.RequestFilter) ([]
 		}
 	}
 
-	return out, nil
+	return out, false, nil
 }
 
 type requestEnv struct {
@@ -79,14 +89,15 @@ func newRequestEnv(t *testing.T) *requestEnv {
 	mine := identity.Contact{Kind: identity.ContactPerson, Email: employee1.Email, Name: "employee1"}
 	theirs := identity.Contact{Kind: identity.ContactPerson, Email: employee2.Email, Name: "employee2"}
 	k := fakeKeys{list: []keys.Key{
-		{Name: "ci", Managed: true, Owner: mine, MonthlyBudget: money.PerUnit * 50},
+		{Name: "ci", Managed: true, Owner: mine, MonthlyBudget: money.PerUnit * 50, Expires: now.Add(30 * 24 * time.Hour)},
 		{Name: "unbudgeted", Managed: true, Owner: mine},
 		{Name: "expired", Managed: true, Owner: mine, MonthlyBudget: money.PerUnit, Expires: now.Add(-time.Hour)},
 		{Name: "theirs", Managed: true, Owner: theirs, MonthlyBudget: money.PerUnit * 50},
 	}}
 
+	journal := &fakeJournal{keyTotals: map[string]map[string]usage.Total{"default": {"ci": {Spend: 50 * money.PerUnit, Calls: 9}}}}
 	env := &requestEnv{mux: http.NewServeMux(), requests: &fakeRequests{}}
-	a := New(&fakeJournal{}, []Gateway{{Name: "default", Keys: k}, {Name: "remote", Keys: k}}, []*budgets.Usage{u}, slog.New(slog.DiscardHandler)).
+	a := New(journal, []Gateway{{Name: "default", Keys: k}, {Name: "remote", Keys: k}}, []*budgets.Usage{u}, slog.New(slog.DiscardHandler)).
 		WithRequests(env.requests)
 	a.now = func() time.Time { return now }
 	a.Register(env.mux)
@@ -198,6 +209,41 @@ func TestRequest_needsTheCSRFHeader(t *testing.T) {
 
 	if w.Code != http.StatusForbidden || len(e.requests.list) != 0 {
 		t.Fatalf("POST without the header = %d", w.Code)
+	}
+}
+
+func TestKeys_creditedSpend(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name         string
+		credits      map[string]int64
+		wantStatus   keys.Status
+		wantPercent  int
+		wantCredited string
+	}{
+		{name: "without a credit", wantStatus: keys.StatusBudgetUsed, wantPercent: 100},
+		{name: "with a credit", credits: map[string]int64{"ci": 2_000_000}, wantStatus: keys.StatusActive, wantPercent: 60, wantCredited: "20.00"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			e := newRequestEnv(t)
+			e.requests.credits = tt.credits
+
+			got := decode[keysJSON](t, get(t, e.mux, "/api/v1/me/keys", &employee1))
+			i := slices.IndexFunc(got.Keys, func(k keyJSON) bool { return k.Gateway == "default" && k.Name == "ci" })
+			k := got.Keys[i]
+
+			credited := ""
+			if k.CreditedMonth != nil {
+				credited = k.CreditedMonth.String()
+			}
+
+			if k.Status != tt.wantStatus || *k.UsedPercent != tt.wantPercent || k.SpendMonth.String() != "50.00" || credited != tt.wantCredited {
+				t.Fatalf("key = status %s, used %d %%, spend %s, credited %q", k.Status, *k.UsedPercent, k.SpendMonth, credited)
+			}
+		})
 	}
 }
 

@@ -258,7 +258,8 @@
       {:else if key.monthly_budget}
         <Bar percent={key.used_percent} />
         <span class="hint">
-          of {formatAmount(key.monthly_budget)} · resets {formatDayTime(nextMonthStart(now).toISOString())} UTC
+          of {formatAmount(key.monthly_budget)}{#if key.credited_month}{" "}· {formatAmount(key.credited_month)} credited this
+            month, the bar counts the rest{/if} · resets {formatDayTime(nextMonthStart(now).toISOString())} UTC
         </span>
       {:else}
         <span class="hint">no budget</span>
@@ -499,7 +500,7 @@
   {:else if dialog === "credit"}
     <CreditDialog
       target={keyTarget(key.name)}
-      credit={(input) => api.raise(input, gateways.selected)}
+      credit={(input, key) => api.raise(input, key, gateways.selected)}
       onclose={() => (dialog = null)}
       ondone={reload}
     />

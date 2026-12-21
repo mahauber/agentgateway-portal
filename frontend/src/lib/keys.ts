@@ -66,6 +66,7 @@ const RESULT: Record<RevisionResult, { label: string; tone: Tone }> = {
   pending: { label: "Pending", tone: "warn" },
   refused: { label: "Refused", tone: "bad" },
   failed: { label: "Failed", tone: "bad" },
+  unknown: { label: "Outcome unknown", tone: "warn" },
 };
 
 export function resultLabel(result: RevisionResult): string {

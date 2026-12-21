@@ -18,7 +18,7 @@
     target: RaiseTarget;
     request?: BudgetRequest | null;
     used?: string | null;
-    credit: (input: NewRaise) => Promise<{ raise: BudgetRaise }>;
+    credit: (input: NewRaise, idempotencyKey: string) => Promise<{ raise: BudgetRaise }>;
     onclose: () => void;
     ondone: () => void;
   } = $props();
@@ -30,6 +30,7 @@
   let failure = $state("");
   let busy = $state(false);
   let done: BudgetRaise | null = $state(null);
+  let attempt = crypto.randomUUID();
 
   const title = $derived(`${request ? "Grant" : "Credit"}: ${targetLabel(target)}`);
 
@@ -55,11 +56,12 @@
       const input: NewRaise = { amount: parseAmount(amount) ?? "", reason: reason.trim() };
       if (request) input.request_id = request.id;
       else input.target = target;
-      done = (await credit(input)).raise;
+      done = (await credit(input, attempt)).raise;
       ondone();
     } catch (error) {
-      failure = error instanceof ApiError && error.code === "nothing_to_credit" ? error.message : errorMessage(error);
-      if (error instanceof ApiError && error.code === "credit_failed") ondone();
+      failure = errorMessage(error);
+      if (error instanceof ApiError && (error.code === "credit_failed" || error.code === "credit_unknown")) ondone();
+      if (error instanceof ApiError && error.code !== "credit_unknown") attempt = crypto.randomUUID();
     } finally {
       busy = false;
     }

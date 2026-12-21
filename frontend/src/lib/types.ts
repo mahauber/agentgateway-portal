@@ -100,6 +100,7 @@ export interface Key {
   rotation_due?: boolean;
   generations: Generation[];
   spend_month: string | null;
+  credited_month?: string | null;
   used_percent: number | null;
   last_call?: string | null;
   managed: boolean;
@@ -200,6 +201,7 @@ export interface MyKey {
   monthly_budget: string | null;
   budget_mode: BudgetMode;
   spend_month: string | null;
+  credited_month?: string | null;
   calls_month: number | null;
   used_percent: number | null;
   last_call: string | null;
@@ -248,7 +250,7 @@ export type RevisionAction =
   | "removed"
   | "refused"
   | "failed";
-export type RevisionResult = "pending" | "done" | "refused" | "failed";
+export type RevisionResult = "pending" | "done" | "refused" | "failed" | "unknown";
 
 export interface KeyFields {
   owner?: Contact | null;
@@ -321,7 +323,7 @@ export interface AmountRevision {
   actor_subject?: string | null;
   actor_issuer?: string | null;
   action: BudgetAction;
-  result: "done" | "failed";
+  result: "done" | "failed" | "pending" | "unknown";
   reason: string;
   message?: string;
   budget: BudgetChange;
@@ -659,7 +661,7 @@ export interface RequestActor {
   subject?: string;
 }
 
-export type RaiseState = "pending" | "applied" | "failed";
+export type RaiseState = "pending" | "applied" | "failed" | "unknown";
 
 export interface BudgetRaise {
   id: number;
@@ -707,10 +709,12 @@ export interface BudgetRequestList {
   months: string[];
   open: number;
   requests: BudgetRequest[];
+  truncated?: boolean;
 }
 
 export interface MyBudgetRequests {
   requests: BudgetRequest[];
+  truncated?: boolean;
 }
 
 export interface NewBudgetRequest {

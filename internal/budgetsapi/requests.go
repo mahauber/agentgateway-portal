@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -20,7 +21,8 @@ import (
 // Requests keeps the requests for more budget and the raises; *budgets.Requests is one.
 type Requests interface {
 	budgets.RaiseLedger
-	List(ctx context.Context, f budgets.RequestFilter) ([]budgets.Request, error)
+	List(ctx context.Context, f budgets.RequestFilter) ([]budgets.Request, bool, error)
+	CountOpen(ctx context.Context, gateway, month string) (int, error)
 	Get(ctx context.Context, gateway string, id int64, current string) (budgets.Request, error)
 	Decline(ctx context.Context, gateway string, id int64, actor identity.Actor, reason, current string) (budgets.Request, error)
 }
@@ -41,6 +43,9 @@ type requestsJSON struct {
 	Months   []string              `json:"months"`
 	Open     int                   `json:"open"`
 	Requests []budgets.RequestJSON `json:"requests"`
+	// Truncated reports that the month has more requests than DefaultRequestLimit, the newest of
+	// which the list holds; Open counts them all.
+	Truncated bool `json:"truncated"`
 }
 
 func (a *API) months() []string {
@@ -68,20 +73,26 @@ func (a *API) listRequests(w http.ResponseWriter, r *http.Request, _ identity.Ac
 		month = v
 	}
 
-	list, err := a.requests.List(r.Context(), budgets.RequestFilter{Gateway: g.Name, Month: month, Current: months[0]})
+	list, truncated, err := a.requests.List(r.Context(), budgets.RequestFilter{Gateway: g.Name, Month: month, Current: months[0]})
 	if err != nil {
 		a.unavailable(w, r, err)
 
 		return
 	}
 
-	out := requestsJSON{Gateway: g.Name, Month: month, Months: months, Requests: make([]budgets.RequestJSON, 0, len(list))}
+	out := requestsJSON{
+		Gateway: g.Name, Month: month, Months: months, Requests: make([]budgets.RequestJSON, 0, len(list)), Truncated: truncated,
+	}
+
+	if month == months[0] {
+		if out.Open, err = a.requests.CountOpen(r.Context(), g.Name, month); err != nil {
+			a.unavailable(w, r, err)
+
+			return
+		}
+	}
 
 	for _, req := range list {
-		if req.State == budgets.RequestOpen {
-			out.Open++
-		}
-
 		out.Requests = append(out.Requests, budgets.RequestView(r.Context(), g.Usage, req))
 	}
 
@@ -133,6 +144,13 @@ type raiseInJSON struct {
 }
 
 func (a *API) raise(w http.ResponseWriter, r *http.Request, actor identity.Actor, g *Gateway) {
+	key := r.Header.Get(IdempotencyHeader)
+	if key != "" && !idempotencyPattern.MatchString(key) {
+		writeError(w, http.StatusBadRequest, "invalid", IdempotencyHeader+" must have 1 to 128 characters of letters, digits, - and _")
+
+		return
+	}
+
 	var in raiseInJSON
 	if !readBody(w, r, &in) {
 		return
@@ -164,6 +182,7 @@ func (a *API) raise(w http.ResponseWriter, r *http.Request, actor identity.Actor
 
 	x, err := budgets.Credit(ctx, a.requests, c, budgets.RaiseInput{
 		Gateway: g.Name, Month: month, Actor: actor, Units: units, Reason: in.Reason, RequestID: in.RequestID,
+		IdempotencyKey: key, Now: a.now,
 	}, WriteTimeout)
 	if err != nil {
 		a.raiseRefused(w, r, err)
@@ -171,28 +190,48 @@ func (a *API) raise(w http.ResponseWriter, r *http.Request, actor identity.Actor
 		return
 	}
 
+	a.answerRaise(w, r, actor, g, x)
+}
+
+func (a *API) answerRaise(w http.ResponseWriter, r *http.Request, actor identity.Actor, g *Gateway, x budgets.Raise) {
+	ctx := r.Context()
 	body := budgets.RaiseView(ctx, g.Usage, x)
 
-	if x.State == budgets.RaiseFailed {
-		a.log.WarnContext(ctx, "budget raise failed", "gateway", g.Name, "raise", x.ID, "actor", actor.Name, "error", x.Error)
-
-		var e struct {
-			Error struct {
-				Code    string `json:"code"`
-				Message string `json:"message"`
-			} `json:"error"`
-			Raise budgets.RaiseJSON `json:"raise"`
-		}
-
-		e.Error.Code, e.Error.Message, e.Raise = "credit_failed", "The rate limit service did not take the credit: "+x.Error, body
-		writeJSON(w, http.StatusBadGateway, e)
-
-		return
+	var e struct {
+		Error struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+		Raise budgets.RaiseJSON `json:"raise"`
 	}
 
-	a.log.InfoContext(ctx, "budget raised", "gateway", g.Name, "raise", x.ID, "actor", actor.Name, "units", x.Units)
-	writeJSON(w, http.StatusCreated, map[string]budgets.RaiseJSON{"raise": body})
+	e.Raise = body
+
+	switch {
+	case x.Repeated:
+		writeJSON(w, http.StatusOK, map[string]budgets.RaiseJSON{"raise": body})
+	case x.State == budgets.RaiseFailed:
+		a.log.WarnContext(ctx, "budget raise failed", "gateway", g.Name, "raise", x.ID, "actor", actor.Name, "error", x.Error)
+		e.Error.Code, e.Error.Message = "credit_failed", "Nothing was credited: "+x.Error
+		writeJSON(w, http.StatusBadGateway, e)
+	case x.State == budgets.RaiseUnknown:
+		a.log.WarnContext(ctx, "budget raise unknown", "gateway", g.Name, "raise", x.ID, "actor", actor.Name, "error", x.Error)
+		e.Error.Code = "credit_unknown"
+		e.Error.Message = "The credit was sent, but the rate limit service did not answer; it may or may not have been taken. " +
+			"It keeps counting against this month's cap: " + x.Error
+		writeJSON(w, http.StatusBadGateway, e)
+	default:
+		a.log.InfoContext(ctx, "budget raised", "gateway", g.Name, "raise", x.ID, "actor", actor.Name, "units", x.Units)
+		writeJSON(w, http.StatusCreated, map[string]budgets.RaiseJSON{"raise": body})
+	}
 }
+
+// IdempotencyHeader names the optional header of POST /api/v1/raises whose value, 1 to 128
+// characters of a-z, A-Z, 0-9, '-' and '_', makes a repeated raise with the same value on the gateway
+// answer the first raise instead of crediting again.
+const IdempotencyHeader = "Idempotency-Key"
+
+var idempotencyPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 
 type problemError string
 

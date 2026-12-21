@@ -155,6 +155,36 @@ test("an admin credits a key on its page", async ({ page, api }) => {
     path: "/raises",
     body: { target: { kind: "key", key: "opencode-team-alpha" }, amount: "5.00" },
   });
+  expect(api.writes()[0].headers["idempotency-key"]).toMatch(/^[0-9a-f-]{36}$/);
+});
+
+test("a key's page and the key list show what raises credited this month", async ({ page, api }) => {
+  const key = api.keys.find((k) => k.name === "opencode-team-alpha");
+  if (key) key.credited_month = "5.00";
+  await page.goto("/keys/opencode-team-alpha");
+  await expect(page.getByRole("region", { name: "Spend in December" })).toContainText(
+    "€5.00 credited this month, the bar counts the rest",
+  );
+  await page.goto("/");
+  await expect(page.getByRole("row", { name: /opencode-team-alpha/ }).first()).toContainText("€5.00 credited");
+});
+
+test.describe("when the rate limit service does not answer a credit", () => {
+  test.use({ scenario: { creditUnknown: true } });
+
+  test("the dialog says the outcome is unknown and a second try sends the same key", async ({ page, api }) => {
+    await page.goto("/keys/opencode-team-alpha");
+    await page.getByRole("button", { name: "Credit" }).click();
+    const dialog = page.getByRole("dialog", { name: "Credit: Key opencode-team-alpha" });
+    await dialog.getByLabel("Amount (EUR)").fill("5");
+    await dialog.getByLabel("Reason").fill("Release night");
+    await dialog.getByRole("button", { name: "Credit" }).click();
+    await expect(dialog.getByRole("alert")).toContainText("may or may not have been taken");
+    await dialog.getByRole("button", { name: "Credit" }).click();
+    await expect.poll(() => api.writes().length).toBe(2);
+    const [first, second] = api.writes();
+    expect(second.headers["idempotency-key"]).toBe(first.headers["idempotency-key"]);
+  });
 });
 
 test("the audit log lists requests, declines and raises by kind", async ({ page, api }) => {

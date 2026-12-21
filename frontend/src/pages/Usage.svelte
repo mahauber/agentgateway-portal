@@ -382,7 +382,7 @@
   <CreditDialog
     target={budgetTarget(b)}
     used={b.used}
-    credit={(input) => api.raise(input, b.gateway)}
+    credit={(input, key) => api.raise(input, key, b.gateway)}
     onclose={() => (crediting = null)}
     ondone={() => loadFirst({ ...filter })}
   />

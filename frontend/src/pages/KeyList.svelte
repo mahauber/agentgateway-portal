@@ -32,6 +32,7 @@
   import { keyPath } from "../lib/links";
   import { contactDetail, contactLabel } from "../lib/metadata";
   import { amountOrder, compareAmounts, formatAmount } from "../lib/money";
+  import { spentText } from "../lib/requests";
   import { Resource } from "../lib/resource.svelte";
   import { router } from "../lib/router.svelte";
   import { nextSort, parseSort, type SortKeys, sortParams, sortRows } from "../lib/sort";
@@ -328,6 +329,7 @@
                   <span class="muted">{key.spend_month === null ? "not available" : `${formatAmount(key.spend_month)} spent`}</span>
                 {:else if spendKnown(key)}
                   <Bar percent={key.used_percent} />
+                  {#if key.credited_month && key.spend_month}<span class="small muted">{spentText(key.spend_month, key.credited_month)}</span>{/if}
                 {:else}
                   <span class="muted">not available</span>
                 {/if}

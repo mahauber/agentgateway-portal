@@ -21,7 +21,8 @@ import (
 // Requests keeps the requests for more budget; *budgets.Requests is one.
 type Requests interface {
 	Open(ctx context.Context, r budgets.Request) (budgets.Request, error)
-	List(ctx context.Context, f budgets.RequestFilter) ([]budgets.Request, error)
+	List(ctx context.Context, f budgets.RequestFilter) ([]budgets.Request, bool, error)
+	KeyCredits(ctx context.Context, gateway, month string) (map[string]int64, error)
 }
 
 // WriteTimeout bounds the write of a request with its audit row; it runs to the end when the
@@ -49,12 +50,15 @@ func (a *API) usageOf(gateway string) *budgets.Usage {
 
 type myRequestsJSON struct {
 	Requests []budgets.RequestJSON `json:"requests"`
+	// Truncated reports that the person has more requests than budgets.DefaultRequestLimit, the
+	// newest of which the list holds.
+	Truncated bool `json:"truncated"`
 }
 
 func (a *API) myRequests(w http.ResponseWriter, r *http.Request, actor identity.Actor) {
 	current := a.currentMonth()
 
-	list, err := a.requests.List(r.Context(), budgets.RequestFilter{
+	list, truncated, err := a.requests.List(r.Context(), budgets.RequestFilter{
 		Requester: &actor, Since: current.AddDate(0, -MonthsBack, 0).Format(monthLayout), Current: current.Format(monthLayout),
 	})
 	if err != nil {
@@ -64,7 +68,7 @@ func (a *API) myRequests(w http.ResponseWriter, r *http.Request, actor identity.
 		return
 	}
 
-	out := myRequestsJSON{Requests: make([]budgets.RequestJSON, 0, len(list))}
+	out := myRequestsJSON{Requests: make([]budgets.RequestJSON, 0, len(list)), Truncated: truncated}
 
 	for _, req := range list {
 		if u := a.usageOf(req.Gateway); u != nil {

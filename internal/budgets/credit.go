@@ -211,32 +211,46 @@ func readKeyPolicy(ctx context.Context, r client.Reader, ref PolicyRef) (keyPoli
 	return keyPolicy{}, fmt.Errorf("%w: no descriptor of %s with the one entry apiKey.name, unit Tokens and a limitOverride of monthly_budget_units", ErrKeyPolicy, ref)
 }
 
-// RaiseInput is an admin's raise: Units to credit at most, why, and the request it grants, if any.
+// RaiseInput is an admin's raise: Units to credit at most, why, the request it grants, if any, and
+// the key that makes a repeated raise return the first one. Now is the clock that tells whether the
+// month changed before the credit is sent; nil is time.Now.
 type RaiseInput struct {
-	Gateway   string
-	Month     string
-	Actor     identity.Actor
-	Units     int64
-	Reason    string
-	RequestID *int64
+	Gateway        string
+	Month          string
+	Actor          identity.Actor
+	Units          int64
+	Reason         string
+	RequestID      *int64
+	IdempotencyKey string
+	Now            func() time.Time
 }
 
 // RaiseLedger records raises; *Requests is one.
 type RaiseLedger interface {
 	BeginRaise(ctx context.Context, x Raise, read func(context.Context) (int64, error)) (Raise, error)
-	FinishRaise(ctx context.Context, x Raise, remaining *int64, cause error) (Raise, error)
+	FinishRaise(ctx context.Context, x Raise, state RaiseState, remaining *int64, cause error) (Raise, error)
 }
 
-// Credit raises c's budget for the rest of in.Month: it reads the counter without counting, checks
-// the cap and records the raise as pending (RaiseLedger.BeginRaise), sends one credit with
-// is_negative_hits to the address that answered the read, and records the answer. From the
-// pending row on it runs under context.WithoutCancel and timeout, so a client that goes away does
-// not leave the raise pending. A raise that failed at the service comes back with its state and
-// a nil error; the error is that of the ledger or of the check.
+// ErrMonthChanged is the cause of a raise that was not sent because the month ended between the
+// read of the counter and the credit.
+var ErrMonthChanged = errors.New("the month changed before the credit was sent; nothing was credited")
+
+// Credit raises c's budget for the rest of in.Month: it reads the counter without counting, within
+// AskWithin, checks the cap and records the raise as pending (RaiseLedger.BeginRaise), sends one
+// credit with is_negative_hits to the address that answered the read, and records the outcome. A
+// raise whose month ended before the credit is sent is failed without sending. An answer without a
+// limit is failed; an error of the call, sent or not, leaves the outcome unknown. From the pending
+// row on it runs under context.WithoutCancel and timeout, so a client that goes away does not leave
+// the raise pending. A repeated raise (in.IdempotencyKey) comes back as it is. A raise that failed
+// or is unknown comes back with its state and a nil error; the error is that of the ledger or of
+// the check.
 func Credit(ctx context.Context, ledger RaiseLedger, c Counter, in RaiseInput, timeout time.Duration) (Raise, error) {
 	var addr string
 
 	read := func(ctx context.Context) (int64, error) {
+		ctx, cancel := context.WithTimeout(ctx, AskWithin)
+		defer cancel()
+
 		a, at, err := readCounter(ctx, c)
 		addr = at
 
@@ -245,30 +259,37 @@ func Credit(ctx context.Context, ledger RaiseLedger, c Counter, in RaiseInput, t
 
 	x, err := ledger.BeginRaise(ctx, Raise{
 		Gateway: in.Gateway, Month: in.Month, Actor: in.Actor, Target: c.Target, Requested: in.Units,
-		Reason: in.Reason, RequestID: in.RequestID,
+		Reason: in.Reason, RequestID: in.RequestID, IdempotencyKey: in.IdempotencyKey,
 	}, read)
-	if err != nil {
-		return Raise{}, err
+	if err != nil || x.Repeated {
+		return x, err
 	}
 
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 	defer cancel()
 
-	if x.Units <= 0 {
-		return ledger.FinishRaise(ctx, x, nil, ErrNothingToCredit)
+	now := in.Now
+	if now == nil {
+		now = time.Now
+	}
+
+	switch {
+	case now().UTC().Format("2006-01") != x.Month:
+		return ledger.FinishRaise(ctx, x, RaiseFailed, nil, ErrMonthChanged)
+	case x.Units <= 0:
+		return ledger.FinishRaise(ctx, x, RaiseFailed, nil, ErrNothingToCredit)
 	}
 
 	a, cause := c.Service.Credit(ctx, addr, c.Domain, c.Descriptor, uint64(x.Units))
-	if cause == nil && (a.Limit == nil || !a.Monthly) {
-		cause = ErrNoCounter
+
+	switch {
+	case cause != nil:
+		return ledger.FinishRaise(ctx, x, RaiseUnknown, nil, cause)
+	case a.Limit == nil || !a.Monthly:
+		return ledger.FinishRaise(ctx, x, RaiseFailed, nil, ErrNoCounter)
 	}
 
-	var remaining *int64
-	if cause == nil {
-		remaining = new(int64(a.Remaining))
-	}
-
-	return ledger.FinishRaise(ctx, x, remaining, cause)
+	return ledger.FinishRaise(ctx, x, RaiseApplied, new(int64(a.Remaining)), nil)
 }
 
 func readCounter(ctx context.Context, c Counter) (int64, string, error) {

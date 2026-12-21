@@ -7,6 +7,7 @@ import {
   keyTarget,
   requestStateLabel,
   requestStateTone,
+  spentText,
   targetLabel,
   wire,
 } from "./requests";
@@ -84,6 +85,9 @@ describe("request states", () => {
     expect(requestStateLabel(request({ raise: { state: "failed" } as BudgetRequest["raise"] }))).toBe(
       "Open, the last grant failed",
     );
+    expect(requestStateLabel(request({ raise: { state: "unknown" } as BudgetRequest["raise"] }))).toBe(
+      "Open, the last grant's outcome is unknown",
+    );
     expect(requestStateLabel(request({ state: "expired" }))).toBe("Expired");
     expect(requestStateTone(request({ state: "granted" }))).toBe("ok");
     expect(requestStateTone(request({ state: "declined" }))).toBe("bad");
@@ -101,5 +105,12 @@ describe("request states", () => {
     expect(hasOpenRequest(list, "default", budgetTarget(tier))).toBe(true);
     expect(hasOpenRequest(list, "staging", budgetTarget(tier))).toBe(false);
     expect(hasOpenRequest(list, "default", keyTarget("ci"))).toBe(false);
+  });
+});
+
+describe("credited spend", () => {
+  it("names what raises credited beside the journal's spend", () => {
+    expect(spentText("15.00", null)).toMatch(/^.15\.00 spent$/);
+    expect(spentText("15.00", "5.00")).toMatch(/^.15\.00 spent · .5\.00 credited$/);
   });
 });

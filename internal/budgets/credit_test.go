@@ -63,9 +63,14 @@ type fakeLedger struct {
 	beginErr  error
 	finishCtx error
 	onBegin   func()
+	repeated  *Raise
 }
 
 func (l *fakeLedger) BeginRaise(ctx context.Context, x Raise, read func(context.Context) (int64, error)) (Raise, error) {
+	if l.repeated != nil && x.IdempotencyKey != "" {
+		return *l.repeated, nil
+	}
+
 	if l.beginErr != nil {
 		return Raise{}, l.beginErr
 	}
@@ -90,12 +95,12 @@ func (l *fakeLedger) BeginRaise(ctx context.Context, x Raise, read func(context.
 	return x, nil
 }
 
-func (l *fakeLedger) FinishRaise(ctx context.Context, x Raise, remaining *int64, cause error) (Raise, error) {
+func (l *fakeLedger) FinishRaise(ctx context.Context, x Raise, state RaiseState, remaining *int64, cause error) (Raise, error) {
 	l.finishCtx = ctx.Err()
-	x.State, x.Remaining = RaiseApplied, remaining
+	x.State, x.Remaining = state, remaining
 
 	if cause != nil {
-		x.State, x.Error = RaiseFailed, cause.Error()
+		x.Error = cause.Error()
 	}
 
 	l.finished, l.cause = &x, cause
@@ -163,8 +168,8 @@ func TestCredit(t *testing.T) {
 			down: map[string]bool{"10.0.0.1:8081": true, "10.0.0.2:8081": true}, wantErr: ErrUnavailable,
 		},
 		{
-			name: "records a failed credit", read: monthly(10000, 2000, false), fail: errors.New("deadline exceeded"),
-			requested: 1000, wantState: RaiseFailed, wantUnits: 1000, wantCounter: 8000, wantAddr: "10.0.0.1:8081",
+			name: "records a credit without an answer as unknown", read: monthly(10000, 2000, false), fail: errors.New("deadline exceeded"),
+			requested: 1000, wantState: RaiseUnknown, wantUnits: 1000, wantCounter: 8000, wantAddr: "10.0.0.1:8081",
 		},
 		{
 			name: "records a credit that matched no counter", read: monthly(10000, 2000, false), answer: ratelimit.Answer{},
@@ -183,7 +188,7 @@ func TestCredit(t *testing.T) {
 				Descriptor: ratelimit.Descriptor{Entries: []ratelimit.Entry{{Key: "tier", Value: "large"}, {Key: "user", Value: "alice"}}},
 			}
 
-			got, err := Credit(t.Context(), ledger, c, RaiseInput{Gateway: "default", Month: "2026-12", Actor: admin, Units: tt.requested, Reason: "r"}, time.Second)
+			got, err := Credit(t.Context(), ledger, c, RaiseInput{Gateway: "default", Month: "2026-12", Actor: admin, Units: tt.requested, Reason: "r", Now: inDecember}, time.Second)
 
 			if tt.wantErr != nil {
 				if !errors.Is(err, tt.wantErr) || ledger.begun != nil || len(svc.credits) != 0 {
@@ -234,7 +239,7 @@ func TestCredit_outlivesTheRequest(t *testing.T) {
 	ledger := &fakeLedger{onBegin: cancel}
 	c := Counter{Target: KeyTarget("ci"), Domain: "budgets", Service: svc}
 
-	got, err := Credit(ctx, ledger, c, RaiseInput{Gateway: "default", Month: "2026-12", Units: 5000, Reason: "r"}, time.Minute)
+	got, err := Credit(ctx, ledger, c, RaiseInput{Gateway: "default", Month: "2026-12", Units: 5000, Reason: "r", Now: inDecember}, time.Minute)
 	if err != nil || got.State != RaiseApplied {
 		t.Fatalf("Credit() = %+v, %v", got, err)
 	}
@@ -242,6 +247,61 @@ func TestCredit_outlivesTheRequest(t *testing.T) {
 	if svc.credits[0].ctxErr != nil || ledger.finishCtx != nil {
 		t.Fatalf("credit context %v, finish context %v; want both alive after the client went away", svc.credits[0].ctxErr, ledger.finishCtx)
 	}
+}
+
+func inDecember() time.Time { return time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC) }
+
+func TestCredit_monthChangedBeforeTheCredit(t *testing.T) {
+	t.Parallel()
+
+	svc := &fakeCredit{addrs: []string{"10.0.0.1:8081"}, read: monthly(10000, 0, false), answer: monthly(10000, 5000, false)}
+	ledger := &fakeLedger{}
+	c := Counter{Target: KeyTarget("ci"), Domain: "budgets", Service: svc}
+	january := func() time.Time { return time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC) }
+
+	got, err := Credit(t.Context(), ledger, c, RaiseInput{Gateway: "default", Month: "2026-12", Units: 5000, Reason: "r", Now: january}, time.Minute)
+	if err != nil || got.State != RaiseFailed || !errors.Is(ledger.cause, ErrMonthChanged) || len(svc.credits) != 0 {
+		t.Fatalf("Credit() = %+v, %v; credits %v; want failed without sending", got, err, svc.credits)
+	}
+}
+
+func TestCredit_repeatedRaiseSendsNothing(t *testing.T) {
+	t.Parallel()
+
+	svc := &fakeCredit{addrs: []string{"10.0.0.1:8081"}, read: monthly(10000, 0, false)}
+	ledger := &fakeLedger{repeated: &Raise{ID: 3, State: RaiseApplied, Units: 700, Repeated: true}}
+	c := Counter{Target: KeyTarget("ci"), Domain: "budgets", Service: svc}
+
+	got, err := Credit(t.Context(), ledger, c, RaiseInput{Gateway: "default", Month: "2026-12", Units: 5000, Reason: "r", IdempotencyKey: "k1", Now: inDecember}, time.Minute)
+	if err != nil || got.ID != 3 || !got.Repeated || len(svc.credits) != 0 || ledger.finished != nil {
+		t.Fatalf("Credit() = %+v, %v; credits %v", got, err, svc.credits)
+	}
+}
+
+func TestCredit_readIsBounded(t *testing.T) {
+	t.Parallel()
+
+	svc := &fakeCredit{addrs: []string{"10.0.0.1:8081"}, read: monthly(10000, 0, false), answer: monthly(10000, 5000, false)}
+	ledger := &fakeLedger{}
+	c := Counter{Target: KeyTarget("ci"), Domain: "budgets", Service: deadlineCheck{fakeCredit: svc, t: t}}
+
+	if _, err := Credit(t.Context(), ledger, c, RaiseInput{Gateway: "default", Month: "2026-12", Units: 5000, Reason: "r", Now: inDecember}, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+}
+
+type deadlineCheck struct {
+	*fakeCredit
+
+	t *testing.T
+}
+
+func (d deadlineCheck) Read(ctx context.Context, addr, domain string, desc ratelimit.Descriptor) (ratelimit.Answer, error) {
+	if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) > AskWithin {
+		d.t.Errorf("the read has no deadline within %s: %v %t", AskWithin, deadline, ok)
+	}
+
+	return d.fakeCredit.Read(ctx, addr, domain, desc)
 }
 
 func TestCreditOf(t *testing.T) {

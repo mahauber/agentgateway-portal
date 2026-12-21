@@ -226,6 +226,7 @@ type keyJSON struct {
 	MonthlyBudget *money.Units     `json:"monthly_budget"`
 	BudgetMode    budget.Mode      `json:"budget_mode"`
 	SpendMonth    *money.Units     `json:"spend_month"`
+	CreditedMonth *money.Units     `json:"credited_month,omitempty"`
 	CallsMonth    *int64           `json:"calls_month"`
 	UsedPercent   *int             `json:"used_percent"`
 	LastCall      *time.Time       `json:"last_call"`
@@ -290,9 +291,11 @@ func (a *API) keys(w http.ResponseWriter, r *http.Request, actor identity.Actor)
 			a.log.WarnContext(r.Context(), "usage unavailable", "gateway", g.Name, "error", uerr)
 		}
 
+		credits := a.credits(r.Context(), g.Name, month)
+
 		for _, k := range owned {
 			t, ok := totals[k.Name]
-			out.Keys = append(out.Keys, keyOf(g.Name, k, t, uerr == nil && (ok || k.Managed), now))
+			out.Keys = append(out.Keys, keyOf(g.Name, k, t, credits[k.Name], uerr == nil && (ok || k.Managed), now))
 		}
 	}
 
@@ -320,9 +323,24 @@ func ownedKeys(ctx context.Context, k Keys, actor identity.Actor) ([]keys.Key, e
 	return owned, nil
 }
 
-func keyOf(gateway string, k keys.Key, t usage.Total, known bool, now time.Time) keyJSON {
+func (a *API) credits(ctx context.Context, gateway string, month time.Time) map[string]money.Units {
+	u := a.usageOf(gateway)
+	if u == nil || a.requests == nil {
+		return map[string]money.Units{}
+	}
+
+	credits, err := budgets.KeyCreditsOf(ctx, a.requests, gateway, month, u.Settings().UnitsPerCurrencyUnit)
+	if err != nil {
+		a.log.WarnContext(ctx, "key credits unavailable", "gateway", gateway, "error", err)
+	}
+
+	return credits
+}
+
+func keyOf(gateway string, k keys.Key, t usage.Total, credited money.Units, known bool, now time.Time) keyJSON {
+	spent := budgets.Effective(t.Spend, credited)
 	out := keyJSON{
-		Gateway: gateway, Name: k.Name, Status: keys.StatusOf(k, t.Spend, known, now), Owner: k.Owner,
+		Gateway: gateway, Name: k.Name, Status: keys.StatusOf(k, spent, known, now), Owner: k.Owner,
 		Purpose: k.Purpose, CostCenter: k.CostCenter, Models: append([]string{}, k.Models...), BudgetMode: k.BudgetMode,
 		RotationDue: k.RotationDueAt(now), Managed: k.Managed, Previous: previousExpires(k, now),
 	}
@@ -352,7 +370,12 @@ func keyOf(gateway string, k keys.Key, t usage.Total, known bool, now time.Time)
 	}
 
 	if known {
-		spend, calls, pct := t.Spend, t.Calls, money.Percent(t.Spend, k.MonthlyBudget)
+		spend, calls, pct := t.Spend, t.Calls, money.Percent(spent, k.MonthlyBudget)
+
+		if credited > 0 {
+			out.CreditedMonth = &credited
+		}
+
 		out.SpendMonth, out.CallsMonth, out.UsedPercent = &spend, &calls, &pct
 
 		if !t.LastCall.IsZero() {

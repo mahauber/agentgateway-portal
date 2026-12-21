@@ -1,4 +1,5 @@
 import type { Tone } from "./keys";
+import { formatAmount } from "./money";
 import type { Budget, BudgetRequest, RaiseTarget, RequestState } from "./types";
 
 export function budgetTarget(b: Budget): RaiseTarget {
@@ -36,7 +37,14 @@ const STATES: Record<RequestState, { label: string; tone: Tone }> = {
 export function requestStateLabel(r: BudgetRequest): string {
   if (r.state === "open" && r.pending) return "Being granted";
   if (r.state === "open" && r.raise?.state === "failed") return "Open, the last grant failed";
+  if (r.state === "open" && r.raise?.state === "unknown") return "Open, the last grant's outcome is unknown";
   return STATES[r.state].label;
+}
+
+export function spentText(spend: string, credited: string | null | undefined): string {
+  return credited
+    ? `${formatAmount(spend)} spent · ${formatAmount(credited)} credited`
+    : `${formatAmount(spend)} spent`;
 }
 
 export function requestStateTone(r: BudgetRequest): Tone {

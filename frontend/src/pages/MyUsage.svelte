@@ -284,7 +284,8 @@
                     <Bar percent={key.used_percent} />
                     <span class="small muted"
                       >{formatAmount(key.spend_month)} in {formatCount(key.calls_month ?? 0)}
-                      {key.calls_month === 1 ? "call" : "calls"}</span
+                      {key.calls_month === 1 ? "call" : "calls"}{#if key.credited_month}{" "}· {formatAmount(key.credited_month)}
+                        credited{/if}</span
                     >
                   {/if}
                 </td>

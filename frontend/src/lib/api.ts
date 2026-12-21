@@ -147,7 +147,8 @@ export const api = {
     call<BudgetRequestList>("GET", at("/budget-requests", gateway, { month })),
   declineRequest: (id: number, reason: string, gateway?: string) =>
     call<{ request: BudgetRequest }>("POST", at(`/budget-requests/${id}/decline`, gateway), { reason }),
-  raise: (input: NewRaise, gateway?: string) => call<{ raise: BudgetRaise }>("POST", at("/raises", gateway), input),
+  raise: (input: NewRaise, idempotencyKey: string, gateway?: string) =>
+    call<{ raise: BudgetRaise }>("POST", at("/raises", gateway), input, { "Idempotency-Key": idempotencyKey }),
   myRequests: () => call<MyBudgetRequests>("GET", "/me/budget-requests"),
   requestBudget: (gateway: string, input: NewBudgetRequest) =>
     call<{ request: BudgetRequest }>("POST", at("/me/budget-requests", gateway), input),

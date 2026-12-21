@@ -54,8 +54,12 @@ func (noRequests) Open(context.Context, budgets.Request) (budgets.Request, error
 	return budgets.Request{}, errors.New("not used")
 }
 
-func (noRequests) List(context.Context, budgets.RequestFilter) ([]budgets.Request, error) {
-	return []budgets.Request{}, nil
+func (noRequests) List(context.Context, budgets.RequestFilter) ([]budgets.Request, bool, error) {
+	return []budgets.Request{}, false, nil
+}
+
+func (noRequests) KeyCredits(context.Context, string, string) (map[string]int64, error) {
+	return map[string]int64{}, nil
 }
 
 type noKeys struct{}

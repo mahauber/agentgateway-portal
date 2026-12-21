@@ -5,7 +5,9 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -105,12 +107,14 @@ func (s *counterService) Credit(_ context.Context, _, _ string, d ratelimit.Desc
 }
 
 type memoryRequests struct {
-	mu     sync.Mutex
-	list   []budgets.Request
-	raises []budgets.Raise
+	mu        sync.Mutex
+	list      []budgets.Request
+	raises    []budgets.Raise
+	truncated bool
+	extraOpen int
 }
 
-func (m *memoryRequests) List(_ context.Context, f budgets.RequestFilter) ([]budgets.Request, error) {
+func (m *memoryRequests) List(_ context.Context, f budgets.RequestFilter) ([]budgets.Request, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -122,7 +126,22 @@ func (m *memoryRequests) List(_ context.Context, f budgets.RequestFilter) ([]bud
 		}
 	}
 
-	return out, nil
+	return out, m.truncated, nil
+}
+
+func (m *memoryRequests) CountOpen(_ context.Context, gateway, month string) (int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	n := m.extraOpen
+
+	for _, r := range m.list {
+		if r.Gateway == gateway && r.Month == month && r.State == budgets.RequestOpen {
+			n++
+		}
+	}
+
+	return n, nil
 }
 
 func (m *memoryRequests) Get(_ context.Context, gateway string, id int64, _ string) (budgets.Request, error) {
@@ -163,6 +182,15 @@ func (m *memoryRequests) BeginRaise(ctx context.Context, x budgets.Raise, read f
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	if x.IdempotencyKey != "" {
+		if i := slices.IndexFunc(m.raises, func(r budgets.Raise) bool { return r.IdempotencyKey == x.IdempotencyKey }); i >= 0 {
+			seen := m.raises[i]
+			seen.Repeated = true
+
+			return seen, nil
+		}
+	}
+
 	if x.RequestID != nil {
 		i := slices.IndexFunc(m.list, func(r budgets.Request) bool { return r.ID == *x.RequestID })
 
@@ -190,13 +218,13 @@ func (m *memoryRequests) BeginRaise(ctx context.Context, x budgets.Raise, read f
 	return x, nil
 }
 
-func (m *memoryRequests) FinishRaise(_ context.Context, x budgets.Raise, remaining *int64, cause error) (budgets.Raise, error) {
+func (m *memoryRequests) FinishRaise(_ context.Context, x budgets.Raise, state budgets.RaiseState, remaining *int64, cause error) (budgets.Raise, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	x.State, x.Remaining, x.Done = budgets.RaiseApplied, remaining, testNow
+	x.State, x.Remaining, x.Done = state, remaining, testNow
 	if cause != nil {
-		x.State, x.Error, x.Remaining = budgets.RaiseFailed, cause.Error(), nil
+		x.Error = cause.Error()
 	}
 
 	if x.State == budgets.RaiseApplied && x.RequestID != nil {
@@ -309,8 +337,8 @@ func TestRaise(t *testing.T) {
 		{name: "a value short", body: `{"target":{"kind":"budget","dimension":"tier/user","values":["large"]},"amount":"1.00","reason":"r"}`, counter: 10, want: http.StatusBadRequest, wantCode: "invalid"},
 		{name: "a zero amount", body: `{"target":` + budget + `,"amount":"0.00","reason":"r"}`, counter: 10, want: http.StatusBadRequest, wantCode: "invalid"},
 		{
-			name: "the service fails", body: `{"target":` + budget + `,"amount":"1.00","reason":"r"}`, counter: 1_000_000, fail: errors.New("unavailable"),
-			want: http.StatusBadGateway, wantCode: "credit_failed",
+			name: "the service does not answer", body: `{"target":` + budget + `,"amount":"1.00","reason":"r"}`, counter: 1_000_000, fail: errors.New("unavailable"),
+			want: http.StatusBadGateway, wantCode: "credit_unknown",
 		},
 	}
 
@@ -332,8 +360,8 @@ func TestRaise(t *testing.T) {
 			}
 
 			if tt.want != http.StatusCreated {
-				if tt.wantCode == "credit_failed" && got.Raise.State != budgets.RaiseFailed {
-					t.Fatalf("raise = %+v, want failed", got.Raise)
+				if tt.wantCode == "credit_unknown" && got.Raise.State != budgets.RaiseUnknown {
+					t.Fatalf("raise = %+v, want unknown", got.Raise)
 				}
 
 				return
@@ -412,6 +440,55 @@ func TestRaise_grantsARequest(t *testing.T) {
 				t.Fatalf("a second grant = %d %s, want 409", w.Code, w.Body)
 			}
 		})
+	}
+}
+
+func TestRaise_idempotencyKey(t *testing.T) {
+	t.Parallel()
+
+	e := newRaiseEnv(t)
+	body := `{"target":{"kind":"key","key":"ci"},"amount":"1.00","reason":"release"}`
+
+	post := func(key string) *httptest.ResponseRecorder {
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/v1/raises", strings.NewReader(body))
+		r = r.WithContext(identity.WithActor(r.Context(), admin1))
+		r.Header.Set(CSRFHeader, "1")
+		r.Header.Set(IdempotencyHeader, key)
+
+		w := httptest.NewRecorder()
+		e.mux.ServeHTTP(w, r)
+
+		return w
+	}
+
+	first, second := post("dialog-1"), post("dialog-1")
+	if first.Code != http.StatusCreated || second.Code != http.StatusOK || len(e.service.credited) != 1 {
+		t.Fatalf("first %d, repeated %d, %d credits; want 201, 200 and one credit", first.Code, second.Code, len(e.service.credited))
+	}
+
+	if a, b := decode[raiseBody](t, first).Raise, decode[raiseBody](t, second).Raise; a.ID != b.ID {
+		t.Fatalf("the repeat answered raise %d, the first %d", b.ID, a.ID)
+	}
+
+	if w := post("not valid!"); w.Code != http.StatusBadRequest {
+		t.Fatalf("an invalid key = %d", w.Code)
+	}
+}
+
+func TestBudgetRequests_openCountAndTruncation(t *testing.T) {
+	t.Parallel()
+
+	e := newRaiseEnv(t)
+	e.requests.truncated, e.requests.extraOpen = true, 600
+
+	list := decode[requestsJSON](t, e.do(t, &admin1, http.MethodGet, "/api/v1/budget-requests", ""))
+	if list.Open != 601 || !list.Truncated {
+		t.Fatalf("GET = open %d, truncated %t; want the count of every open request and the cut", list.Open, list.Truncated)
+	}
+
+	past := decode[requestsJSON](t, e.do(t, &admin1, http.MethodGet, "/api/v1/budget-requests?month=2026-11", ""))
+	if past.Open != 0 {
+		t.Fatalf("a past month counts %d open", past.Open)
 	}
 }
 

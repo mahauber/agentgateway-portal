@@ -102,14 +102,14 @@ type RequestJSON struct {
 // gateway whose budgets usage controls.
 type Feed struct {
 	Requests interface {
-		List(ctx context.Context, f RequestFilter) ([]Request, error)
+		List(ctx context.Context, f RequestFilter) ([]Request, bool, error)
 	}
 	Usages []*Usage
 }
 
-// OpenRequests returns the open requests of month, YYYY-MM, of the gateways of f.Usages.
+// OpenRequests returns every open request of month, YYYY-MM, of the gateways of f.Usages.
 func (f Feed) OpenRequests(ctx context.Context, month string) ([]RequestJSON, error) {
-	list, err := f.Requests.List(ctx, RequestFilter{Month: month, Current: month})
+	list, _, err := f.Requests.List(ctx, RequestFilter{Month: month, Current: month, Open: true, Limit: -1})
 	if err != nil {
 		return nil, err
 	}

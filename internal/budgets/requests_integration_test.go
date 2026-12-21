@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/mahauber/agentgateway-portal/internal/identity"
 )
@@ -46,19 +47,28 @@ func TestRequests(t *testing.T) {
 	old := open(t, "2026-11", KeyTarget("ci"), 100)
 
 	t.Run("list", func(t *testing.T) {
-		mine, err := s.List(ctx, RequestFilter{Requester: &alice, Current: "2026-12"})
-		if err != nil || len(mine) != 3 || mine[0].ID != old.ID || mine[0].State != RequestExpired || mine[1].ID != key.ID {
-			t.Fatalf("List(mine) = %+v, %v", mine, err)
+		mine, cut, err := s.List(ctx, RequestFilter{Requester: &alice, Current: "2026-12"})
+		if err != nil || cut || len(mine) != 3 || mine[0].ID != old.ID || mine[0].State != RequestExpired || mine[1].ID != key.ID {
+			t.Fatalf("List(mine) = %+v, %t, %v", mine, cut, err)
 		}
 
-		other, err := s.List(ctx, RequestFilter{Requester: &identity.Actor{Subject: "sub-alice", Issuer: "https://other.example"}})
+		other, _, err := s.List(ctx, RequestFilter{Requester: &identity.Actor{Subject: "sub-alice", Issuer: "https://other.example"}})
 		if err != nil || len(other) != 0 {
 			t.Fatalf("List(another issuer) = %+v, %v", other, err)
 		}
 
-		month, err := s.List(ctx, RequestFilter{Gateway: "default", Month: "2026-12", Current: "2026-12"})
+		month, _, err := s.List(ctx, RequestFilter{Gateway: "default", Month: "2026-12", Current: "2026-12"})
 		if err != nil || len(month) != 2 || month[1].Target.Kind != TargetBudget || month[1].Units != 5000 || !same(month[1].Requester, alice) {
 			t.Fatalf("List(month) = %+v, %v", month, err)
+		}
+
+		limited, cut, err := s.List(ctx, RequestFilter{Requester: &alice, Limit: 2})
+		if err != nil || !cut || len(limited) != 2 {
+			t.Fatalf("List(limit 2) = %d requests, %t, %v; want 2 and cut", len(limited), cut, err)
+		}
+
+		if n, err := s.CountOpen(ctx, "default", "2026-12"); err != nil || n != 2 {
+			t.Fatalf("CountOpen() = %d, %v", n, err)
 		}
 	})
 
@@ -108,7 +118,7 @@ func TestRequests(t *testing.T) {
 			t.Fatalf("Decline() while a raise is pending = %v", err)
 		}
 
-		if failed, err = s.FinishRaise(ctx, failed, nil, errors.New("deadline exceeded")); err != nil || failed.State != RaiseFailed {
+		if failed, err = s.FinishRaise(ctx, failed, RaiseFailed, nil, errors.New("deadline exceeded")); err != nil || failed.State != RaiseFailed {
 			t.Fatalf("FinishRaise(failed) = %+v, %v", failed, err)
 		}
 
@@ -122,7 +132,7 @@ func TestRequests(t *testing.T) {
 			t.Fatalf("BeginRaise() again = %+v, %v", applied, err)
 		}
 
-		if applied, err = s.FinishRaise(ctx, applied, new(int64(5000)), nil); err != nil || applied.State != RaiseApplied || *applied.Remaining != 5000 {
+		if applied, err = s.FinishRaise(ctx, applied, RaiseApplied, new(int64(5000)), nil); err != nil || applied.State != RaiseApplied || *applied.Remaining != 5000 {
 			t.Fatalf("FinishRaise() = %+v, %v", applied, err)
 		}
 
@@ -147,21 +157,22 @@ func TestRequests(t *testing.T) {
 			kinds = append(kinds, string(r.Kind)+"/"+r.Result)
 		}
 
-		if got := strings.Join(kinds, " "); got != "raise/done raise/failed decline/done request/done request/done request/done" {
-			t.Fatalf("audit kinds = %s", got)
+		want := "raise/done raise/pending raise/failed raise/pending decline/done request/done request/done request/done"
+		if got := strings.Join(kinds, " "); got != want {
+			t.Fatalf("audit kinds = %s, want %s", got, want)
 		}
 
 		raise := rows[0]
 		if raise.TargetKind != TargetBudget || *raise.Units != 4000 || *raise.PreviousUnits != 9000 || *raise.RequestID != first.ID ||
-			raise.RaiseID == nil || !same(raise.Actor, admin) || raise.Month != "2026-12" {
-			t.Fatalf("raise row = %+v", raise)
+			raise.RaiseID == nil || !same(raise.Actor, admin) || raise.Month != "2026-12" || *rows[1].RaiseID != *raise.RaiseID {
+			t.Fatalf("raise rows = %+v, %+v", raise, rows[1])
 		}
 
-		if rows[1].Error != "deadline exceeded" {
-			t.Fatalf("failed raise row = %+v", rows[1])
+		if rows[2].Error != "deadline exceeded" {
+			t.Fatalf("failed raise row = %+v", rows[2])
 		}
 
-		if decline := rows[2]; decline.TargetKind != TargetKey || decline.Values[0] != "ci" || *decline.Units != 2000 || decline.Reason != "use the team budget" {
+		if decline := rows[4]; decline.TargetKind != TargetKey || decline.Values[0] != "ci" || *decline.Units != 2000 || decline.Reason != "use the team budget" {
 			t.Fatalf("decline row = %+v", decline)
 		}
 
@@ -220,5 +231,116 @@ func TestRequests_raisesAtOnce(t *testing.T) {
 	other, err := s.BeginRaise(t.Context(), Raise{Gateway: "default", Month: "2027-01", Actor: admin, Target: target, Requested: 5, Reason: "r"}, counterAt(1000))
 	if err != nil || other.Units != 5 {
 		t.Fatalf("a raise of the next month = %+v, %v", other, err)
+	}
+}
+
+func TestRequests_unknownRaises(t *testing.T) {
+	t.Parallel()
+
+	pool := freshPool(t)
+	s := NewRequests(pool)
+	ctx := t.Context()
+	admin := identity.Actor{Name: "admin1"}
+	alice := identity.Actor{Name: "Alice", Subject: "sub-alice"}
+	target := KeyTarget("ci")
+
+	req, err := s.Open(ctx, Request{Gateway: "default", Month: "2026-12", Requester: alice, Target: target, Units: 600, Reason: "r"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	x := Raise{Gateway: "default", Month: "2026-12", Actor: admin, Target: target, Requested: 600, Reason: "r", RequestID: &req.ID}
+
+	sent, err := s.BeginRaise(ctx, x, counterAt(1000))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if sent, err = s.FinishRaise(ctx, sent, RaiseUnknown, nil, errors.New("connection reset")); err != nil || sent.State != RaiseUnknown {
+		t.Fatalf("FinishRaise(unknown) = %+v, %v", sent, err)
+	}
+
+	again, err := s.BeginRaise(ctx, x, counterAt(1000))
+	if err != nil || again.Units != 400 {
+		t.Fatalf("a second grant after an unknown raise = %+v, %v; want the request open again and the unknown 600 off the cap", again, err)
+	}
+
+	if _, err := s.FinishRaise(ctx, again, RaiseApplied, new(int64(0)), nil); err != nil {
+		t.Fatal(err)
+	}
+
+	credits, err := s.KeyCredits(ctx, "default", "2026-12")
+	if err != nil || len(credits) != 1 || credits["ci"] != 400 {
+		t.Fatalf("KeyCredits() = %v, %v; want the applied 400 only", credits, err)
+	}
+}
+
+func TestRequests_resolveStale(t *testing.T) {
+	t.Parallel()
+
+	pool := freshPool(t)
+	s := NewRequests(pool)
+	ctx := t.Context()
+	admin := identity.Actor{Name: "admin1"}
+	alice := identity.Actor{Name: "Alice", Subject: "sub-alice"}
+	target := KeyTarget("ci")
+
+	req, err := s.Open(ctx, Request{Gateway: "default", Month: "2026-12", Requester: alice, Target: target, Units: 300, Reason: "r"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	stuck, err := s.BeginRaise(ctx, Raise{Gateway: "default", Month: "2026-12", Actor: admin, Target: target, Requested: 300, Reason: "r", RequestID: &req.ID}, counterAt(1000))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if n, err := s.ResolveStale(ctx, stuck.Created.Add(-time.Second)); err != nil || n != 0 {
+		t.Fatalf("ResolveStale(before it began) = %d, %v", n, err)
+	}
+
+	if n, err := s.ResolveStale(ctx, time.Now().Add(time.Second)); err != nil || n != 1 {
+		t.Fatalf("ResolveStale() = %d, %v", n, err)
+	}
+
+	r, err := s.Get(ctx, "default", req.ID, "2026-12")
+	if err != nil || r.State != RequestOpen || r.Raise.State != RaiseUnknown || r.Raise.Error != ErrStopped.Error() {
+		t.Fatalf("Get() = %+v, %v", r, err)
+	}
+
+	if _, err := s.Decline(ctx, "default", req.ID, admin, "r", "2026-12"); err != nil {
+		t.Fatalf("Decline() after the sweep = %v; want the request unblocked", err)
+	}
+
+	rows, err := NewAuditLog(pool).List(ctx, AuditFilter{Gateway: "default", Kind: KindRaise})
+	if err != nil || len(rows) != 2 || rows[0].Result != ResultUnknown || rows[1].Result != ResultPending {
+		t.Fatalf("raise rows = %+v, %v", rows, err)
+	}
+}
+
+func TestRequests_idempotency(t *testing.T) {
+	t.Parallel()
+
+	pool := freshPool(t)
+	s := NewRequests(pool)
+	ctx := t.Context()
+	x := Raise{Gateway: "default", Month: "2026-12", Actor: identity.Actor{Name: "admin1"}, Target: KeyTarget("ci"), Requested: 100, Reason: "r", IdempotencyKey: "k-1"}
+
+	first, err := s.BeginRaise(ctx, x, counterAt(1000))
+	if err != nil || first.Repeated {
+		t.Fatal(first, err)
+	}
+
+	read := false
+
+	second, err := s.BeginRaise(ctx, x, func(context.Context) (int64, error) { read = true; return 1000, nil })
+	if err != nil || !second.Repeated || second.ID != first.ID || read {
+		t.Fatalf("a repeated raise = %+v, %v (read %t); want the first one without a read", second, err, read)
+	}
+
+	x.Gateway = "staging"
+
+	if other, err := s.BeginRaise(ctx, x, counterAt(1000)); err != nil || other.Repeated {
+		t.Fatalf("the same key on another gateway = %+v, %v", other, err)
 	}
 }

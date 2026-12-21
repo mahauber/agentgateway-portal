@@ -283,7 +283,7 @@ func start(ctx context.Context, cfg config.Config, log *slog.Logger, p probes) e
 	budgetLog := budgets.NewAuditLog(pool)
 	requests := budgets.NewRequests(pool)
 
-	budgetGateways, err := newBudgets(mgr, cfg.Budgets, gateways, store, budgetLog, log)
+	budgetGateways, err := newBudgets(mgr, cfg.Budgets, gateways, store, budgetLog, requests, log)
 	if err != nil {
 		return err
 	}
@@ -298,7 +298,7 @@ func start(ctx context.Context, cfg config.Config, log *slog.Logger, p probes) e
 		Gateways: gateways, Usage: store, Log: log, DefaultMonthlyBudget: cfg.DefaultMonthlyBudget,
 		DefaultThrottleRequestsPerMinute: cfg.DefaultThrottleRequestsPerMinute, BudgetWarnings: cfg.BudgetWarnings,
 		AlertBudgetThresholds: cfg.Alerts.Rules.BudgetThresholds, BudgetAudit: budgetLog, UnitsPerCurrencyUnit: cfg.Keys.UnitsPerCurrencyUnit,
-		IntakeWarning: intakeWarning(cfg), BudgetGateways: budgetNames(budgetGateways),
+		IntakeWarning: intakeWarning(cfg), BudgetGateways: budgetNames(budgetGateways), Credits: requests,
 	}
 	p.metrics.MustRegister(keysapi.NewWarningCollector(keyDeps), keysapi.NewRotationCollector(keyDeps))
 
@@ -363,7 +363,9 @@ func (a apis) register(mux *http.ServeMux) {
 
 const budgetSyncInterval = 15 * time.Second
 
-func newBudgets(mgr manager.Manager, list []budgets.Settings, gateways []keysapi.Gateway, j *journal.Store, audit *budgets.AuditLog, log *slog.Logger) ([]budgetsapi.Gateway, error) {
+func newBudgets(mgr manager.Manager, list []budgets.Settings, gateways []keysapi.Gateway, j *journal.Store, audit *budgets.AuditLog,
+	requests *budgets.Requests, log *slog.Logger,
+) ([]budgetsapi.Gateway, error) {
 	out := make([]budgetsapi.Gateway, 0, len(list))
 
 	for _, s := range list {
@@ -389,6 +391,14 @@ func newBudgets(mgr manager.Manager, list []budgets.Settings, gateways []keysapi
 		out = append(out, budgetsapi.Gateway{
 			Name: s.Gateway, Store: store, Usage: budgets.NewUsage(s, mgr.GetAPIReader(), mgr.GetAPIReader(), j, nil), Keys: keySvc,
 		})
+	}
+
+	sweeper := &budgets.RaiseSweeper{
+		Requests: requests, After: 2 * budgetsapi.WriteTimeout, Interval: time.Minute, Now: time.Now,
+		Logger: log.With("component", "budgets"),
+	}
+	if err := mgr.Add(sweeper); err != nil {
+		return nil, fmt.Errorf("manager: %w", err)
 	}
 
 	return out, nil

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/mahauber/agentgateway-portal/internal/budget"
+	"github.com/mahauber/agentgateway-portal/internal/budgets"
 	"github.com/mahauber/agentgateway-portal/internal/gateway"
 	"github.com/mahauber/agentgateway-portal/internal/identity"
 	"github.com/mahauber/agentgateway-portal/internal/keys"
@@ -56,13 +57,17 @@ type Deps struct {
 	// BudgetGateways names the gateways whose budgets the portal controls, so that their keys can
 	// be raised.
 	BudgetGateways []string
-	Now            func() time.Time
+	// Credits reads the raises of keys, which a key's status, used share and warning take off its
+	// spend; nil takes none off.
+	Credits budgets.KeyCreditReader
+	Now     func() time.Time
 }
 
 type handler struct {
 	Deps
 
-	gw Gateway
+	gw      Gateway
+	credits map[string]money.Units
 }
 
 // Register adds the routes of gateways, keys, audit, models and the gateway check to mux.

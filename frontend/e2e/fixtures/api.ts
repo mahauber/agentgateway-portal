@@ -64,6 +64,7 @@ export interface Scenario {
   usageDown?: boolean;
   budgetsDown?: boolean;
   noAlertChannels?: boolean;
+  creditUnknown?: boolean;
   ambiguousOwner?: boolean;
 }
 
@@ -497,6 +498,14 @@ export class MockApi {
     if (input.request_id !== undefined && !r) return error(route, 404, "not_found", "no such request");
     const target = r?.target ?? input.target;
     if (!target) return error(route, 400, "invalid", "a raise names its target or the request it grants");
+    if (this.scenario.creditUnknown) {
+      return error(
+        route,
+        502,
+        "credit_unknown",
+        "The credit was sent, but the rate limit service did not answer; it may or may not have been taken.",
+      );
+    }
     const counter = "25.00";
     const requested = input.amount ?? r?.amount ?? "0";
     const capped = compareAmounts(requested, counter) > 0;
