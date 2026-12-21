@@ -76,6 +76,8 @@ type entryJSON struct {
 	Key       *string       `json:"key"`
 	Model     *string       `json:"model"`
 	RealModel *string       `json:"real_model"`
+	Budget    *string       `json:"budget"`
+	Value     *string       `json:"value"`
 	Threshold *int          `json:"threshold"`
 	Month     string        `json:"month"`
 	Channel   string        `json:"channel"`
@@ -114,6 +116,13 @@ func entryOf(e alerts.Entry) entryJSON {
 		out.Key = ptr(e.Subject)
 	case alerts.RulePriceLoss:
 		out.Model, out.RealModel = ptr(e.Subject), ptr(e.RealModel)
+	case alerts.RuleOrganisationBudget, alerts.RuleCostCenterBudget, alerts.RuleModelBudget:
+		dimension, value := alerts.SplitSharedSubject(e.Subject)
+		out.Budget, out.Threshold = ptr(dimension), ptr(e.Threshold)
+
+		if e.Rule != alerts.RuleOrganisationBudget {
+			out.Value = ptr(value)
+		}
 	case alerts.RuleTest:
 	}
 

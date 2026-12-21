@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
+  alertsLine,
   amountChange,
   amountError,
   amountTarget,
@@ -23,6 +24,7 @@ const tier: BudgetDimension = {
   max_values: 1,
   per_person: true,
   organisation: false,
+  alerts: null,
 };
 
 const org: BudgetDimension = {
@@ -32,6 +34,7 @@ const org: BudgetDimension = {
   max_values: 0,
   per_person: false,
   organisation: true,
+  alerts: { channel: "platform-admins", thresholds: [80, 100] },
 };
 
 function budget(over: Partial<Budget>): Budget {
@@ -55,6 +58,15 @@ describe("labels", () => {
     expect(dimensionLabel(tier)).toBe("Tier, per person");
     expect(dimensionLabel(org)).toBe("Organisation");
     expect(dimensionLabel({ ...tier, entries: [tier.entries[1]] })).toBe("Everyone, per person");
+  });
+
+  it("says where the alerts of a budget go", () => {
+    expect(alertsLine(tier)).toBeNull();
+    expect(alertsLine(org)).toBe("Alerts to platform-admins at 80 %, 100 % of the amount");
+    const cc = { ...org, id: "cost_center", organisation: false, alerts: { channel: "finops", thresholds: [90] } };
+    expect(alertsLine(cc)).toBe("Alerts to finops at 90 % of each amount");
+    expect(alertsLine({ ...org, alerts: { channel: "platform-admins", thresholds: [] } })).toBe("No alerts");
+    expect(alertsLine({ ...org, alerts: { channel: null, thresholds: [80] } })).toBe("No alerts");
   });
 
   it("names the values of an amount, the default and the organisation", () => {

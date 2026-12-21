@@ -4,6 +4,10 @@
 
 Accepted
 
+Amended by [ADR-021](ADR-021-alerts-for-budgets-beyond-keys.md) on 2026-12-21: the budgets of the
+organisation, cost centres and models alert too, to a channel their budget names in the values or
+to the admin channel. Key alerts still never go to the admin channel.
+
 ## Date
 
 2026-12-16

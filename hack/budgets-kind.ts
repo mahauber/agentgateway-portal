@@ -22,6 +22,7 @@ export type BudgetRun = {
   mint: string;
   run: string;
   perCall: string;
+  alertChannel?: string;
 };
 
 async function token(mint: string, sub: string, groups: string[], costCenter: string): Promise<string> {
@@ -49,6 +50,24 @@ async function active(portal: Portal, dimension: string, values: string[], amoun
     await sleep(2000);
   }
   return { ok: false, last, ms: Date.now() - start };
+}
+
+type AlertEntry = {
+  rule: string;
+  budget: string | null;
+  value: string | null;
+  threshold: number | null;
+  channel: string;
+  status: string;
+  attempts: number;
+  error: string | null;
+  message: string;
+};
+
+async function alerts(portal: Portal): Promise<AlertEntry[]> {
+  const page = await portal.call("GET", "/alerts");
+  if (page.status !== 200) throw new Error(`GET /alerts answered ${page.status}: ${page.text}`);
+  return (JSON.parse(page.text) as { alerts: AlertEntry[] }).alerts;
 }
 
 async function set(portal: Portal, dimension: string, values: string[], amount: string, seen: string | null) {
@@ -92,9 +111,9 @@ async function pods(kind: Kind): Promise<string> {
 }
 
 async function replaceData(kind: Kind, namespace: string, name: string, key: string, data: string) {
-  const cm = JSON.parse(
-    await kind.kubectl("get", "configmap", "--namespace", namespace, name, "--output", "json"),
-  ) as { data: Record<string, string> };
+  const cm = JSON.parse(await kind.kubectl("get", "configmap", "--namespace", namespace, name, "--output", "json")) as {
+    data: Record<string, string>;
+  };
   cm.data = { [key]: data };
   await kind.kubectlIn(JSON.stringify(cm), "replace", "--filename", "-");
 }
@@ -143,6 +162,30 @@ export async function budgetChecks(r: BudgetRun) {
     const ok = got.ok && statuses.at(-1) === 429 && passed >= want && passed <= want + 1;
     return [ok, `pot €0.01 active after ${got.ms} ms; a person of the large tier there: ${statuses.join(",")}`];
   });
+
+  if (r.alertChannel) {
+    const channel = r.alertChannel;
+    await check("the used-up pot alerts its budget's channel once at 80 and once at 100 percent", async () => {
+      const start = Date.now();
+      let found: AlertEntry[] = [];
+      while (Date.now() - start < 150_000) {
+        found = (await alerts(portal)).filter((a) => a.rule === "cost_center_budget" && a.value === potCenter);
+        if (found.length >= 2) break;
+        await sleep(5000);
+      }
+      await sleep(65_000);
+      const again = (await alerts(portal)).filter((a) => a.rule === "cost_center_budget" && a.value === potCenter);
+      const thresholds = again.map((a) => a.threshold).sort((x, y) => (x ?? 0) - (y ?? 0));
+      const ok =
+        again.length === 2 &&
+        thresholds.join(",") === "80,100" &&
+        again.every((a) => a.budget === "cost_center" && a.channel === channel && a.message.includes(potCenter));
+      return [
+        ok,
+        `after ${Date.now() - start} ms: ${again.map((a) => `${a.threshold} % to ${a.channel} ${a.status} (${a.attempts} tries: ${a.error ?? "sent"})`).join("; ")}`,
+      ];
+    });
+  }
 
   await check("the audit log lists the amounts set in the portal with actor and reason", async () => {
     const audit = await portal.call("GET", "/audit?kind=amount");

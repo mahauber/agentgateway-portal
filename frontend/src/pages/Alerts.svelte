@@ -2,7 +2,7 @@
   import Send from "@lucide/svelte/icons/send";
   import Status from "../components/Status.svelte";
   import Tone from "../components/Tone.svelte";
-  import { channelTypeLabel, ruleLabel, subjectHref, subjectOf } from "../lib/alerts";
+  import { channelTypeLabel, ruleLabel, subjectHref, subjectOf, thresholdOf } from "../lib/alerts";
   import { api, errorMessage } from "../lib/api";
   import { formatRecent } from "../lib/format";
   import { Resource } from "../lib/resource.svelte";
@@ -40,8 +40,8 @@
   <div>
     <h1>Alerts</h1>
     <div class="sub">
-      Messages about keys to the channel each key names, and about lost prices to the admin channel · each at most once
-      per month
+      Messages about keys to the channel each key names, about budgets to the channel each budget names or the admin
+      channel, and about lost prices to the admin channel · each at most once per month
     </div>
   </div>
 </div>
@@ -73,7 +73,11 @@
                 <tr>
                   <td class="mono">{c.name}</td>
                   <td>{channelTypeLabel(c.type)}</td>
-                  <td>{c.admin ? "Lost prices of models (admin channel)" : "Alerts of the keys that choose it"}</td>
+                  <td>
+                    {c.admin
+                      ? "Lost prices of models and budgets without a channel (admin channel)"
+                      : "Alerts of the keys that choose it and of the budgets that name it"}
+                  </td>
                   <td class="test">
                     <button
                       type="button"
@@ -114,9 +118,10 @@
         <tbody>
           {#each list.data.alerts as a (a.id)}
             {@const href = subjectHref(a)}
+            {@const threshold = thresholdOf(a)}
             <tr>
               <td class="nowrap">{formatRecent(a.first_at, now)}</td>
-              <td>{ruleLabel(a.rule)}{#if a.rule === "budget" && a.threshold}&nbsp;{a.threshold} %{/if}</td>
+              <td>{ruleLabel(a.rule)}{#if threshold}&nbsp;{threshold} %{/if}</td>
               <td>
                 {#if href}<a {href}>{subjectOf(a)}</a>{:else}{subjectOf(a)}{/if}
                 {#if a.gateway && a.gateway !== "default"}<span class="small">{a.gateway}</span>{/if}

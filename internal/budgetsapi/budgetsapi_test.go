@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -22,6 +23,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/mahauber/agentgateway-portal/internal/budget"
 	"github.com/mahauber/agentgateway-portal/internal/budgets"
 	"github.com/mahauber/agentgateway-portal/internal/identity"
 	"github.com/mahauber/agentgateway-portal/internal/journal"
@@ -114,6 +116,14 @@ func (noJournal) CallerFacts(context.Context, string, time.Time, []string) (map[
 	return map[string]journal.CallerFacts{}, nil
 }
 
+func (noJournal) MonthCostCenters(context.Context, string, time.Time) ([]string, error) {
+	return nil, nil
+}
+
+func (noJournal) MonthModels(context.Context, string, time.Time) ([]string, error) {
+	return nil, nil
+}
+
 type rateLimitService struct {
 	mu   sync.Mutex
 	cfg  *ratelimit.Config
@@ -171,7 +181,7 @@ type fixture struct {
 	service  *rateLimitService
 }
 
-func newFixture(t *testing.T, portalManaged bool) *fixture {
+func newFixture(t *testing.T, portalManaged bool, mutate ...func(*budgets.Settings)) *fixture {
 	t.Helper()
 
 	c, ns := env.Client(t)
@@ -186,10 +196,14 @@ func newFixture(t *testing.T, portalManaged bool) *fixture {
 		RateLimit: budgets.RateLimit{Namespace: ns, Name: "budget-ratelimit-default"},
 	}
 
+	for _, m := range mutate {
+		m(&settings)
+	}
+
 	f := &fixture{mux: http.NewServeMux(), c: c, ns: ns, audit: &audit{}, settings: settings, service: &rateLimitService{}}
 	a := New([]Gateway{{
 		Name: "default", Store: budgets.NewStore(settings, cl, cl), Usage: budgets.NewUsage(settings, cl, cl, noJournal{}, f.service),
-	}}, []string{"default", "staging"}, f.audit, slog.New(slog.DiscardHandler))
+	}}, []string{"default", "staging"}, f.audit, slog.New(slog.DiscardHandler)).WithAlerts("admins", budget.Thresholds{80, 100})
 	a.now = func() time.Time { return testNow }
 	a.Register(f.mux)
 
@@ -308,6 +322,51 @@ func TestGetShowsGitAndPortalAmounts(t *testing.T) {
 
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("amounts = %v, want %v", got, want)
+	}
+}
+
+func TestGetShowsWhereAlertsGo(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, true, func(s *budgets.Settings) {
+		s.Alerts = map[string]budgets.Alerting{
+			"cost_center": {Channel: "finops", Thresholds: budget.Thresholds{90}},
+			"org":         {Thresholds: budget.Thresholds{}},
+			"tier/user":   {Channel: "finops"},
+			"project":     {Channel: "finops"},
+		}
+	})
+
+	w := f.do(t, &admin1, http.MethodGet, "/api/v1/budgets", "")
+
+	p := decode[struct {
+		Warnings   []string `json:"warnings"`
+		Dimensions []struct {
+			ID     string          `json:"id"`
+			Alerts json.RawMessage `json:"alerts"`
+		} `json:"dimensions"`
+	}](t, w)
+
+	got := map[string]string{}
+	for _, d := range p.Dimensions {
+		got[d.ID] = string(d.Alerts)
+	}
+
+	want := map[string]string{
+		"tier/user":   "null",
+		"cost_center": `{"channel":"finops","thresholds":[90]}`,
+		"org":         `{"channel":"admins","thresholds":[]}`,
+	}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("alerts = %v, want %v", got, want)
+	}
+
+	wantWarnings := []string{
+		"The alert settings name the budget project, which the budget policies do not have.",
+		"The alert settings name the budget tier/user, which does not alert: only the organisation's, a cost centre's and a model's budgets do.",
+	}
+	if !slices.Equal(p.Warnings, wantWarnings) {
+		t.Errorf("warnings = %q, want %q", p.Warnings, wantWarnings)
 	}
 }
 

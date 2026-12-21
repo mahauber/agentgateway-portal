@@ -68,9 +68,14 @@ var files = map[string]string{
 	"/run/budgets.json": `[
 		{"gateway": "default", "namespace": "ai-keys", "policies": [{"namespace": "ai-gateway", "name": "people"}],
 		 "entries": {"tier": {"journal": "tier", "label": "Tier"}, "user": {"journal": "caller"}, "project": {}},
-		 "rateLimit": {"namespace": "ai-gateway", "configMap": "budget-ratelimit-default"}},
+		 "rateLimit": {"namespace": "ai-gateway", "configMap": "budget-ratelimit-default"},
+		 "alerts": {"organisation": {"channel": "ops"}, "cost_center": {"channel": "team", "thresholds": [50, 90]}, "model": {"thresholds": []}}},
 		{"gateway": "lab", "namespace": "lab", "portalManaged": false, "policies": [{"namespace": "lab", "name": "budgets"}],
 		 "rateLimit": {"namespace": "lab", "configMap": "rl", "address": "ratelimit.lab.svc:8081"}}
+	]`,
+	"/run/budgets-bad-alerts.json": `[
+		{"gateway": "default", "namespace": "a", "policies": [{"namespace": "a", "name": "b"}], "rateLimit": {"namespace": "a", "configMap": "b"},
+		 "alerts": {"": {}, "organisation": {"channel": "nope"}, "cost_center": {"thresholds": [90, 50]}, "model": {"thresholds": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]}}}
 	]`,
 	"/run/budgets-bad.json": `[
 		{"gateway": "staging", "namespace": "a", "policies": [{"namespace": "a", "name": "b"}], "rateLimit": {"namespace": "a", "configMap": "b"}},
@@ -698,7 +703,10 @@ func TestLoad_reportsEveryProblem(t *testing.T) {
 func TestLoad_budgets(t *testing.T) {
 	t.Parallel()
 
-	cfg, err := load(t, with(map[string]string{"GATEWAYS_FILE": "/run/gateways.json", "BUDGETS_FILE": "/run/budgets.json", "BUDGET_UNITS_PER_CURRENCY_UNIT": "10000"}))
+	cfg, err := load(t, with(map[string]string{
+		"GATEWAYS_FILE": "/run/gateways.json", "BUDGETS_FILE": "/run/budgets.json", "BUDGET_UNITS_PER_CURRENCY_UNIT": "10000",
+		"ALERT_CHANNELS_FILE": "/run/channels.json",
+	}))
 	if err != nil {
 		t.Fatalf("Load() = %v", err)
 	}
@@ -721,11 +729,43 @@ func TestLoad_budgets(t *testing.T) {
 		{"entries", def.Entries, map[string]budgets.Mapping{"tier": {Field: budgets.Tier, Label: "Tier"}, "user": {Field: budgets.Caller}, "project": {}}},
 		{"rate limit", def.RateLimit, budgets.RateLimit{Namespace: "ai-gateway", Name: "budget-ratelimit-default"}},
 		{"address", lab.RateLimit.Address, "ratelimit.lab.svc:8081"},
+		{"alerts", def.Alerts, map[string]budgets.Alerting{
+			"organisation": {Channel: "ops"},
+			"cost_center":  {Channel: "team", Thresholds: budget.Thresholds{50, 90}},
+			"model":        {Thresholds: budget.Thresholds{}},
+		}},
+		{"no alerts", lab.Alerts, map[string]budgets.Alerting{}},
 	}
 
 	for _, tt := range tests {
 		if !reflect.DeepEqual(tt.actual, tt.expected) {
 			t.Errorf("%s = %v, want %v", tt.name, tt.actual, tt.expected)
+		}
+	}
+
+	if def.Alerts["organisation"].Thresholds != nil || def.Alerts["model"].Thresholds == nil {
+		t.Errorf("thresholds: missing must stay nil, empty must stay empty: %#v", def.Alerts)
+	}
+}
+
+func TestLoad_rejectsBudgetAlerts(t *testing.T) {
+	t.Parallel()
+
+	_, err := load(t, with(map[string]string{
+		"GATEWAYS_FILE": "/run/gateways.json", "BUDGETS_FILE": "/run/budgets-bad-alerts.json", "ALERT_CHANNELS_FILE": "/run/channels.json",
+	}))
+	if err == nil {
+		t.Fatal("Load() accepted bad budget alerts")
+	}
+
+	for _, want := range []string{
+		"BUDGETS_FILE: entry 1: alerts: a budget needs its descriptor's entry names joined by /",
+		`BUDGETS_FILE: entry 1: alerts of "organisation": channel "nope" is not a channel of ALERT_CHANNELS_FILE`,
+		`BUDGETS_FILE: entry 1: alerts of "cost_center": thresholds must ascend`,
+		`BUDGETS_FILE: entry 1: alerts of "model": at most 10 thresholds`,
+	} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("Load() = %v, want %q", err, want)
 		}
 	}
 }

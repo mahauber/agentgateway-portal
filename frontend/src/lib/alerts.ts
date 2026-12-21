@@ -8,6 +8,9 @@ const RULES: Record<AlertRule, string> = {
   rotation_overlap: "Previous key stops",
   rotation_due: "Rotation due",
   price_loss: "Price lost",
+  organisation_budget: "Organisation budget",
+  cost_center_budget: "Cost centre budget",
+  model_budget: "Model budget",
   test: "Test message",
 };
 
@@ -35,13 +38,19 @@ export function percentList(values: number[]): string {
 export function subjectOf(a: AlertEntry): string {
   if (a.key) return a.key;
   if (a.model) return a.real_model && a.real_model !== a.model ? `${a.model} → ${a.real_model}` : a.model;
+  if (a.budget) return a.value === null ? a.budget : `${a.budget} · ${a.value}`;
   return a.channel;
 }
 
 export function subjectHref(a: AlertEntry): string | null {
   if (a.key) return keyHref(keyPath(a.key), a.gateway ?? DEFAULT_GATEWAY);
   if (a.model) return "/costs";
+  if (a.budget) return keyHref("/budgets", a.gateway ?? DEFAULT_GATEWAY);
   return null;
+}
+
+export function thresholdOf(a: AlertEntry): number | null {
+  return a.rule === "budget" || a.budget ? a.threshold : null;
 }
 
 export function thresholdsText(values: number[] | null | undefined): string {

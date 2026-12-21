@@ -143,7 +143,11 @@ enumerations; a channel's `type` gains `email` in 0.3.0. The body of a signed we
 header `X-Portal-Signature-256` and the HMAC-SHA256 over the exact body follow the same rules as
 `/api/v1`: fields are only added, and a receiver ignores fields it does not know. The rule `budget`
 gains `currency` (RFC #189, unreleased) next to `spend` and `monthly_budget`. The texts of the
-messages may change in any release.
+messages may change in any release. The alerts of budgets beyond keys (#177, unreleased) add the
+`rule` values `organisation_budget`, `cost_center_budget` and `model_budget`, the fields `budget`
+and `value` of an alert in `GET /alerts`, and the webhook fields `budget`, `value`, `amount`, `used`
+and `currency`; a client that knows only the earlier rules shows such an alert by its `rule` and
+`message`.
 
 The routes `GET /usage` and `GET /usage.csv` were added in 0.3.0. The values of `by` and `sort` are
 documented enumerations; the `cursor` of `GET /usage` is opaque as that of `GET /calls`, and
@@ -160,7 +164,9 @@ an amount's `source` (`portal`, `default`) and `state` (`saved`, `active`, `not_
 only; a client that reads revisions alone filters by `kind`. `/audit.csv` adds the columns `kind`,
 `budget`, `values`, `month`, `amount` and `previous_amount` at the end. `GET /me/usage` gains
 `budgets` and `budgets_unavailable`. `GET /me` gains `currency` (RFC #189, unreleased), the ISO 4217
-code of every amount; amounts stay decimal strings without a currency in every other route.
+code of every amount; amounts stay decimal strings without a currency in every other route. A
+dimension of `GET /budgets` carries `alerts` (#177), its channel and thresholds, null for a dimension
+that does not alert.
 
 The ConfigMaps of budgets ([budgets.md](budgets.md#the-configmaps)) are contracts like the key
 Secrets: `amounts.yaml`, a list of `descriptor`, `values` and `units`, in
@@ -187,7 +193,8 @@ routes and on `GET /me/keys`, whose `owner` shows `subject`, `issuer` and `bound
 
 The OTLP intake `/v1/logs` follows the OTLP/HTTP specification. The health endpoints and the names
 and labels of the metrics are stable within a major version; new metrics are minor changes, such as
-the gauge `keys_rotation_due` (label `gateway`) of 0.3.0.
+the gauge `keys_rotation_due` (label `gateway`) of 0.3.0 and the counter `alerts_deferred_total`
+(#177, unreleased).
 
 The check of sender credentials at the intake (ADR-018) is off by default; without
 `journal.intake.auth` an upgrade takes every request as before. Once it is enabled, a request
@@ -367,7 +374,9 @@ euro sets `currency: EUR`.
 
 `budgets`, `gateways[].budgets`, `networkPolicy.egress.rateLimit` and
 `gatewayPolicy.rateLimit.organisationBudget` (unreleased) control nothing by default: `budgets.enabled`
-and `organisationBudget.enabled` are false.
+and `organisationBudget.enabled` are false. `budgets.alerts` (#177, unreleased) is empty by default;
+an installation with budgets and `alerts.adminChannel` then gets the alerts of the organisation's,
+cost centres' and models' budgets there at `alerts.budgetThresholds`.
 
 `oidc.groupsClaim` (0.3.0) defaults to `groups`; it only adds keys of a person's groups to the
 page My usage and changes nothing an admin sees.

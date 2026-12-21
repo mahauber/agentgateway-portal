@@ -451,6 +451,8 @@ export class MockApi {
       key: null,
       model: null,
       real_model: null,
+      budget: null,
+      value: null,
       threshold: null,
       month: this.data.now.slice(0, 7),
       channel: name,

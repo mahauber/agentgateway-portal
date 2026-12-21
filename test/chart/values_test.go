@@ -6,7 +6,70 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+
+	corev1 "k8s.io/api/core/v1"
+	"sigs.k8s.io/yaml"
 )
+
+func TestValues_budgetAlerts(t *testing.T) {
+	t.Parallel()
+
+	helm, err := exec.LookPath("helm")
+	if err != nil {
+		t.Skip("helm missing: run the tests through mise, for example with `mise run test`")
+	}
+
+	base := []string{
+		"template", release, chartDir, "-f", chartDir + "/ci/minimal-values.yaml",
+		"--set", "budgets.enabled=true", "--set-json", `budgets.policies=[{"namespace":"a","name":"b"}]`,
+		"--set-json", `networkPolicy.egress.rateLimit.to=[{"podSelector":{}}]`,
+	}
+
+	render := func(t *testing.T, alerts string) (string, error) {
+		t.Helper()
+
+		var out bytes.Buffer
+
+		cmd := exec.CommandContext(t.Context(), helm, append(append([]string{}, base...), "--set-json", "budgets.alerts="+alerts,
+			"--show-only", "templates/budgets.yaml")...)
+		cmd.Stdout, cmd.Stderr = &out, &out
+		err := cmd.Run()
+
+		return out.String(), err
+	}
+
+	out, err := render(t, `{"organisation":{"channel":"ops","thresholds":[50,100]},"model":{"thresholds":[]},"cost_center":{}}`)
+	if err != nil {
+		t.Fatalf("helm template = %v, %s", err, out)
+	}
+
+	var cm corev1.ConfigMap
+	if err := yaml.Unmarshal([]byte(strings.SplitN(out, "\n---", 2)[0]), &cm); err != nil {
+		t.Fatal(err)
+	}
+
+	var entries []struct {
+		Alerts map[string]json.RawMessage `json:"alerts"`
+	}
+	if err := json.Unmarshal([]byte(cm.Data["budgets.json"]), &entries); err != nil || len(entries) != 1 {
+		t.Fatalf("budgets.json = %q: %v", cm.Data["budgets.json"], err)
+	}
+
+	got, _ := json.Marshal(entries[0].Alerts)
+	if want := `{"cost_center":{},"model":{"thresholds":[]},"organisation":{"channel":"ops","thresholds":[50,100]}}`; string(got) != want {
+		t.Errorf("alerts = %s, want %s: a missing thresholds must stay missing and an empty list empty", got, want)
+	}
+
+	for alerts, refusal := range map[string]string{
+		`{"":{}}`:                      "invalid propertyName ''",
+		`{"model":{"thresholds":[0]}}`: "/budgets/alerts/model/thresholds/0",
+		`{"model":{"colour":"red"}}`:   "/budgets/alerts/model",
+	} {
+		if out, err := render(t, alerts); err == nil || !strings.Contains(out, refusal) {
+			t.Errorf("helm template with alerts %s = %v, %s; want a refusal %s", alerts, err, out, refusal)
+		}
+	}
+}
 
 func TestValues_budgetDefaultsInWholeUnits(t *testing.T) {
 	t.Parallel()

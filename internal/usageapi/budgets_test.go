@@ -61,6 +61,14 @@ func (budgetJournal) CallerFacts(_ context.Context, _ string, _ time.Time, calle
 	return out, nil
 }
 
+func (budgetJournal) MonthCostCenters(context.Context, string, time.Time) ([]string, error) {
+	return nil, nil
+}
+
+func (budgetJournal) MonthModels(context.Context, string, time.Time) ([]string, error) {
+	return nil, nil
+}
+
 type rateLimitService struct {
 	mu      sync.Mutex
 	cfg     *ratelimit.Config
