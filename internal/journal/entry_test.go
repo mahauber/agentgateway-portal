@@ -354,6 +354,55 @@ func TestMappingDecide_callerName(t *testing.T) {
 	}
 }
 
+func TestMappingDecide_person(t *testing.T) {
+	t.Parallel()
+
+	const (
+		subject = "6f1c2b9e-0d7a-4c55-9a51-2f4e8c1d3b70"
+		oid     = "3d9e7a41-5c2b-4f80-b1e6-7a0c9d2e4f13"
+	)
+
+	machine := func(extra ...*commonpb.KeyValue) *logspb.LogRecord {
+		return replaced(personCall(extra...), str("caller_kind", "machine"))
+	}
+
+	withoutSubject := func(rec *logspb.LogRecord) *logspb.LogRecord {
+		rec.Attributes = without(rec.Attributes, "jwt.sub")
+
+		return rec
+	}
+
+	tests := []struct {
+		name   string
+		rec    *logspb.LogRecord
+		kind   usage.CallerKind
+		caller string
+		reason Reason
+	}{
+		{name: "the subject without the attribute", rec: personCall(), kind: usage.Person, caller: subject},
+		{name: "the attribute before the subject", rec: personCall(str("portal.person", oid)), kind: usage.Person, caller: oid},
+		{name: "an application by the attribute", rec: machine(str("portal.person", oid)), kind: usage.Machine, caller: oid},
+		{name: "the subject when the attribute is empty", rec: personCall(str("portal.person", "")), kind: usage.Person, caller: subject},
+		{name: "the attribute alone", rec: withoutSubject(personCall(str("portal.person", oid))), kind: usage.Person, caller: oid},
+		{name: "neither", rec: withoutSubject(personCall()), reason: ReasonNoCaller},
+		{name: "not a string", rec: personCall(num("portal.person", 7)), reason: ReasonInvalid},
+		{name: "a key ignores it", rec: keyCall(str("portal.person", oid)), kind: usage.VirtualKey, caller: "team-a"},
+		{name: "an agent ignores it", rec: agentCall(str("portal.person", oid)), kind: usage.Agent, caller: "it-helpdesk"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := DefaultMapping().Decide(tt.rec, &resourcepb.Resource{}, testWindow)
+			if got.Reason != tt.reason || tt.reason == "" && (got.Entry.CallerKind != tt.kind || got.Entry.CallerID != tt.caller) {
+				t.Errorf("Decide() = %q with caller %s %q, want %q with %s %q",
+					got.Reason, got.Entry.CallerKind, got.Entry.CallerID, tt.reason, tt.kind, tt.caller)
+			}
+		})
+	}
+}
+
 func TestMappingDecide_unpriced(t *testing.T) {
 	t.Parallel()
 
