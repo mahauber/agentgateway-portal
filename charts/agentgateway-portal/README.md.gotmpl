@@ -279,7 +279,9 @@ Rules that come with them:
   with the portal's managed-by label only; the chart renders `budget-defaults-<gateway>` from
   `budgets.defaults`. Neither of the portal's ConfigMaps belongs in Git: an Argo CD or Flux
   application of this chart must not prune them. The rate limit service mounts
-  `budget-ratelimit-<gateway>` as `docs/budgets.md` describes.
+  `budget-ratelimit-<gateway>` as `docs/budgets.md` describes, and keeps its local cache off
+  (`LOCAL_CACHE_SIZE_IN_BYTES=0`, its default): a counter over its limit in that cache keeps
+  refusing calls until the month ends, even after a raise lowered it.
 - Budget modes (`keys.budgetModes`, by default all three while this template is on): `soft` works
   with any rate limit service. `throttle` needs
   envoyproxy/ratelimit from commit `e91c104` (2026-11-21) on, with `quota_mode: true` on the

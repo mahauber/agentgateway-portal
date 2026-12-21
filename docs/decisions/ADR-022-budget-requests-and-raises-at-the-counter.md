@@ -59,10 +59,22 @@ go-control-plane v1.40.0, which the portal uses, carry the field.
   check and the pending row are one transaction under an advisory lock per counter and month, so
   two admins at once cannot both pass the cap.
 - **States**: a raise is `pending` from the check until the service answers, then `applied` (with
-  what remains) or `failed` (with the error). From the pending row on, the write runs under
-  `context.WithoutCancel` and a timeout. An applied raise for a request grants the request; a failed
-  one leaves it open. A raise stays pending only when the portal stops between the credit and its
-  record; its units then keep being subtracted from the cap of that counter and month.
+  what remains), `failed` when nothing was credited (an answer without a limit, or the month ended
+  before the credit was sent, which the portal checks and then does not send), or `unknown` when
+  the call failed after the credit may have been sent. From the pending row on, the write runs under
+  `context.WithoutCancel` and a timeout. The leader marks a raise still pending a minute after it
+  began as `unknown` (the portal stopped, or could not record the answer). Unknown units keep being
+  subtracted from the cap of that counter and month, as pending ones are, so a second raise cannot
+  take the counter below what it would be had both landed. An applied raise for a request grants the
+  request; a failed or unknown one leaves it open for another grant or a decline.
+- **Repeats**: `POST /api/v1/raises` takes an optional `Idempotency-Key`; the same key on the
+  gateway answers the first raise and credits nothing. The UI sends one per Credit dialog and keeps
+  it after an unknown outcome. Chosen over refusing an identical raise within a window, which would
+  also refuse a deliberate second credit of the same amount.
+- **A key's status after a raise**: `spend_month` stays the journal's sum; `credited_month` shows the
+  applied raises of the month, and the status, used share, budget warning and the gauge
+  `keys_budget_warning` take them off the spend, as the counter does. Chosen over showing the
+  journal's status with a separate credit, because the status then says what the gateway does.
 - **Storage** (journal migration 022): the tables `budget_request` and `budget_raise` are events,
   not configuration (ADR-016). The audit log `budget_audit` gains the kinds `request`, `decline`
   and `raise`, the columns `target_kind`, `request_id`, `raise_id`, `result` and `error`, and stays
@@ -110,8 +122,10 @@ go-control-plane v1.40.0, which the portal uses, carry the field.
   in `fixed_cache_impl.go`).
 - A credit for a person sends the tier the person used, as My usage shows it; a person whose tier
   changed gets the credit on the tier the request named.
-- A key's status `over_budget` and its spend come from the journal and stay as they are after a
-  credit; the gateway lets calls through again once the counter is below the limit.
+- An unknown raise may have credited nothing; its units still lower the cap for the rest of the
+  month, which errs on the side of the counter never going below zero.
+- The alert rule `budget` keeps the journal's spend; a threshold that alerted this month does not
+  alert again after a raise.
 - A raise of a key needs the gateway's budgets to be controlled by the portal (`budgets.enabled`),
   for the rate limit service's address and NetworkPolicy, and a key policy whose budget descriptor
   the portal can send.

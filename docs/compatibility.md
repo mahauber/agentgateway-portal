@@ -168,12 +168,18 @@ The admin routes `GET /budget-requests`, `POST /budget-requests/{id}/decline` an
 and the routes `GET` and `POST /me/budget-requests` (#157, unreleased) are new; the last two are
 open to every signed-in person for the person's own budgets and keys, a minor change. The values
 of a request's `state` (`open`, `granted`, `declined`, `expired`), a raise's `state` (`pending`,
-`applied`, `failed`) and a target's `kind` (`budget`, `key`) are documented enumerations.
-`GET /audit` gains the kinds `request`, `decline` and `raise` with the actions
-`budget_requested`, `request_declined` and `budget_raised`, the result `failed` for a raise, the
-field `message` and the fields `target`, `key`, `request_id` and `raise_id` of `budget`; a client
-that reads amounts alone filters by `kind`. `/audit.csv` adds the columns `request_id`, `raise_id`
-and `error` at the end. `GET /gateways` and the `gateways` of `GET /me/keys` gain `budgets`.
+`applied`, `failed`, `unknown`) and a target's `kind` (`budget`, `key`) are documented
+enumerations; `POST /raises` takes the optional header `Idempotency-Key`, and the request lists
+answer `truncated`. `GET /audit` gains the kinds `request`, `decline` and `raise` with the actions
+`budget_requested`, `request_declined` and `budget_raised`, the results `pending`, `failed` and
+`unknown` for a raise, the field `message` and the fields `target`, `key`, `request_id` and
+`raise_id` of `budget`; a client that reads amounts alone filters by `kind`. `/audit.csv` adds the
+columns `request_id`, `raise_id` and `error` at the end. `GET /gateways` and the `gateways` of
+`GET /me/keys` gain `budgets`. A key in `GET /keys`, `GET /keys/{name}` and `GET /me/keys` gains
+`credited_month`; its `status`, `used_percent` and `budget_warning`, and the gauge
+`keys_budget_warning`, take the month's applied raises off the journal's spend, while
+`spend_month` stays the journal's sum. The Teams card of an alert carries its text in a
+`RichTextBlock` instead of a `TextBlock`.
 
 The ConfigMaps of budgets ([budgets.md](budgets.md#the-configmaps)) are contracts like the key
 Secrets: `amounts.yaml`, a list of `descriptor`, `values` and `units`, in

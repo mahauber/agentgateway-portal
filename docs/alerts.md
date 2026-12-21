@@ -156,10 +156,13 @@ Teams receives webhooks through the Workflows app:
 2. Copy the webhook URL of the workflow into the Secret and name the channel with `type: teams`.
 3. Send a test message from the alerts page.
 
-The portal posts an Adaptive Card 1.4 with the message and a button **Open in the portal**:
+The portal posts an Adaptive Card 1.4 with the message as a `TextRun` of a `RichTextBlock` and a
+button **Open in the portal**. A `TextRun` is not read as Markdown (the Adaptive Cards schema 1.5:
+"Markdown is not supported"), so a reason that a person wrote shows as it is; the card was not
+tried in Teams with this body.
 
 ```json
-{"type":"message","attachments":[{"contentType":"application/vnd.microsoft.card.adaptive","content":{"$schema":"http://adaptivecards.io/schemas/adaptive-card.json","type":"AdaptiveCard","version":"1.4","body":[{"type":"TextBlock","text":"…","wrap":true}],"actions":[{"type":"Action.OpenUrl","title":"Open in the portal","url":"https://portal.example.org/keys/team-a"}]}}]}
+{"type":"message","attachments":[{"contentType":"application/vnd.microsoft.card.adaptive","content":{"$schema":"http://adaptivecards.io/schemas/adaptive-card.json","type":"AdaptiveCard","version":"1.4","body":[{"type":"RichTextBlock","inlines":[{"type":"TextRun","text":"…"}]}],"actions":[{"type":"Action.OpenUrl","title":"Open in the portal","url":"https://portal.example.org/keys/team-a"}]}}]}
 ```
 
 ## E-mail

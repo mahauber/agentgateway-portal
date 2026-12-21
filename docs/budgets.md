@@ -285,7 +285,8 @@ or declines it, and an admin can raise any budget directly
 - The page Budgets lists the month's requests under Requests with the number of open ones. An admin
   grants one, the full amount or less with a reason, or declines it with a reason. My usage lists
   the person's requests of the last 13 months with their state, the amount credited and the
-  admin's reason.
+  admin's reason. Both lists show the newest 500 and say when there are more; the number of open
+  requests and the alerts count every one.
 - An open request of a past month has expired: nobody can grant or decline it any more.
 
 ### Raises
@@ -307,16 +308,30 @@ Amounts, the journal and the FOCUS export stay as they are.
   being applied. A larger credit is cut to the cap and the answer says so; with nothing left the raise
   is refused. The counter therefore never goes below zero; the service floors it at zero as well.
 - **States**: `pending` from the check until the service answers, then `applied` with what remains,
-  or `failed` with the error. A failed grant leaves the request open. A raise stays pending only when
-  the portal stops between the credit and its record; its credit is then kept off the cap of that
-  counter for the month.
+  `failed` when nothing was credited (the service answered without a limit, or the month ended
+  between the read and the credit, so nothing was sent), or `unknown` when the call failed after the
+  credit may have been sent, or the portal stopped before it recorded an answer: the leader marks a
+  raise still pending a minute after it began as unknown. An unknown credit keeps counting against
+  the cap of its counter for the rest of the month, as a pending one does, so a second raise never
+  takes the counter below what it would be had both landed. A failed or unknown grant leaves the
+  request open for another grant or a decline; the Budgets page says the last grant's outcome is
+  unknown.
+- **Repeats**: `POST /api/v1/raises` takes an optional header `Idempotency-Key`; a second raise with
+  the same key on the gateway answers the first raise and credits nothing. The Credit dialog sends
+  one key per dialog and keeps it after an unknown outcome, so trying again cannot credit twice.
+- **Reads**: the read of the counter has at most a second (`AskWithin`), split across the
+  service's addresses, while the raise holds its lock.
 - **Audit**: every request, decline and raise has a row in the audit log (`kind` `request`,
-  `decline`, `raise`). A raise's row holds the credit as the amount and the counter before it as the
-  previous amount, and a failed raise the result `failed` with the error.
+  `decline`, `raise`). A raise has a row with the result `pending` when its cap is checked and one
+  with its outcome: `done`, `failed` or `unknown` with the error. Its amount is the credit and its
+  previous amount the counter before it.
 - A raise touches only the counter it names: a person blocked by a cost centre's pot needs a raise
   of that pot.
-- A key's status and spend come from the journal and do not change with a raise; the gateway lets
-  the key's calls through again once its counter is below the limit.
+- **A key's status after a raise**: the key's spend stays the journal's sum (`spend_month`), and the
+  applied raises of the month show beside it (`credited_month`). The status, the used share, the
+  budget warning and the gauge `keys_budget_warning` take the credits off the spend, as the counter
+  does, so a credited key that may call again shows as active. The alert rule `budget` keeps the
+  journal's spend; a threshold it alerted once this month does not alert again.
 
 ## Not here yet
 

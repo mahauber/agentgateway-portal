@@ -43,7 +43,13 @@ without it.
   counter stands at, so it never goes below zero, and ends with the month. Requests, declines and
   raises are in the audit log (`kind` `request`, `decline`, `raise`); `/audit.csv` adds the columns
   `request_id`, `raise_id` and `error`. The rate limit service must keep its local cache off
-  (`LOCAL_CACHE_SIZE_IN_BYTES` 0, the default).
+  (`LOCAL_CACHE_SIZE_IN_BYTES` 0, the default). A credit whose answer did not come is recorded as
+  `unknown` and keeps counting against the cap; the leader marks a raise left pending as unknown;
+  `POST /api/v1/raises` takes an `Idempotency-Key`, which the Credit dialog sends. A key's status,
+  used share, budget warning and `keys_budget_warning` take the month's raises off the journal's
+  spend, which the key pages show beside it as credited.
+- Teams alerts carry their text in a `RichTextBlock`, so Markdown in a key name or a reason shows
+  as written.
 - Migration 022 is new, the tables `budget_request` and `budget_raise` and new columns of
   `budget_audit`: a downgrade to 0.3.0 needs the database from before the upgrade.
 - Migration 021 is new, the table `budget_audit`: a downgrade to 0.3.0 needs the database from
