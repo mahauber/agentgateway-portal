@@ -141,6 +141,11 @@ func budgetQueries(ctx context.Context, store *journal.Store, today time.Time, p
 
 			return int64(len(f)), err
 		}},
+		{"budgets: cost centres of the month", "Every cost centre with calls this month, which the budget alerts ask the rate limit service for under an amount for every other cost centre", func(ctx context.Context) (int64, error) {
+			list, err := store.MonthCostCenters(ctx, usage.DefaultGateway, current)
+
+			return int64(len(list)), err
+		}},
 	}
 
 	if address == "" {
@@ -178,6 +183,11 @@ func budgetQueries(ctx context.Context, store *journal.Store, today time.Time, p
 		}},
 		portalQuery{"budgets: budgets of a page of people", "The budgets of the first 50 people: their cost centres and the one request to the rate limit service, without the ranking", func(ctx context.Context) (int64, error) {
 			found, err := budgets.OfPeople(ctx, services, current, callers)
+
+			return int64(len(found)), err
+		}},
+		portalQuery{"budgets: counters of the budget alerts", "The leader's minute of budget alerts: the cost centres of the month and every cost centre's counter, own amount or the default's, from the rate limit service", func(ctx context.Context) (int64, error) {
+			found, err := services[0].Shared(ctx)
 
 			return int64(len(found)), err
 		}},

@@ -5,11 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"slices"
 	"strconv"
 
+	"github.com/mahauber/agentgateway-portal/internal/alerts"
+	"github.com/mahauber/agentgateway-portal/internal/budget"
 	"github.com/mahauber/agentgateway-portal/internal/budgets"
+	"github.com/mahauber/agentgateway-portal/internal/keys"
 )
 
 const budgetsFile = "BUDGETS_FILE"
@@ -21,6 +25,12 @@ type budgetEntry struct {
 	Policies      []budgetPolicy          `json:"policies"`
 	Entries       map[string]budgetFields `json:"entries"`
 	RateLimit     budgetRateLimit         `json:"rateLimit"`
+	Alerts        map[string]budgetAlerts `json:"alerts"`
+}
+
+type budgetAlerts struct {
+	Channel    string `json:"channel"`
+	Thresholds []int  `json:"thresholds"`
 }
 
 type budgetPolicy struct {
@@ -41,7 +51,7 @@ type budgetRateLimit struct {
 
 const maxLabel = 64
 
-func (r *reader) budgets(gateways []Gateway) []budgets.Settings {
+func (r *reader) budgets(gateways []Gateway, channels []alerts.Channel) []budgets.Settings {
 	path := r.getenv(budgetsFile)
 	if path == "" {
 		return nil
@@ -70,6 +80,12 @@ func (r *reader) budgets(gateways []Gateway) []budgets.Settings {
 
 	for i, e := range entries {
 		s, problems := budgetSettings(e, gateways)
+
+		var alertProblems []string
+
+		s.Alerts, alertProblems = budgetAlerting(e.Alerts, channels)
+		problems = append(problems, alertProblems...)
+
 		if seen[e.Gateway] {
 			problems = append(problems, fmt.Sprintf("gateway %q is listed twice", e.Gateway))
 		}
@@ -157,6 +173,43 @@ func mappings(entries map[string]budgetFields) (map[string]budgets.Mapping, []st
 		}
 
 		out[name] = budgets.Mapping{Field: field, Label: f.Label}
+	}
+
+	return out, problems
+}
+
+func budgetAlerting(entries map[string]budgetAlerts, channels []alerts.Channel) (map[string]budgets.Alerting, []string) {
+	out := make(map[string]budgets.Alerting, len(entries))
+
+	var problems []string
+
+	for _, dimension := range slices.Sorted(maps.Keys(entries)) {
+		e := entries[dimension]
+
+		if dimension == "" {
+			problems = append(problems, "alerts: a budget needs its descriptor's entry names joined by /")
+		}
+
+		if e.Channel != "" && !slices.ContainsFunc(channels, func(c alerts.Channel) bool { return c.Name == e.Channel }) {
+			problems = append(problems, fmt.Sprintf("alerts of %q: channel %q is not a channel of %s", dimension, e.Channel, alertChannelsFile))
+		}
+
+		var thresholds budget.Thresholds
+
+		if e.Thresholds != nil {
+			t, err := budget.ParseThresholds(e.Thresholds)
+
+			switch {
+			case err != nil:
+				problems = append(problems, fmt.Sprintf("alerts of %q: %v", dimension, err))
+			case len(t) > keys.MaxAlertThresholds:
+				problems = append(problems, fmt.Sprintf("alerts of %q: at most %d thresholds", dimension, keys.MaxAlertThresholds))
+			}
+
+			thresholds = append(budget.Thresholds{}, t...)
+		}
+
+		out[dimension] = budgets.Alerting{Channel: e.Channel, Thresholds: thresholds}
 	}
 
 	return out, problems

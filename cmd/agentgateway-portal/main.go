@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"syscall"
 	"time"
 
@@ -277,16 +278,16 @@ func start(ctx context.Context, cfg config.Config, log *slog.Logger, p probes) e
 		return fmt.Errorf("manager: %w", err)
 	}
 
-	notifier := newNotifier(cfg, gateways, store, alerts.NewStore(pool), log)
-	if err := mgr.Add(notifier); err != nil {
-		return fmt.Errorf("manager: %w", err)
-	}
-
 	budgetLog := budgets.NewAuditLog(pool)
 
 	budgetGateways, err := newBudgets(mgr, cfg.Budgets, store, budgetLog, log)
 	if err != nil {
 		return err
+	}
+
+	notifier := newNotifier(cfg, gateways, budgetGateways, store, alerts.NewStore(pool), log)
+	if err := mgr.Add(notifier); err != nil {
+		return fmt.Errorf("manager: %w", err)
 	}
 
 	keyDeps := keysapi.Deps{
@@ -297,6 +298,9 @@ func start(ctx context.Context, cfg config.Config, log *slog.Logger, p probes) e
 	}
 	p.metrics.MustRegister(keysapi.NewWarningCollector(keyDeps), keysapi.NewRotationCollector(keyDeps))
 
+	budgetsAPI := budgetsapi.New(budgetGateways, gatewayNames(gateways), budgetLog, log).
+		WithAlerts(cfg.Alerts.AdminChannel, cfg.Alerts.Rules.BudgetThresholds)
+
 	routes := apis{
 		keys:    keyDeps,
 		costs:   costsapi.New(store, exporter, p.journal, log),
@@ -304,7 +308,7 @@ func start(ctx context.Context, cfg config.Config, log *slog.Logger, p probes) e
 		alerts:  alertsapi.New(notifier, log),
 		mine:    meapi.New(store, ownGateways(gateways, cfg.Gateways), usagesOf(budgetGateways), log),
 		usage:   usageapi.New(store, usageGateways(gateways), usagesOf(budgetGateways), log),
-		budgets: budgetsapi.New(budgetGateways, gatewayNames(gateways), budgetLog, log),
+		budgets: budgetsAPI,
 	}
 
 	ui := server.Handler(server.Options{
@@ -450,10 +454,17 @@ func usageGateways(gateways []keysapi.Gateway) []usageapi.Gateway {
 	return list
 }
 
-func newNotifier(cfg config.Config, gateways []keysapi.Gateway, u *journal.Store, ledger *alerts.Store, log *slog.Logger) *alerts.Notifier {
+func newNotifier(cfg config.Config, gateways []keysapi.Gateway, budgetGateways []budgetsapi.Gateway, u *journal.Store,
+	ledger *alerts.Store, log *slog.Logger,
+) *alerts.Notifier {
 	list := make([]alerts.Gateway, 0, len(gateways))
 	for _, g := range gateways {
-		list = append(list, alerts.Gateway{Name: g.Name, Keys: g.Keys})
+		a := alerts.Gateway{Name: g.Name, Keys: g.Keys}
+		if i := slices.IndexFunc(budgetGateways, func(b budgetsapi.Gateway) bool { return b.Name == g.Name }); i >= 0 {
+			a.Budgets = budgetGateways[i].Usage
+		}
+
+		list = append(list, a)
 	}
 
 	client := &http.Client{Timeout: outgoingTimeout, CheckRedirect: alerts.NoRedirects}

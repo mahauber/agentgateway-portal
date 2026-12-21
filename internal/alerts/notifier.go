@@ -10,6 +10,7 @@ import (
 
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 
+	"github.com/mahauber/agentgateway-portal/internal/budgets"
 	"github.com/mahauber/agentgateway-portal/internal/keys"
 	"github.com/mahauber/agentgateway-portal/internal/usage"
 )
@@ -20,12 +21,15 @@ var ErrUnknownChannel = errors.New("alerts: unknown channel")
 const (
 	defaultInterval = time.Minute
 	recordTimeout   = 10 * time.Second
+	sharedTimeout   = 10 * time.Second
 
 	defaultRetentionMonths = 13
 )
 
 // Options configure the alerts. Channels are every channel the values define; AdminChannel names
-// the one that receives the price losses, empty for none, and is never offered to keys. Interval is
+// the one that receives the price losses and the alerts of shared budgets whose dimension names no
+// channel, empty for none, and is never offered to keys. Rules.BudgetThresholds are also the
+// thresholds of a shared budget whose dimension names none. Interval is
 // how often the leader evaluates, by default a minute. RetentionMonths is how long the history keeps
 // an alert after its latest try, by default 13 months.
 type Options struct {
@@ -51,12 +55,13 @@ func (o Options) KeyChannels() []string {
 	return out
 }
 
-// Gateway is one gateway whose keys the notifier reads.
+// Gateway is one gateway whose keys, and shared budgets unless Budgets is nil, the notifier reads.
 type Gateway struct {
 	Name string
 	Keys interface {
 		List(ctx context.Context) ([]keys.Key, error)
 	}
+	Budgets SharedBudgets
 }
 
 // Ledger remembers which alerts were sent; *Store is one.
@@ -159,6 +164,22 @@ func (n *Notifier) RunOnce(ctx context.Context) error {
 		due = append(due, KeyAlerts(g.Name, list, totals, n.opts.Rules, now)...)
 	}
 
+	for _, g := range n.gateways {
+		if g.Budgets == nil {
+			continue
+		}
+
+		shared, err := sharedOf(ctx, g.Budgets)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("alerts: budgets of gateway %s: %w", g.Name, err))
+
+			continue
+		}
+
+		due = append(due, SharedBudgetAlerts(g.Name, shared, g.Budgets.Settings(), n.opts.AdminChannel,
+			n.opts.Rules.BudgetThresholds, now)...)
+	}
+
 	if n.opts.AdminChannel != "" {
 		losses, err := n.usage.PriceLosses(ctx, now.Add(-usage.PriceLossWindow), "", "", "")
 		if err != nil {
@@ -175,6 +196,13 @@ func (n *Notifier) RunOnce(ctx context.Context) error {
 	}
 
 	return errors.Join(errs...)
+}
+
+func sharedOf(ctx context.Context, b SharedBudgets) ([]budgets.Budget, error) {
+	ctx, cancel := context.WithTimeout(ctx, sharedTimeout)
+	defer cancel()
+
+	return b.Shared(ctx)
 }
 
 func (n *Notifier) deliver(ctx context.Context, a Alert, now time.Time) error {

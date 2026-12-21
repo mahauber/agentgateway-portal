@@ -43,7 +43,26 @@ func (c cluster) Get(ctx context.Context, key client.ObjectKey, obj client.Objec
 }
 
 type fakeJournal struct {
-	facts map[string]journal.CallerFacts
+	facts       map[string]journal.CallerFacts
+	costCenters []string
+	models      []string
+	err         error
+}
+
+func (f fakeJournal) MonthCostCenters(_ context.Context, gateway string, month time.Time) ([]string, error) {
+	if gateway != "default" || !month.Equal(december) {
+		return nil, nil
+	}
+
+	return f.costCenters, f.err
+}
+
+func (f fakeJournal) MonthModels(_ context.Context, gateway string, month time.Time) ([]string, error) {
+	if gateway != "default" || !month.Equal(december) {
+		return nil, nil
+	}
+
+	return f.models, f.err
 }
 
 func (f fakeJournal) CallerFacts(_ context.Context, gateway string, _ time.Time, callers []string) (map[string]journal.CallerFacts, error) {

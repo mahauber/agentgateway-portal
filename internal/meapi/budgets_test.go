@@ -51,6 +51,14 @@ func (noFacts) CallerFacts(context.Context, string, time.Time, []string) (map[st
 	return map[string]journal.CallerFacts{}, nil
 }
 
+func (noFacts) MonthCostCenters(context.Context, string, time.Time) ([]string, error) {
+	return nil, nil
+}
+
+func (noFacts) MonthModels(context.Context, string, time.Time) ([]string, error) {
+	return nil, nil
+}
+
 type rateLimitService struct {
 	mu    sync.Mutex
 	cfg   *ratelimit.Config

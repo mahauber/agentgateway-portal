@@ -1,13 +1,16 @@
 // Package budgetsapi serves the admin-only budget amounts of each gateway under /api/v1/budgets:
-// the budget dimensions its policies name, the amounts from Git and from the portal with whether
-// the rate limit service applies them, and the change of an amount with its audit row.
+// the budget dimensions its policies name with where their alerts go, the amounts from Git and
+// from the portal with whether the rate limit service applies them, and the change of an amount
+// with its audit row.
 package budgetsapi
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
+	"maps"
 	"math/big"
 	"net/http"
 	"slices"
@@ -16,6 +19,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/mahauber/agentgateway-portal/internal/budget"
 	"github.com/mahauber/agentgateway-portal/internal/budgets"
 	"github.com/mahauber/agentgateway-portal/internal/identity"
 	"github.com/mahauber/agentgateway-portal/internal/money"
@@ -52,17 +56,27 @@ type Gateway struct {
 
 // API holds the handlers.
 type API struct {
-	gateways []Gateway
-	all      []string
-	audit    Audit
-	log      *slog.Logger
-	now      func() time.Time
+	gateways        []Gateway
+	all             []string
+	audit           Audit
+	log             *slog.Logger
+	now             func() time.Time
+	adminChannel    string
+	alertThresholds budget.Thresholds
 }
 
 // New returns the routes of the budgets of gateways; all names every gateway of the portal, the
 // default first, so that a gateway without budgets answers as such.
 func New(gateways []Gateway, all []string, audit Audit, log *slog.Logger) *API {
 	return &API{gateways: gateways, all: all, audit: audit, log: log, now: time.Now}
+}
+
+// WithAlerts makes the page show where the alerts of each budget go: the admin channel and the
+// thresholds of the alerts when the budget's settings name none. It returns a.
+func (a *API) WithAlerts(adminChannel string, thresholds budget.Thresholds) *API {
+	a.adminChannel, a.alertThresholds = adminChannel, thresholds
+
+	return a
 }
 
 // Register adds GET /api/v1/budgets and PUT /api/v1/budgets/amounts to mux. Both answer 401
@@ -128,6 +142,12 @@ type dimensionJSON struct {
 	MaxValues    int         `json:"max_values"`
 	PerPerson    bool        `json:"per_person"`
 	Organisation bool        `json:"organisation"`
+	Alerts       *alertsJSON `json:"alerts"`
+}
+
+type alertsJSON struct {
+	Channel    *string `json:"channel"`
+	Thresholds []int   `json:"thresholds"`
 }
 
 type amountJSON struct {
@@ -157,6 +177,24 @@ type pageJSON struct {
 	Amounts       []amountJSON    `json:"amounts"`
 	// UsedUnavailable reports that the rate limit service did not answer for the use of the pots.
 	UsedUnavailable bool `json:"used_unavailable"`
+}
+
+func alertWarnings(dims []budgets.Dimension, settings budgets.Settings) []string {
+	var out []string
+
+	for _, id := range slices.Sorted(maps.Keys(settings.Alerts)) {
+		i := slices.IndexFunc(dims, func(d budgets.Dimension) bool { return d.ID() == id })
+
+		switch {
+		case i < 0:
+			out = append(out, fmt.Sprintf("The alert settings name the budget %s, which the budget policies do not have.", id))
+		case !dims[i].Shared():
+			out = append(out, fmt.Sprintf("The alert settings name the budget %s, which does not alert: "+
+				"only the organisation's, a cost centre's and a model's budgets do.", id))
+		}
+	}
+
+	return out
 }
 
 // The states of an amount.
@@ -203,7 +241,11 @@ func (a *API) get(w http.ResponseWriter, r *http.Request, _ identity.Actor, g *G
 	}
 
 	for _, dim := range d.Dimensions {
-		out.Dimensions = append(out.Dimensions, dimensionOf(dim))
+		out.Dimensions = append(out.Dimensions, a.dimensionOf(dim, settings))
+	}
+
+	if w := alertWarnings(d.Dimensions, settings); len(w) > 0 {
+		out.Warnings = slices.Concat(d.Warnings, w)
 	}
 
 	out.Amounts = a.amounts(d, st, status, settings)
@@ -212,10 +254,19 @@ func (a *API) get(w http.ResponseWriter, r *http.Request, _ identity.Actor, g *G
 	writeJSON(w, http.StatusOK, out)
 }
 
-func dimensionOf(dim budgets.Dimension) dimensionJSON {
+func (a *API) dimensionOf(dim budgets.Dimension, settings budgets.Settings) dimensionJSON {
 	out := dimensionJSON{
 		ID: dim.ID(), Policies: dim.Policies, MaxValues: dim.MaxValues(), PerPerson: dim.Person() >= 0,
 		Organisation: dim.Organisation(), Entries: []entryJSON{},
+	}
+
+	if dim.Shared() {
+		channel, thresholds := settings.AlertingOf(dim.ID(), a.adminChannel, a.alertThresholds)
+		out.Alerts = &alertsJSON{Thresholds: append([]int{}, thresholds...)}
+
+		if channel != "" {
+			out.Alerts.Channel = &channel
+		}
 	}
 
 	for _, e := range dim.Entries {

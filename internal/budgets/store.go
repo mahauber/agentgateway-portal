@@ -67,6 +67,9 @@ type Settings struct {
 	// UnitsPerEuro is the number of budget units in one euro, the factor of the gateway's cost
 	// expression.
 	UnitsPerEuro int64
+	// Alerts are the alert settings by dimension ID; a dimension without one alerts to the admin
+	// channel at the default thresholds.
+	Alerts map[string]Alerting
 }
 
 // AmountsName is the name of the ConfigMap of the amounts set in the portal.

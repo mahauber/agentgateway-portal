@@ -17,9 +17,11 @@ import (
 )
 
 // Journal is what the usage of budgets reads from the journal: the cost centre of a person's
-// newest call; *journal.Store is one.
+// newest call, and the cost centres and models of a month's calls; *journal.Store is one.
 type Journal interface {
 	CallerFacts(ctx context.Context, gateway string, month time.Time, callers []string) (map[string]journal.CallerFacts, error)
+	MonthCostCenters(ctx context.Context, gateway string, month time.Time) ([]string, error)
+	MonthModels(ctx context.Context, gateway string, month time.Time) ([]string, error)
 }
 
 // Usage tells what the budgets of one gateway allow in the current month: their amounts and use

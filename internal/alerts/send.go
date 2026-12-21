@@ -103,6 +103,10 @@ type Payload struct {
 	LastPriced    *time.Time `json:"last_priced,omitempty"`
 	FirstUnpriced *time.Time `json:"first_unpriced,omitempty"`
 	UnpricedCalls int64      `json:"unpriced_calls,omitempty"`
+	Budget        string     `json:"budget,omitempty"`
+	Value         string     `json:"value,omitempty"`
+	Amount        string     `json:"amount,omitempty"`
+	Used          string     `json:"used,omitempty"`
 	SentAt        time.Time  `json:"sent_at"`
 }
 
@@ -136,6 +140,11 @@ func PayloadOf(a Alert, publicURL string, now time.Time) Payload {
 		p.Key, p.IntervalDays = a.Subject, a.IntervalDays
 	case RulePriceLoss:
 		p.Model, p.RealModel = a.Subject, a.RealModel
+	case RuleOrganisationBudget, RuleCostCenterBudget, RuleModelBudget:
+		p.Threshold, p.Budget, p.Amount, p.Used = a.Threshold, a.Dimension, a.Amount.String(), a.Used.String()
+		if a.Rule != RuleOrganisationBudget {
+			p.Value = a.Value
+		}
 	case RuleTest:
 	}
 
