@@ -171,6 +171,22 @@ The OTLP intake `/v1/logs` follows the OTLP/HTTP specification. The health endpo
 and labels of the metrics are stable within a major version; new metrics are minor changes, such as
 the gauge `keys_rotation_due` (label `gateway`) of 0.3.0.
 
+The check of sender credentials at the intake (ADR-018) is off by default; without
+`journal.intake.auth` an upgrade takes every request as before. Once it is enabled, a request
+without a known credential gets 401 and a call of a gateway the credential may not write for is
+refused with an OTLP partial success. It added the reason `gateway_mismatch` of
+`journal_records_ignored_total` and the metrics `journal_records_gateway_mismatch_observed_total`,
+`journal_intake_auth_mode`, `journal_intake_unauthenticated_total`,
+`journal_intake_review_errors_total`, `journal_intake_review_fallbacks_total`,
+`journal_intake_credential_last_used_timestamp_seconds` and
+`journal_intake_token_hashes`, the fields `intake_warning` and `token_reference_warnings` of
+`GET /api/v1/gateway`, and the values under `journal.intake.auth` and
+`gatewayPolicy.accessLog.tokenSecret`, all minor changes. The layout of the token hash Secret
+(one key per gateway, one SHA-256 in lowercase hex per line) is stable within a major version.
+With `gatewayPolicy.enabled` the chart also renders ReferenceGrants for its policies' references to
+other namespaces; an upgrade adds them and changes no value's meaning, but Helm then creates one in
+the rate limit service's namespace when `gatewayPolicy.rateLimit.backendRef.namespace` names another.
+
 ### FOCUS export
 
 Each FOCUS version is one view, and the export `/api/v1/focus` serves either, as CSV or Parquet
@@ -228,6 +244,12 @@ decision of 2026-12-17, as a pre-1.0 breaking change named under `Changed` in `C
 columns before them keep their positions, and a consumer that reads the CSV by column position
 takes the three new columns at the end into account or reads columns by their header. `focus_v1_4`
 is unchanged.
+
+Known deviation from FOCUS: `SubAccountName` is the display name in the portal's configuration at
+the time of the export, as `BillingAccountName` and the provider names are. A changed display name
+therefore shows in the rows of past months too, while FOCUS StringHandling asks that records of a
+period before a change keep the earlier value. When past months must keep the earlier display
+name, set up the gateway under the new display name as a new gateway, with a `name` of its own.
 
 ### Monthly sums
 

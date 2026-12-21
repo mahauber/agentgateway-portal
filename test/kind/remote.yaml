@@ -223,10 +223,34 @@ spec:
             expression: llm.cost.cacheWrite
       otlp:
         backendRef:
-          kind: Service
-          name: ${OTLP_SERVICE}
-          namespace: ${OTLP_NAMESPACE}
-          port: ${OTLP_PORT}
+          group: agentgateway.dev
+          kind: AgentgatewayBackend
+          name: agentgateway-portal-otlp
         protocol: HTTP
         path: /v1/logs
         filter: has(llm.requestModel)
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayBackend
+metadata:
+  name: agentgateway-portal-otlp
+  namespace: ${NAMESPACE}
+spec:
+  static:
+    host: ${OTLP_HOST}
+    port: ${OTLP_PORT}
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: agentgateway-portal-otlp-token
+  namespace: ${NAMESPACE}
+spec:
+  targetRefs:
+    - group: agentgateway.dev
+      kind: AgentgatewayBackend
+      name: agentgateway-portal-otlp
+  backend:
+    auth:
+      secretRef:
+        name: agentgateway-portal-otlp-token

@@ -138,11 +138,14 @@ The portal manages several keys namespaces of its own cluster, nothing outside.
   its cleanup loop; the other gateways and `/readyz` are not affected.
 - `focus_v1_5` gains three columns at its end, after `RequesterDetails`: `SubAccountId`,
   `SubAccountName` and `SubAccountType`. A consumer that reads its CSV by column position takes
-  the three columns into account or reads by header; `focus_v1_4` has no sub account columns
-  (FOCUS 1.4 defines none). `SubAccountName` is the gateway's display name from the portal's
-  configuration; a query outside the portal sees the gateway's name there unless it sets the
-  session setting `agentgateway_portal.gateway_display_names`. The 1.5 export now fills the three
-  columns that a FOCUS validator checking `IncludesSubAccounts` asks for.
+  the three columns into account or reads by header. `focus_v1_4` stays without sub account
+  columns on purpose, although FOCUS 1.4 defines them as well (`SubAccountId` and `SubAccountName`
+  as conditional columns since 0.5, `SubAccountType` since 1.2; `columns/subaccountid.md` and its
+  siblings at tag v1.4, read): [compatibility.md](../compatibility.md#focus-export) freezes its
+  column list within the view version. `SubAccountName` is the gateway's display name from the
+  portal's configuration; a query outside the portal sees the gateway's name there unless it sets
+  the session setting `agentgateway_portal.gateway_display_names`. The 1.5 export now fills the
+  three columns that a FOCUS validator checking `IncludesSubAccounts` asks for.
 
 ## Threat model of the cross-cluster credentials
 

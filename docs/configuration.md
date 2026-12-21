@@ -43,14 +43,20 @@ exits. The chart sets every variable from its values, each described in
 | `GATEWAY_LISTENER` | `gateway.listener` | empty, the whole Gateway | listener (`sectionName`) whose models are offered |
 | `GATEWAY_MODEL_NAMESPACE` | `gateway.modelNamespace` | empty, every namespace | namespace of the AgentgatewayModels offered to keys |
 | `GATEWAY_BASE_URL` | `gateway.baseURL` | none | public OpenAI base URL of the gateway, shown with a new key |
+| `GATEWAY_DISPLAY_NAME` | `gateway.displayName` | `default` | name of the default gateway in the UI's gateway switch and in `SubAccountName` of the FOCUS 1.5 export; at most 255 bytes of UTF-8 without NUL |
+| `GATEWAYS_FILE` | `gateways` | none, the default gateway only | JSON list of the further gateways, which the chart writes from `gateways` into a ConfigMap mounted at `/etc/agentgateway-portal/gateway-list/gateways.json`; each with `name` (1 to 32 characters of a-z, 0-9 and `-`, not `default`), `keysNamespace`, `gatewayNamespace`, `gatewayName` and optionally `displayName` (default its name, at most 255 bytes), `policyName` (default `GATEWAY_POLICY_NAME`), `listener`, `modelNamespace`, `baseURL` and `kubeconfig`, the absolute path of a kubeconfig file of another cluster (the chart mounts `kubeconfigSecret` at `/etc/agentgateway-portal/gateways/<name>/<key>`); unknown fields are refused ([docs/remote-gateways.md](remote-gateways.md)) |
 | `JOURNAL_EVENT_RETENTION_MONTHS` | `journal.eventRetentionMonths` | `1` | calendar months (UTC) of single calls kept before the current one; at 1 the current and the previous month ([design](design.md#journal-and-focus)) |
 | `JOURNAL_DAILY_RETENTION_MONTHS` | `journal.dailyRetentionMonths` | `13` | months the daily sums are kept |
 | `OTLP_MAX_BODY_MIB` | `journal.intake.maxBodyMiB` | `4` | largest body of one OTLP request in MiB, compressed and decoded; larger ones get 413 |
 | `OTLP_MAX_RECORDS` | `journal.intake.maxRecords` | `2048` | most log records in one OTLP request, with at most 128 protobuf messages per record; more get 413 |
 | `OTLP_MAX_CONCURRENT_REQUESTS` | `journal.intake.maxConcurrentRequests` | `4` | OTLP requests handled at once per pod; more get 503, which the sender retries |
-| `FOCUS_BILLING_ACCOUNT_ID` | `focus.billingAccountId` | `agentgateway` | `BillingAccountId` |
-| `FOCUS_BILLING_ACCOUNT_NAME` | `focus.billingAccountName` | `agentgateway` | `BillingAccountName` |
-| `FOCUS_PROVIDER_NAME` | `focus.providerName` | `agentgateway` | provider and invoice issuer names |
+| `OTLP_AUTH_ENABLED` | `journal.intake.auth.enabled` | `false` | refuse OTLP requests without a known credential (401) and calls of a gateway the credential may not write for; needs `OTLP_TOKEN_HASHES_DIR` or `OTLP_COLLECTORS_FILE` ([Sender credentials](gateway.md#sender-credentials)) |
+| `OTLP_TOKEN_HASHES_DIR` | `journal.intake.auth.tokenHashesSecret` (mounted) | | folder with one file per gateway, named after it, each line the SHA-256 of one token in lowercase hex; read again every ten seconds |
+| `OTLP_COLLECTORS_FILE` | `journal.intake.auth.collectors` (rendered) | | JSON list of Collectors (`name`, `cluster`, `namespace`, `serviceAccount`, `gateways`) whose ServiceAccount tokens the portal checks with a TokenReview |
+| `OTLP_TOKEN_AUDIENCE` | `journal.intake.auth.tokenAudience` | `agentgateway-portal` | audience the Collectors' tokens must carry, of this installation's own; refused when it is an in-cluster name of the Kubernetes API server or, at start, the service account issuer of a cluster a Collector names |
+| `FOCUS_BILLING_ACCOUNT_ID` | `focus.billingAccountId` | `agentgateway` | `BillingAccountId`; at most 255 bytes of UTF-8 without NUL |
+| `FOCUS_BILLING_ACCOUNT_NAME` | `focus.billingAccountName` | `agentgateway` | `BillingAccountName`; at most 255 bytes of UTF-8 without NUL |
+| `FOCUS_PROVIDER_NAME` | `focus.providerName` | `agentgateway` | provider and invoice issuer names; at most 255 bytes of UTF-8 without NUL |
 | `FOCUS_MAX_RANGE_DAYS` | `focus.maxRangeDays` | `92` | longest range of days of one export |
 | `FOCUS_MAX_CONCURRENT_EXPORTS` | `focus.maxConcurrentExports` | `2` | exports running at once per pod, not counting previews; more get 429; keep it below the database pool size |
 | `BUDGETS_FILE` | `budgets`, `gateways[].budgets` | none, no budgets beyond keys | JSON list of the budget settings of the gateways in the portal's own cluster whose budgets the portal controls ([docs/budgets.md](budgets.md)) |

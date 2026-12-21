@@ -3,6 +3,7 @@ package focus
 import (
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -80,6 +81,33 @@ func TestNew(t *testing.T) {
 
 	if err := e.Check(Filter{From: date("2026-01-01"), To: date("2026-12-31")}); !errors.Is(err, ErrRangeTooLong) {
 		t.Errorf("Check() = %v, want ErrRangeTooLong", err)
+	}
+}
+
+func TestValidText(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		text     string
+		expected bool
+	}{
+		{name: "plain", text: "Production", expected: true},
+		{name: "255 bytes in 128 characters", text: strings.Repeat("ä", 127) + "a", expected: true},
+		{name: "256 bytes in 128 characters", text: strings.Repeat("ä", 128)},
+		{name: "empty"},
+		{name: "NUL", text: "Prod\x00"},
+		{name: "not UTF-8", text: "Prod\xff"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := ValidText(tt.text); got != tt.expected {
+				t.Errorf("ValidText(%q) = %v, want %v", tt.text, got, tt.expected)
+			}
+		})
 	}
 }
 

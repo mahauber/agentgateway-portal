@@ -17,12 +17,15 @@ import (
 	"strings"
 	"time"
 
+	"k8s.io/apimachinery/pkg/util/validation"
+
 	"github.com/mahauber/agentgateway-portal/internal/alerts"
 	"github.com/mahauber/agentgateway-portal/internal/budget"
 	"github.com/mahauber/agentgateway-portal/internal/budgets"
 	"github.com/mahauber/agentgateway-portal/internal/callsapi"
 	"github.com/mahauber/agentgateway-portal/internal/focus"
 	"github.com/mahauber/agentgateway-portal/internal/gateway"
+	"github.com/mahauber/agentgateway-portal/internal/intake"
 	"github.com/mahauber/agentgateway-portal/internal/journal"
 	"github.com/mahauber/agentgateway-portal/internal/keys"
 	"github.com/mahauber/agentgateway-portal/internal/money"
@@ -79,6 +82,7 @@ type Config struct {
 
 	JournalRetention journal.Retention
 	JournalIntake    journal.Limits
+	IntakeAuth       IntakeAuth
 	FOCUS            focus.Options
 	Calls            callsapi.Options
 
@@ -98,6 +102,22 @@ type Gateway struct {
 	Kubeconfig  string
 	Keys        keys.Options
 	Check       gateway.Options
+}
+
+// IntakeAuth is the credential check of the OTLP intake: the folder of the gateways' token hashes
+// (OTLP_TOKEN_HASHES_DIR), the collectors with their ServiceAccounts (OTLP_COLLECTORS_FILE) and the
+// audience their tokens must carry (OTLP_TOKEN_AUDIENCE). Enforce (OTLP_AUTH_ENABLED) refuses
+// requests without a known credential; without it the check only counts them.
+type IntakeAuth struct {
+	Enforce        bool
+	TokenHashesDir string
+	Collectors     []intake.Collector
+	Audience       string
+}
+
+// Checked says whether the intake checks credentials at all, counting or refusing.
+func (a IntakeAuth) Checked() bool {
+	return a.TokenHashesDir != "" || len(a.Collectors) > 0
 }
 
 // OIDC names the identity provider, the portal's client and the claims the portal reads.
@@ -176,12 +196,26 @@ func Load(getenv func(string) string, readFile func(string) ([]byte, error)) (Co
 	cfg.DefaultThrottleRequestsPerMinute = int64(r.integer("KEYS_DEFAULT_THROTTLE_REQUESTS_PER_MINUTE", 2, 1, keys.MaxThrottleRequestsPerMinute))
 	cfg.BudgetWarnings = r.thresholds("KEYS_BUDGET_WARNINGS", "80,100")
 	cfg.Gateway = r.gateway(cfg.Keys)
+	displayName := r.text("GATEWAY_DISPLAY_NAME", usage.DefaultGateway)
+
+	for _, s := range []struct{ name, value string }{
+		{"GATEWAY_DISPLAY_NAME", displayName},
+		{"FOCUS_BILLING_ACCOUNT_ID", cfg.FOCUS.BillingAccountID},
+		{"FOCUS_BILLING_ACCOUNT_NAME", cfg.FOCUS.BillingAccountName},
+		{"FOCUS_PROVIDER_NAME", cfg.FOCUS.ProviderName},
+	} {
+		if !focus.ValidText(s.value) {
+			r.fail(s.name, errText)
+		}
+	}
+
 	cfg.Gateways = append([]Gateway{{
 		Name:        usage.DefaultGateway,
-		DisplayName: r.text("GATEWAY_DISPLAY_NAME", usage.DefaultGateway),
+		DisplayName: displayName,
 		Keys:        cfg.Keys,
 		Check:       cfg.Gateway,
 	}}, r.gateways(cfg.Keys, cfg.Gateway)...)
+	cfg.IntakeAuth = r.intakeAuth(cfg.Gateways)
 	cfg.Budgets = r.budgets(cfg.Gateways)
 	cfg.FOCUS.GatewayDisplayNames = make(map[string]string, len(cfg.Gateways))
 
@@ -340,6 +374,8 @@ type gatewayEntry struct {
 
 const gatewaysFile = "GATEWAYS_FILE"
 
+var errText = fmt.Errorf("must be UTF-8 text of at most %d bytes without NUL", focus.MaxTextBytes)
+
 func (r *reader) gateways(k keys.Options, g gateway.Options) []Gateway {
 	path := r.getenv(gatewaysFile)
 	if path == "" {
@@ -419,6 +455,10 @@ func gatewayOf(e gatewayEntry, k keys.Options, g gateway.Options) (Gateway, []st
 		problems = append(problems, "baseURL must be an absolute http or https URL")
 	}
 
+	if e.DisplayName != "" && !focus.ValidText(e.DisplayName) {
+		problems = append(problems, "displayName "+errText.Error())
+	}
+
 	slices.Sort(problems)
 
 	return Gateway{
@@ -428,6 +468,120 @@ func gatewayOf(e gatewayEntry, k keys.Options, g gateway.Options) (Gateway, []st
 		Keys:        k,
 		Check:       check,
 	}, problems
+}
+
+const collectorsFile = "OTLP_COLLECTORS_FILE"
+
+func (r *reader) intakeAuth(gateways []Gateway) IntakeAuth {
+	a := IntakeAuth{
+		Enforce:        r.boolean("OTLP_AUTH_ENABLED", false),
+		TokenHashesDir: r.getenv("OTLP_TOKEN_HASHES_DIR"),
+		Collectors:     r.collectors(gateways),
+		Audience:       r.text("OTLP_TOKEN_AUDIENCE", "agentgateway-portal"),
+	}
+
+	if a.TokenHashesDir != "" && !filepath.IsAbs(a.TokenHashesDir) {
+		r.fail("OTLP_TOKEN_HASHES_DIR", errors.New("must be an absolute path"))
+	}
+
+	if apiServerAudience(a.Audience) {
+		r.fail("OTLP_TOKEN_AUDIENCE", errors.New("must not be an audience of the Kubernetes API server; choose one of this installation's own"))
+	}
+
+	if a.Enforce && !a.Checked() {
+		r.fail("OTLP_AUTH_ENABLED", errors.New("needs OTLP_TOKEN_HASHES_DIR or OTLP_COLLECTORS_FILE: no sender could prove itself"))
+	}
+
+	return a
+}
+
+func apiServerAudience(a string) bool {
+	host := strings.ToLower(strings.TrimSuffix(a, "/"))
+	if u, err := url.Parse(host); err == nil && u.Host != "" {
+		host = u.Hostname()
+	}
+
+	return host == "kubernetes" || host == "kubernetes.default" || strings.HasPrefix(host, "kubernetes.default.svc")
+}
+
+func (r *reader) collectors(gateways []Gateway) []intake.Collector {
+	path := r.getenv(collectorsFile)
+	if path == "" {
+		return nil
+	}
+
+	b, err := r.readFile(path)
+	if err != nil {
+		r.fail(collectorsFile, errors.New("cannot read the file it names"))
+
+		return nil
+	}
+
+	var list []intake.Collector
+
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+
+	if err := dec.Decode(&list); err != nil || dec.More() {
+		r.fail(collectorsFile, errors.New("must hold a JSON list of collectors"))
+
+		return nil
+	}
+
+	names := map[string]bool{}
+	remote := map[string]bool{"": true}
+
+	for _, g := range gateways {
+		names[g.Name] = true
+		remote[g.Name] = g.Kubeconfig != ""
+	}
+
+	seen := map[string]bool{}
+
+	for i, c := range list {
+		for _, p := range collectorProblems(c, names, remote, seen[c.Name]) {
+			r.fail(fmt.Sprintf("%s: collector %d", collectorsFile, i+1), errors.New(p))
+		}
+
+		seen[c.Name] = true
+	}
+
+	return list
+}
+
+func collectorProblems(c intake.Collector, gateways, clusters map[string]bool, taken bool) []string {
+	var problems []string
+
+	switch {
+	case !usage.ValidGateway(c.Name):
+		problems = append(problems, "name must be 1 to 32 characters of a-z, 0-9 and -, starting and ending with a letter or digit")
+	case taken:
+		problems = append(problems, fmt.Sprintf("name %q is taken", c.Name))
+	}
+
+	if !clusters[c.Cluster] {
+		problems = append(problems, fmt.Sprintf("cluster %q must be empty or a gateway with a kubeconfig", c.Cluster))
+	}
+
+	if len(validation.IsDNS1123Label(c.Namespace)) > 0 {
+		problems = append(problems, "namespace must be a namespace name")
+	}
+
+	if len(validation.IsDNS1123Subdomain(c.ServiceAccount)) > 0 {
+		problems = append(problems, "serviceAccount must be a ServiceAccount name")
+	}
+
+	if len(c.Gateways) == 0 {
+		problems = append(problems, "gateways must name at least one gateway")
+	}
+
+	for _, g := range c.Gateways {
+		if !gateways[g] {
+			problems = append(problems, fmt.Sprintf("gateway %q is not configured", g))
+		}
+	}
+
+	return problems
 }
 
 type reader struct {

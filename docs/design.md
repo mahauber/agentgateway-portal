@@ -54,7 +54,8 @@ history, and signed commits.
 - **One Go binary, one process, one image**: `cmd/agentgateway-portal`. The Svelte 5 frontend is
   embedded with `go:embed`. Listeners: `:8080` UI, JSON API and sign-in, `:4318` OTLP/HTTP
   `/v1/logs` (journal intake), `:9090` `/metrics`, `/healthz`, `/readyz`. A NetworkPolicy
-  separates the ports (OTLP only from the collector or the gateway).
+  separates the ports (OTLP only from the collector or the gateway); with `journal.intake.auth`
+  the intake also checks each sender's bearer token (ADR-018).
 - **Kubernetes objects are the source of truth for keys** (Helm-style: data in labelled objects).
   No CRD, no separate controller. Postgres is a log store: the journal, the sessions, the sent
   alerts and the audit log of budget amounts; the amounts themselves are ConfigMaps (ADR-016).
@@ -333,6 +334,14 @@ JSON file `GATEWAYS_FILE`.
 - **Gateway**: each call is recorded under the gateway the access log attribute `portal.gateway`
   names, `default` without it (migration 012: `gateway` in `journal_event`, `journal_daily`,
   `journal_monthly` and `usage_monthly`). Price losses are found per gateway.
+- **Sender credentials** (ADR-018, off by default): a gateway sends a bearer token of its own,
+  whose SHA-256 the portal reads from a mounted Secret every ten seconds; an OpenTelemetry Collector
+  sends its projected ServiceAccount token, checked with a TokenReview in its cluster. Each
+  credential may write the calls of its gateways only: a call of another gateway is refused alone
+  as `gateway_mismatch` with an OTLP partial success, a request without a known credential gets 401.
+  With credentials configured but `journal.intake.auth.enabled` false the intake only counts: it
+  takes every request and writes every call, and counts the calls of another gateway as observed
+  mismatches.
 - **Key metadata** (migrations 014 and 016): the pairs of `portal.tags.<name>` attributes whose
   names are in `keys.metadataNames` and whose values are valid, in `journal_event.tags` (a GIN index
   serves the call log's filter) and, as the last column of their keys, in `journal_daily.tags` and
@@ -460,7 +469,7 @@ name of a gateway; without it the default gateway answers, and an unknown name a
 | `GET /models` | | offered models `[{name, resource, virtual, accepted}]` (see Gateway side) |
 | `GET /alerts` | | `{channels: [{name, type, admin}], alerts: [{id, rule, gateway, key, model, real_model, threshold, month, channel, status, attempts, error, message, first_at, last_at}]}`: the channels by name and type (`webhook`, `slack`, `teams`), never their URLs; the newest 200 alerts and test messages, the latest try first, `status` `sent` or `failed`, fields that do not apply null ([alerts.md](alerts.md)) |
 | `POST /alerts/channels/{name}/test` | | sends a test message to the channel and records it: 200 `{alert}` whether it was sent or failed; 404 `unknown_channel` |
-| `GET /gateway` | | policy status: `policy`, `found`, `accepted`, `attached`, `message`, `gateway`, `listener`, `selector`, `selector_matches`, `key_entries`, `budget_descriptor`, `budget_mode_warnings` (an offered mode that no descriptor of the policy reads: `apiKey.budget_mode` for soft and throttle, `apiKey.throttle_requests_per_minute` for throttle), `checked_at`, `base_url`, `ancestors[]` |
+| `GET /gateway` | | policy status: `policy`, `found`, `accepted`, `attached`, `message`, `gateway`, `listener`, `selector`, `selector_matches`, `key_entries`, `budget_descriptor`, `budget_mode_warnings` (an offered mode that no descriptor of the policy reads: `apiKey.budget_mode` for soft and throttle, `apiKey.throttle_requests_per_minute` for throttle), `checked_at`, `base_url`, `ancestors[]`, `intake_warning` (only while the OTLP intake does not enforce sender credentials and more than one gateway is configured), `token_reference_warnings` (AgentgatewayPolicies of other namespaces that reference the backend carrying the gateway's token for the OTLP intake) |
 | `GET /costs/summary?from=&to=&gateway=&metadata.<name>=` | | `{from, to, currency, cost, calls, tokens, rows, by_caller_kind[], by_gateway[], unpriced, unpriced_calls, journal_start}`; `by_gateway` is `[{gateway, cost, calls}]`, the most expensive first; `unpriced_calls` is the stored number of calls without a price in the range, recorded at 0 and included in `calls`; `unpriced` counts the calls without a price this process received since it started (`journal_records_unpriced_total`); `price_losses` lists the price losses of every caller, independent of `from` and `to` (see "Price losses" below) |
 | `GET /calls` | `from`, `to` (RFC 3339; default the 24 hours before now), `caller_kind`, `caller`, `key` (shorthand for `caller_kind=virtual_key&caller=<key>`), `cost_center`, `model`, `client`, `gateway`, `metadata.<name>` (each an exact value), `unpriced` (`true` for the calls without a price only), `type` (`model`, the default and the only type yet), `dir` (`desc`, the default, newest first, or `asc`), `limit` (1 to 200, default 50), `cursor` | `{from, to, kept_from, calls[], next_cursor}`; see "Call log" below |
 | `GET /usage` | `by` (`person`, the default, `machine`, `cost_center`, `key`, `agent` or `model`), `from`, `to` (`YYYY-MM`, at most 13 months; default the current month), `gateway`, `cost_center` or `without_cost_center=true`, `caller_kind` and `caller` (each an exact value), `q` (search), `sort` (`cost`, the default, `tokens` or `requests`), `dir` (`desc`, the default, or `asc`), `limit` (1 to 200, default 50), `cursor` | `{by, from, to, previous_from, previous_to, total, rows[], next_cursor, organisation}`; see "Usage" below |

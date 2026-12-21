@@ -1,5 +1,5 @@
 import { type ChildProcess, execFile, execFileSync, spawn } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -86,6 +86,55 @@ export function freePort(port = 0): Promise<number> {
 export function units(decimal: string): bigint {
   const [whole, fraction = ""] = decimal.trim().split(".");
   return BigInt(whole + fraction.padEnd(18, "0").slice(0, 18));
+}
+
+function varint(value: number | bigint): number[] {
+  let n = BigInt(value);
+  const out: number[] = [];
+  while (n >= 0x80n) {
+    out.push(Number(n & 0x7fn) | 0x80);
+    n >>= 7n;
+  }
+  out.push(Number(n));
+  return out;
+}
+
+function message(field: number, body: ArrayLike<number>): number[] {
+  return [...varint((field << 3) | 2), ...varint(body.length), ...Array.from(body)];
+}
+
+function attribute(key: string, value: string | number): number[] {
+  const any =
+    typeof value === "number" ? [...varint(3 << 3), ...varint(value)] : message(1, new TextEncoder().encode(value));
+  return message(6, [...message(1, new TextEncoder().encode(key)), ...message(2, any)]);
+}
+
+export function otlpRecord(
+  at: Date,
+  attributes: Record<string, string | number>,
+  ids: { trace: Uint8Array; span: Uint8Array } = { trace: randomBytes(16), span: randomBytes(8) },
+): number[] {
+  const time = new Uint8Array(8);
+  new DataView(time.buffer).setBigUint64(0, BigInt(at.getTime()) * 1_000_000n, true);
+  return [
+    ...varint((1 << 3) | 1),
+    ...time,
+    ...Object.entries(attributes).flatMap(([key, value]) => attribute(key, value)),
+    ...message(9, ids.trace),
+    ...message(10, ids.span),
+  ];
+}
+
+export function otlpBody(records: number[][]): Uint8Array {
+  return Uint8Array.from(
+    message(
+      1,
+      message(
+        2,
+        records.flatMap((record) => message(2, record)),
+      ),
+    ),
+  );
 }
 
 export async function settle<T extends readonly unknown[] | []>(
@@ -218,6 +267,7 @@ export class Kind {
   constructor(
     readonly cluster: string,
     readonly tag: string,
+    readonly backendRefGrantMode?: "route-and-policy",
   ) {
     this.work = join(tmpdir(), `agp-kind-${cluster}`);
     this.kubeconfig = join(this.work, "kubeconfig");
@@ -452,6 +502,9 @@ export class Kind {
       "podSecurityContext.seccompProfile.type=RuntimeDefault",
       "--set-string",
       "resources.limits.memory=512Mi",
+      ...(this.backendRefGrantMode
+        ? ["--set-string", `controller.extraEnv.AGW_BACKEND_REF_GRANT_MODE=${this.backendRefGrantMode}`]
+        : []),
       "--wait",
       "--timeout",
       "5m",
@@ -504,8 +557,8 @@ export class Kind {
     for (const [namespace, name] of [
       ["agp-fixtures", "postgres"],
       ["agp-fixtures", "fixtures"],
-      ["ai-gateway", "valkey"],
-      ["ai-gateway", "ratelimit"],
+      ["agp-ratelimit", "valkey"],
+      ["agp-ratelimit", "ratelimit"],
     ]) {
       await this.kubectl("rollout", "status", "--namespace", namespace, `deployment/${name}`, "--timeout", "300s");
     }
@@ -623,7 +676,11 @@ export class Kind {
     );
   }
 
-  async forward(namespace: string, service: string, port: number, local: number): Promise<string> {
+  forward(namespace: string, service: string, port: number, local: number): Promise<string> {
+    return this.forwardTo(namespace, `service/${service}`, port, local);
+  }
+
+  async forwardTo(namespace: string, target: string, port: number, local: number): Promise<string> {
     const child = spawn(
       "kubectl",
       [
@@ -634,7 +691,7 @@ export class Kind {
         namespace,
         "--address",
         "127.0.0.1",
-        `service/${service}`,
+        target,
         `${local}:${port}`,
       ],
       { env: this.env, stdio: "ignore" },
@@ -649,7 +706,7 @@ export class Kind {
         await sleep(500);
       }
     }
-    throw new Error(`port-forward to ${namespace}/${service}:${port} did not answer on ${base}`);
+    throw new Error(`port-forward to ${namespace}/${target}:${port} did not answer on ${base}`);
   }
 
   async psql(sql: string): Promise<string[][]> {
@@ -691,7 +748,7 @@ export class Kind {
     const selectors: [string, string, string][] = [
       ["portal", "agentgateway-portal", "app.kubernetes.io/name=agentgateway-portal"],
       ["proxy", "ai-gateway", "gateway.networking.k8s.io/gateway-name=agentgateway"],
-      ["ratelimit", "ai-gateway", "app.kubernetes.io/name=ratelimit"],
+      ["ratelimit", "agp-ratelimit", "app.kubernetes.io/name=ratelimit"],
       ["fixtures", "agp-fixtures", "app.kubernetes.io/name=fixtures"],
       ["postgres", "agp-fixtures", "app.kubernetes.io/name=postgres"],
       ["controller", "agentgateway-system", "app.kubernetes.io/name=agentgateway"],

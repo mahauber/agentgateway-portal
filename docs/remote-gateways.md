@@ -132,7 +132,11 @@ subjects:
     namespace: agentgateway-portal
 ```
 
-and a ValidatingAdmissionPolicy `agentgateway-portal-staging` with its binding, the same rules as
+With `--token-review` the ClusterRole also allows `create` on `tokenreviews`
+(`authentication.k8s.io`), for a Collector in that cluster that relays the access log
+([A Collector's token](gateway.md#a-collectors-token)).
+
+There is also a ValidatingAdmissionPolicy `agentgateway-portal-staging` with its binding, the same rules as
 the chart's [admission policy](../charts/agentgateway-portal/README.md#admission-policy-admissionpolicyenabled)
 for the user `system:serviceaccount:agentgateway-portal:agentgateway-portal-staging`. The remote
 side has no Lease and no events: leader election runs in the portal's own cluster.
@@ -181,12 +185,21 @@ With `keys.metadataNames` set, add the [key metadata attributes](gateway.md#key-
 `portal.tags.<name>` there as well; without them the calls of that gateway reach the journal and
 FOCUS without the keys' metadata. Add the [caller name attribute](gateway.md#caller-name-attribute)
 `portal.caller_name` with the claim of `gatewayPolicy.accessLog.callerNameClaim` too; without it the
-page Usage shows the people of that gateway by subject.
+page Usage shows the people of that gateway by subject. With `journal.intake.auth`, add the
+AgentgatewayBackend and the token policy of [A gateway's token](gateway.md#a-gateways-token) in
+that gateway's namespace, send the access log to the backend, and issue the gateway's token with
+`hack/otlp-token.ts issue --gateway staging` against both clusters. Set
+`AGW_BACKEND_REF_GRANT_MODE=route-and-policy` on that cluster's agentgateway controller before
+enforcing ([A gateway's token](gateway.md#a-gateways-token)).
 
-The access log goes to the portal's OTLP port, which has no authentication. From another
-cluster, send it over a private network, or through an OpenTelemetry collector in that cluster
-that forwards over mutual TLS to one in front of the portal, and admit only those senders in
-`networkPolicy.ingress.otlp`. A record without `portal.gateway` is counted under `default`.
+The access log goes to the portal's OTLP port. Give every gateway a token of its own, or let an
+OpenTelemetry Collector in its cluster relay the log with its ServiceAccount token, and turn on
+`journal.intake.auth`, so that a gateway can write only its own calls
+([Sender credentials](gateway.md#sender-credentials)); the portal warns in the gateway check while
+more than one gateway is configured and the check is off. From another cluster, reach the OTLP
+port through an ingress that terminates TLS, and admit only it in `networkPolicy.ingress.otlp`. A
+record without `portal.gateway` is counted under `default`, which only the default gateway's
+credential may write.
 
 ## Checks
 

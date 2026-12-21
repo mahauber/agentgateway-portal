@@ -1,3 +1,4 @@
+import { INTAKE_UNCHECKED, TOKEN_REFERENCE } from "./fixtures/api.ts";
 import { NEW_KEY } from "./fixtures/data.ts";
 import { expect, nav, openKeys, test } from "./helpers.ts";
 
@@ -311,6 +312,33 @@ test.describe("with a route policy that overrides the key policy", () => {
       "on the HTTPRoute ai-gateway/chat sets traffic.rateLimit.global, which replaces the budget and per-minute limits for that route",
     );
     await expect(page.getByText("Budget modes: throttle is offered, but no rate limit descriptor reads")).toBeVisible();
+  });
+});
+
+test.describe("with several gateways and an unchecked journal intake", () => {
+  test.use({ scenario: { intakeUnchecked: true } });
+
+  test("the key list warns that anything reaching the intake can write calls for every gateway", async ({ page }) => {
+    await openKeys(page);
+    await expect(page.getByText(`Journal intake: ${INTAKE_UNCHECKED}`)).toBeVisible();
+  });
+});
+
+test.describe("with a policy of another namespace on the intake token's backend", () => {
+  test.use({ scenario: { tokenReference: true } });
+
+  test("the key list names the policy", async ({ page }) => {
+    await openKeys(page);
+    await expect(page.getByText(`Intake token: ${TOKEN_REFERENCE}`)).toBeVisible();
+  });
+});
+
+test.describe("with a checked journal intake", () => {
+  test("the key list shows no intake warning", async ({ page }) => {
+    await openKeys(page);
+    await expect(page.getByText("Gateway: policy")).toBeVisible();
+    await expect(page.getByText("Journal intake:")).toHaveCount(0);
+    await expect(page.getByText("Intake token:")).toHaveCount(0);
   });
 });
 

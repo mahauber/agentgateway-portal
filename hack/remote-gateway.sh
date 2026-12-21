@@ -6,7 +6,7 @@ usage() {
 usage: $(basename "$0") --name <gateway> --keys-namespace <namespace> --portal-namespace <namespace>
        [--remote-kubeconfig <file>] [--remote-context <context>] [--remote-namespace <namespace>]
        [--portal-kubeconfig <file>] [--portal-context <context>] [--server <url>]
-       [--duration <duration>] [--secret <name>] [--dry-run]
+       [--duration <duration>] [--secret <name>] [--token-review] [--dry-run]
 
 Prepares a cluster with an agentgateway for a portal that runs in another cluster
 (docs/remote-gateways.md), and writes the kubeconfig the portal reaches it with. Safe to run
@@ -18,8 +18,10 @@ agentgateway-portal), a Role and RoleBinding in the keys namespace (Secrets and 
 create, update, delete), a ClusterRole and ClusterRoleBinding that read what the gateway check
 needs (AgentgatewayModels, AgentgatewayPolicies, HTTPRoutes), and a ValidatingAdmissionPolicy
 with its binding that admits the ServiceAccount's writes only to key Secrets and revision
-ConfigMaps. Then it issues a token of the ServiceAccount for --duration (default 720h) with
-kubectl create token.
+ConfigMaps. With --token-review the ClusterRole also allows creating TokenReviews, which the portal
+needs for a collector in that cluster (journal.intake.auth.collectors with this gateway as cluster).
+Then it issues a token of the ServiceAccount for --duration (default 720h) with kubectl create
+token.
 
 In the portal's cluster (--portal-kubeconfig, --portal-context) it applies the Secret --secret
 (default agentgateway-portal-<gateway>) in --portal-namespace with the keys kubeconfig and
@@ -33,8 +35,20 @@ USAGE
   exit "${1:-2}"
 }
 
+token_review_rule() {
+  cat <<RULE
+  - apiGroups: [authentication.k8s.io]
+    resources: [tokenreviews]
+    verbs: [create]
+RULE
+}
+
 remote_manifest() {
-  local name="$1" ns="$2" keys="$3"
+  local name="$1" ns="$2" keys="$3" token_review="$4"
+  local extra=""
+  if [[ "$token_review" == true ]]; then
+    extra="$(token_review_rule)"
+  fi
   cat <<MANIFEST
 apiVersion: v1
 kind: Namespace
@@ -86,6 +100,7 @@ rules:
   - apiGroups: [gateway.networking.k8s.io]
     resources: [httproutes]
     verbs: [list]
+${extra}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -171,6 +186,7 @@ tmp=""
 main() {
   local gateway="" keys="" portal_ns="" remote_ns="agentgateway-portal" server="" duration="720h" secret=""
   local dry_run=false
+  local token_review=false
   local remote=(kubectl)
   local portal=(kubectl)
 
@@ -196,6 +212,10 @@ main() {
         ;;
       --dry-run)
         dry_run=true
+        shift
+        ;;
+      --token-review)
+        token_review=true
         shift
         ;;
       -h | --help) usage 0 ;;
@@ -228,7 +248,7 @@ main() {
 
   if [[ "$dry_run" == true ]]; then
     echo "would apply in the remote cluster:" >&2
-    remote_manifest "$name" "$remote_ns" "$keys"
+    remote_manifest "$name" "$remote_ns" "$keys" "$token_review"
     echo "would issue a token of ${remote_ns}/${name} for ${duration} and apply the Secret ${portal_ns}/${secret} with this kubeconfig and the token:" >&2
     kubeconfig "$server" "$ca" "$gateway"
     return
@@ -237,7 +257,7 @@ main() {
   tmp="$(mktemp -d)"
   trap 'rm -rf "$tmp"' EXIT
 
-  remote_manifest "$name" "$remote_ns" "$keys" >"$tmp/remote.yaml"
+  remote_manifest "$name" "$remote_ns" "$keys" "$token_review" >"$tmp/remote.yaml"
   "${remote[@]}" apply --server-side --force-conflicts --filename "$tmp/remote.yaml" >&2
 
   "${remote[@]}" create token "$name" --namespace "$remote_ns" --duration "$duration" >"$tmp/token"

@@ -111,6 +111,7 @@ plugin. Cilium, for one, matches neither pods nor nodes by CIDR unless its
 | ClusterRole | `agentgatewaymodels` | list | the models of the listener |
 | | `agentgatewaypolicies` | get, list | the status of the key policy; the policies on the listener's routes |
 | | `httproutes` (`gateway.networking.k8s.io`) | list | the routes of the listener |
+| | `tokenreviews` (`authentication.k8s.io`), only while `journal.intake.auth.collectors` lists one without `cluster` | create | the ServiceAccount tokens of OpenTelemetry Collectors at the OTLP intake |
 
 There is no `get`, `watch` or `patch` on Secrets: the portal lists them by label and never reads
 one by name. `list` still returns every Secret of the namespace with its data, so the portal's
@@ -225,6 +226,24 @@ target `gateway.name`, listener `gateway.listener`, and a third while `throttle`
   writes as the tag `agentgateway/<name>`. Unless `gatewayPolicy.accessLog.callerNameClaim` is
   empty, it adds `portal.caller_name` with that claim of the caller's token
   (`jwt["preferred_username"]` by default), the name the page Usage shows for each person and application.
+- With `gatewayPolicy.accessLog.tokenSecret`, the AgentgatewayBackend `<fullname>-otlp` in the keys
+  namespace, a static backend at the OTLP Service `<fullname>-otlp`, and the AgentgatewayPolicy
+  `<gateway.policyName>-otlp-token` with `backend.auth.secretRef` on it: the access log goes to
+  that backend and carries the default gateway's token for the OTLP intake (`journal.intake.auth`,
+  [Sender credentials](https://github.com/mahauber/agentgateway-portal/blob/main/docs/gateway.md#sender-credentials)).
+  The Secret, with the token under the key `Authorization`, comes from `hack/otlp-token.ts`.
+  Before `journal.intake.auth.enabled`, set `AGW_BACKEND_REF_GRANT_MODE=route-and-policy` on the
+  agentgateway controller: under its default `route`, a policy of another namespace may reference
+  that backend without a ReferenceGrant.
+- A ReferenceGrant from the AgentgatewayPolicies of the keys namespace for every reference of these
+  policies to another namespace, so that they work whether or not the agentgateway controller runs
+  with `AGW_BACKEND_REF_GRANT_MODE=route-and-policy`: `<fullname>-otlp-<keys namespace>` in the
+  release namespace for the OTLP Service `<fullname>-otlp` while `gatewayPolicy.accessLog.tokenSecret`
+  is empty and the namespaces differ, and `<fullname>-ratelimit-<keys namespace>` in
+  `gatewayPolicy.rateLimit.backendRef.namespace` for the rate limit Service while that names another
+  namespace. Helm creates the latter in a namespace the release does not own, so the installing user
+  needs to be allowed to create ReferenceGrants there; the portal's own ServiceAccount needs nothing
+  new.
 
 Rules that come with them:
 
@@ -460,14 +479,14 @@ and runs `promtool test rules` against series that rise, stay flat or belong to 
 | keys.auditRetentionMonths | int | `13` | Months revisions are kept; the newest revision of each key name and its newest successful one stay (`AUDIT_RETENTION_MONTHS`). |
 | keys.unitsPerCurrencyUnit | int | `100000` | Budget units per unit of `currency` in the key metadata and the rate limit cost expression (`BUDGET_UNITS_PER_CURRENCY_UNIT`). A key stores its budget in units, so a change rescales the budgets of existing keys. |
 | gateway | object | see below | The Gateway, listener and AgentgatewayPolicy whose keys the portal manages: the default gateway, named `default` in the API, the journal and FOCUS, in the portal's own cluster. |
-| gateway.displayName | string | `""` | Name of the default gateway in the UI's gateway switch, which shows with more than one gateway (`GATEWAY_DISPLAY_NAME`); empty shows `default`. |
+| gateway.displayName | string | `""` | Name of the default gateway in the UI's gateway switch, which shows with more than one gateway, and in `SubAccountName` of the FOCUS 1.5 export (`GATEWAY_DISPLAY_NAME`); empty shows `default`. At most 255 bytes of UTF-8, checked at start; the schema counts 255 characters. |
 | gateway.policyName | string | `"agentgateway-portal-keys"` | Name of the AgentgatewayPolicy with `apiKeyAuthentication` in the keys namespace (`GATEWAY_POLICY_NAME`); with `gatewayPolicy.enabled`, the chart renders it under this name. |
 | gateway.namespace | string | `""` | Namespace of the Gateway (`GATEWAY_NAMESPACE`). Required. |
 | gateway.name | string | `""` | Name of the Gateway (`GATEWAY_NAME`). Required. |
 | gateway.listener | string | `""` | Listener (`sectionName`) of the Gateway; empty means the whole Gateway (`GATEWAY_LISTENER`). |
 | gateway.modelNamespace | string | `""` | Namespace of the AgentgatewayModels offered to keys; empty lists every namespace (`GATEWAY_MODEL_NAMESPACE`). |
 | gateway.baseURL | string | `""` | Public OpenAI base URL of the gateway, shown with the keys; empty shows a placeholder (`GATEWAY_BASE_URL`). |
-| gateways | list | `[]` | Further gateways beside `gateway`, in this cluster or in another one (docs/remote-gateways.md). Each has a `name` (1 to 32 characters of a-z, 0-9 and `-`, not `default`; it names the gateway in the API, in the journal and in the FOCUS tag `agentgateway/gateway`, so keep it), a `displayName`, `keysNamespace`, `gatewayNamespace`, `gatewayName`, and optionally `listener`, `modelNamespace`, `baseURL`, `policyName` (default `gateway.policyName`) and `kubeconfigSecret` (`name` and `key`, default `kubeconfig`), a Secret in the release namespace with the kubeconfig of another cluster; without it the gateway is in this cluster and the chart grants the portal its keys namespace. Its access log policy adds the attribute `portal.gateway` with the gateway's name. Key settings, the selector and the limits are those of `keys`. A gateway in this cluster may carry `budgets` with the keys of the top-level `budgets`, its namespaces defaulting to its `keysNamespace`. |
+| gateways | list | `[]` | Further gateways beside `gateway`, in this cluster or in another one (docs/remote-gateways.md). Each has a `name` (1 to 32 characters of a-z, 0-9 and `-`, not `default`; it names the gateway in the API, in the journal and in the FOCUS tag `agentgateway/gateway`, so keep it), a `displayName` (the gateway switch and `SubAccountName` of FOCUS 1.5, at most 255 bytes, its name when empty), `keysNamespace`, `gatewayNamespace`, `gatewayName`, and optionally `listener`, `modelNamespace`, `baseURL`, `policyName` (default `gateway.policyName`) and `kubeconfigSecret` (`name` and `key`, default `kubeconfig`), a Secret in the release namespace with the kubeconfig of another cluster; without it the gateway is in this cluster and the chart grants the portal its keys namespace. Its access log policy adds the attribute `portal.gateway` with the gateway's name. Key settings, the selector and the limits are those of `keys`. A gateway in this cluster may carry `budgets` with the keys of the top-level `budgets`, its namespaces defaulting to its `keysNamespace`. |
 | budgets | object | see below | Monthly budgets of people, cost centres, tiers, models and the organisation for the gateway `gateway`, beyond keys (ADR-016, docs/budgets.md): the portal reads the budget descriptors of `policies`, keeps the amounts set in it in the ConfigMap `budget-amounts-default` and renders them with `defaults` into the rate limit service's ConfigMap `budget-ratelimit-default` (`BUDGETS_FILE`). |
 | budgets.enabled | bool | `false` | Control the budgets. |
 | budgets.namespace | string | `""` | Namespace of the ConfigMaps `budget-amounts-default` and `budget-defaults-default`; empty is the keys namespace. |
@@ -481,14 +500,19 @@ and runs `promtool test rules` against series that rise, stay flat or belong to 
 | journal | object | see below | Retention of the journal and limits of its OTLP intake. |
 | journal.eventRetentionMonths | int | `1` | Calendar months (UTC) of single calls kept before the current one (`JOURNAL_EVENT_RETENTION_MONTHS`). At 1 the journal keeps the current and the whole previous month, the months it still accepts records for; within the first hour of a month the month before them is dropped. The call log reaches back no further. The daily and monthly sums, the FOCUS export and the dashboards do not read single calls and keep `dailyRetentionMonths`. More months cost disk and index space (docs/scale.md, "Sizing"). |
 | journal.dailyRetentionMonths | int | `13` | Months the daily sums are kept (`JOURNAL_DAILY_RETENTION_MONTHS`). |
-| journal.intake | object | see below | Limits of the OTLP intake `/v1/logs`. |
+| journal.intake | object | see below | Limits of the OTLP intake `/v1/logs` and the check of who sends to it. |
+| journal.intake.auth | object | see below | Who may send to the intake (docs/gateway.md, "Sender credentials"). With `tokenHashesSecret` or `collectors` set and `enabled` false, the portal checks every request's bearer token, counts the requests without a known one and the calls of a gateway the credential may not write for, but takes and writes them all. |
+| journal.intake.auth.enabled | bool | `false` | Refuse requests without a known credential with 401 and every model call of a gateway the credential may not write for (`OTLP_AUTH_ENABLED`); needs `tokenHashesSecret` or `collectors`, and `AGW_BACKEND_REF_GRANT_MODE=route-and-policy` on the agentgateway controller of every gateway that sends a token (docs/gateway.md, "A gateway's token"). |
+| journal.intake.auth.tokenHashesSecret | string | `""` | Secret in the release namespace with one key per gateway, named after it (`default` for `gateway`), each line the SHA-256 of one token in lowercase hex; mounted and read again every ten seconds (`OTLP_TOKEN_HASHES_DIR`). `hack/otlp-token.ts` writes it. |
+| journal.intake.auth.collectors | list | `[]` | OpenTelemetry Collectors that relay the access log, each with a `name` (1 to 32 characters of a-z, 0-9 and `-`), the `namespace` and `serviceAccount` whose projected token it sends, `gateways`, the gateways whose calls it may write, and `cluster`, the name of a gateway of `gateways` with a `kubeconfigSecret` in whose cluster it runs, empty for this cluster (`OTLP_COLLECTORS_FILE`). The portal checks the token with a TokenReview there; for this cluster the chart grants it `tokenreviews` `create`. |
+| journal.intake.auth.tokenAudience | string | `"agentgateway-portal"` | Audience the collectors' tokens must carry, of this installation's own and never an audience of the Kubernetes API server (`OTLP_TOKEN_AUDIENCE`). |
 | journal.intake.maxBodyMiB | int | `4` | Largest body of one export request in MiB, compressed and decoded; larger ones get 413 (`OTLP_MAX_BODY_MIB`). |
 | journal.intake.maxRecords | int | `2048` | Most log records in one export request, with at most 128 protobuf messages per record allowed; more get 413. Keep the sender's batch size below it (`OTLP_MAX_RECORDS`). |
 | journal.intake.maxConcurrentRequests | int | `4` | Most export requests read and written at once per pod; more get 503, which the sender retries (`OTLP_MAX_CONCURRENT_REQUESTS`). |
 | focus | object | see below | Columns and limits of the FOCUS export. |
-| focus.billingAccountId | string | `"agentgateway"` | `BillingAccountId` (`FOCUS_BILLING_ACCOUNT_ID`). |
-| focus.billingAccountName | string | `"agentgateway"` | `BillingAccountName` (`FOCUS_BILLING_ACCOUNT_NAME`). |
-| focus.providerName | string | `"agentgateway"` | Provider and invoice issuer names (`FOCUS_PROVIDER_NAME`). |
+| focus.billingAccountId | string | `"agentgateway"` | `BillingAccountId` (`FOCUS_BILLING_ACCOUNT_ID`). At most 255 bytes of UTF-8, checked at start; the schema counts 255 characters. |
+| focus.billingAccountName | string | `"agentgateway"` | `BillingAccountName` (`FOCUS_BILLING_ACCOUNT_NAME`). At most 255 bytes of UTF-8, checked at start; the schema counts 255 characters. |
+| focus.providerName | string | `"agentgateway"` | Provider and invoice issuer names (`FOCUS_PROVIDER_NAME`). At most 255 bytes of UTF-8, checked at start; the schema counts 255 characters. |
 | focus.maxRangeDays | int | `92` | Longest range of days of one export (`FOCUS_MAX_RANGE_DAYS`). |
 | focus.maxConcurrentExports | int | `2` | Most exports running at once per pod, not counting previews, each holding a database connection; more get 429 (`FOCUS_MAX_CONCURRENT_EXPORTS`). Keep it below the pool size of the database URL (`pool_max_conns`). |
 | alerts | object | see below | Alerts about keys and lost prices (docs/alerts.md): the leader sends each at most once per key or model, rule, threshold and month. Operations alerts on the metrics belong in Alertmanager. |
@@ -566,7 +590,7 @@ and runs `promtool test rules` against series that rise, stay flat or belong to 
 | gatewayPolicy.rateLimit | object | see below | The global rate limit service that counts budgets and per-minute limits. |
 | gatewayPolicy.rateLimit.backendRef | object | see below | Service of the rate limit service. |
 | gatewayPolicy.rateLimit.backendRef.name | string | `""` | Name of the Service; required while `gatewayPolicy.enabled` is true. |
-| gatewayPolicy.rateLimit.backendRef.namespace | string | `""` | Its namespace; empty is the keys namespace. |
+| gatewayPolicy.rateLimit.backendRef.namespace | string | `""` | Its namespace; empty is the keys namespace. Another namespace gets a ReferenceGrant `<fullname>-ratelimit-<keys namespace>` there for the chart's policies. |
 | gatewayPolicy.rateLimit.backendRef.port | int | `8081` | Its gRPC port. |
 | gatewayPolicy.rateLimit.domain | string | `""` | Rate limit domain, which the rate limit service must know; required while `gatewayPolicy.enabled` is true. |
 | gatewayPolicy.rateLimit.failureMode | string | `"FailClosed"` | What happens to calls while the rate limit service cannot be reached: `FailClosed` refuses them, `FailOpen` lets them through uncounted. |
@@ -586,5 +610,6 @@ and runs `promtool test rules` against series that rise, stay flat or belong to 
 | gatewayPolicy.rateLimit.tokensPerMinute.unlimited | int | `1000000000000` | Limit of a key without `tokens_per_minute`. |
 | gatewayPolicy.accessLog | object | see below | The access log export to the portal's OTLP Service. |
 | gatewayPolicy.accessLog.filter | string | `"has(llm.requestModel)"` | CEL filter of the exported records; empty exports every record. |
+| gatewayPolicy.accessLog.tokenSecret | string | `""` | Secret in the keys namespace whose key `Authorization` holds the default gateway's token for the OTLP intake. Set, the chart renders the AgentgatewayBackend `<fullname>-otlp` in the keys namespace, sends the access log there instead of to the Service, and puts the token on it with an AgentgatewayPolicy `<gateway.policyName>-otlp-token` (`backend.auth.secretRef`). `hack/otlp-token.ts` writes it. |
 | gatewayPolicy.accessLog.callerNameClaim | string | `"preferred_username"` | Claim of the caller's token, or a dotted path to one, that the policy adds as the attribute `portal.caller_name`; the journal stores it with each call and the page Usage shows the newest one per person and application, the subject without it. Empty adds no attribute. |
 | gatewayPolicy.accessLog.attributes | list | the caller and cost attributes of docs/gateway.md, listed in values.yaml | Attributes added to every record, each a `name` and a CEL `expression`: the caller attributes and the cost per direction that the journal reads (docs/gateway.md). |

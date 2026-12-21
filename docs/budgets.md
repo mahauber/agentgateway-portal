@@ -59,6 +59,11 @@ spec:
   amount above the largest.
 - Wrap every claim an entry reads in `default()`. A descriptor whose entry fails to evaluate is
   dropped without an error, and the call is not counted on that budget (agentgateway 1.8.1, read).
+- A budget policy that names a rate limit Service in another namespace needs a ReferenceGrant
+  there when the agentgateway controller runs with `AGW_BACKEND_REF_GRANT_MODE=route-and-policy`,
+  which enforcing the OTLP intake's credentials asks for ([A gateway's token](gateway.md#a-gateways-token)).
+  The chart renders one only for its own policies; a grant from `AgentgatewayPolicy` in the policy's
+  namespace to the Service covers yours as well, since a grant names a namespace, not a policy.
 - `traffic.rateLimit` is one field: a listener has the descriptors of one policy. To put budgets on
   the key policy's listener, copy its descriptors into your policy or use the organisation budget
   below.

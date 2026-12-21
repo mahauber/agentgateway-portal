@@ -142,13 +142,50 @@ spec:
           {{- end }}
       otlp:
         backendRef:
+          {{- if $p.accessLog.tokenSecret }}
+          group: agentgateway.dev
+          kind: AgentgatewayBackend
+          name: {{ include "agp.fullname" . }}-otlp
+          {{- else }}
           kind: Service
           name: {{ include "agp.fullname" . }}-otlp
           namespace: {{ .Release.Namespace }}
           port: {{ .Values.service.otlpPort }}
+          {{- end }}
         protocol: HTTP
         path: /v1/logs
         {{- with $p.accessLog.filter }}
         filter: {{ . | squote }}
         {{- end }}
+{{- with $p.accessLog.tokenSecret }}
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayBackend
+metadata:
+  name: {{ include "agp.fullname" $ }}-otlp
+  namespace: {{ $ns }}
+  labels:
+    {{- include "agp.labels" $ | nindent 4 }}
+spec:
+  static:
+    host: {{ printf "%s-otlp.%s.svc.cluster.local" (include "agp.fullname" $) $.Release.Namespace }}
+    port: {{ $.Values.service.otlpPort }}
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: {{ printf "%s-otlp-token" $.Values.gateway.policyName | trunc 63 | trimSuffix "-" }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "agp.labels" $ | nindent 4 }}
+spec:
+  targetRefs:
+    - group: agentgateway.dev
+      kind: AgentgatewayBackend
+      name: {{ include "agp.fullname" $ }}-otlp
+  backend:
+    auth:
+      secretRef:
+        name: {{ . }}
+{{- end }}
 {{- end }}

@@ -111,6 +111,7 @@ plugin. Cilium, for one, matches neither pods nor nodes by CIDR unless its
 | ClusterRole | `agentgatewaymodels` | list | the models of the listener |
 | | `agentgatewaypolicies` | get, list | the status of the key policy; the policies on the listener's routes |
 | | `httproutes` (`gateway.networking.k8s.io`) | list | the routes of the listener |
+| | `tokenreviews` (`authentication.k8s.io`), only while `journal.intake.auth.collectors` lists one without `cluster` | create | the ServiceAccount tokens of OpenTelemetry Collectors at the OTLP intake |
 
 There is no `get`, `watch` or `patch` on Secrets: the portal lists them by label and never reads
 one by name. `list` still returns every Secret of the namespace with its data, so the portal's
@@ -225,6 +226,24 @@ target `gateway.name`, listener `gateway.listener`, and a third while `throttle`
   writes as the tag `agentgateway/<name>`. Unless `gatewayPolicy.accessLog.callerNameClaim` is
   empty, it adds `portal.caller_name` with that claim of the caller's token
   (`jwt["preferred_username"]` by default), the name the page Usage shows for each person and application.
+- With `gatewayPolicy.accessLog.tokenSecret`, the AgentgatewayBackend `<fullname>-otlp` in the keys
+  namespace, a static backend at the OTLP Service `<fullname>-otlp`, and the AgentgatewayPolicy
+  `<gateway.policyName>-otlp-token` with `backend.auth.secretRef` on it: the access log goes to
+  that backend and carries the default gateway's token for the OTLP intake (`journal.intake.auth`,
+  [Sender credentials](https://github.com/mahauber/agentgateway-portal/blob/main/docs/gateway.md#sender-credentials)).
+  The Secret, with the token under the key `Authorization`, comes from `hack/otlp-token.ts`.
+  Before `journal.intake.auth.enabled`, set `AGW_BACKEND_REF_GRANT_MODE=route-and-policy` on the
+  agentgateway controller: under its default `route`, a policy of another namespace may reference
+  that backend without a ReferenceGrant.
+- A ReferenceGrant from the AgentgatewayPolicies of the keys namespace for every reference of these
+  policies to another namespace, so that they work whether or not the agentgateway controller runs
+  with `AGW_BACKEND_REF_GRANT_MODE=route-and-policy`: `<fullname>-otlp-<keys namespace>` in the
+  release namespace for the OTLP Service `<fullname>-otlp` while `gatewayPolicy.accessLog.tokenSecret`
+  is empty and the namespaces differ, and `<fullname>-ratelimit-<keys namespace>` in
+  `gatewayPolicy.rateLimit.backendRef.namespace` for the rate limit Service while that names another
+  namespace. Helm creates the latter in a namespace the release does not own, so the installing user
+  needs to be allowed to create ReferenceGrants there; the portal's own ServiceAccount needs nothing
+  new.
 
 Rules that come with them:
 
