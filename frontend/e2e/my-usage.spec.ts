@@ -220,6 +220,23 @@ test.describe("when the journal cannot be read", () => {
   });
 });
 
+test.describe("when the sign-in carries no person id", () => {
+  test.use({ scenario: { me: EMPLOYEE, noPersonId: true } });
+
+  test("My usage says the person id is missing instead of an empty month, and still lists the keys", async ({
+    page,
+  }) => {
+    await page.goto("/my-usage");
+    await expect(page.getByRole("alert")).toContainText("Your calls cannot be found.");
+    await expect(page.getByRole("alert")).toContainText("Your sign-in carries no person id");
+    await expect(page.getByRole("region", { name: "Spend in December" })).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Spend by model" })).toHaveCount(0);
+    await expect(page.getByText("No calls in December.")).toHaveCount(0);
+    await expect(page.getByRole("combobox", { name: "Month" })).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "My keys" }).locator("tbody tr").first()).toBeVisible();
+  });
+});
+
 test.describe("with several gateways", () => {
   test.use({ scenario: { me: EMPLOYEE, gateways: true } });
 

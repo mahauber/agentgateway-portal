@@ -95,7 +95,7 @@
   </div>
 </div>
 
-{#if data}
+{#if data && !data.person_id_missing}
   <div class="toolbar" role="group" aria-label="Usage">
     <select
       id="m-month"
@@ -111,7 +111,16 @@
 
 <Status loading={usage.loading} error={usage.error} hasData={data !== null} what="Your usage" />
 
-{#if data}
+{#if data?.person_id_missing}
+  <div class="card alert" role="alert">
+    <strong>Your calls cannot be found.</strong>
+    <span
+      >Your sign-in carries no person id, so the portal cannot tell which calls and budgets are yours. Sign out and in
+      again; if this stays, ask an admin: the identity provider does not send the claim the portal reads to name
+      people.</span
+    >
+  </div>
+{:else if data}
   <div class="tiles">
     <section class="card tile" aria-label="Spend in {month}">
       <span class="label muted">Spend in {month}</span>

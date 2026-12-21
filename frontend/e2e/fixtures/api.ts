@@ -63,6 +63,7 @@ export interface Scenario {
   callsDown?: boolean;
   usageDown?: boolean;
   budgetsDown?: boolean;
+  noPersonId?: boolean;
   noAlertChannels?: boolean;
   creditUnknown?: boolean;
   ambiguousOwner?: boolean;
@@ -377,6 +378,22 @@ export class MockApi {
         "invalid_request",
         "month must be YYYY-MM, the current month or one of the 13 before it",
       );
+    }
+    if (this.scenario.noPersonId) {
+      return route.fulfill({
+        json: {
+          ...usage,
+          spend: "0.00",
+          calls: 0,
+          unpriced_calls: 0,
+          tokens_in: 0,
+          tokens_out: 0,
+          by_model: [],
+          by_day: [],
+          budgets: [],
+          person_id_missing: true,
+        },
+      });
     }
     if (this.scenario.budgetsDown && usage.month === this.data.now.slice(0, 7)) {
       return route.fulfill({ json: { ...usage, budgets: [], budgets_unavailable: true } });

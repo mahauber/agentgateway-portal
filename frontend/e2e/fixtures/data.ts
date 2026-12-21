@@ -146,6 +146,7 @@ export function monthUsage(now: string, seeds: MyModelSeed[], month: string): My
     by_day: days,
     budgets: chosen === NOW.slice(0, 7) ? [ownBudget(sumAmounts(days.map((d) => d.cost)))] : [],
     budgets_unavailable: false,
+    person_id_missing: false,
   };
 }
 

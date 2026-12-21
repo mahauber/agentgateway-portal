@@ -201,6 +201,7 @@ export interface MyUsage {
   by_day: MyDay[];
   budgets: Budget[];
   budgets_unavailable: boolean;
+  person_id_missing: boolean;
 }
 
 export interface MyKey {
