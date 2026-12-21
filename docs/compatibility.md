@@ -126,7 +126,10 @@ create and edit were added in 0.3.0. The values of an alert's `rule` (`budget`, 
 enumerations; a channel's `type` gains `email` in 0.3.0. The body of a signed webhook ([alerts.md](alerts.md#signed-webhook)), its signature
 header `X-Portal-Signature-256` and the HMAC-SHA256 over the exact body follow the same rules as
 `/api/v1`: fields are only added, and a receiver ignores fields it does not know. The texts of the
-messages may change in any release.
+messages may change in any release. The alerts of budgets beyond keys (#177, unreleased) add the
+`rule` values `organisation_budget`, `cost_center_budget` and `model_budget`, the fields `budget`
+and `value` of an alert in `GET /alerts`, and the webhook fields `budget`, `value`, `amount` and
+`used`; a client that knows only the earlier rules shows such an alert by its `rule` and `message`.
 
 The routes `GET /usage` and `GET /usage.csv` were added in 0.3.0. The values of `by` and `sort` are
 documented enumerations; the `cursor` of `GET /usage` is opaque as that of `GET /calls`, and
@@ -142,7 +145,8 @@ an amount's `source` (`portal`, `default`) and `state` (`saved`, `active`, `not_
 `kind` `amount` beside the revisions of keys (`kind` `key`) unless `kind=key` asks for revisions
 only; a client that reads revisions alone filters by `kind`. `/audit.csv` adds the columns `kind`,
 `budget`, `values`, `month`, `amount` and `previous_amount` at the end. `GET /me/usage` gains
-`budgets` and `budgets_unavailable`.
+`budgets` and `budgets_unavailable`. A dimension of `GET /budgets` carries `alerts` (#177), its
+channel and thresholds, null for a dimension that does not alert.
 
 The ConfigMaps of budgets ([budgets.md](budgets.md#the-configmaps)) are contracts like the key
 Secrets: `amounts.yaml`, a list of `descriptor`, `values` and `units`, in
@@ -339,7 +343,9 @@ finished then finishes now.
 
 `budgets`, `gateways[].budgets`, `networkPolicy.egress.rateLimit` and
 `gatewayPolicy.rateLimit.organisationBudget` (unreleased) control nothing by default: `budgets.enabled`
-and `organisationBudget.enabled` are false.
+and `organisationBudget.enabled` are false. `budgets.alerts` (#177, unreleased) is empty by default;
+an installation with budgets and `alerts.adminChannel` then gets the alerts of the organisation's,
+cost centres' and models' budgets there at `alerts.budgetThresholds`.
 
 `oidc.groupsClaim` (0.3.0) defaults to `groups`; it only adds keys of a person's groups to the
 page My usage and changes nothing an admin sees.

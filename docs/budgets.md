@@ -265,6 +265,14 @@ with keys included. A policy of your own adds the same descriptor. It is an emer
 Budgets shows it as "Organisation" with one amount, which applies to every call once set; Usage shows
 how much of it is used.
 
+## Alerts
+
+The organisation-wide budget and each cost centre's and model's budget alert when their counter's
+use reaches a share of the amount: to `alerts.adminChannel` at `alerts.budgetThresholds`, or to the
+channel and at the thresholds that `budgets.alerts` names for the budget. The page Budgets shows
+where each budget's alerts go. Tiers per person do not alert. Details are in
+[alerts.md](alerts.md#budgets-beyond-keys).
+
 ## Not here yet
 
 Raises at the counter, the reconciliation of journal and counter and the carry-over at a tier change
