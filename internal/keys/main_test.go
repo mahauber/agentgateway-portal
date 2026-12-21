@@ -67,7 +67,7 @@ func envService(t *testing.T) (*Service, client.Client, *clock) {
 	c, ns := env.Client(t)
 	clk := &clock{t: testNow}
 
-	s, err := New(c, c, Options{Namespace: ns, MaxMonthlyBudget: 500 * money.PerEuro, Now: clk.Now})
+	s, err := New(c, c, Options{Namespace: ns, MaxMonthlyBudget: 500 * money.PerUnit, Now: clk.Now})
 	if err != nil {
 		t.Fatal(err)
 	}

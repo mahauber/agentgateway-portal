@@ -2,7 +2,7 @@ import { parseThresholds, thresholdsError, thresholdsText } from "./alerts";
 import { addDays, addMonths, formatDate, isoDay } from "./format";
 import { nameError } from "./keys";
 import { contactAddress, MAX_GROUP, metadataValueError, sameContact, sameMetadata } from "./metadata";
-import { compareAmounts, formatEuro, parseBudget } from "./money";
+import { compareAmounts, currency, formatAmount, parseBudget } from "./money";
 import type { BudgetMode, Contact, ContactKind, Key, KeyAlerts, KeyLimits, KeyPatch, Metadata, NewKey } from "./types";
 
 export interface KeyForm {
@@ -140,7 +140,7 @@ export function modeChoices(limits: KeyLimits, current?: BudgetMode): BudgetMode
 }
 
 export function budgetHint(limits: KeyLimits): string {
-  return limits.max_monthly_budget ? `At most ${formatEuro(limits.max_monthly_budget)} per key` : "";
+  return limits.max_monthly_budget ? `At most ${formatAmount(limits.max_monthly_budget)} per key` : "";
 }
 
 function limitError(text: string): string {
@@ -156,9 +156,9 @@ export function validate(form: KeyForm, now: Date, limits: KeyLimits, isNew: boo
   }
   if (!form.costCenter.trim()) errors.costCenter = "A cost centre is required.";
   const budget = parseBudget(form.budget);
-  if (!budget) errors.budget = "An amount in euro above zero, such as 15.00.";
+  if (!budget) errors.budget = `An amount in ${currency()} above zero, such as 15.00.`;
   else if (limits.max_monthly_budget && compareAmounts(budget, limits.max_monthly_budget) > 0)
-    errors.budget = `At most ${formatEuro(limits.max_monthly_budget)}.`;
+    errors.budget = `At most ${formatAmount(limits.max_monthly_budget)}.`;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(form.expires)) errors.expires = "A date is required.";
   else if (form.expires !== keptExpires && form.expires < minExpiry(now))
     errors.expires = "The date must lie in the future.";

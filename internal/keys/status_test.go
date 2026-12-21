@@ -12,7 +12,7 @@ func TestStatusOf(t *testing.T) {
 	t.Parallel()
 
 	key := func(expires time.Time, gens ...time.Time) Key {
-		k := Key{Managed: true, MonthlyBudget: 10 * money.PerEuro, Expires: expires}
+		k := Key{Managed: true, MonthlyBudget: 10 * money.PerUnit, Expires: expires}
 		for i, g := range gens {
 			k.Generations = append(k.Generations, Generation{Number: i + 1, Expires: g})
 		}
@@ -35,15 +35,15 @@ func TestStatusOf(t *testing.T) {
 	}{
 		{name: "active", key: key(far, far), spendKnown: true, expected: StatusActive},
 		{name: "foreign", key: Key{Settings: Settings{Expires: far}}, expected: StatusForeign},
-		{name: "revoked wins over everything", key: Key{Ended: ActionRevoked}, spend: 20 * money.PerEuro, spendKnown: true, expected: StatusRevoked},
+		{name: "revoked wins over everything", key: Key{Ended: ActionRevoked}, spend: 20 * money.PerUnit, spendKnown: true, expected: StatusRevoked},
 		{name: "removed", key: Key{Managed: true, Ended: ActionRemoved, Settings: Settings{Expires: far}}, expected: StatusRemoved},
 		{name: "expired", key: key(testNow, testNow), expected: StatusExpired},
-		{name: "expired wins over budget", key: key(testNow.Add(-time.Hour), testNow), spend: 20 * money.PerEuro, spendKnown: true, expected: StatusExpired},
-		{name: "budget used", key: key(far, far), spend: 10 * money.PerEuro, spendKnown: true, expected: StatusBudgetUsed},
-		{name: "budget unknown", key: key(far, far), spend: 10 * money.PerEuro, expected: StatusActive},
-		{name: "soft budget over", key: withMode(key(far, far), budget.Soft), spend: 10 * money.PerEuro, spendKnown: true, expected: StatusOverBudget},
-		{name: "throttled", key: withMode(key(far, far), budget.Throttle), spend: 11 * money.PerEuro, spendKnown: true, expected: StatusThrottled},
-		{name: "throttle key below budget", key: withMode(key(far, far), budget.Throttle), spend: 9 * money.PerEuro, spendKnown: true, expected: StatusActive},
+		{name: "expired wins over budget", key: key(testNow.Add(-time.Hour), testNow), spend: 20 * money.PerUnit, spendKnown: true, expected: StatusExpired},
+		{name: "budget used", key: key(far, far), spend: 10 * money.PerUnit, spendKnown: true, expected: StatusBudgetUsed},
+		{name: "budget unknown", key: key(far, far), spend: 10 * money.PerUnit, expected: StatusActive},
+		{name: "soft budget over", key: withMode(key(far, far), budget.Soft), spend: 10 * money.PerUnit, spendKnown: true, expected: StatusOverBudget},
+		{name: "throttled", key: withMode(key(far, far), budget.Throttle), spend: 11 * money.PerUnit, spendKnown: true, expected: StatusThrottled},
+		{name: "throttle key below budget", key: withMode(key(far, far), budget.Throttle), spend: 9 * money.PerUnit, spendKnown: true, expected: StatusActive},
 		{name: "rotating", key: key(far, testNow.Add(day), far), expected: StatusRotating},
 		{name: "rotated, old generation expired", key: key(far, testNow.Add(-day), far), expected: StatusActive},
 		{name: "expiring in seven days", key: key(testNow.Add(7*day), testNow.Add(7*day)), expected: StatusExpiring},

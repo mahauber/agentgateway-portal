@@ -31,9 +31,9 @@ FOCUS 1.5 or 1.4. One Go binary with an embedded Svelte 5 frontend.
 | `test/scale/` | the load test of `mise run test:scale`: `generate.go` writes synthetic callers and models and, in SQL equivalent to the journal's write statement, 13 months of daily sums and the current month's calls into the schema of migration 009, then the later migrations run; `write.go` drives `journal.Store.Write` with dashboard queries beside it; `main.go` measures the portal's queries, the FOCUS export and the chart queries and applies the limits; `charts/` holds each Superset chart's SQL as Superset 6.1.0 issues it (`<chart>.sql` as shipped, `@month` with one month's time range, `@cost-centre` with the cost centre filter; `{{month}}`, `{{next_month}}` and `{{cost_centre}}` are filled in), `checks/` SQL that must return no rows; not in the image |
 | `test/versions/` | the versions the tests run against: `Dockerfile` holds the newest supported image of each system (stages `postgres`, `kind-node`, `agentgateway-controller`, `agentgateway-proxy`, and `superset` and `bun` for `mise run test:kind -- --superset` only), one `FROM <image>:<tag>@sha256:<digest> AS <stage>` each, and is what Dependabot updates; `older.txt` holds the older supported ones in the same form, out of Dependabot's sight; `hack/versions.sh` reads both; not an image that is built |
 | `test/kind/` | the fixtures of `mise run test:kind` and `mise run demo`: `main.go`, the stub model upstream (fixed usage, never a real model), the provider of `internal/oidctest` under the in-cluster issuer URL and its endpoint `POST /mint` on port 8082 that signs a person's access token with the subject, groups and cost centre a test names, built with its own `Dockerfile`; `superset.yaml` (the `Superset` resource) and `superset-import.yaml` (the import Job) for `--superset` of both; `cluster.yaml` (one node), `stack.yaml` (namespaces, Postgres, Valkey and, in the namespace `agp-ratelimit`, the rate limit service with two replicas, the projected volume of its own file and the portal's rendered budgets and the headless Service `ratelimit-headless`, the price catalog, the Gateway and its models, the HTTPRoute `widening` with a route policy that tries to widen the key policy, and the listener `people` with the HTTPRoute `people`, the policy `people-budgets` (JWT authentication by the provider, the budget descriptors of a tier per person, a cost centre and a cost centre per person) and its access log policy `people-access-log`), `remote.yaml` (the second gateway `remote`: its namespace, a stub upstream, price catalog, Gateway, model, key policy, access log policy, and the AgentgatewayBackend and policy that carry its token to the OTLP intake), `remote-otlp.yaml` and `otlp-nodeport.yaml` (its access log across kind clusters with `--second-cluster`), `portal-values.yaml`, `budget-values.yaml` (the budgets of the working tree's portal, not given to a release), and for `mise run demo` `demo.yaml` (NodePort Services for portal, provider and gateway, three demo models and the price catalog with their prices, and the model `chat-preview` without a price) and `demo-superset.yaml` (the NodePort Service of Superset), with `${…}` filled in by the scripts; not in the image |
-| `superset/` | `focus-reader.sql`, the read-only role `focus_reader` (psql variables `password`, `schema`, `connection_limit` and `statement_timeout`), and `assets/`, the Superset dashboard as code in the format of Superset's asset import: the connection without a password, the datasets on `usage_monthly` (read by the charts) and `focus_v1_5` (for charts of one's own), five charts with their saved queries and the dashboard `focus-costs` ([docs/superset.md](docs/superset.md), ADR-002) |
+| `superset/` | `focus-reader.sql`, the read-only role `focus_reader` (psql variables `password`, `schema`, `connection_limit`, `statement_timeout` and `currency`, which the role's `agentgateway_portal.billing_currency` gets, default `USD`), and `assets/`, the Superset dashboard as code in the format of Superset's asset import: the connection without a password, the datasets on `usage_monthly` (read by the charts) and `focus_v1_5` (for charts of one's own), five charts with their saved queries and the dashboard `focus-costs` ([docs/superset.md](docs/superset.md), ADR-002) |
 | `charts/agentgateway-portal/` | the Helm chart; `ci/*-values.yaml` are the values the chart check renders; `README.md` describes the optional AgentgatewayPolicies and what they own; helm-docs generates it from `README.md.gotmpl`, so edit the template, and its values table from the `# --` comment that every key of `values.yaml` needs, kept in step with the `description` in `values.schema.json` |
-| `internal/` | the packages of the binary, one per component of the design; `identity` (the signed-in actor, and `Contact.Includes`, the one place that decides whether a person owns a key; a person owner bound to a sign-in, `Contact.Bound`, matches by subject and issuer only), `money` (euro as units of €0.00001), `usage` (what the journal reports per caller, and the rules and query filter of key metadata) and `budget` (the budget modes `hard`, `soft` and `throttle`, and the warning thresholds) are shared by the others |
+| `internal/` | the packages of the binary, one per component of the design; `identity` (the signed-in actor, and `Contact.Includes`, the one place that decides whether a person owns a key; a person owner bound to a sign-in, `Contact.Bound`, matches by subject and issuer only), `money` (amounts in `CURRENCY` as units of 0.00001), `usage` (what the journal reports per caller, and the rules and query filter of key metadata) and `budget` (the budget modes `hard`, `soft` and `throttle`, and the warning thresholds) are shared by the others |
 | `internal/keys/` | virtual keys as labelled Secrets `vk-<name>-<generation>` and their revision ConfigMaps `vk-<name>.v<N>` (ADR-001): validation, the alert channel and thresholds (`Alerts` in the annotation `agentgateway-portal.dev/alerts`), the owner (`identity.Contact` in the annotation `agentgateway-portal.dev/owner`, the creator of the newest `created` revision for keys from before owners, `WithOwners`) and the metadata (`tags` in the entry), create, edit, rotate, revoke of the previous generations (`RevokePrevious`), revoke, the owner's checked variant of the last four (`AsOwner`), status, the rotation interval and when a rotation falls due (`Key.RotationDue`), keys beyond the maximum lifetime (`BeyondMaxLifetime`), the keys that have no Secret any more (`Ended`, `GetEnded`), the binding of person owners to a sign-in (`binding.go`: `UnbindOwner`, the leader's binding and marking of ambiguous owners in the owner annotation, the `SignIns` source that `main.go` takes from `auth.Sessions.SignedIn`, RFC #192, ADR-019), and the leader-elected `Cleaner` that marks expiry and due rotations, removes long-expired generations, binds person owners or records them as ambiguous, and trims revisions |
 | `internal/gateway/` | reads the AgentgatewayPolicy status, the AgentgatewayModels on the configured listener and the AgentgatewayPolicies on the listener's HTTPRoutes that override the key policy (unstructured, no generated types); `testdata/crds/` holds the agentgateway 1.8.0 CRDs `AgentgatewayBackend`, `AgentgatewayModel` and `AgentgatewayPolicy` and the Gateway API v1.7.0 `HTTPRoute` and `ReferenceGrant` CRDs for envtest and the chart check |
 | `internal/keysapi/` | `net/http` handlers of `/api/v1/gateways`, `/keys…` (with `POST /keys/{name}/owner/unbind`), `/audit`, `/audit.csv`, `/models` and `/gateway`, each but the first on the gateway of the query parameter `gateway` (`Deps.Gateways`, the default first); `Register(mux, Deps)`; `WarningCollector`, the gauge `keys_budget_warning` per gateway; `RotationCollector`, the gauge `keys_rotation_due` per gateway |
@@ -194,7 +194,8 @@ against it (`hack/test-e2e-real.sh`, `test/e2e-real`): envtest with the agentgat
 Postgres container through `hack/test-db.sh`, the provider of `internal/oidctest` and the binary,
 each on a free port of `127.0.0.1`. The driver seeds a policy, three models and, over the real OTLP
 port, four journal records (three in the previous month, one of the key `e2e-alpha` now, each
-with a duration of 1234 ms), starts the binary with a trace URL template, passes
+with a duration of 1234 ms), starts the binary with a trace URL template and the default
+`CURRENCY` `USD`, which the tests expect in `/me`, the UI and the FOCUS export, passes
 the bearer tokens of admin1 and employee1 to the tests, and removes everything at the end; the
 portal's log is printed when a test fails. It needs Docker.
 
@@ -222,8 +223,9 @@ reuses `agp-e2e` when it exists. It installs the Gateway API v1.7.0 CRDs (checke
 SHA-256), agentgateway's CRD and controller charts from `oci://cr.agentgateway.dev/charts` with the
 controller and proxy images of that version from `test/versions`, pinned by digest, and
 `test/kind/stack.yaml`; builds the portal image and the fixtures image of `test/kind`
-from the working tree, loads them into kind, and installs the chart with its gateway policy and
-NetworkPolicy. With `--release <version>` it builds only the fixtures image and installs the
+from the working tree, loads them into kind, and installs the chart with its gateway policy,
+NetworkPolicy and `currency=EUR`, the currency the fixtures' price catalogs are read in (a release
+keeps its own default). With `--release <version>` it builds only the fixtures image and installs the
 published release instead, as `SECURITY.md` says to verify it: it downloads `SHA256SUMS`, its
 Sigstore bundle and the two digest files from the GitHub release, verifies `SHA256SUMS` with
 `cosign verify-blob` and the digest files against it, verifies image and chart by digest with
@@ -242,11 +244,12 @@ budget is used up 200, 200, 429, 429 with a `Retry-After` of at most 60 s, while
 calls, the same
 expired, disallowed and over-budget keys through the HTTPRoute `widening` (403, 403, 429), a model
 without a price (200 on a key with a budget of €0.00001 without counting on it: a priced call
-afterwards gets 200, the next 429; journal rows of 0 € marked unpriced) and one with the price 0
-(200, a journal row of 0 € not marked), the journal row of a call with its cost per direction
+afterwards gets 200, the next 429; journal rows of 0 marked unpriced) and one with the price 0
+(200, a journal row of 0 not marked), the journal row of a call with its cost per direction
 (read with `psql` in the Postgres pod), the key's calls in `GET /api/v1/calls` with status 200 and a
 duration; the stack configures no tracing, so its log records carry no trace id (seen
-2026-12-14), and the check does not ask for one, the FOCUS 1.5 export rows of that key, the
+2026-12-14), and the check does not ask for one, the FOCUS 1.5 export rows of that key with
+`BillingCurrency` `EUR` (and, without `--release`, `currency` `EUR` in `/me`), the
 key's group owner and its two metadata pairs (`keys.metadataNames` of `test/kind/portal-values.yaml`)
 with admin1's e-mail address as the default owner of the run's other keys, those pairs in
 `journal_event` and `journal_daily`, the call log and the FOCUS export filtered by them with the tags
@@ -303,10 +306,11 @@ namespace `superset` (PSA `restricted`, the image of the stage `superset`, every
 memory), whose `superset init` Job also creates `importer`. Superset signs people in through the
 test provider with the portal's client and maps the group `platform-admin` to `Admin`; the reused
 client and the local user `importer` are test shortcuts, not a pattern for an installation. After the
-portal's checks it runs `superset/focus-reader.sql`, packs the assets with the in-cluster database
+portal's checks it runs `superset/focus-reader.sql` with `currency` `EUR` (`CURRENCY` of
+`hack/kind.ts`), packs the assets with the in-cluster database
 URI, starts the Job of `test/kind/superset-import.yaml` (the image of the stage `bun`, the script
 and the ZIP from the ConfigMap `superset-import`) and checks: `focus_reader` reads both views and
-gets `permission denied` on `journal_event`; the import answers `OK`; admin1 signs in through the
+gets `permission denied` on `journal_event`, and reads `BillingCurrency` `EUR` from `focus_v1_5`; the import answers `OK`; admin1 signs in through the
 code flow and has `Admin`; each chart of the dashboard answers `GET /api/v1/chart/<id>/data/`; the
 charts "Cost per key" and "Calls without a price" return exactly the cost and tokens per key, and
 per caller and model of the rows tagged `agentgateway/unpriced`, of `focus_v1_5`, this run's keys
@@ -703,7 +707,7 @@ package cannot be made private again.
   run ("expected number 004"). Tests of `internal/journal` import `focus` for that reason.
 - The FOCUS views sit on the view `focus_token_charge` (migration 006), which reads currency,
   billing account and provider name from the settings `agentgateway_portal.billing_currency`,
-  `.billing_account_id`, `.billing_account_name` and `.provider_name` (defaults EUR and
+  `.billing_account_id`, `.billing_account_name` and `.provider_name` (defaults EUR, whatever `CURRENCY` says, and
   `agentgateway`), and `focus_v1_5` reads its gateway display names from
   `agentgateway_portal.gateway_display_names` (a JSON object of gateway names to display names,
   falling back to the gateway's name for `SubAccountName`); the exporter sets them per transaction
@@ -715,6 +719,12 @@ package cannot be made private again.
   so. Sums of `BilledCost` equal the journal's. Uncached input is
   `input_tokens - cache_read_tokens - cache_write_tokens`, floored at 0; a row with tokens or cost
   is written, the uncached input row always.
+- The columns `cost_eur…` hold amounts in `CURRENCY`, whatever it is; their names stay for the
+  platform's database. The currency is stored nowhere, so a change of `CURRENCY` relabels past
+  months (ADR-020). Only `GET /me` names it: the frontend sets it once with `setCurrency` of
+  `src/lib/money.ts` before a page renders and formats every amount with `formatAmount`, and alert
+  texts write the code after the amount. Never write `€` or `EUR` into the UI or an alert text; the
+  e2e fixtures answer `/me` with `EUR`, so the screenshots keep their euro amounts.
 - Never derive a period from a `date` with `date_trunc` without casting to `timestamp` first: on a
   `date` it returns `timestamptz` in the session's time zone. `TestView_settings` runs the view
   under a session time zone of +14:00.
@@ -1108,7 +1118,7 @@ package cannot be made private again.
   budget descriptor must keep the budget descriptor's entries and the unit month: it reads the
   same counter only because the counter key is the domain, the entries and the window.
 - A soft or throttled key's budget descriptor carries the largest `u32`, 4,294,967,295 units
-  (€42,949.67 at 100,000 units per euro); a key that spends more in a month gets 429 whatever its
+  (42,949.67 in `currency` at 100,000 units per currency unit); a key that spends more in a month gets 429 whatever its
   mode.
 - The status `over_budget` or `throttled`, `budget_warning` and the gauge `keys_budget_warning`
   come from the journal's spend, like `budget_used`; the gateway decides from the counter, which

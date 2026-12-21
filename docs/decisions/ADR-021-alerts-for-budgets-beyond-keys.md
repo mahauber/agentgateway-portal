@@ -97,5 +97,5 @@ The owner approved the design on 2026-12-21.
   for each dimension with a default, and asks the rate limit service for every such value; the load
   test measures both ([scale.md](../scale.md)).
 - A crossing in the last minute of a month may not alert: the counter starts again on the 1st.
-- The rule values and the webhook fields `budget`, `value`, `amount` and `used` are contracts of
+- The rule values and the webhook fields `budget`, `value`, `amount`, `used` and `currency` are contracts of
   [compatibility.md](../compatibility.md), and `budgets.alerts` a Helm value.

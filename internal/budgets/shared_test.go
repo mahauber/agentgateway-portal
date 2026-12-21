@@ -77,13 +77,13 @@ func TestShared(t *testing.T) {
 	t.Parallel()
 
 	service := &fakeService{used: map[string]uint32{
-		"org=all":          8_000 * unitsPerEuro,
-		"cost_center=CC-1": 100 * unitsPerEuro,
-		"cost_center=CC-3": 95 * unitsPerEuro,
-		"model=high":       unitsPerEuro / 2,
+		"org=all":          8_000 * unitsPerCurrencyUnit,
+		"cost_center=CC-1": 100 * unitsPerCurrencyUnit,
+		"cost_center=CC-3": 95 * unitsPerCurrencyUnit,
+		"model=high":       unitsPerCurrencyUnit / 2,
 	}}
 
-	u := usageService(t, service, amount(pot, nil, 100*unitsPerEuro))
+	u := usageService(t, service, amount(pot, nil, 100*unitsPerCurrencyUnit))
 	u.journal = fakeJournal{costCenters: []string{"CC-1", "CC-2", "CC-3"}, models: []string{"high", "low"}}
 
 	got, err := u.Shared(t.Context())
@@ -109,7 +109,7 @@ func TestShared(t *testing.T) {
 	}
 
 	for i, c := range checks {
-		if got[i].Amount != euro(t, c.amount) || got[i].Used != euro(t, c.used) || got[i].Gateway != "default" {
+		if got[i].Amount != parsed(t, c.amount) || got[i].Used != parsed(t, c.used) || got[i].Gateway != "default" {
 			t.Errorf("%s: %+v, want amount %s and used %s", c.name, got[i], c.amount, c.used)
 		}
 	}
@@ -144,7 +144,7 @@ func TestSharedFails(t *testing.T) {
 
 	journalDown := errors.New("journal down")
 
-	u := usageService(t, &fakeService{}, amount(pot, nil, 100*unitsPerEuro))
+	u := usageService(t, &fakeService{}, amount(pot, nil, 100*unitsPerCurrencyUnit))
 	u.journal = fakeJournal{err: journalDown}
 
 	if _, err := u.Shared(t.Context()); !errors.Is(err, journalDown) {

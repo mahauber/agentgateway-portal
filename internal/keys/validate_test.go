@@ -21,7 +21,7 @@ func unitService(t *testing.T, opts Options) *Service {
 	}
 
 	if opts.MaxMonthlyBudget == 0 {
-		opts.MaxMonthlyBudget = 500 * money.PerEuro
+		opts.MaxMonthlyBudget = 500 * money.PerUnit
 	}
 
 	if opts.Now == nil {
@@ -41,7 +41,7 @@ func validSettings() Settings {
 		Purpose:       "batch summaries",
 		CostCenter:    "CC-1001",
 		Models:        []string{"low", "medium"},
-		MonthlyBudget: 15 * money.PerEuro,
+		MonthlyBudget: 15 * money.PerUnit,
 		Expires:       testNow.AddDate(0, 3, 0),
 	}
 }
@@ -97,8 +97,8 @@ func TestService_checkSettings(t *testing.T) {
 		{name: "bad model", change: func(v *Settings) { v.Models = []string{"low medium"} }, expected: "not a valid model"},
 		{name: "wildcard pattern", change: func(v *Settings) { v.Models = []string{"gpt-*"} }, expected: "not a valid model"},
 		{name: "zero budget", change: func(v *Settings) { v.MonthlyBudget = 0 }, expected: "must be positive"},
-		{name: "budget over max", change: func(v *Settings) { v.MonthlyBudget = 500*money.PerEuro + 1 }, expected: "at most 500.00"},
-		{name: "budget at max", change: func(v *Settings) { v.MonthlyBudget = 500 * money.PerEuro }},
+		{name: "budget over max", change: func(v *Settings) { v.MonthlyBudget = 500*money.PerUnit + 1 }, expected: "at most 500.00"},
+		{name: "budget at max", change: func(v *Settings) { v.MonthlyBudget = 500 * money.PerUnit }},
 		{name: "negative limit", change: func(v *Settings) { v.RequestsPerMinute = -1 }, expected: "requests_per_minute"},
 		{name: "huge limit", change: func(v *Settings) { v.TokensPerMinute = maxLimit + 1 }, expected: "tokens_per_minute"},
 		{name: "soft budget", change: func(v *Settings) { v.BudgetMode = budget.Soft }},
@@ -304,7 +304,7 @@ func TestService_checkSettings_noBudgetLimit(t *testing.T) {
 	}
 
 	v := validSettings()
-	v.MonthlyBudget = 1_000_000 * money.PerEuro
+	v.MonthlyBudget = 1_000_000 * money.PerUnit
 
 	if problems := s.checkSettings(v); len(problems) > 0 {
 		t.Errorf("checkSettings() = %v, want no problems without a budget limit", problems)
@@ -373,24 +373,24 @@ func TestService_budgetUnits(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name         string
-		unitsPerEuro int64
-		input        money.Units
-		expected     int64
-		expectedOK   bool
+		name                 string
+		unitsPerCurrencyUnit int64
+		input                money.Units
+		expected             int64
+		expectedOK           bool
 	}{
-		{name: "default", input: 15 * money.PerEuro, expected: 1_500_000, expectedOK: true},
+		{name: "default", input: 15 * money.PerUnit, expected: 1_500_000, expectedOK: true},
 		{name: "default smallest", input: 1, expected: 1, expectedOK: true},
-		{name: "cents", unitsPerEuro: 100, input: 1_234_000, expected: 1234, expectedOK: true},
-		{name: "below a cent", unitsPerEuro: 100, input: 1_234_500, expectedOK: false},
-		{name: "millionths", unitsPerEuro: 1_000_000, input: 3, expected: 30, expectedOK: true},
+		{name: "cents", unitsPerCurrencyUnit: 100, input: 1_234_000, expected: 1234, expectedOK: true},
+		{name: "below a cent", unitsPerCurrencyUnit: 100, input: 1_234_500, expectedOK: false},
+		{name: "millionths", unitsPerCurrencyUnit: 1_000_000, input: 3, expected: 30, expectedOK: true},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			s := unitService(t, Options{UnitsPerEuro: tt.unitsPerEuro})
+			s := unitService(t, Options{UnitsPerCurrencyUnit: tt.unitsPerCurrencyUnit})
 
 			got, ok := s.budgetUnits(tt.input)
 			if ok != tt.expectedOK || (ok && got != tt.expected) {
@@ -413,7 +413,7 @@ func TestOptions_withDefaults(t *testing.T) {
 	}
 
 	if o.SelectorKey != DefaultSelectorKey || o.SelectorValue != "true" || o.MaxLifetime != 8760*time.Hour ||
-		o.RemoveAfter != 720*time.Hour || o.AuditRetentionMonths != 13 || o.UnitsPerEuro != 100_000 ||
+		o.RemoveAfter != 720*time.Hour || o.AuditRetentionMonths != 13 || o.UnitsPerCurrencyUnit != 100_000 ||
 		!slices.Equal(o.RotationOverlaps, []time.Duration{0, day, 7 * day, 14 * day}) {
 		t.Errorf("defaults = %+v", o)
 	}

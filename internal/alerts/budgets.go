@@ -8,7 +8,6 @@ import (
 
 	"github.com/mahauber/agentgateway-portal/internal/budget"
 	"github.com/mahauber/agentgateway-portal/internal/budgets"
-	"github.com/mahauber/agentgateway-portal/internal/money"
 )
 
 // SharedBudgets are the budgets of one gateway that many callers share, as the rate limit service
@@ -78,8 +77,8 @@ func SharedBudgetAlerts(gateway string, list []budgets.Budget, settings budgets.
 }
 
 func (a Alert) sharedText() string {
-	used := fmt.Sprintf("%d%%: %s of %s used in %s, as the rate limit service counts it.",
-		a.Threshold, euro(a.Used), euro(a.Amount), a.Month.Format("January 2006"))
+	used := fmt.Sprintf("%d%%: %s %s of %s %s used in %s, as the rate limit service counts it.",
+		a.Threshold, a.Used, a.Currency, a.Amount, a.Currency, a.Month.Format("January 2006"))
 
 	if a.Rule == RuleOrganisationBudget {
 		return fmt.Sprintf("The organisation budget on gateway %s has reached %s "+
@@ -88,8 +87,4 @@ func (a Alert) sharedText() string {
 
 	return fmt.Sprintf("The budget %s %s on gateway %s has reached %s "+
 		"At 100%% the gateway refuses the calls that count on it.", a.Label, a.Value, a.Gateway, used)
-}
-
-func euro(m money.Units) string {
-	return "€" + m.String()
 }

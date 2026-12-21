@@ -1,5 +1,5 @@
-// Package money holds euro amounts as whole hundred-thousandths of a euro, the unit in which the
-// rate limit service counts budgets.
+// Package money holds amounts in the installation's currency as whole hundred-thousandths of
+// its unit, the unit in which the rate limit service counts budgets.
 package money
 
 import (
@@ -12,24 +12,24 @@ import (
 	"strings"
 )
 
-// Units is an amount in hundred-thousandths of a euro.
+// Units is an amount in hundred-thousandths of a currency unit.
 type Units int64
 
-// PerEuro is the number of units in one euro.
-const PerEuro Units = 100_000
+// PerUnit is the number of units in one currency unit.
+const PerUnit Units = 100_000
 
 const scale = 5
 
 var (
 	exactDecimal = regexp.MustCompile(`^[0-9]{1,12}(\.[0-9]{1,5})?$`)
-	perEuro      = big.NewRat(int64(PerEuro), 1)
+	perUnit      = big.NewRat(int64(PerUnit), 1)
 	errRange     = errors.New("money: amount out of range")
 )
 
-// Parse reads a non-negative euro amount such as "1.24" with at most five decimals.
+// Parse reads a non-negative amount such as "1.24" with at most five decimals.
 func Parse(s string) (Units, error) {
 	if !exactDecimal.MatchString(s) {
-		return 0, fmt.Errorf("money: %q is not an amount in euro with at most %d decimals", s, scale)
+		return 0, fmt.Errorf("money: %q is not a decimal amount with at most %d decimals", s, scale)
 	}
 
 	return Round(s)
@@ -46,9 +46,9 @@ func Round(s string) (Units, error) {
 	return FromRat(r)
 }
 
-// FromRat rounds an amount in euro to units, halves away from zero.
-func FromRat(euro *big.Rat) (Units, error) {
-	scaled := new(big.Rat).Mul(euro, perEuro)
+// FromRat rounds an amount in currency units to units, halves away from zero.
+func FromRat(amount *big.Rat) (Units, error) {
+	scaled := new(big.Rat).Mul(amount, perUnit)
 	num, den := scaled.Num(), scaled.Denom()
 
 	q, m := new(big.Int).QuoRem(num, den, new(big.Int))
@@ -67,10 +67,10 @@ func FromRat(euro *big.Rat) (Units, error) {
 	return Units(q.Int64()), nil
 }
 
-// String formats u in euro with at least two and at most five decimals, such as "1.24", "1.00"
+// String formats u in currency units with at least two and at most five decimals, such as "1.24", "1.00"
 // or "0.0081".
 func (u Units) String() string {
-	sign, whole, rest := "", u/PerEuro, u%PerEuro
+	sign, whole, rest := "", u/PerUnit, u%PerUnit
 
 	if u < 0 {
 		sign, whole, rest = "-", -whole, -rest
@@ -85,12 +85,12 @@ func (u Units) String() string {
 	return fmt.Sprintf("%s%d.%s", sign, int64(whole), frac)
 }
 
-// MarshalJSON writes u as a decimal string in euro.
+// MarshalJSON writes u as a decimal string in currency units.
 func (u Units) MarshalJSON() ([]byte, error) {
 	return json.Marshal(u.String())
 }
 
-// UnmarshalJSON reads an amount in euro given as a JSON number or a decimal string and rounds it
+// UnmarshalJSON reads an amount in currency units given as a JSON number or a decimal string and rounds it
 // to units.
 func (u *Units) UnmarshalJSON(b []byte) error {
 	var s string
@@ -131,7 +131,7 @@ func Percent(part, whole Units) int {
 	return int(p.Int64())
 }
 
-// Sum adds decimal amounts in euro exactly and rounds the total to units.
+// Sum adds decimal amounts exactly and rounds the total to units.
 func Sum(amounts ...string) (Units, error) {
 	total := new(big.Rat)
 

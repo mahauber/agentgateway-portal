@@ -64,9 +64,9 @@ type Settings struct {
 	Policies      []PolicyRef
 	Entries       map[string]Mapping
 	RateLimit     RateLimit
-	// UnitsPerEuro is the number of budget units in one euro, the factor of the gateway's cost
-	// expression.
-	UnitsPerEuro int64
+	// UnitsPerCurrencyUnit is the number of budget units in one unit of the currency, the factor
+	// of the gateway's cost expression.
+	UnitsPerCurrencyUnit int64
 	// Alerts are the alert settings by dimension ID; a dimension without one alerts to the admin
 	// channel at the default thresholds.
 	Alerts map[string]Alerting

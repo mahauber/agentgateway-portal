@@ -63,7 +63,11 @@ transactions are read-only by default (`default_transaction_read_only`); the gra
 setting, are what keeps it from writing. It may hold at most 10 connections at once (`CONNECTION
 LIMIT`) and Postgres cancels any of its statements after 60 seconds (`statement_timeout`), so that a
 chart or a query in SQL Lab cannot hold the journal's database for long; `--set
-connection_limit=<n>` and `--set statement_timeout=<duration>` choose other values. Superset holds a
+connection_limit=<n>` and `--set statement_timeout=<duration>` choose other values. The script
+also sets `agentgateway_portal.billing_currency` on the role to `--set currency=<code>`, default
+`USD`, so that `BillingCurrency` in Superset is the portal's `currency`
+([gateway.md](gateway.md#currency)); pass the same code as the chart value, and run the script
+again after changing it. Superset holds a
 connection for each query it runs at once, in its web workers and, with asynchronous queries, its
 Celery workers; size the limit to that, and keep it plus the portal's pools (`pool_max_conns` per
 replica) below the server's `max_connections`.
@@ -73,7 +77,7 @@ views as their owner in a second step):
 
 ```bash
 psql "postgres://<admin>@<host>:5432/<portal database>" \
-  --set password='<a new password>' --file superset/focus-reader.sql
+  --set password='<a new password>' --set currency=<currency> --file superset/focus-reader.sql
 ```
 
 `--set schema=<schema>` grants a schema other than `public`, for a portal whose login has another
@@ -84,7 +88,8 @@ are logged.
 
 The views take `BillingCurrency`, `BillingAccountId`, `BillingAccountName` and the provider names
 from session settings that the portal sets for its export. A query by any other client sees the
-defaults (`EUR`, `agentgateway`). `SubAccountName` of `focus_v1_5` is the gateway's display name
+defaults (`EUR`, `agentgateway`) unless its role sets them, as the script does for
+`BillingCurrency`. `SubAccountName` of `focus_v1_5` is the gateway's display name
 from the portal's configuration; a query by any other client sees the gateway's name there until
 the role sets `agentgateway_portal.gateway_display_names` to a JSON object of gateway names and
 display names. The setting must be valid JSON: with anything else every query on `focus_v1_5`
@@ -92,7 +97,6 @@ that reads `SubAccountName`, `SELECT *` included, fails with `invalid input synt
 When the portal's `focus.*` values differ, set them on the role:
 
 ```sql
-ALTER ROLE focus_reader SET agentgateway_portal.billing_currency = 'USD';
 ALTER ROLE focus_reader SET agentgateway_portal.billing_account_id = '<focus.billingAccountId>';
 ALTER ROLE focus_reader SET agentgateway_portal.billing_account_name = '<focus.billingAccountName>';
 ALTER ROLE focus_reader SET agentgateway_portal.provider_name = '<focus.providerName>';

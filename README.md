@@ -25,7 +25,7 @@ and chart are named `agentgateway-portal`. The documentation is also published a
   records it and the gauge `keys_rotation_due` counts it. Keys whose expiry lies beyond the
   maximum lifetime, for example after it was lowered, are listed for attention.
 - **Budgets and limits per key.** A key names its models, expiry and cost centre, a monthly budget
-  in euro and optional requests and tokens per minute. The gateway enforces them with its rate
+  in the installation's currency and optional requests and tokens per minute. The gateway enforces them with its rate
   limit service; the portal shows each key's spend against its budget.
 - **Budgets beyond keys.** The budgets of people per tier or cost centre, of cost centres, models
   and the whole organisation are the rate limit descriptors of the gateway's policies. Admins set

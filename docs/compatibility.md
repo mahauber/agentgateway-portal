@@ -141,11 +141,13 @@ create and edit were added in 0.3.0. The values of an alert's `rule` (`budget`, 
 `rotation_overlap`, `rotation_due`, `price_loss`, `test`) and `status` (`sent`, `failed`) are documented
 enumerations; a channel's `type` gains `email` in 0.3.0. The body of a signed webhook ([alerts.md](alerts.md#signed-webhook)), its signature
 header `X-Portal-Signature-256` and the HMAC-SHA256 over the exact body follow the same rules as
-`/api/v1`: fields are only added, and a receiver ignores fields it does not know. The texts of the
+`/api/v1`: fields are only added, and a receiver ignores fields it does not know. The rule `budget`
+gains `currency` (RFC #189, unreleased) next to `spend` and `monthly_budget`. The texts of the
 messages may change in any release. The alerts of budgets beyond keys (#177, unreleased) add the
 `rule` values `organisation_budget`, `cost_center_budget` and `model_budget`, the fields `budget`
-and `value` of an alert in `GET /alerts`, and the webhook fields `budget`, `value`, `amount` and
-`used`; a client that knows only the earlier rules shows such an alert by its `rule` and `message`.
+and `value` of an alert in `GET /alerts`, and the webhook fields `budget`, `value`, `amount`, `used`
+and `currency`; a client that knows only the earlier rules shows such an alert by its `rule` and
+`message`.
 
 The routes `GET /usage` and `GET /usage.csv` were added in 0.3.0. The values of `by` and `sort` are
 documented enumerations; the `cursor` of `GET /usage` is opaque as that of `GET /calls`, and
@@ -161,8 +163,10 @@ an amount's `source` (`portal`, `default`) and `state` (`saved`, `active`, `not_
 `kind` `amount` beside the revisions of keys (`kind` `key`) unless `kind=key` asks for revisions
 only; a client that reads revisions alone filters by `kind`. `/audit.csv` adds the columns `kind`,
 `budget`, `values`, `month`, `amount` and `previous_amount` at the end. `GET /me/usage` gains
-`budgets` and `budgets_unavailable`. A dimension of `GET /budgets` carries `alerts` (#177), its
-channel and thresholds, null for a dimension that does not alert.
+`budgets` and `budgets_unavailable`. `GET /me` gains `currency` (RFC #189, unreleased), the ISO 4217
+code of every amount; amounts stay decimal strings without a currency in every other route. A
+dimension of `GET /budgets` carries `alerts` (#177), its channel and thresholds, null for a dimension
+that does not alert.
 
 The ConfigMaps of budgets ([budgets.md](budgets.md#the-configmaps)) are contracts like the key
 Secrets: `amounts.yaml`, a list of `descriptor`, `values` and `units`, in
@@ -360,6 +364,13 @@ it, and an empty value leaves it out.
 one hour by default; before, they shared the one-minute start timeout, so every upgrade that
 finished then finishes now.
 
+`currency` replaced `focus.billingCurrency`, and `keys.unitsPerCurrencyUnit` replaced
+`keys.unitsPerEuro`, before 1.0.0 without deprecation (RFC #189, ADR-020), as a pre-1.0 breaking
+change named under `Changed` in `CHANGELOG.md`: the chart's schema refuses the old keys, so values
+that still set them fail `helm upgrade` until they are renamed. `currency` defaults to `USD`, where
+the export's `BillingCurrency` was `EUR` by default; an installation whose price catalogs are in
+euro sets `currency: EUR`.
+
 `budgets`, `gateways[].budgets`, `networkPolicy.egress.rateLimit` and
 `gatewayPolicy.rateLimit.organisationBudget` (unreleased) control nothing by default: `budgets.enabled`
 and `organisationBudget.enabled` are false. `budgets.alerts` (#177, unreleased) is empty by default;
@@ -379,6 +390,10 @@ no longer match key owners of the kind `person`. Stored owners do not change.
 ### Configuration
 
 Environment variables and flags of the binary follow the rules of the Helm values.
+`CURRENCY` and `BUDGET_UNITS_PER_CURRENCY_UNIT` replaced `FOCUS_BILLING_CURRENCY` and
+`BUDGET_UNITS_PER_EURO` with the Helm values above; the binary refuses to start while either old
+variable is set and names the new one, so an installation without the chart does not switch to
+`USD` unnoticed.
 
 ## Not covered
 

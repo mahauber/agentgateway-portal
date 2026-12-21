@@ -66,8 +66,8 @@ func TestListKeys(t *testing.T) {
 	s := newServer(t)
 	s.create(t, "team-a")
 	s.create(t, "team-b")
-	s.usage.totals["team-a"] = usage.Total{Spend: 15 * money.PerEuro, Calls: 3, LastCall: testNow.Add(-time.Hour)}
-	s.usage.totals["team-b"] = usage.Total{Spend: 3 * money.PerEuro}
+	s.usage.totals["team-a"] = usage.Total{Spend: 15 * money.PerUnit, Calls: 3, LastCall: testNow.Add(-time.Hour)}
+	s.usage.totals["team-b"] = usage.Total{Spend: 3 * money.PerUnit}
 
 	type list struct {
 		Namespace string `json:"namespace"`
@@ -510,7 +510,7 @@ func TestListKeys_ambiguousOwnerFromTheAnnotation(t *testing.T) {
 	c, ns := env.Client(t)
 	reads := &countingReader{Reader: c}
 
-	svc, err := keys.New(c, reads, keys.Options{Namespace: ns, MaxMonthlyBudget: 500 * money.PerEuro, Now: func() time.Time { return testNow }})
+	svc, err := keys.New(c, reads, keys.Options{Namespace: ns, MaxMonthlyBudget: 500 * money.PerUnit, Now: func() time.Time { return testNow }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -525,7 +525,7 @@ func TestListKeys_ambiguousOwnerFromTheAnnotation(t *testing.T) {
 		in := keys.CreateInput{
 			Name:    owner + "-key",
 			Owner:   identity.Contact{Kind: identity.ContactPerson, Email: owner + "@example.org"},
-			Purpose: "p", CostCenter: "CC-1", Models: []string{"low"}, MonthlyBudget: money.PerEuro, Expires: testNow.AddDate(0, 1, 0),
+			Purpose: "p", CostCenter: "CC-1", Models: []string{"low"}, MonthlyBudget: money.PerUnit, Expires: testNow.AddDate(0, 1, 0),
 		}
 		if _, _, err := svc.Create(t.Context(), *admin, in); err != nil {
 			t.Fatal(err)

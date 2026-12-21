@@ -39,13 +39,13 @@ test("an admin sets an amount for a cost centre with a reason", async ({ page, a
 
   const dialog = page.getByRole("dialog", { name: "Set an amount: Cost centre" });
   await dialog.getByLabel("Cost centre").fill("CC-2001");
-  await dialog.getByLabel("Amount a month (€)").fill("50000");
+  await dialog.getByLabel("Amount a month (EUR)").fill("50000");
   await dialog.getByRole("button", { name: "Save amount" }).click();
   await expect(dialog.getByText("The amount may be at most €42,949.67")).toBeVisible();
   await expect(dialog.getByText("A reason is required.")).toBeVisible();
   expect(api.writes()).toEqual([]);
 
-  await dialog.getByLabel("Amount a month (€)").fill("300");
+  await dialog.getByLabel("Amount a month (EUR)").fill("300");
   await dialog.getByLabel("Reason").fill("Plan for the search team");
   await dialog.getByRole("button", { name: "Save amount" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);

@@ -60,17 +60,20 @@ export const ADMIN: Me = {
   name: "admin1",
   admin: true,
   contact: { kind: "person", email: "admin1@example.org", name: "admin1" },
+  currency: "EUR",
 };
 export const EMPLOYEE: Me = {
   name: "employee1",
   admin: false,
   contact: { kind: "person", email: "employee1@example.org", name: "employee1" },
+  currency: "EUR",
 };
 
 export const OWNER: Me = {
   name: "employee2",
   admin: false,
   contact: { kind: "person", email: "employee2@example.org", name: "employee2" },
+  currency: "EUR",
 };
 
 export const MEMBERSHIPS: Record<string, string[]> = { employee1: ["team-alpha@example.org"] };
@@ -181,7 +184,7 @@ export function budgetPage(): BudgetPage {
   return {
     gateway: "default",
     portal_managed: true,
-    units_per_euro: 100000,
+    units_per_currency_unit: 100000,
     max_amount: "42949.67295",
     domain: "agentgateway-portal",
     writable: true,
@@ -402,7 +405,7 @@ export const ALERTS: AlertList = {
       attempts: 1,
       error: null,
       message:
-        "The budget Cost centre CC-1001 on gateway default has reached 90%: €270.00 of €300.00 used in December 2026, as the rate limit service counts it. At 100% the gateway refuses the calls that count on it.",
+        "The budget Cost centre CC-1001 on gateway default has reached 90%: 270.00 EUR of 300.00 EUR used in December 2026, as the rate limit service counts it. At 100% the gateway refuses the calls that count on it.",
       first_at: "2026-12-07T16:20:00Z",
       last_at: "2026-12-07T16:20:00Z",
     },

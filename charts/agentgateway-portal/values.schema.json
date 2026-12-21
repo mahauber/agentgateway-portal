@@ -4,7 +4,7 @@
   "additionalProperties": false,
   "definitions": {
     "duration": { "type": "string", "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$" },
-    "euro": { "type": "string", "pattern": "^[0-9]{1,12}(\\.[0-9]{1,5})?$" },
+    "amount": { "type": "string", "pattern": "^[0-9]{1,12}(\\.[0-9]{1,5})?$" },
     "secretKeyRef": {
       "type": "object",
       "additionalProperties": false,
@@ -82,7 +82,7 @@
         },
         "defaults": {
           "type": "array",
-          "description": "Amounts from Git, each a descriptor (its entry names), values (of its first entries, none for every value) and amount in euro, rendered into the ConfigMap budget-defaults-<gateway>; an amount set in the portal for the same descriptor and values takes precedence.",
+          "description": "Amounts from Git, each a descriptor (its entry names), values (of its first entries, none for every value) and amount in currency, rendered into the ConfigMap budget-defaults-<gateway>; an amount set in the portal for the same descriptor and values takes precedence.",
           "items": {
             "type": "object",
             "additionalProperties": false,
@@ -109,7 +109,7 @@
                 }
               },
               "amount": {
-                "$ref": "#/definitions/euro"
+                "$ref": "#/definitions/amount"
               }
             }
           }
@@ -203,6 +203,11 @@
       "type": "string",
       "pattern": "^https?://[^/?#]+$",
       "description": "Origin under which browsers reach the portal (PORTAL_URL), scheme and host without a path, such as https://portal.example.org. Writes must come from it; cookies are Secure when it is https."
+    },
+    "currency": {
+      "type": "string",
+      "pattern": "^[A-Z]{3}$",
+      "description": "ISO 4217 code of the currency of every gateway's price catalog, in capital letters (CURRENCY). Costs, budgets, alerts and BillingCurrency of the FOCUS export are in it; nothing is converted, and the currency is not stored with the data, so a change relabels past months. Choose it once at installation. USD matches agentgateway's built-in model catalog."
     },
     "logFormat": { "type": "string", "enum": ["json", "text"], "description": "Log format (LOG_FORMAT): json or text." },
     "hstsMaxAge": {
@@ -317,12 +322,12 @@
           "description": "Latest expiry of a key from now, a duration of at least 24h, for new keys and edits of the expiry; keys that expire later, as after lowering it, are listed in the key list's attention box (KEYS_MAX_LIFETIME)."
         },
         "defaultMonthlyBudget": {
-          "$ref": "#/definitions/euro",
-          "description": "Monthly budget in euro that the new-key dialog suggests, a decimal string; positive and not above maxMonthlyBudget (KEYS_DEFAULT_MONTHLY_BUDGET)."
+          "$ref": "#/definitions/amount",
+          "description": "Monthly budget in currency that the new-key dialog suggests, a decimal string; positive and not above maxMonthlyBudget (KEYS_DEFAULT_MONTHLY_BUDGET)."
         },
         "maxMonthlyBudget": {
-          "anyOf": [{ "const": "" }, { "$ref": "#/definitions/euro" }],
-          "description": "Highest monthly budget of a key in euro, a decimal string; empty sets no limit (KEYS_MAX_MONTHLY_BUDGET)."
+          "anyOf": [{ "const": "" }, { "$ref": "#/definitions/amount" }],
+          "description": "Highest monthly budget of a key in currency, a decimal string; empty sets no limit (KEYS_MAX_MONTHLY_BUDGET)."
         },
         "rotationOverlapDays": {
           "type": "array",
@@ -376,11 +381,11 @@
           "maximum": 1200,
           "description": "Months revisions are kept; the newest revision of each key name and its newest successful one stay (AUDIT_RETENTION_MONTHS)."
         },
-        "unitsPerEuro": {
+        "unitsPerCurrencyUnit": {
           "type": "integer",
           "minimum": 1,
           "maximum": 1000000000,
-          "description": "Budget units per euro in the key metadata and the rate limit cost expression (BUDGET_UNITS_PER_EURO). A key stores its budget in units, so a change rescales the euro budgets of existing keys."
+          "description": "Budget units per unit of currency in the key metadata and the rate limit cost expression (BUDGET_UNITS_PER_CURRENCY_UNIT). A key stores its budget in units, so a change rescales the budgets of existing keys."
         }
       }
     },
@@ -542,11 +547,6 @@
       "additionalProperties": false,
       "description": "Columns and limits of the FOCUS export.",
       "properties": {
-        "billingCurrency": {
-          "type": "string",
-          "pattern": "^[A-Z]{3}$",
-          "description": "ISO 4217 code of BillingCurrency (FOCUS_BILLING_CURRENCY)."
-        },
         "billingAccountId": {
           "type": "string",
           "minLength": 1,
@@ -977,7 +977,7 @@
             "costExpression": {
               "type": "string",
               "minLength": 1,
-              "description": "CEL expression of a call's cost in euro; the chart multiplies it by keys.unitsPerEuro and rounds."
+              "description": "CEL expression of a call's cost in currency; the chart multiplies it by keys.unitsPerCurrencyUnit and rounds."
             },
             "organisationBudget": {
               "type": "object",

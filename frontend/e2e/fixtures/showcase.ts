@@ -31,12 +31,14 @@ const ADMIN = {
   name: "admin1",
   admin: true,
   contact: { kind: "person" as const, email: "admin1@example.org", name: "admin1" },
+  currency: "EUR",
 };
 
 export const SHOWCASE_PERSON: Me = {
   name: "employee1",
   admin: false,
   contact: { kind: "person", email: "employee1@example.org", name: "employee1" },
+  currency: "EUR",
 };
 
 const PERSON_MODELS: MyModelSeed[] = [

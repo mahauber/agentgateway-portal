@@ -18,7 +18,7 @@
   import { modeLabel, statusLabel, statusTone, tokenParts, tokenTotal } from "../lib/keys";
   import { dayRows, gatewayOf, ownerActions, severalGateways } from "../lib/mine";
   import { contactDetail, contactLabel } from "../lib/metadata";
-  import { formatEuro } from "../lib/money";
+  import { formatAmount, formatZero } from "../lib/money";
   import { Resource } from "../lib/resource.svelte";
   import { router } from "../lib/router.svelte";
   import type { Me, MyGateway, MyKey, MyKeys, MyUsage } from "../lib/types";
@@ -90,7 +90,7 @@
   <div class="tiles">
     <section class="card tile" aria-label="Spend in {month}">
       <span class="label muted">Spend in {month}</span>
-      <span class="big">{formatEuro(data.spend)}</span>
+      <span class="big">{formatAmount(data.spend)}</span>
       <span class="hint">the exact cost of your calls, from the journal</span>
     </section>
     <section class="card tile" aria-label="Calls in {month}">
@@ -98,7 +98,7 @@
       <span class="big">{formatCount(data.calls)}</span>
       <span class="hint">
         {#if data.unpriced_calls > 0}
-          {formatCount(data.unpriced_calls)} without a price, recorded at €0
+          {formatCount(data.unpriced_calls)} without a price, recorded at {formatZero()}
         {:else}
           on {formatCount(data.by_day.length)} {data.by_day.length === 1 ? "day" : "days"}
         {/if}
@@ -149,7 +149,7 @@
                 </td>
                 <td class="num">{formatCount(m.calls)}</td>
                 <td class="num">{formatTokens(m.tokens)}</td>
-                <td class="num">{formatEuro(m.cost)}</td>
+                <td class="num">{formatAmount(m.cost)}</td>
               </tr>
             {:else}
               <tr><td colspan="4" class="empty-cell">No calls in {month}.</td></tr>
@@ -179,7 +179,7 @@
               <tr>
                 {#if r.first}
                   <th scope="row" class="day">
-                    {formatDayMonth(`${r.day}T00:00:00Z`)}<br /><span class="small muted">{formatEuro(r.dayCost)}</span>
+                    {formatDayMonth(`${r.day}T00:00:00Z`)}<br /><span class="small muted">{formatAmount(r.dayCost)}</span>
                   </th>
                 {:else}
                   <td></td>
@@ -189,7 +189,7 @@
                 </td>
                 <td class="num">{formatCount(r.calls)}</td>
                 <td class="num">{formatTokens(r.tokens)}</td>
-                <td class="num">{formatEuro(r.cost)}</td>
+                <td class="num">{formatAmount(r.cost)}</td>
               </tr>
             {:else}
               <tr><td colspan="5" class="empty-cell">No calls in {month}.</td></tr>
@@ -243,13 +243,13 @@
                   {:else}
                     <Bar percent={key.used_percent} />
                     <span class="small muted"
-                      >{formatEuro(key.spend_month)} in {formatCount(key.calls_month ?? 0)}
+                      >{formatAmount(key.spend_month)} in {formatCount(key.calls_month ?? 0)}
                       {key.calls_month === 1 ? "call" : "calls"}</span
                     >
                   {/if}
                 </td>
                 <td class="num">
-                  {formatEuro(key.monthly_budget)}{#if key.budget_mode !== "hard"}<br /><span class="small"
+                  {formatAmount(key.monthly_budget)}{#if key.budget_mode !== "hard"}<br /><span class="small"
                       >{modeLabel(key.budget_mode)}</span
                     >{/if}
                 </td>

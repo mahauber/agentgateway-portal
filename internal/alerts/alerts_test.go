@@ -56,7 +56,7 @@ func testKey(name string) keys.Key {
 	expires := testNow.Add(90 * day)
 
 	k := keys.Key{Name: name, Managed: true, Generations: []keys.Generation{{Number: 1, Expires: expires}}}
-	k.MonthlyBudget, k.Expires, k.Alerts = 100*money.PerEuro, expires, keys.Alerts{Channel: "team"}
+	k.MonthlyBudget, k.Expires, k.Alerts = 100*money.PerUnit, expires, keys.Alerts{Channel: "team"}
 
 	return k
 }
@@ -94,9 +94,9 @@ func TestKeyAlerts_budget(t *testing.T) {
 	revoked.Ended = keys.ActionRevoked
 
 	list := []keys.Key{testKey("below"), testKey("eighty"), testKey("over"), own, silent, foreign, revoked}
-	spend := func(euro int64) usage.Total { return usage.Total{Spend: money.Units(euro) * money.PerEuro} }
+	spend := func(whole int64) usage.Total { return usage.Total{Spend: money.Units(whole) * money.PerUnit} }
 	totals := map[string]usage.Total{
-		"below": {Spend: 80*money.PerEuro - 1}, "eighty": spend(80), "over": spend(130),
+		"below": {Spend: 80*money.PerUnit - 1}, "eighty": spend(80), "over": spend(130),
 		"own": spend(60), "silent": spend(200), "foreign": spend(200), "revoked": spend(200),
 	}
 
@@ -155,7 +155,8 @@ func TestPriceLossAlerts(t *testing.T) {
 	got := PriceLossAlerts(losses, "admins")
 	expectList(t, "alerts", got, "price_loss default/chat 0 2026-11 admins")
 
-	if want := "Model chat (served by chat-2) on gateway default has no price since 30 November 2026 23:00 UTC: 3 calls were recorded at €0."; !strings.HasPrefix(got[0].Text(), want) {
+	got[0].Currency = "USD"
+	if want := "Model chat (served by chat-2) on gateway default has no price since 30 November 2026 23:00 UTC: 3 calls were recorded at 0 USD."; !strings.HasPrefix(got[0].Text(), want) {
 		t.Errorf("text = %q, want it to start with %q", got[0].Text(), want)
 	}
 }
@@ -169,8 +170,8 @@ func TestAlert_TextAndLink(t *testing.T) {
 		link  string
 	}{
 		{
-			alert: Alert{Rule: RuleBudget, Gateway: "default", Subject: "team-a", Threshold: 80, Month: monthOf(testNow), Spend: 8 * money.PerEuro, Budget: 10 * money.PerEuro},
-			text:  "Key team-a on gateway default has used 80% of its monthly budget: €8.00 of €10.00 in December 2026.",
+			alert: Alert{Rule: RuleBudget, Gateway: "default", Subject: "team-a", Threshold: 80, Month: monthOf(testNow), Currency: "EUR", Spend: 8 * money.PerUnit, Budget: 10 * money.PerUnit},
+			text:  "Key team-a on gateway default has used 80% of its monthly budget: 8.00 EUR of 10.00 EUR in December 2026.",
 			link:  "https://portal.example.org/keys/team-a",
 		},
 		{
@@ -184,8 +185,8 @@ func TestAlert_TextAndLink(t *testing.T) {
 			link:  "https://portal.example.org/keys/team-a",
 		},
 		{
-			alert: Alert{Rule: RulePriceLoss, Gateway: "default", Subject: "chat", RealModel: "chat", UnpricedCalls: 1, FirstUnpriced: testNow, LastPriced: testNow.Add(-time.Hour)},
-			text:  "Model chat on gateway default has no price since 16 December 2026 10:00 UTC: 1 call was recorded at €0. Its last call with a price was on 16 December 2026 09:00 UTC. Check the gateway's price catalog.",
+			alert: Alert{Rule: RulePriceLoss, Gateway: "default", Subject: "chat", RealModel: "chat", UnpricedCalls: 1, FirstUnpriced: testNow, LastPriced: testNow.Add(-time.Hour), Currency: "JPY"},
+			text:  "Model chat on gateway default has no price since 16 December 2026 10:00 UTC: 1 call was recorded at 0 JPY. Its last call with a price was on 16 December 2026 09:00 UTC. Check the gateway's price catalog.",
 			link:  "https://portal.example.org/costs",
 		},
 		{

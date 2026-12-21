@@ -21,7 +21,7 @@ func counter(dimension string, field budgets.Field, label, value string, amount,
 	return budgets.Budget{
 		Gateway: "default", Dimension: dimension,
 		Entries: []budgets.EntryValue{{Name: dimension, Label: label, Field: field, Value: value}},
-		Amount:  money.Units(amount) * money.PerEuro, Used: money.Units(used) * money.PerEuro,
+		Amount:  money.Units(amount) * money.PerUnit, Used: money.Units(used) * money.PerUnit,
 	}
 }
 
@@ -111,7 +111,7 @@ func TestSharedBudgetAlerts_fields(t *testing.T) {
 	want := Alert{
 		Rule: RuleCostCenterBudget, Gateway: "lab", Subject: "cost_center=CC 1=a", Threshold: 80, Month: monthOf(testNow),
 		Channel: "admins", Dimension: "cost_center", Label: "Cost centre", Value: "CC 1=a",
-		Amount: 100 * money.PerEuro, Used: 85 * money.PerEuro,
+		Amount: 100 * money.PerUnit, Used: 85 * money.PerUnit,
 	}
 	if got[0] != want {
 		t.Errorf("alert = %+v, want %+v", got[0], want)
@@ -132,18 +132,18 @@ func TestAlert_TextAndLink_sharedBudgets(t *testing.T) {
 		link  string
 	}{
 		{
-			alert: Alert{Rule: RuleOrganisationBudget, Gateway: "default", Threshold: 80, Month: month, Amount: 10_000 * money.PerEuro, Used: 8_000 * money.PerEuro},
-			text:  "The organisation budget on gateway default has reached 80%: €8000.00 of €10000.00 used in December 2026, as the rate limit service counts it. At 100% the gateway refuses every call that counts on it.",
+			alert: Alert{Rule: RuleOrganisationBudget, Gateway: "default", Threshold: 80, Month: month, Currency: "USD", Amount: 10_000 * money.PerUnit, Used: 8_000 * money.PerUnit},
+			text:  "The organisation budget on gateway default has reached 80%: 8000.00 USD of 10000.00 USD used in December 2026, as the rate limit service counts it. At 100% the gateway refuses every call that counts on it.",
 			link:  "https://portal.example.org/budgets",
 		},
 		{
-			alert: Alert{Rule: RuleCostCenterBudget, Gateway: "lab", Threshold: 100, Month: month, Label: "Cost centre", Value: "CC-1", Amount: 500 * money.PerEuro, Used: 512 * money.PerEuro},
-			text:  "The budget Cost centre CC-1 on gateway lab has reached 100%: €512.00 of €500.00 used in December 2026, as the rate limit service counts it. At 100% the gateway refuses the calls that count on it.",
+			alert: Alert{Rule: RuleCostCenterBudget, Gateway: "lab", Threshold: 100, Month: month, Label: "Cost centre", Value: "CC-1", Currency: "EUR", Amount: 500 * money.PerUnit, Used: 512 * money.PerUnit},
+			text:  "The budget Cost centre CC-1 on gateway lab has reached 100%: 512.00 EUR of 500.00 EUR used in December 2026, as the rate limit service counts it. At 100% the gateway refuses the calls that count on it.",
 			link:  "https://portal.example.org/budgets?gateway=lab",
 		},
 		{
-			alert: Alert{Rule: RuleModelBudget, Gateway: "default", Threshold: 50, Month: month, Label: "Model", Value: "gpt-large", Amount: 20 * money.PerEuro, Used: 10 * money.PerEuro},
-			text:  "The budget Model gpt-large on gateway default has reached 50%: €10.00 of €20.00 used in December 2026, as the rate limit service counts it. At 100% the gateway refuses the calls that count on it.",
+			alert: Alert{Rule: RuleModelBudget, Gateway: "default", Threshold: 50, Month: month, Label: "Model", Value: "gpt-large", Currency: "USD", Amount: 20 * money.PerUnit, Used: 10 * money.PerUnit},
+			text:  "The budget Model gpt-large on gateway default has reached 50%: 10.00 USD of 20.00 USD used in December 2026, as the rate limit service counts it. At 100% the gateway refuses the calls that count on it.",
 			link:  "https://portal.example.org/budgets",
 		},
 	}
@@ -176,17 +176,17 @@ func TestPayloadOf_sharedBudgets(t *testing.T) {
 			name: "organisation",
 			alert: Alert{
 				Rule: RuleOrganisationBudget, Gateway: "default", Subject: "organisation=all", Threshold: 80, Month: month, Channel: "admins",
-				Dimension: "organisation", Label: "Organisation", Value: "all", Amount: 10_000 * money.PerEuro, Used: 8_000 * money.PerEuro,
+				Dimension: "organisation", Label: "Organisation", Value: "all", Currency: "USD", Amount: 10_000 * money.PerUnit, Used: 8_000 * money.PerUnit,
 			},
-			want: map[string]any{"budget": "organisation", "amount": "10000.00", "used": "8000.00", "url": "https://portal.example.org/budgets"},
+			want: map[string]any{"budget": "organisation", "amount": "10000.00", "used": "8000.00", "currency": "USD", "url": "https://portal.example.org/budgets"},
 		},
 		{
 			name: "cost centre",
 			alert: Alert{
 				Rule: RuleCostCenterBudget, Gateway: "lab", Subject: "cost_center=CC-1", Threshold: 100, Month: month, Channel: "finops",
-				Dimension: "cost_center", Label: "Cost centre", Value: "CC-1", Amount: 500 * money.PerEuro, Used: 500 * money.PerEuro,
+				Dimension: "cost_center", Label: "Cost centre", Value: "CC-1", Currency: "USD", Amount: 500 * money.PerUnit, Used: 500 * money.PerUnit,
 			},
-			want: map[string]any{"budget": "cost_center", "value": "CC-1", "amount": "500.00", "used": "500.00", "url": "https://portal.example.org/budgets?gateway=lab"},
+			want: map[string]any{"budget": "cost_center", "value": "CC-1", "amount": "500.00", "used": "500.00", "currency": "USD", "url": "https://portal.example.org/budgets?gateway=lab"},
 		},
 	}
 

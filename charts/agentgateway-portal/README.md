@@ -203,7 +203,7 @@ target `gateway.name`, listener `gateway.listener`, and a third while `throttle`
   `gatewayPolicy.apiKeyMode`, default `Strict`), the authorization rule with the action `Require`
   `("*" in apiKey.models || llm.requestModel in apiKey.models) && request.startTime < timestamp(apiKey.expires)`,
   and a global rate limit with the descriptor `virtual_key = apiKey.name`, unit `Tokens`, cost
-  `int(math.round(llm.cost.total * <keys.unitsPerEuro>.0))` and a `limitOverride` of the key's
+  `int(math.round(llm.cost.total * <keys.unitsPerCurrencyUnit>.0))` and a `limitOverride` of the key's
   `monthly_budget_units` per month, or of 4,294,967,295 units for a key whose `budget_mode` is
   `soft` or `throttle`. Optional descriptors count requests and tokens per minute with the key's
   `requests_per_minute` and `tokens_per_minute`; a key without them gets `unlimited`. While
@@ -439,6 +439,7 @@ and runs `promtool test rules` against series that rise, stay flat or belong to 
 | image.pullPolicy | string | `"IfNotPresent"` | Image pull policy: `Always`, `IfNotPresent` or `Never`. |
 | imagePullSecrets | list | `[]` | Pull secrets of the pod, as `name` references to Secrets in the release namespace. |
 | publicURL | string | `""` | Origin under which browsers reach the portal (`PORTAL_URL`), scheme and host without a path. Required. Writes must come from it; cookies are Secure when it is https. |
+| currency | string | `"USD"` | ISO 4217 code of the currency of every gateway's price catalog, in capital letters (`CURRENCY`). Costs, budgets, alerts and `BillingCurrency` of the FOCUS export are in it; nothing is converted, and the currency is not stored with the data, so a change relabels past months. Choose it once at installation. `USD` matches agentgateway's built-in model catalog. |
 | logFormat | string | `"json"` | Log format (`LOG_FORMAT`): `json` or `text`. |
 | hstsMaxAge | string | `""` | `Strict-Transport-Security` max-age as a duration, such as `8760h`; `0s` sends none; empty sends one year when `publicURL` is https and none otherwise (`HSTS_MAX_AGE`). |
 | sessionMaxAge | string | `"10h"` | Longest session as a duration, at least `1m`; a session also ends with the identity provider's session and is never extended (`SESSION_MAX_AGE`). |
@@ -466,8 +467,8 @@ and runs `promtool test rules` against series that rise, stay flat or belong to 
 | keys.selector.key | string | `"agentgateway-portal.dev/key"` | Label key. |
 | keys.selector.value | string | `"true"` | Label value. |
 | keys.maxLifetime | string | `"8760h"` | Latest expiry of a key from now, a duration of at least `24h`, for new keys and edits of the expiry; keys that expire later, as after lowering it, are listed in the key list's attention box (`KEYS_MAX_LIFETIME`). |
-| keys.defaultMonthlyBudget | string | `"500"` | Monthly budget in euro that the new-key dialog suggests, a decimal string; positive and not above `maxMonthlyBudget` (`KEYS_DEFAULT_MONTHLY_BUDGET`). |
-| keys.maxMonthlyBudget | string | `""` | Highest monthly budget of a key in euro, a decimal string; empty sets no limit (`KEYS_MAX_MONTHLY_BUDGET`). |
+| keys.defaultMonthlyBudget | string | `"500"` | Monthly budget in `currency` that the new-key dialog suggests, a decimal string; positive and not above `maxMonthlyBudget` (`KEYS_DEFAULT_MONTHLY_BUDGET`). |
+| keys.maxMonthlyBudget | string | `""` | Highest monthly budget of a key in `currency`, a decimal string; empty sets no limit (`KEYS_MAX_MONTHLY_BUDGET`). |
 | keys.rotationOverlapDays | list | `[0,1,7,14]` | Days the old key keeps working after a rotation, offered in the rotate dialog, which preselects 7 when listed and the first entry otherwise (`KEYS_ROTATION_OVERLAP_DAYS`). |
 | keys.rotationIntervalDays | list | `[30, 90, 180]`, those within `maxLifetime` | Days after which a key's rotation falls due, offered in the key forms besides none. A key with an interval shows "rotation due" in the key list and on its page once its current generation is that old, the cleanup loop records an audit row `rotation_due` once per generation, and the gauge `keys_rotation_due` counts such keys; the portal does not rotate by itself. Each must be at most `maxLifetime`, or the chart refuses to render. Empty offers 30, 90 and 180 days, those of them within `maxLifetime` (`KEYS_ROTATION_INTERVAL_DAYS`). |
 | keys.budgetModes | list | `[hard, soft, throttle]` with `gatewayPolicy.enabled`, else `[hard]` | Budget modes offered for a key: `hard` refuses calls once the monthly budget is used up, `soft` never refuses calls for the budget and only warns, `throttle` lets calls go on at the key's requests per minute once the budget is used up. Empty offers all three while `gatewayPolicy.enabled` renders the key policy, and `hard` alone for an installation that keeps its own policies. `throttle` needs `quota_mode` on the budget and throttle descriptors in the rate limit service (chart README); while it is offered, the chart's key policy renders the throttle descriptors. The first entry is what the new-key form preselects (`KEYS_BUDGET_MODES`). |
@@ -476,7 +477,7 @@ and runs `promtool test rules` against series that rise, stay flat or belong to 
 | keys.metadataNames | list | `[]` | Names of the metadata a key may carry, each 1 to 32 characters of `a-z`, `0-9` and `_`, starting with a letter, at most 16; not `caller`, `caller_kind`, `client`, `cost_center`, `gateway` or `unpriced`. The key forms offer one field per name; a key's metadata goes into its Secret (`apiKey.tags`), the access log, the journal and the FOCUS tags `agentgateway/<name>`. Empty offers none (`KEYS_METADATA_NAMES`). |
 | keys.removeAfter | string | `"720h"` | How long after its expiry a key generation is deleted, a duration (`KEYS_REMOVE_AFTER`). |
 | keys.auditRetentionMonths | int | `13` | Months revisions are kept; the newest revision of each key name and its newest successful one stay (`AUDIT_RETENTION_MONTHS`). |
-| keys.unitsPerEuro | int | `100000` | Budget units per euro in the key metadata and the rate limit cost expression (`BUDGET_UNITS_PER_EURO`). A key stores its budget in units, so a change rescales the euro budgets of existing keys. |
+| keys.unitsPerCurrencyUnit | int | `100000` | Budget units per unit of `currency` in the key metadata and the rate limit cost expression (`BUDGET_UNITS_PER_CURRENCY_UNIT`). A key stores its budget in units, so a change rescales the budgets of existing keys. |
 | gateway | object | see below | The Gateway, listener and AgentgatewayPolicy whose keys the portal manages: the default gateway, named `default` in the API, the journal and FOCUS, in the portal's own cluster. |
 | gateway.displayName | string | `""` | Name of the default gateway in the UI's gateway switch, which shows with more than one gateway, and in `SubAccountName` of the FOCUS 1.5 export (`GATEWAY_DISPLAY_NAME`); empty shows `default`. At most 255 bytes of UTF-8, checked at start; the schema counts 255 characters. |
 | gateway.policyName | string | `"agentgateway-portal-keys"` | Name of the AgentgatewayPolicy with `apiKeyAuthentication` in the keys namespace (`GATEWAY_POLICY_NAME`); with `gatewayPolicy.enabled`, the chart renders it under this name. |
@@ -492,7 +493,7 @@ and runs `promtool test rules` against series that rise, stay flat or belong to 
 | budgets.portalManaged | bool | `true` | Let admins set amounts in the portal; false applies `defaults` only and shows every amount read-only. |
 | budgets.policies | list | `[]` | AgentgatewayPolicies, each a `namespace` and a `name`, whose global rate limit descriptors of unit `Tokens` with a `cost` and without a `limitOverride` are the budget dimensions; all must send to the same domain and rate limit service. At least one while `enabled` is true; `gatewayPolicy.rateLimit.organisationBudget` adds the key policy. |
 | budgets.entries | object | `{}` | What each descriptor entry name means: `journal`, what its value is (`caller` for the person's subject, `cost_center` as in the journal, `model`, `tier` or `organisation`), and `label` in the UI. The entry of `caller` is the person's: an amount never names it. |
-| budgets.defaults | list | `[]` | Amounts from Git, each a `descriptor` (its entry names), `values` (of its first entries, none for every value) and `amount` in euro, rendered into the ConfigMap `budget-defaults-default`; an amount set in the portal for the same descriptor and values takes precedence. |
+| budgets.defaults | list | `[]` | Amounts from Git, each a `descriptor` (its entry names), `values` (of its first entries, none for every value) and `amount` in `currency`, rendered into the ConfigMap `budget-defaults-default`; an amount set in the portal for the same descriptor and values takes precedence. |
 | budgets.alerts | object | `{}` | Alerts of the budgets that many share, the organisation's and each cost centre's and model's (docs/alerts.md), by budget, its entry names joined by `/` as the page Budgets shows them: a `channel` of `alerts.channels`, and `thresholds`, shares of an amount in percent, ascending, at most 10. A budget without a channel alerts to `alerts.adminChannel`, one without thresholds at `alerts.budgetThresholds`; `thresholds: []` sends none. |
 | budgets.rateLimit | object | see below | The rate limit service. |
 | budgets.rateLimit.namespace | string | `""` | Namespace of the rendered ConfigMap `budget-ratelimit-default`, the rate limit service's; empty is the keys namespace. |
@@ -510,7 +511,6 @@ and runs `promtool test rules` against series that rise, stay flat or belong to 
 | journal.intake.maxRecords | int | `2048` | Most log records in one export request, with at most 128 protobuf messages per record allowed; more get 413. Keep the sender's batch size below it (`OTLP_MAX_RECORDS`). |
 | journal.intake.maxConcurrentRequests | int | `4` | Most export requests read and written at once per pod; more get 503, which the sender retries (`OTLP_MAX_CONCURRENT_REQUESTS`). |
 | focus | object | see below | Columns and limits of the FOCUS export. |
-| focus.billingCurrency | string | `"EUR"` | ISO 4217 code of `BillingCurrency` (`FOCUS_BILLING_CURRENCY`). |
 | focus.billingAccountId | string | `"agentgateway"` | `BillingAccountId` (`FOCUS_BILLING_ACCOUNT_ID`). At most 255 bytes of UTF-8, checked at start; the schema counts 255 characters. |
 | focus.billingAccountName | string | `"agentgateway"` | `BillingAccountName` (`FOCUS_BILLING_ACCOUNT_NAME`). At most 255 bytes of UTF-8, checked at start; the schema counts 255 characters. |
 | focus.providerName | string | `"agentgateway"` | Provider and invoice issuer names (`FOCUS_PROVIDER_NAME`). At most 255 bytes of UTF-8, checked at start; the schema counts 255 characters. |
@@ -597,7 +597,7 @@ and runs `promtool test rules` against series that rise, stay flat or belong to 
 | gatewayPolicy.rateLimit.failureMode | string | `"FailClosed"` | What happens to calls while the rate limit service cannot be reached: `FailClosed` refuses them, `FailOpen` lets them through uncounted. |
 | gatewayPolicy.rateLimit.budgetDescriptor | string | `"virtual_key"` | Descriptor entry name of the monthly budget per key; the portal's gateway check looks for it. |
 | gatewayPolicy.rateLimit.throttleDescriptor | string | `"virtual_key_throttle"` | Descriptor entry name of the per-minute counter of keys in the budget mode `throttle`; rendered while `keys.budgetModes` offers `throttle`. |
-| gatewayPolicy.rateLimit.costExpression | string | `"llm.cost.total"` | CEL expression of a call's cost in euro; the chart multiplies it by `keys.unitsPerEuro` and rounds. |
+| gatewayPolicy.rateLimit.costExpression | string | `"llm.cost.total"` | CEL expression of a call's cost in `currency`; the chart multiplies it by `keys.unitsPerCurrencyUnit` and rounds. |
 | gatewayPolicy.rateLimit.organisationBudget | object | see below | The organisation-wide budget, an emergency cap that every call through the key policy counts on: a descriptor with one fixed value, whose amount the portal renders as "Organisation" (`budgets`); a policy of your own adds the same descriptor. |
 | gatewayPolicy.rateLimit.organisationBudget.enabled | bool | `false` | Render the descriptor. |
 | gatewayPolicy.rateLimit.organisationBudget.descriptor | string | `"organisation"` | Descriptor entry name. |

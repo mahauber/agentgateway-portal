@@ -164,17 +164,17 @@ type amountJSON struct {
 }
 
 type pageJSON struct {
-	Gateway       string          `json:"gateway"`
-	PortalManaged bool            `json:"portal_managed"`
-	UnitsPerEuro  int64           `json:"units_per_euro"`
-	MaxAmount     money.Units     `json:"max_amount"`
-	Domain        string          `json:"domain"`
-	Writable      bool            `json:"writable"`
-	Warnings      []string        `json:"warnings"`
-	Error         string          `json:"error,omitempty"`
-	RenderedAt    *time.Time      `json:"rendered_at"`
-	Dimensions    []dimensionJSON `json:"dimensions"`
-	Amounts       []amountJSON    `json:"amounts"`
+	Gateway              string          `json:"gateway"`
+	PortalManaged        bool            `json:"portal_managed"`
+	UnitsPerCurrencyUnit int64           `json:"units_per_currency_unit"`
+	MaxAmount            money.Units     `json:"max_amount"`
+	Domain               string          `json:"domain"`
+	Writable             bool            `json:"writable"`
+	Warnings             []string        `json:"warnings"`
+	Error                string          `json:"error,omitempty"`
+	RenderedAt           *time.Time      `json:"rendered_at"`
+	Dimensions           []dimensionJSON `json:"dimensions"`
+	Amounts              []amountJSON    `json:"amounts"`
 	// UsedUnavailable reports that the rate limit service did not answer for the use of the pots.
 	UsedUnavailable bool `json:"used_unavailable"`
 }
@@ -231,8 +231,8 @@ func (a *API) get(w http.ResponseWriter, r *http.Request, _ identity.Actor, g *G
 	}
 
 	out := pageJSON{
-		Gateway: g.Name, PortalManaged: settings.PortalManaged, UnitsPerEuro: settings.UnitsPerEuro,
-		MaxAmount: euro(ratelimit.MaxUnits, settings.UnitsPerEuro), Domain: d.Domain, Writable: d.Writable,
+		Gateway: g.Name, PortalManaged: settings.PortalManaged, UnitsPerCurrencyUnit: settings.UnitsPerCurrencyUnit,
+		MaxAmount: fromUnits(ratelimit.MaxUnits, settings.UnitsPerCurrencyUnit), Domain: d.Domain, Writable: d.Writable,
 		Warnings: d.Warnings, Error: status.Error, Dimensions: []dimensionJSON{}, Amounts: []amountJSON{},
 	}
 
@@ -287,7 +287,7 @@ func (a *API) amounts(d budgets.Discovery, st budgets.State, status budgets.Stat
 
 	for _, o := range outcomes {
 		if o.Source == budgets.SourceDefault {
-			git[o.Amount.Key()] = euro(o.Amount.Units, settings.UnitsPerEuro)
+			git[o.Amount.Key()] = fromUnits(o.Amount.Units, settings.UnitsPerCurrencyUnit)
 		}
 	}
 
@@ -300,7 +300,7 @@ func (a *API) amounts(d budgets.Discovery, st budgets.State, status budgets.Stat
 
 		row := amountJSON{
 			Dimension: budgets.DimensionID(o.Amount.Descriptor), Values: o.Amount.Values,
-			Amount: euro(o.Amount.Units, settings.UnitsPerEuro), Source: o.Source, Message: o.Message,
+			Amount: fromUnits(o.Amount.Units, settings.UnitsPerCurrencyUnit), Source: o.Source, Message: o.Message,
 		}
 
 		if v, ok := git[o.Amount.Key()]; ok && o.Source == budgets.SourcePortal {
@@ -506,12 +506,12 @@ func (a *API) change(in putJSON, d budgets.Discovery, settings budgets.Settings)
 
 	var problem string
 
-	c.Units, problem = units(in.Amount, settings.UnitsPerEuro)
+	c.Units, problem = units(in.Amount, settings.UnitsPerCurrencyUnit)
 	if problem != "" {
 		return budgets.Change{}, problem
 	}
 
-	c.Seen, problem = units(in.Seen, settings.UnitsPerEuro)
+	c.Seen, problem = units(in.Seen, settings.UnitsPerCurrencyUnit)
 	if problem != "" {
 		return budgets.Change{}, "seen: " + problem
 	}
@@ -519,26 +519,26 @@ func (a *API) change(in putJSON, d budgets.Discovery, settings budgets.Settings)
 	return c, ""
 }
 
-func units(amount *money.Units, perEuro int64) (*int64, string) {
+func units(amount *money.Units, perUnit int64) (*int64, string) {
 	if amount == nil {
 		return nil, ""
 	}
 
-	r := new(big.Rat).Mul(big.NewRat(int64(*amount), int64(money.PerEuro)), big.NewRat(perEuro, 1))
-	largest := euro(ratelimit.MaxUnits, perEuro)
+	r := new(big.Rat).Mul(big.NewRat(int64(*amount), int64(money.PerUnit)), big.NewRat(perUnit, 1))
+	largest := fromUnits(ratelimit.MaxUnits, perUnit)
 
 	switch {
 	case !r.IsInt():
-		return nil, "the amount must be a whole number of budget units (" + euro(1, perEuro).String() + " € each)"
+		return nil, "the amount must be a whole number of budget units of " + fromUnits(1, perUnit).String() + " each"
 	case *amount > largest:
-		return nil, "the amount may be at most " + largest.String() + " €, the largest counter the rate limit service takes at " + euro(1, perEuro).String() + " € a unit"
+		return nil, "the amount may be at most " + largest.String() + ", the largest counter the rate limit service takes at " + fromUnits(1, perUnit).String() + " a unit"
 	}
 
 	return new(r.Num().Int64()), ""
 }
 
-func euro(units, perEuro int64) money.Units {
-	m, err := money.FromRat(big.NewRat(units, perEuro))
+func fromUnits(units, perUnit int64) money.Units {
+	m, err := money.FromRat(big.NewRat(units, perUnit))
 	if err != nil {
 		return 0
 	}

@@ -11,6 +11,10 @@
 \else
 \set statement_timeout 60s
 \endif
+\if :{?currency}
+\else
+\set currency USD
+\endif
 
 SELECT 'CREATE ROLE focus_reader'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'focus_reader')
@@ -23,6 +27,8 @@ SELECT format('ALTER ROLE focus_reader CONNECTION LIMIT %s', :'connection_limit'
 \gexec
 ALTER ROLE focus_reader SET default_transaction_read_only = on;
 SELECT format('ALTER ROLE focus_reader SET statement_timeout = %L', :'statement_timeout')
+\gexec
+SELECT format('ALTER ROLE focus_reader SET agentgateway_portal.billing_currency = %L', :'currency')
 \gexec
 
 GRANT USAGE ON SCHEMA :"schema" TO focus_reader;

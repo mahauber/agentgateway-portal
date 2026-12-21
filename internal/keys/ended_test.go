@@ -63,7 +63,7 @@ func TestService_Ended(t *testing.T) {
 
 	a := ended[2]
 	expect(t, "settings of team-a", []any{a.CostCenter, a.Purpose, a.Models, a.MonthlyBudget, a.Expires.Equal(validSettings().Expires), a.CreatedBy, a.CreatedAt.Equal(since)},
-		[]any{"CC-2002", "batch summaries", []string{"low", "medium"}, 15 * money.PerEuro, true, "admin1", true})
+		[]any{"CC-2002", "batch summaries", []string{"low", "medium"}, 15 * money.PerUnit, true, "admin1", true})
 
 	ended, err = s.Ended(ctx, []string{"early"}, since)
 	if err != nil {

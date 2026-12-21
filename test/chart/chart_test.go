@@ -307,14 +307,14 @@ func runKeys(t *testing.T, admin, portal client.Client, ns string) {
 	ctx := t.Context()
 	clk := &clock{t: testNow}
 
-	s, err := keys.New(portal, portal, keys.Options{Namespace: ns, MaxMonthlyBudget: 500 * money.PerEuro, Now: clk.Now})
+	s, err := keys.New(portal, portal, keys.Options{Namespace: ns, MaxMonthlyBudget: 500 * money.PerUnit, Now: clk.Now})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	settings := keys.Settings{
 		Purpose: "batch summaries", CostCenter: "CC-1001", Models: []string{"low"},
-		MonthlyBudget: 15 * money.PerEuro, Expires: testNow.AddDate(0, 3, 0),
+		MonthlyBudget: 15 * money.PerUnit, Expires: testNow.AddDate(0, 3, 0),
 	}
 	actor := identity.Actor{Name: "admin1", Subject: "sub-admin1", Issuer: "https://id.example"}
 

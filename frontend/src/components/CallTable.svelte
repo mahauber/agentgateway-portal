@@ -6,7 +6,7 @@
   import { gatewayLabel, keyHref } from "../lib/gateways";
   import { gateways } from "../lib/gateways.svelte";
   import { keyPath } from "../lib/links";
-  import { formatEuro } from "../lib/money";
+  import { formatAmount, formatZero } from "../lib/money";
   import type { Sort } from "../lib/sort";
   import type { Call } from "../lib/types";
   import SortHeader from "./SortHeader.svelte";
@@ -80,11 +80,11 @@
           <span class="mono" title={call.real_model && call.real_model !== call.model ? `served by ${call.real_model}` : undefined}
             >{call.model}</span
           >
-          {#if call.unpriced}<span class="chip tone-warn" title="No price in the gateway's catalog, recorded at €0">no price</span>{/if}
+          {#if call.unpriced}<span class="chip tone-warn" title="No price in the gateway's catalog, recorded at {formatZero()}">no price</span>{/if}
         </td>
         <td class="nowrap">{call.client}</td>
         <td class="num nowrap">{formatTokens(call.tokens.input)} / {formatTokens(call.tokens.output)}</td>
-        <td class="num">{formatEuro(call.cost)}</td>
+        <td class="num">{formatAmount(call.cost)}</td>
         <td>
           {#if call.status === null}–{:else}<Tone tone={statusTone(call.status)} label={String(call.status)} />{/if}
         </td>

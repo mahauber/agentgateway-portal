@@ -5,6 +5,7 @@
   import Status from "./components/Status.svelte";
   import { api } from "./lib/api";
   import { gateways } from "./lib/gateways.svelte";
+  import { setCurrency } from "./lib/money";
   import { Resource } from "./lib/resource.svelte";
   import { interceptLinks, router } from "./lib/router.svelte";
   import { documentTitle, matchRoute, navSection, PRODUCT, TITLES, visiblePage } from "./lib/routes";
@@ -25,7 +26,12 @@
   let { theme }: { theme: Theme } = $props();
 
   const me = new Resource<Me>();
-  me.load(() => api.me());
+  me.load(() =>
+    api.me().then((m) => {
+      setCurrency(m.currency);
+      return m;
+    }),
+  );
 
   const route = $derived(matchRoute(router.path));
   const page = $derived(visiblePage(route, me.data?.admin ?? false));

@@ -86,17 +86,17 @@ func TestValues_budgetDefaultsInWholeUnits(t *testing.T) {
 	}
 
 	for _, tt := range []struct {
-		amount, perEuro, expected string
+		amount, perUnit, expected string
 	}{
 		{"0.02", "100000", "units: 2000\n"},
 		{"20.5", "10000", "units: 205000\n"},
 		{"0.00001", "10000", "not a whole number of budget units"},
 		{"1.00015", "10000", "not a whole number of budget units"},
 	} {
-		t.Run(tt.amount+" at "+tt.perEuro, func(t *testing.T) {
+		t.Run(tt.amount+" at "+tt.perUnit, func(t *testing.T) {
 			t.Parallel()
 
-			args := append(append([]string{}, base...), "--set", "keys.unitsPerEuro="+tt.perEuro,
+			args := append(append([]string{}, base...), "--set", "keys.unitsPerCurrencyUnit="+tt.perUnit,
 				"--set-json", `budgets.defaults=[{"descriptor":["cost_center"],"amount":"`+tt.amount+`"}]`)
 
 			var out bytes.Buffer
@@ -255,6 +255,65 @@ func TestValues_rotationIntervalWithinLifetime(t *testing.T) {
 
 			if !strings.Contains(got, tt.expected) {
 				t.Errorf("helm template = %s, want %q", got, tt.expected)
+			}
+		})
+	}
+}
+
+func TestValues_currency(t *testing.T) {
+	t.Parallel()
+
+	helm, err := exec.LookPath("helm")
+	if err != nil {
+		t.Skip("helm missing: run the tests through mise, for example with `mise run test`")
+	}
+
+	policy := []string{
+		"--set", "gatewayPolicy.enabled=true", "--set", "keys.namespace=ai-gateway",
+		"--set", "gatewayPolicy.rateLimit.backendRef.name=ratelimit", "--set", "gatewayPolicy.rateLimit.domain=keys",
+	}
+
+	tests := []struct {
+		name     string
+		set      []string
+		expected []string
+		refused  bool
+	}{
+		{
+			name:     "default",
+			set:      policy,
+			expected: []string{`CURRENCY: "USD"`, `BUDGET_UNITS_PER_CURRENCY_UNIT: "100000"`, "int(math.round(llm.cost.total * 100000.0))"},
+		},
+		{
+			name:     "euro at ten thousand units",
+			set:      append([]string{"--set", "currency=EUR", "--set", "keys.unitsPerCurrencyUnit=10000"}, policy...),
+			expected: []string{`CURRENCY: "EUR"`, `BUDGET_UNITS_PER_CURRENCY_UNIT: "10000"`, "int(math.round(llm.cost.total * 10000.0))"},
+		},
+		{name: "lower case", set: []string{"--set", "currency=usd"}, expected: []string{"at '/currency'"}, refused: true},
+		{name: "old currency", set: []string{"--set", "focus.billingCurrency=EUR"}, expected: []string{"billingCurrency"}, refused: true},
+		{name: "old units", set: []string{"--set", "keys.unitsPerEuro=100000"}, expected: []string{"unitsPerEuro"}, refused: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			args := append([]string{"template", release, chartDir, "-f", chartDir + "/ci/minimal-values.yaml"}, tt.set...)
+
+			var out bytes.Buffer
+
+			cmd := exec.CommandContext(t.Context(), helm, args...)
+			cmd.Stdout, cmd.Stderr = &out, &out
+			err := cmd.Run()
+
+			if (err != nil) != tt.refused {
+				t.Fatalf("helm template: %v, want refused %v: %s", err, tt.refused, out.String())
+			}
+
+			for _, e := range tt.expected {
+				if !strings.Contains(out.String(), e) {
+					t.Errorf("helm template = %s, want %q", out.String(), e)
+				}
 			}
 		})
 	}

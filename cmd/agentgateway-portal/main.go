@@ -296,7 +296,7 @@ func start(ctx context.Context, cfg config.Config, log *slog.Logger, p probes) e
 	keyDeps := keysapi.Deps{
 		Gateways: gateways, Usage: store, Log: log, DefaultMonthlyBudget: cfg.DefaultMonthlyBudget,
 		DefaultThrottleRequestsPerMinute: cfg.DefaultThrottleRequestsPerMinute, BudgetWarnings: cfg.BudgetWarnings,
-		AlertBudgetThresholds: cfg.Alerts.Rules.BudgetThresholds, BudgetAudit: budgetLog, UnitsPerEuro: cfg.Keys.UnitsPerEuro,
+		AlertBudgetThresholds: cfg.Alerts.Rules.BudgetThresholds, BudgetAudit: budgetLog, UnitsPerCurrencyUnit: cfg.Keys.UnitsPerCurrencyUnit,
 		IntakeWarning: intakeWarning(cfg),
 	}
 	p.metrics.MustRegister(keysapi.NewWarningCollector(keyDeps), keysapi.NewRotationCollector(keyDeps))
@@ -315,7 +315,8 @@ func start(ctx context.Context, cfg config.Config, log *slog.Logger, p probes) e
 	}
 
 	ui := server.Handler(server.Options{
-		PublicURL: cfg.PublicURL, FormOrigin: signIn.LogoutOrigin(), HSTSMaxAge: cfg.HSTSMaxAge, Log: log, Metrics: p.metrics,
+		PublicURL: cfg.PublicURL, FormOrigin: signIn.LogoutOrigin(), HSTSMaxAge: cfg.HSTSMaxAge, Currency: cfg.Currency,
+		Log: log, Metrics: p.metrics,
 	}, signIn, routes.register, server.SPA(files))
 	mapping := journal.DefaultMapping()
 	mapping.MetadataNames = cfg.Keys.MetadataNames
