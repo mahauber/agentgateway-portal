@@ -8,9 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
-	"maps"
 	"math/big"
 	"net/http"
 	"slices"
@@ -179,24 +177,6 @@ type pageJSON struct {
 	UsedUnavailable bool `json:"used_unavailable"`
 }
 
-func alertWarnings(dims []budgets.Dimension, settings budgets.Settings) []string {
-	var out []string
-
-	for _, id := range slices.Sorted(maps.Keys(settings.Alerts)) {
-		i := slices.IndexFunc(dims, func(d budgets.Dimension) bool { return d.ID() == id })
-
-		switch {
-		case i < 0:
-			out = append(out, fmt.Sprintf("The alert settings name the budget %s, which the budget policies do not have.", id))
-		case !dims[i].Shared():
-			out = append(out, fmt.Sprintf("The alert settings name the budget %s, which does not alert: "+
-				"only the organisation's, a cost centre's and a model's budgets do.", id))
-		}
-	}
-
-	return out
-}
-
 // The states of an amount.
 const (
 	StateSaved        = "saved"
@@ -244,7 +224,7 @@ func (a *API) get(w http.ResponseWriter, r *http.Request, _ identity.Actor, g *G
 		out.Dimensions = append(out.Dimensions, a.dimensionOf(dim, settings))
 	}
 
-	if w := alertWarnings(d.Dimensions, settings); len(w) > 0 {
+	if w := settings.AlertWarnings(d.Dimensions); len(w) > 0 {
 		out.Warnings = slices.Concat(d.Warnings, w)
 	}
 

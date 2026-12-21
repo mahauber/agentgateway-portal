@@ -207,7 +207,7 @@ type fixture struct {
 	logs   *bytes.Buffer
 }
 
-func newFixture(gateways []Gateway, admin string) *fixture {
+func newFixture(gateways []Gateway, admin string, mutate ...func(*Options)) *fixture {
 	now := testNow
 	f := &fixture{
 		usage:  &fakeUsage{totals: map[string]map[string]usage.Total{}},
@@ -223,6 +223,10 @@ func newFixture(gateways []Gateway, admin string) *fixture {
 		AdminChannel: admin,
 		Rules:        testRules,
 		Now:          func() time.Time { return *f.clock },
+	}
+
+	for _, m := range mutate {
+		m(&opts)
 	}
 
 	f.n = NewNotifier(gateways, f.usage, f.ledger, f.poster, opts, slog.New(slog.NewTextHandler(f.logs, nil)))

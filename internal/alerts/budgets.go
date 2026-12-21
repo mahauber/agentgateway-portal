@@ -2,8 +2,8 @@ package alerts
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/mahauber/agentgateway-portal/internal/budget"
@@ -11,10 +11,11 @@ import (
 )
 
 // SharedBudgets are the budgets of one gateway that many callers share, as the rate limit service
-// counts them; *budgets.Usage is one.
+// counts them, and the budget dimensions its policies name; *budgets.Usage is one.
 type SharedBudgets interface {
 	Shared(ctx context.Context) ([]budgets.Budget, error)
 	Settings() budgets.Settings
+	Discovery(ctx context.Context) (budgets.Discovery, error)
 }
 
 var sharedRules = map[budgets.Field]Rule{
@@ -24,16 +25,22 @@ var sharedRules = map[budgets.Field]Rule{
 }
 
 // SharedSubject is the subject of the alert of a shared budget: the dimension and the counter's
-// value, joined by "=".
+// value as a JSON array of two strings, which holds any entry name and value apart.
 func SharedSubject(dimension, value string) string {
-	return dimension + "=" + value
+	b, _ := json.Marshal([2]string{dimension, value})
+
+	return string(b)
 }
 
-// SplitSharedSubject returns the dimension and the value of the subject of a shared budget's alert.
+// SplitSharedSubject returns the dimension and the value of the subject of a shared budget's alert;
+// a subject that SharedSubject did not write is the value of no dimension.
 func SplitSharedSubject(subject string) (string, string) {
-	dimension, value, _ := strings.Cut(subject, "=")
+	var pair [2]string
+	if err := json.Unmarshal([]byte(subject), &pair); err != nil {
+		return "", subject
+	}
 
-	return dimension, value
+	return pair[0], pair[1]
 }
 
 // SharedBudgetAlerts returns the alerts that the shared budgets of gateway call for at now: one per

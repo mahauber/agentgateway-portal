@@ -52,11 +52,11 @@ func (f *fakeAlerts) History(context.Context, int) ([]alerts.Entry, error) {
 
 	return []alerts.Entry{
 		{
-			ID: 4, Rule: alerts.RuleCostCenterBudget, Gateway: "lab", Subject: "cost_center=CC 1=a", Threshold: 100, Month: month,
+			ID: 4, Rule: alerts.RuleCostCenterBudget, Gateway: "lab", Subject: alerts.SharedSubject("cost_center", "CC 1=a"), Threshold: 100, Month: month,
 			Channel: "team", Status: alerts.StatusSent, Attempts: 1, Message: "The budget Cost centre …", FirstAt: testNow, LastAt: testNow,
 		},
 		{
-			ID: 3, Rule: alerts.RuleOrganisationBudget, Gateway: "default", Subject: "organisation=all", Threshold: 80, Month: month,
+			ID: 3, Rule: alerts.RuleOrganisationBudget, Gateway: "default", Subject: alerts.SharedSubject("organisation", "all"), Threshold: 80, Month: month,
 			Channel: "admins", Status: alerts.StatusSent, Attempts: 1, Message: "The organisation budget …", FirstAt: testNow, LastAt: testNow,
 		},
 		{

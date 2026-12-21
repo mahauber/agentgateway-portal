@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"sync"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 
 	"github.com/mahauber/agentgateway-portal/internal/budgets"
@@ -24,6 +26,16 @@ const (
 	sharedTimeout   = 10 * time.Second
 
 	defaultRetentionMonths = 13
+
+	// DefaultMaxSendsPerRun is how many alerts one evaluation tries to send at most, unless
+	// Options.MaxSendsPerRun says otherwise.
+	DefaultMaxSendsPerRun = 100
+	// SendReserve is the time an evaluation keeps for a send: it starts no send once less than this
+	// is left of Options.RunTimeout. It is the timeout of one send.
+	SendReserve = 15 * time.Second
+	// MonthStartQuiet is how long after the start of a month (UTC) an evaluation leaves the shared
+	// budgets alone, so that a counter of the old month read late is not filed under the new one.
+	MonthStartQuiet = 2 * time.Minute
 )
 
 // Options configure the alerts. Channels are every channel the values define; AdminChannel names
@@ -32,7 +44,9 @@ const (
 // thresholds of a shared budget whose dimension names none. Interval is
 // how often the leader evaluates, by default a minute. RetentionMonths is how long the history keeps
 // an alert after its latest try, by default 13 months. Currency is the ISO 4217 code of the amounts
-// in the texts and the webhook body.
+// in the texts and the webhook body. RunTimeout bounds one evaluation, by default five sixths of
+// Interval; MaxSendsPerRun is how many alerts it tries to send at most, by default
+// DefaultMaxSendsPerRun. What is left waits for the next evaluation.
 type Options struct {
 	Channels        []Channel
 	Currency        string
@@ -40,6 +54,8 @@ type Options struct {
 	Rules           Rules
 	RetentionMonths int
 	Interval        time.Duration
+	RunTimeout      time.Duration
+	MaxSendsPerRun  int
 	Now             func() time.Time
 }
 
@@ -88,6 +104,10 @@ type Notifier struct {
 	poster   Poster
 	opts     Options
 	log      *slog.Logger
+	deferred prometheus.Counter
+
+	mu     sync.Mutex
+	warned map[string]bool
 }
 
 var _ manager.LeaderElectionRunnable = (*Notifier)(nil)
@@ -106,7 +126,28 @@ func NewNotifier(gateways []Gateway, u usage.Source, ledger Ledger, poster Poste
 		opts.RetentionMonths = defaultRetentionMonths
 	}
 
-	return &Notifier{gateways: gateways, usage: u, ledger: ledger, poster: poster, opts: opts, log: log}
+	if opts.RunTimeout <= 0 {
+		opts.RunTimeout = opts.Interval * 5 / 6
+	}
+
+	if opts.MaxSendsPerRun <= 0 {
+		opts.MaxSendsPerRun = DefaultMaxSendsPerRun
+	}
+
+	deferred := prometheus.NewCounter(prometheus.CounterOpts{
+		Name: "alerts_deferred_total",
+		Help: "Due alerts that an evaluation left for the next one, because it reached its time or its number of sends.",
+	})
+
+	return &Notifier{
+		gateways: gateways, usage: u, ledger: ledger, poster: poster, opts: opts, log: log, deferred: deferred,
+		warned: map[string]bool{},
+	}
+}
+
+// Metrics returns the counter alerts_deferred_total, which /metrics serves.
+func (n *Notifier) Metrics() prometheus.Collector {
+	return n.deferred
 }
 
 // NeedLeaderElection reports that the evaluation runs on the leader only.
@@ -133,9 +174,15 @@ func (n *Notifier) Start(ctx context.Context) error {
 }
 
 // RunOnce deletes the alerts whose latest try is older than RetentionMonths, evaluates the rules
-// and sends every due alert that was not sent before. A failed send is recorded and tried again at
-// the next run.
+// and sends the due alerts that were not sent before: those of keys and lost prices first, then
+// those of shared budgets, at most MaxSendsPerRun and none once less than SendReserve is left of
+// RunTimeout; the rest waits for the next run and counts in alerts_deferred_total. A failed send
+// is recorded and tried again at the next run. Within MonthStartQuiet of the start of a month the
+// shared budgets are not evaluated.
 func (n *Notifier) RunOnce(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, n.opts.RunTimeout)
+	defer cancel()
+
 	now := n.opts.Now()
 
 	var (
@@ -166,22 +213,6 @@ func (n *Notifier) RunOnce(ctx context.Context) error {
 		due = append(due, KeyAlerts(g.Name, list, totals, n.opts.Rules, now)...)
 	}
 
-	for _, g := range n.gateways {
-		if g.Budgets == nil {
-			continue
-		}
-
-		shared, err := sharedOf(ctx, g.Budgets)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("alerts: budgets of gateway %s: %w", g.Name, err))
-
-			continue
-		}
-
-		due = append(due, SharedBudgetAlerts(g.Name, shared, g.Budgets.Settings(), n.opts.AdminChannel,
-			n.opts.Rules.BudgetThresholds, now)...)
-	}
-
 	if n.opts.AdminChannel != "" {
 		losses, err := n.usage.PriceLosses(ctx, now.Add(-usage.PriceLossWindow), "", "", "")
 		if err != nil {
@@ -191,14 +222,122 @@ func (n *Notifier) RunOnce(ctx context.Context) error {
 		due = append(due, PriceLossAlerts(losses, n.opts.AdminChannel)...)
 	}
 
+	if now.Sub(monthOf(now)) >= MonthStartQuiet {
+		shared, sharedErrs := n.sharedAlerts(ctx, now)
+		due = append(due, shared...)
+		errs = append(errs, sharedErrs...)
+	}
+
+	errs = append(errs, n.deliverAll(ctx, due, now)...)
+
+	return errors.Join(errs...)
+}
+
+func (n *Notifier) sharedAlerts(ctx context.Context, now time.Time) ([]Alert, []error) {
+	var (
+		out  []Alert
+		errs []error
+	)
+
+	for _, g := range n.gateways {
+		if g.Budgets == nil {
+			continue
+		}
+
+		settings := g.Budgets.Settings()
+		n.warnSettings(ctx, g, settings)
+
+		shared, err := sharedOf(ctx, g.Budgets)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("alerts: budgets of gateway %s: %w", g.Name, err))
+
+			continue
+		}
+
+		out = append(out, SharedBudgetAlerts(g.Name, shared, settings, n.opts.AdminChannel, n.opts.Rules.BudgetThresholds, now)...)
+	}
+
+	return out, errs
+}
+
+func (n *Notifier) warnSettings(ctx context.Context, g Gateway, settings budgets.Settings) {
+	if len(settings.Alerts) == 0 {
+		return
+	}
+
+	d, err := g.Budgets.Discovery(ctx)
+	if err != nil {
+		return
+	}
+
+	for _, w := range settings.AlertWarnings(d.Dimensions) {
+		key := g.Name + "\x00" + w
+
+		n.mu.Lock()
+		seen := n.warned[key]
+		n.warned[key] = true
+		n.mu.Unlock()
+
+		if !seen {
+			n.log.WarnContext(ctx, "budget alert settings", "gateway", g.Name, "problem", w)
+		}
+	}
+}
+
+func (n *Notifier) deliverAll(ctx context.Context, due []Alert, now time.Time) []error {
+	var (
+		errs     []error
+		sends    int
+		deferred int
+	)
+
 	for _, a := range due {
 		a.Currency = n.opts.Currency
+
+		if ctx.Err() != nil {
+			deferred++
+
+			continue
+		}
+
+		sent, err := n.ledger.Sent(ctx, a)
+
+		switch {
+		case err != nil:
+			if ctx.Err() != nil {
+				deferred++
+			} else {
+				errs = append(errs, err)
+			}
+
+			continue
+		case sent:
+			continue
+		case sends >= n.opts.MaxSendsPerRun || !n.timeForSend(ctx):
+			deferred++
+
+			continue
+		}
+
+		sends++
+
 		if err := n.deliver(ctx, a, now); err != nil {
 			errs = append(errs, err)
 		}
 	}
 
-	return errors.Join(errs...)
+	if deferred > 0 {
+		n.deferred.Add(float64(deferred))
+		n.log.InfoContext(ctx, "alerts deferred to the next evaluation", "deferred", deferred, "sent_or_tried", sends)
+	}
+
+	return errs
+}
+
+func (*Notifier) timeForSend(ctx context.Context) bool {
+	deadline, ok := ctx.Deadline()
+
+	return !ok || time.Until(deadline) >= SendReserve
 }
 
 func sharedOf(ctx context.Context, b SharedBudgets) ([]budgets.Budget, error) {
@@ -209,11 +348,6 @@ func sharedOf(ctx context.Context, b SharedBudgets) ([]budgets.Budget, error) {
 }
 
 func (n *Notifier) deliver(ctx context.Context, a Alert, now time.Time) error {
-	sent, err := n.ledger.Sent(ctx, a)
-	if err != nil || sent {
-		return err
-	}
-
 	cause := n.send(ctx, a)
 
 	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordTimeout)

@@ -2,6 +2,7 @@ package budgets
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"slices"
 	"time"
@@ -45,6 +46,26 @@ func (s Settings) AlertingOf(dimension, admin string, defaults budget.Thresholds
 	}
 
 	return channel, thresholds
+}
+
+// AlertWarnings says, in a sentence each, which names of s.Alerts no dimension of dims has and which
+// name a dimension that does not alert.
+func (s Settings) AlertWarnings(dims []Dimension) []string {
+	var out []string
+
+	for _, id := range slices.Sorted(maps.Keys(s.Alerts)) {
+		i := slices.IndexFunc(dims, func(d Dimension) bool { return d.ID() == id })
+
+		switch {
+		case i < 0:
+			out = append(out, fmt.Sprintf("The alert settings name the budget %s, which the budget policies do not have.", id))
+		case !dims[i].Shared():
+			out = append(out, fmt.Sprintf("The alert settings name the budget %s, which does not alert: "+
+				"only the organisation's, a cost centre's and a model's budgets do.", id))
+		}
+	}
+
+	return out
 }
 
 // Shared returns this month's counters of the budgets that many callers share, as the rate limit

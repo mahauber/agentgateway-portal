@@ -293,6 +293,8 @@ func start(ctx context.Context, cfg config.Config, log *slog.Logger, p probes) e
 		return fmt.Errorf("manager: %w", err)
 	}
 
+	p.metrics.MustRegister(notifier.Metrics())
+
 	keyDeps := keysapi.Deps{
 		Gateways: gateways, Usage: store, Log: log, DefaultMonthlyBudget: cfg.DefaultMonthlyBudget,
 		DefaultThrottleRequestsPerMinute: cfg.DefaultThrottleRequestsPerMinute, BudgetWarnings: cfg.BudgetWarnings,
