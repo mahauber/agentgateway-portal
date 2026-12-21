@@ -324,7 +324,7 @@ func (a *Auth) complete(r *http.Request, f flow) (Session, time.Time, error) {
 
 	actor := a.actorOf(idToken.Subject, idToken.Issuer, claims)
 
-	return Session{Subject: idToken.Subject, Name: actor.Name, Email: actor.Email, Groups: actor.Groups, Admin: actor.Admin, IDToken: raw},
+	return Session{Subject: idToken.Subject, Issuer: idToken.Issuer, Name: actor.Name, Email: actor.Email, Groups: actor.Groups, Admin: actor.Admin, IDToken: raw},
 		a.sessionEnd(token, idToken.Expiry), nil
 }
 

@@ -83,7 +83,21 @@ export function contactDetail(contact: Contact | null | undefined): string {
 }
 
 export function sameContact(a: Contact | null | undefined, b: Contact | null | undefined): boolean {
-  const norm = (c: Contact | null | undefined) =>
-    c ? [c.kind, c.email ?? "", c.group ?? "", c.subject ?? "", c.issuer ?? "", c.name ?? ""].join("\u0000") : "";
+  const norm = (c: Contact | null | undefined) => {
+    if (!c) return "";
+    const person = c.kind === "person";
+    return [
+      c.kind,
+      c.email ?? "",
+      c.group ?? "",
+      person ? "" : (c.subject ?? ""),
+      person ? "" : (c.issuer ?? ""),
+      c.name ?? "",
+    ].join("\u0000");
+  };
   return norm(a) === norm(b);
+}
+
+export function isBound(contact: Contact | null | undefined): boolean {
+  return contact?.kind === "person" && Boolean(contact.subject || contact.issuer || contact.bound_at);
 }

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mahauber/agentgateway-portal/internal/identity"
 	"github.com/mahauber/agentgateway-portal/internal/money"
 )
 
@@ -16,6 +17,10 @@ func (c *clock) Set(t time.Time) {
 	defer c.mu.Unlock()
 
 	c.t = t
+}
+
+func noSignIns(context.Context) ([]identity.SignIn, error) {
+	return nil, nil
 }
 
 func countRevisions(revs []Revision, action Action) int {
@@ -73,7 +78,7 @@ func TestCleaner_RunOnce(t *testing.T) {
 			t.Parallel()
 
 			s, _, clk := envService(t)
-			c := NewCleaner(s, slog.New(slog.DiscardHandler))
+			c := NewCleaner(s, noSignIns, slog.New(slog.DiscardHandler))
 			k, _ := createKey(t, s, "team-a")
 			createKey(t, s, "team-b")
 
@@ -123,7 +128,7 @@ func TestCleaner_RunOnce_rotated(t *testing.T) {
 	t.Parallel()
 
 	s, _, clk := envService(t)
-	c := NewCleaner(s, slog.New(slog.DiscardHandler))
+	c := NewCleaner(s, noSignIns, slog.New(slog.DiscardHandler))
 	createKey(t, s, "team-c")
 
 	if _, _, err := s.Rotate(t.Context(), admin1, "team-c", RotateInput{Overlap: 0, Reason: "leak"}); err != nil {
@@ -147,7 +152,7 @@ func TestCleaner_RunOnce_previousRevoked(t *testing.T) {
 	t.Parallel()
 
 	s, _, clk := envService(t)
-	c := NewCleaner(s, slog.New(slog.DiscardHandler))
+	c := NewCleaner(s, noSignIns, slog.New(slog.DiscardHandler))
 	createKey(t, s, "team-r")
 
 	k, _, err := s.Rotate(t.Context(), admin1, "team-r", RotateInput{Overlap: 14 * day, Reason: "routine"})
@@ -182,7 +187,7 @@ func TestCleaner_trim(t *testing.T) {
 	t.Parallel()
 
 	s, _, clk := envService(t)
-	c := NewCleaner(s, slog.New(slog.DiscardHandler))
+	c := NewCleaner(s, noSignIns, slog.New(slog.DiscardHandler))
 	ctx := t.Context()
 	createKey(t, s, "team-d")
 
@@ -234,7 +239,7 @@ func TestCleaner_Start(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	loop := NewCleaner(s, slog.New(slog.DiscardHandler))
+	loop := NewCleaner(s, noSignIns, slog.New(slog.DiscardHandler))
 	if !loop.NeedLeaderElection() {
 		t.Error("the loop does not ask for leader election")
 	}
@@ -266,7 +271,7 @@ func TestCleaner_Start_interrupted(t *testing.T) {
 	t.Parallel()
 
 	s, st, clk := stepService(t)
-	c := NewCleaner(s, slog.New(slog.DiscardHandler))
+	c := NewCleaner(s, noSignIns, slog.New(slog.DiscardHandler))
 	later := testNow.AddDate(0, 14, 0)
 
 	expired := func(name string) {
@@ -389,7 +394,7 @@ func TestCleaner_RunOnce_rotationDue(t *testing.T) {
 			t.Parallel()
 
 			s, _, clk := envService(t)
-			c := NewCleaner(s, slog.New(slog.DiscardHandler))
+			c := NewCleaner(s, noSignIns, slog.New(slog.DiscardHandler))
 			ctx := t.Context()
 
 			for _, k := range []string{"due-a", "due-b"} {
@@ -432,7 +437,7 @@ func TestCleaner_RunOnce_rotationDueExpired(t *testing.T) {
 	t.Parallel()
 
 	s, _, clk := envService(t)
-	c := NewCleaner(s, slog.New(slog.DiscardHandler))
+	c := NewCleaner(s, noSignIns, slog.New(slog.DiscardHandler))
 	v := withInterval(30 * day)
 	v.Expires = testNow.Add(20 * day)
 
@@ -451,7 +456,7 @@ func TestCleaner_Start_interruptedRotationDue(t *testing.T) {
 	t.Parallel()
 
 	s, st, clk := stepService(t)
-	c := NewCleaner(s, slog.New(slog.DiscardHandler))
+	c := NewCleaner(s, noSignIns, slog.New(slog.DiscardHandler))
 
 	due := func(name string) {
 		clk.Set(testNow)

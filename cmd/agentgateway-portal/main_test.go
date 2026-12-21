@@ -109,3 +109,15 @@ func TestManagerOptions_keysUncached(t *testing.T) {
 		}
 	}
 }
+
+func TestOwnerSignIns(t *testing.T) {
+	t.Parallel()
+
+	if ownerSignIns(config.OIDC{Issuer: "https://id.example", TrustUnverifiedEmail: true}, nil) != nil {
+		t.Error("owners are bound to sign-ins whose e-mail address the provider did not verify")
+	}
+
+	if ownerSignIns(config.OIDC{Issuer: "https://id.example"}, nil) == nil {
+		t.Error("owners are not bound with verified e-mail addresses")
+	}
+}

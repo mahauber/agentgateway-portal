@@ -5,6 +5,7 @@
   import Pencil from "@lucide/svelte/icons/pencil";
   import RotateCw from "@lucide/svelte/icons/rotate-cw";
   import TimerOff from "@lucide/svelte/icons/timer-off";
+  import Unlink from "@lucide/svelte/icons/unlink";
   import Bar from "../components/Bar.svelte";
   import CallDrawer from "../components/CallDrawer.svelte";
   import CallTable from "../components/CallTable.svelte";
@@ -14,6 +15,7 @@
   import RevokeDialog from "../components/RevokeDialog.svelte";
   import RevokePreviousDialog from "../components/RevokePreviousDialog.svelte";
   import RotateDialog from "../components/RotateDialog.svelte";
+  import UnbindOwnerDialog from "../components/UnbindOwnerDialog.svelte";
   import Segments from "../components/Segments.svelte";
   import SortHeader from "../components/SortHeader.svelte";
   import Status from "../components/Status.svelte";
@@ -41,6 +43,8 @@
     issuedAt,
     lifetimeNote,
     modeText,
+    ownerBinding,
+    ownerNote,
     previousKey,
     repeats,
     resultLabel,
@@ -56,7 +60,7 @@
   import { gateways } from "../lib/gateways.svelte";
   import { rangeStart } from "../lib/calls";
   import { withQuery } from "../lib/links";
-  import { contactDetail, contactLabel, metadataEntries, metadataParams } from "../lib/metadata";
+  import { contactDetail, contactLabel, isBound, metadataEntries, metadataParams } from "../lib/metadata";
   import { amountOrder, formatEuro } from "../lib/money";
   import { keyTarget } from "../lib/requests";
   import { Resource } from "../lib/resource.svelte";
@@ -92,7 +96,7 @@
 
   let openCall: Call | null = $state(null);
 
-  let dialog: "edit" | "rotate" | "revoke-previous" | "revoke" | "credit" | null = $state(null);
+  let dialog: "edit" | "rotate" | "revoke-previous" | "unbind" | "revoke" | "credit" | null = $state(null);
   const budgetsOn = $derived(gateways.list.find((g) => g.name === (gw || DEFAULT_GATEWAY))?.budgets === true);
   let conflict = $state(false);
 
@@ -110,6 +114,8 @@
   const costCenters = $derived(distinct((list.data?.keys ?? []).map((k) => k.cost_center)));
   const note = $derived(key && !gone ? budgetNote(key, now) : null);
   const rotation = $derived(key ? rotationNote(key) : null);
+  const binding = $derived(key ? ownerBinding(key.owner) : null);
+  const ambiguous = $derived(key && !gone ? ownerNote(key) : null);
   const lifetime = $derived(key && list.data ? lifetimeNote(key, list.data.limits.max_lifetime_days) : null);
   const tokens = $derived(usage ? tokenTotal(usage) : 0);
   const parts = $derived(usage ? tokenParts(usage) : "");
@@ -159,6 +165,9 @@
         <button type="button" class="btn" onclick={() => (dialog = "revoke-previous")}
           ><TimerOff size={16} />Revoke previous key</button
         >
+      {/if}
+      {#if isBound(key.owner)}
+        <button type="button" class="btn" onclick={() => (dialog = "unbind")}><Unlink size={16} />Unbind owner</button>
       {/if}
       <button type="button" class="btn bad" onclick={() => (dialog = "revoke")}><Ban size={16} />Revoke</button>
     {/if}
@@ -217,6 +226,16 @@
     </div>
   {/if}
 
+  {#if ambiguous}
+    <div class="card notice" role="status">
+      <strong>{key.name} {ambiguous.text}</strong>
+      <span
+        >Nobody matches the owner by its e-mail address now: the key is missing from My usage and only admins act on it.
+        Check who owns the key and edit the owner, for example to the owner's subject.</span
+      >
+    </div>
+  {/if}
+
   {#if lifetime}
     <div class="card notice" role="status">
       <strong>{key.name} {lifetime.text}</strong>
@@ -271,7 +290,7 @@
         <dd>
           {contactLabel(key.owner)}{#if key.owner && contactDetail(key.owner)}<span class="small"
               >&nbsp;· {contactDetail(key.owner)}</span
-            >{/if}
+            >{/if}{#if key.managed && !gone && binding}<span class="small">&nbsp;· {binding}</span>{/if}
         </dd>
         <dt>Purpose</dt>
         <dd>{key.purpose || "–"}</dd>
@@ -483,6 +502,15 @@
       credit={(input) => api.raise(input, gateways.selected)}
       onclose={() => (dialog = null)}
       ondone={reload}
+    />
+  {:else if dialog === "unbind" && detail.data}
+    <UnbindOwnerDialog
+      name={key.name}
+      email={key.owner?.email ?? ""}
+      unbind={(reason) => api.unbindOwner(key.name, detail.data?.etag ?? "", reason, gateways.selected)}
+      onclose={() => (dialog = null)}
+      onunbound={reload}
+      onconflict={() => (conflict = true)}
     />
   {:else if dialog === "revoke"}
     <RevokeDialog

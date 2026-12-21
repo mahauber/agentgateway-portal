@@ -5,6 +5,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"time"
 )
 
 // Actor is the person on whose behalf a request runs. Subject and Issuer identify the person
@@ -18,6 +19,13 @@ type Actor struct {
 	Email   string
 	Groups  []string
 	Admin   bool
+}
+
+// SignIn is a session of the portal that has not ended: the person as its sign-in named them, with
+// the subject and issuer of the ID token, and when the session began.
+type SignIn struct {
+	Actor Actor
+	Since time.Time
 }
 
 // ContactKind says how a contact is reached.
@@ -35,20 +43,44 @@ const (
 // an e-mail address: a person's for the kind person, the group's optional contact address for the
 // kind group. Group is the group as the identity provider's groups claim carries it (a name, a
 // path, an ID, DOMAIN\group or an e-mail address), for the kind group; groups from before it have
-// an Email only. Subject and Issuer are set for the kind subject. Name is shown for it and may be
-// empty.
+// an Email only. Subject and Issuer are set for the kind subject, and for a person once the person
+// is bound to a sign-in, at BoundAt. AmbiguousSince is when sign-ins of several people were found
+// with the e-mail address of a person not bound, which then is bound to none of them. Name is shown
+// for it and may be empty.
 type Contact struct {
-	Kind    ContactKind `json:"kind"`
-	Email   string      `json:"email,omitempty"`
-	Group   string      `json:"group,omitempty"`
-	Subject string      `json:"subject,omitempty"`
-	Issuer  string      `json:"issuer,omitempty"`
-	Name    string      `json:"name,omitempty"`
+	Kind           ContactKind `json:"kind"`
+	Email          string      `json:"email,omitempty"`
+	Group          string      `json:"group,omitempty"`
+	Subject        string      `json:"subject,omitempty"`
+	Issuer         string      `json:"issuer,omitempty"`
+	Name           string      `json:"name,omitempty"`
+	BoundAt        time.Time   `json:"bound_at,omitzero"`
+	AmbiguousSince time.Time   `json:"ambiguous_since,omitzero"`
 }
 
 // IsZero reports whether c names no one.
 func (c Contact) IsZero() bool {
 	return c == Contact{}
+}
+
+// Bound reports whether c is a person bound to the subject and issuer of a sign-in.
+func (c Contact) Bound() bool {
+	return c.Kind == ContactPerson && (c.Subject != "" || c.Issuer != "" || !c.BoundAt.IsZero())
+}
+
+// Ambiguous reports whether c is a person not bound to a sign-in whose e-mail address sign-ins of
+// several people were found with.
+func (c Contact) Ambiguous() bool {
+	return c.Kind == ContactPerson && !c.Bound() && !c.AmbiguousSince.IsZero()
+}
+
+// Unbound returns c without the binding of a person to a sign-in; any other contact as it is.
+func (c Contact) Unbound() Contact {
+	if c.Kind == ContactPerson {
+		c.Subject, c.Issuer, c.BoundAt = "", "", time.Time{}
+	}
+
+	return c
 }
 
 // Contact returns how the actor is reached: by the e-mail address of the sign-in, else by subject
@@ -64,7 +96,8 @@ func (a Actor) Contact() Contact {
 	}
 }
 
-// Includes reports whether the actor is c or belongs to it: a person by the e-mail address of the
+// Includes reports whether the actor is c or belongs to it: a person bound to a sign-in by subject
+// and issuer only, an ambiguous person not at all, another person by the e-mail address of the
 // sign-in, a group by its Group among the actor's groups, or by its Email when it has no Group, a
 // subject by subject and issuer. A person's e-mail address compares without regard to case; a group
 // compares exactly with a value of the groups claim, case and every "/" included. An empty address,
@@ -72,7 +105,11 @@ func (a Actor) Contact() Contact {
 func (c Contact) Includes(a Actor) bool {
 	switch c.Kind {
 	case ContactPerson:
-		return c.Email != "" && strings.EqualFold(c.Email, a.Email)
+		if c.Bound() {
+			return c.sameSubject(a)
+		}
+
+		return c.AmbiguousSince.IsZero() && c.Email != "" && strings.EqualFold(c.Email, a.Email)
 	case ContactGroup:
 		group := c.Group
 		if group == "" {
@@ -81,10 +118,14 @@ func (c Contact) Includes(a Actor) bool {
 
 		return group != "" && slices.Contains(a.Groups, group)
 	case ContactSubject:
-		return c.Subject != "" && c.Issuer != "" && c.Subject == a.Subject && c.Issuer == a.Issuer
+		return c.sameSubject(a)
 	default:
 		return false
 	}
+}
+
+func (c Contact) sameSubject(a Actor) bool {
+	return c.Subject != "" && c.Issuer != "" && c.Subject == a.Subject && c.Issuer == a.Issuer
 }
 
 type actorKey struct{}

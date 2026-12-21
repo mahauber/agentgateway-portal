@@ -411,6 +411,11 @@ func TestUsage_keysOfAPerson(t *testing.T) {
 	local := &fakeKeys{list: []keys.Key{
 		key("by-subject", 0, identity.Contact{Kind: identity.ContactSubject, Subject: "sub-ada", Issuer: "https://id.example"}),
 		key("by-email", 0, identity.Contact{Kind: identity.ContactPerson, Email: "Ada@Example.org"}),
+		key("bound-elsewhere", 0, identity.Contact{
+			Kind: identity.ContactPerson, Email: "ada@example.org", Subject: "portal-sub-ada", Issuer: "https://id.example", BoundAt: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC),
+		}),
+		key("ambiguous", 0, identity.Contact{Kind: identity.ContactPerson, Email: "ada@example.org", AmbiguousSince: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)}),
+		key("bound-bob", 0, identity.Contact{Kind: identity.ContactPerson, Email: "bob@example.org", Subject: "sub-ada", Issuer: "https://id.example"}),
 		key("group", 0, identity.Contact{Kind: identity.ContactGroup, Group: "ada@example.org"}),
 		key("other-issuer", 0, identity.Contact{Kind: identity.ContactSubject, Subject: "sub-ada", Issuer: "https://other.example"}),
 		key("other", 0, identity.Contact{Kind: identity.ContactSubject, Subject: "sub-bob"}),
@@ -440,10 +445,11 @@ func TestUsage_keysOfAPerson(t *testing.T) {
 
 	want := map[journal.KeyRef]bool{
 		{Gateway: "default", Name: "by-subject"}: true, {Gateway: "default", Name: "by-email"}: true,
+		{Gateway: "default", Name: "bound-elsewhere"}: true, {Gateway: "default", Name: "ambiguous"}: true,
 		{Gateway: "remote", Name: "remote-ada"}: true,
 	}
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("keys = %v, want those owned by subject or e-mail", got)
+		t.Errorf("keys = %v, want those owned by subject, and every person owner by e-mail, bound or not", got)
 	}
 
 	if !local.owners || !remote.owners {

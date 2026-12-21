@@ -175,9 +175,9 @@ func TestService_checkSettings_owner(t *testing.T) {
 		{name: "owner address with a name", change: func(v *Settings) {
 			v.Owner = identity.Contact{Kind: identity.ContactPerson, Email: "Jane <jane@example.org>"}
 		}, expected: "owner.email"},
-		{name: "person with a subject", change: func(v *Settings) {
-			v.Owner = identity.Contact{Kind: identity.ContactPerson, Email: "jane@example.org", Subject: "f3a1"}
-		}, expected: "takes no subject"},
+		{name: "person bound to a sign-in", change: func(v *Settings) {
+			v.Owner = identity.Contact{Kind: identity.ContactPerson, Email: "jane@example.org", Subject: "f3a1", Issuer: testIssuer, BoundAt: testNow}
+		}},
 		{name: "subject without subject", change: func(v *Settings) { v.Owner = identity.Contact{Kind: identity.ContactSubject, Issuer: testIssuer} }, expected: "owner.subject is required"},
 		{name: "subject with an address", change: func(v *Settings) {
 			v.Owner = identity.Contact{Kind: identity.ContactSubject, Subject: "f3a1", Email: "jane@example.org"}

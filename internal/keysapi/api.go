@@ -81,6 +81,7 @@ func Register(mux *http.ServeMux, d Deps) {
 	mux.Handle("POST /api/v1/keys/{name}/rotate", h.write((*handler).rotateKey))
 	mux.Handle("POST /api/v1/keys/{name}/revoke", h.write((*handler).revokeKey))
 	mux.Handle("POST /api/v1/keys/{name}/revoke-previous", h.write((*handler).revokePrevious))
+	mux.Handle("POST /api/v1/keys/{name}/owner/unbind", h.write((*handler).unbindOwner))
 	mux.Handle("GET /api/v1/audit", h.read((*handler).audit))
 	mux.Handle("GET /api/v1/audit.csv", h.read((*handler).auditCSV))
 	mux.Handle("GET /api/v1/models", h.read((*handler).models))

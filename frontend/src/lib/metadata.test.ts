@@ -4,6 +4,7 @@ import {
   contactAddress,
   contactDetail,
   contactLabel,
+  isBound,
   metadataFromQuery,
   metadataParams,
   metadataText,
@@ -11,6 +12,7 @@ import {
   sameContact,
   sameMetadata,
 } from "./metadata";
+import type { Contact } from "./types";
 
 describe("metadata", () => {
   it("maps pairs to and from query parameters", () => {
@@ -67,5 +69,28 @@ describe("contacts", () => {
       false,
     );
     expect(sameContact(null, undefined)).toBe(true);
+  });
+
+  it("leaves the binding of a person out, which no edit sends", () => {
+    const bound: Contact = {
+      kind: "person",
+      email: "a@example.org",
+      subject: "s1",
+      issuer: "https://id.example",
+      bound_at: "2026-12-20T09:00:00Z",
+    };
+    expect(sameContact({ kind: "person", email: "a@example.org" }, bound)).toBe(true);
+    expect(sameContact({ kind: "person", email: "b@example.org" }, bound)).toBe(false);
+    expect(
+      sameContact(
+        { kind: "person", email: "a@example.org" },
+        { kind: "person", email: "a@example.org", ambiguous_since: "2026-12-20T09:00:00Z" },
+      ),
+    ).toBe(true);
+    expect(sameContact({ kind: "subject", subject: "s1" }, { kind: "subject", subject: "s2" })).toBe(false);
+    expect(isBound(bound)).toBe(true);
+    expect(isBound({ kind: "person", email: "a@example.org" })).toBe(false);
+    expect(isBound({ kind: "subject", subject: "s1", issuer: "https://id.example" })).toBe(false);
+    expect(isBound(null)).toBe(false);
   });
 });
