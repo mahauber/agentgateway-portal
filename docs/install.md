@@ -63,6 +63,11 @@ the chart's [README](../charts/agentgateway-portal/README.md#tls-certificates-in
    the address when the claim is missing. Without a verified address the person is known by
    subject and issuer.
 
+   My usage finds a person's calls under the claim `people.idClaim` (default `sub`), which must
+   name the person the same in the gateway's and the portal's tokens. Entra ID issues `sub` per
+   app registration: when the gateway and the portal have registrations of their own, set
+   `people.idClaim: oid` ([gateway.md](gateway.md#person-attribute)).
+
 3. Write the values; the ones that matter:
 
    ```yaml

@@ -185,7 +185,10 @@ With `keys.metadataNames` set, add the [key metadata attributes](gateway.md#key-
 `portal.tags.<name>` there as well; without them the calls of that gateway reach the journal and
 FOCUS without the keys' metadata. Add the [caller name attribute](gateway.md#caller-name-attribute)
 `portal.caller_name` with the claim of `gatewayPolicy.accessLog.callerNameClaim` too; without it the
-page Usage shows the people of that gateway by subject. With `journal.intake.auth`, add the
+page Usage shows the people of that gateway by subject. With `people.idClaim` other than `sub`, add
+the [person attribute](gateway.md#person-attribute) `portal.person` with that claim, such as
+`jwt["oid"]`; without it that gateway's calls of people stay under `jwt.sub`, and My usage does
+not find them. With `journal.intake.auth`, add the
 AgentgatewayBackend and the token policy of [A gateway's token](gateway.md#a-gateways-token) in
 that gateway's namespace, send the access log to the backend, and issue the gateway's token with
 `hack/otlp-token.ts issue --gateway staging` against both clusters. Set

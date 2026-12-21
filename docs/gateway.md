@@ -238,7 +238,7 @@ gateway it lists.
 | `gen_ai.usage.cache_creation.input_tokens` | cache write tokens | |
 | `http.response.status_code`, else `http.status` | HTTP status | |
 | `duration` | duration | the time from the request to the end of the response as `<n>ms` (`telemetry/log.rs`, line 2259 at v1.8.0 and v1.8.1, read; recorded on kind with 1.8.0 and 1.8.1); shown in the call log, a record without it or with another form is recorded without a duration |
-| `jwt.sub` | caller of a person or application | the subject of the validated JWT |
+| `jwt.sub` | caller of a person or application | the subject of the validated JWT, read when the record has no [`portal.person`](#person-attribute) |
 
 The journal identifies a call by the trace and span id of its log record, which the call log shows
 as the trace id and links to the tracing UI of `tracing.urlTemplate`. On the kind test's stack,
@@ -257,8 +257,8 @@ and span id was not tried.
 | `user_agent` | `request.headers["user-agent"]` | the client, as the product token of the User-Agent |
 | `agent_namespace` | an expression that yields the agent's namespace for agent calls only | optional; when present, the call is an agent's and the namespace its caller |
 
-A record with `caller_kind` `person` or `machine` but no `jwt.sub`, or `virtual_key` but no
-`virtual_key`, counts as `no_caller` and is not written.
+A record with `caller_kind` `person` or `machine` but neither `portal.person` nor `jwt.sub`, or
+`virtual_key` but no `virtual_key`, counts as `no_caller` and is not written.
 
 ## Gateway attribute
 
@@ -301,6 +301,47 @@ spec:
   change.
 - Each gateway's access log policy needs the attribute; a gateway in another cluster
   ([remote-gateways.md](remote-gateways.md)) adds it to its own.
+
+## Person attribute
+
+| Attribute | CEL expression | Journal use |
+|---|---|---|
+| `portal.person` | the claim of `people.idClaim`, such as `jwt["oid"]` | the caller of a call with `caller_kind` `person` or `machine`, read before `jwt.sub` |
+
+The portal finds a person's own calls on My usage under the id the journal records for them, and
+reads that id from the portal's ID token with the claim of `people.idClaim` (`OIDC_PERSON_CLAIM`,
+default `sub`). With the default the journal records `jwt.sub`, and both must be the same subject
+of the same issuer. Entra ID issues a subject per app registration, so a gateway and a portal with
+registrations of their own see two subjects of one person; its `oid` is the same in both. Set
+`people.idClaim: oid` then: the portal reads `oid` at sign-in, and the chart's access log policy
+adds the attribute, which it renders from the value as `jwt["oid"]` (a dotted path such as
+`ext.person` as `jwt["ext"]["person"]`). With `sub` the chart adds nothing. A policy of your own,
+such as that of a gateway in another cluster ([remote-gateways.md](remote-gateways.md)), adds it
+beside the others:
+
+```yaml
+spec:
+  frontend:
+    accessLog:
+      attributes:
+        add:
+          - name: portal.person
+            expression: 'jwt["oid"]'
+```
+
+- The journal reads it for people and applications (caller kind `machine`) alike; an
+  application's token of Entra ID carries the `oid` of its service principal.
+- A token without the claim makes the expression fail; agentgateway leaves the attribute out, and
+  the journal records the call under `jwt.sub`, never drops it.
+- Calls recorded before the change stay under the subject: they carry no `oid` and cannot be
+  mapped. My usage shows a person's calls from the change on, and the page Usage lists the person
+  under the subject for the time before it.
+- A sign-in whose ID token lacks the claim still works; My usage then says that the person id is
+  missing, and the portal's log names the claim (`the ID token names no person id`).
+- Budgets per person ([budgets.md](budgets.md)) count under the value the budget policy's person
+  entry reads; it must read the same claim, `jwt.oid` here.
+- Key owners stay bound to the subject and issuer of the portal's sign-in (ADR-019), and the audit
+  and sessions record the subject as before.
 
 ## Key metadata attributes
 

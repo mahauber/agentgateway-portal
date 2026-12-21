@@ -111,6 +111,20 @@ without it.
   another namespace. The policies then also work when the agentgateway controller runs with
   `AGW_BACKEND_REF_GRANT_MODE=route-and-policy`; Helm needs to be allowed to create
   ReferenceGrants in that rate limit namespace.
+- One claim names a person at the gateway and the portal (#200, ADR-023, docs/gateway.md): with
+  `people.idClaim` (`OIDC_PERSON_CLAIM`, default `sub`) set to another claim, such as `oid` for
+  Entra ID, whose `sub` differs per app registration, the chart's access log policy adds the
+  attribute `portal.person` with it, the journal records people and applications under it instead
+  of `jwt.sub`, and the portal reads it at sign-in, so that My usage, the person's own budgets and
+  budget requests find the person's calls. A gateway with an access log policy of its own adds the
+  same attribute, and a budget policy's person entry must read the same claim (`jwt.oid`); the
+  page Budgets warns when it does not. A sign-in without the claim still works: My usage says that
+  the person id is missing (`person_id_missing` in `GET /api/v1/me/usage`) instead of showing an
+  empty month, and the log names the claim. Calls recorded before the change stay under the old
+  subject; My usage shows a person's calls from the change on, and Usage lists the person under the
+  old id for the time before it. Key owners, the audit and sessions keep the subject. Session
+  migration 005 is new and records the person id; a downgrade to 0.3.0 needs the database from
+  before the upgrade.
 
 ### Changed
 
