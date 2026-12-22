@@ -47,6 +47,11 @@ spec:
   `accessLog.otlp.attributes` is not set; once it is set, it replaces them for the export, and
   every attribute below must be listed there instead (`crates/agentgateway/src/proxy/httpproxy.rs`,
   lines 215 to 224 at v1.8.0).
+- The chart refuses to render when `gatewayPolicy.accessLog.attributes` holds an attribute that its
+  access log policy adds itself: `portal.gateway`, `portal.caller_name` unless
+  `gatewayPolicy.accessLog.callerNameClaim` is empty, `portal.person` unless `people.idClaim` is
+  `sub`, and `portal.tags.<name>` for each name of `keys.metadataNames`. For an expression of your
+  own for `portal.caller_name`, set `callerNameClaim` to an empty string.
 - agentgateway leaves out an attribute whose expression fails or yields null, for example any
   `llm.cost.…` of a call the price catalog cannot price (`telemetry/log.rs`, lines 640 to 648).
   The journal treats a missing attribute as described in the tables.

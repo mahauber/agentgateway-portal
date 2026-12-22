@@ -124,25 +124,32 @@ spec:
     accessLog:
       attributes:
         add:
+          {{- $added := dict "portal.gateway" "the chart" }}
           - name: portal.gateway
             expression: '"default"'
           {{- with $p.accessLog.callerNameClaim }}
+          {{- $_ := set $added "portal.caller_name" "gatewayPolicy.accessLog.callerNameClaim" }}
           {{- $claim := "jwt" }}
           {{- range splitList "." . }}{{ $claim = printf "%s[%q]" $claim . }}{{ end }}
           - name: portal.caller_name
             expression: {{ $claim | squote }}
           {{- end }}
           {{- if ne .Values.people.idClaim "sub" }}
+          {{- $_ := set $added "portal.person" "people.idClaim" }}
           {{- $person := "jwt" }}
           {{- range splitList "." .Values.people.idClaim }}{{ $person = printf "%s[%q]" $person . }}{{ end }}
           - name: portal.person
             expression: {{ $person | squote }}
           {{- end }}
           {{- range .Values.keys.metadataNames }}
+          {{- $_ := set $added (printf "portal.tags.%s" .) "keys.metadataNames" }}
           - name: {{ printf "portal.tags.%s" . | quote }}
             expression: {{ printf "apiKey.tags[%q]" . | squote }}
           {{- end }}
           {{- range $p.accessLog.attributes }}
+          {{- if hasKey $added .name }}
+          {{- fail (printf "gatewayPolicy.accessLog.attributes: %s is already set by %s; remove it from the list" .name (get $added .name)) }}
+          {{- end }}
           - name: {{ .name | quote }}
             expression: {{ .expression | squote }}
           {{- end }}

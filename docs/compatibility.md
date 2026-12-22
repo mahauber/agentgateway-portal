@@ -392,6 +392,9 @@ keys of `alerts.channels` were added in 0.3.0.
 `gatewayPolicy.accessLog.callerNameClaim` (0.3.0) adds the attribute `portal.caller_name` to the
 chart's access log policy, `preferred_username` by default; a journal of an earlier release ignores
 it, and an empty value leaves it out.
+`gatewayPolicy.accessLog.attributes` (#207, unreleased) may no longer hold an attribute the chart's
+access log policy adds itself ([gateway.md](gateway.md#export)): values that do fail `helm upgrade`
+until the entry is removed.
 `database.migrationTimeout` (0.3.0, `DATABASE_MIGRATION_TIMEOUT`) bounds the migrations at start,
 one hour by default; before, they shared the one-minute start timeout, so every upgrade that
 finished then finishes now.
