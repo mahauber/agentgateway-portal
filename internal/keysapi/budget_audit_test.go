@@ -111,7 +111,7 @@ func checkKindKey(t *testing.T, s *server) {
 	expect(t, "bad kind", s.admin(t, http.MethodGet, "/api/v1/audit?kind=carry_over", "", nil).Code, http.StatusBadRequest)
 
 	body := s.admin(t, http.MethodGet, "/api/v1/audit.csv?kind=amount", "", nil).Body.String()
-	if !strings.Contains(body, ",admin2,amount_set,done,finance plan,,sub-admin2,,1,,amount,cost_center,'=CC-1,2026-12,50.00,0.0025,,,\n") {
+	if !strings.Contains(body, ",admin2,amount_set,done,finance plan,,sub-admin2,,1,,amount,cost_center,'=CC-1,2026-12,50.00,0.0025,,,,\n") {
 		t.Fatalf("csv = %s", body)
 	}
 }
@@ -154,7 +154,7 @@ func TestAudit_requestsAndRaises(t *testing.T) {
 	}
 
 	body := s.admin(t, http.MethodGet, "/api/v1/audit.csv?kind=raise", "", nil).Body.String()
-	if !strings.Contains(body, ",ci-nightly,,admin1,budget_raised,failed,release,,,,1,,raise,,ci-nightly,2026-12,3.00,9.00,,8,deadline exceeded\n") {
+	if !strings.Contains(body, ",ci-nightly,,admin1,budget_raised,failed,release,,,,1,,raise,,ci-nightly,2026-12,3.00,9.00,,8,deadline exceeded,\n") {
 		t.Fatalf("csv = %s", body)
 	}
 }

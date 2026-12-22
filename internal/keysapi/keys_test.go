@@ -2,6 +2,7 @@ package keysapi
 
 import (
 	"context"
+	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/mahauber/agentgateway-portal/internal/budgets"
 	"github.com/mahauber/agentgateway-portal/internal/identity"
 	"github.com/mahauber/agentgateway-portal/internal/keys"
 	"github.com/mahauber/agentgateway-portal/internal/money"
@@ -823,6 +825,7 @@ func TestAudit(t *testing.T) {
 		Actor        string `json:"actor"`
 		ActorSubject string `json:"actor_subject"`
 		ActorIssuer  string `json:"actor_issuer"`
+		ActorRole    string `json:"actor_role"`
 		Action       string `json:"action"`
 		Result       string `json:"result"`
 		Message      string `json:"message"`
@@ -832,9 +835,9 @@ func TestAudit(t *testing.T) {
 
 	revs := decodeBody[[]revision](t, s.admin(t, http.MethodGet, "/api/v1/audit?key=team&month=2026-12", "", nil))
 	expect(t, "revisions", revs, []revision{
-		{Name: "team-a", Actor: "admin1", ActorSubject: "sub-admin1", ActorIssuer: "https://id.example", Action: "created", Result: "refused", Message: "the name is taken", Count: 2, LastTime: "2026-12-11T10:00:00Z"},
-		{Name: "team-a", Actor: "admin1", ActorSubject: "sub-admin1", ActorIssuer: "https://id.example", Action: "rotated", Result: "done"},
-		{Name: "team-a", Actor: "admin1", ActorSubject: "sub-admin1", ActorIssuer: "https://id.example", Action: "created", Result: "done"},
+		{Name: "team-a", Actor: "admin1", ActorSubject: "sub-admin1", ActorIssuer: "https://id.example", ActorRole: "admin", Action: "created", Result: "refused", Message: "the name is taken", Count: 2, LastTime: "2026-12-11T10:00:00Z"},
+		{Name: "team-a", Actor: "admin1", ActorSubject: "sub-admin1", ActorIssuer: "https://id.example", ActorRole: "admin", Action: "rotated", Result: "done"},
+		{Name: "team-a", Actor: "admin1", ActorSubject: "sub-admin1", ActorIssuer: "https://id.example", ActorRole: "admin", Action: "created", Result: "done"},
 	})
 
 	refused := decodeBody[[]revision](t, s.admin(t, http.MethodGet, "/api/v1/audit?action=refused", "", nil))
@@ -845,14 +848,79 @@ func TestAudit(t *testing.T) {
 	w := s.admin(t, http.MethodGet, "/api/v1/audit.csv", "", nil)
 	body := w.Body.String()
 	expect(t, "csv", []any{
-		w.Header().Get("Content-Type"), strings.HasPrefix(body, "time,key,revision,actor,action,result,reason,change,actor_subject,actor_issuer,count,last_time,kind,budget,values,month,amount,previous_amount,request_id,raise_id,error\n"),
-		strings.Contains(body, ",sub-admin1,https://id.example,2,2026-12-11T10:00:00Z,key,,,,,,,,\n"), strings.Contains(body, ",sub-admin1,https://id.example,1,,key,,,,,,,,\n"),
+		w.Header().Get("Content-Type"), strings.HasPrefix(body, "time,key,revision,actor,action,result,reason,change,actor_subject,actor_issuer,count,last_time,kind,budget,values,month,amount,previous_amount,request_id,raise_id,error,actor_role\n"),
+		strings.Contains(body, ",sub-admin1,https://id.example,2,2026-12-11T10:00:00Z,key,,,,,,,,,admin\n"), strings.Contains(body, ",sub-admin1,https://id.example,1,,key,,,,,,,,,admin\n"),
 	},
 		[]any{"text/csv; charset=utf-8", true, true, true})
 
 	if !strings.Contains(body, `'=HYPERLINK`) || strings.Contains(body, `,=HYPERLINK`) || strings.Contains(body, `,"=HYPERLINK`) {
 		t.Errorf("the formula was not defused:\n%s", body)
 	}
+}
+
+func TestAudit_actorRole(t *testing.T) {
+	t.Parallel()
+
+	s := newServer(t)
+	if err := s.c.Create(t.Context(), &corev1.ConfigMap{
+		Name: "vk-team-a.v1", Namespace: s.ns,
+		Labels: map[string]string{keys.LabelRevision: "true", keys.LabelName: "team-a"},
+		Data: map[string]string{"revision.json": `{"revision":1,"time":"2026-12-01T09:00:00Z","actor":"admin1",` +
+			`"action":"created","result":"failed","change":{},"reason":""}`},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	s.create(t, "team-a")
+
+	if _, _, err := s.deps.Gateways[0].Keys.Rotate(t.Context(), *admin, "team-a", keys.RotateInput{Reason: "r", AsOwner: true}); err != nil {
+		t.Fatal(err)
+	}
+
+	type revision struct {
+		Action string  `json:"action"`
+		Role   *string `json:"actor_role"`
+	}
+
+	type detail struct {
+		Revisions []revision `json:"revisions"`
+	}
+
+	rolesOf := func(revs []revision) map[string]string {
+		out := map[string]string{}
+
+		for i, r := range revs {
+			role := "absent"
+			if r.Role != nil {
+				role = *r.Role
+			}
+
+			out[fmt.Sprint(i, " ", r.Action)] = role
+		}
+
+		return out
+	}
+
+	want := map[string]string{"0 rotated": "owner", "1 created": "admin", "2 created": "absent"}
+	expect(t, "audit", rolesOf(decodeBody[[]revision](t, s.admin(t, http.MethodGet, "/api/v1/audit", "", nil))), want)
+	expect(t, "key page", rolesOf(decodeBody[detail](t, s.admin(t, http.MethodGet, "/api/v1/keys/team-a", "", nil)).Revisions), want)
+
+	s.budgets.rows = []budgets.AuditRow{{
+		At: testNow.Add(time.Hour), Gateway: "default", Kind: budgets.KindAmount, Actor: *admin, Descriptor: []string{"cost_center"},
+		Values: []string{"CC-1"}, Month: "2026-12", Reason: "r",
+	}}
+
+	lines, err := csv.NewReader(s.admin(t, http.MethodGet, "/api/v1/audit.csv", "", nil).Body).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	last := make([]string, 0, len(lines))
+	for _, line := range lines {
+		last = append(last, line[4]+"="+line[len(line)-1])
+	}
+
+	expect(t, "last column of the csv", last, []string{"action=actor_role", "amount_removed=", "rotated=owner", "created=admin", "created="})
 }
 
 func TestModelsAndGateway(t *testing.T) {
