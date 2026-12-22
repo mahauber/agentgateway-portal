@@ -28,6 +28,11 @@ import (
 
 const audience = "agentgateway-portal-api"
 
+var testRoles = []RoleClaim{
+	{Role: identity.Reader, Claim: "realm_access.roles", Value: oidctest.ReaderRole},
+	{Role: identity.CostReader, Claim: "groups", Value: oidctest.CostReaderRole},
+}
+
 type memSessions struct {
 	mu       sync.Mutex
 	sessions map[string]Session
@@ -137,7 +142,7 @@ func newPortalWith(t *testing.T, secure bool, personClaim string, log io.Writer)
 	a, err := New(t.Context(), Options{
 		Issuer: p.iss.URL(), ClientID: oidctest.ClientID, ClientSecret: oidctest.ClientSecret,
 		RedirectURL: p.srv.URL + "/auth/callback", Scopes: []string{"openid", "profile"},
-		AdminClaim: "realm_access.roles", AdminValue: oidctest.AdminRole, NameClaim: "preferred_username",
+		AdminClaim: "realm_access.roles", AdminValue: oidctest.AdminRole, Roles: testRoles, NameClaim: "preferred_username",
 		GroupsClaim: "groups", PersonClaim: personClaim, BearerAudience: audience, PublicURL: public, SessionMaxAge: 10 * time.Hour,
 		CookieSecure: secure, HTTP: &http.Client{Timeout: 5 * time.Second},
 	}, p.sessions, slog.New(slog.NewTextHandler(log, nil)))
@@ -270,6 +275,8 @@ func TestAuth_signIn(t *testing.T) {
 		{user: "admin1", expected: identity.Actor{Name: "admin1", Subject: "0b6f3c1e-admin1", Email: "admin1@example.org", Groups: []string{oidctest.AdminRole}, Admin: true, Person: "0b6f3c1e-admin1"}},
 		{user: "admin2", expected: identity.Actor{Name: "admin2", Subject: "5d2a9e47-admin2", Groups: []string{oidctest.AdminRole, "employee"}, Admin: true, Person: "5d2a9e47-admin2"}},
 		{user: "employee1", expected: identity.Actor{Name: "employee1", Subject: "9c4e1f20-employee1", Email: "employee1@example.org", Groups: []string{"employee"}, Admin: false, Person: "9c4e1f20-employee1"}},
+		{user: "reader1", expected: identity.Actor{Name: "reader1", Subject: "3e8b7d52-reader1", Email: "reader1@example.org", Groups: []string{oidctest.ReaderRole}, Roles: []identity.Role{identity.Reader}, Person: "3e8b7d52-reader1"}},
+		{user: "costreader1", expected: identity.Actor{Name: "costreader1", Subject: "7f1a4c96-costreader1", Email: "costreader1@example.org", Groups: []string{oidctest.CostReaderRole}, Roles: []identity.Role{identity.CostReader}, Person: "7f1a4c96-costreader1"}},
 	}
 
 	for _, tt := range tests {
@@ -652,6 +659,154 @@ func TestAuth_actorOf_email(t *testing.T) {
 	}
 }
 
+func TestAuth_actorOf_roles(t *testing.T) {
+	t.Parallel()
+
+	const claim = "realm_access.roles"
+
+	roles := func(v any) map[string]any { return map[string]any{"realm_access": map[string]any{"roles": v}} }
+	defaults := []RoleClaim{
+		{Role: identity.Reader, Claim: claim, Value: "portal-reader"},
+		{Role: identity.CostReader, Claim: claim, Value: "portal-cost-reader"},
+	}
+	reader, costReader := []identity.Role{identity.Reader}, []identity.Role{identity.CostReader}
+	readerAndCostReader := []identity.Role{identity.Reader, identity.CostReader}
+
+	tests := []struct {
+		name     string
+		config   []RoleClaim
+		claims   map[string]any
+		expected []identity.Role
+		admin    bool
+	}{
+		{name: "a list", config: defaults, claims: roles([]any{"employee", "portal-reader"}), expected: reader},
+		{name: "a string", config: defaults, claims: roles("portal-cost-reader"), expected: costReader},
+		{name: "both roles", config: defaults, claims: roles([]any{"portal-cost-reader", "portal-reader"}), expected: readerAndCostReader},
+		{name: "a role twice", config: defaults, claims: roles([]any{"portal-reader", "portal-reader"}), expected: reader},
+		{name: "an admin with a role", config: defaults, claims: roles([]any{"platform-admin", "portal-reader"}), expected: reader, admin: true},
+		{name: "an admin without a role", config: defaults, claims: roles([]any{"platform-admin"}), admin: true},
+		{name: "a missing claim", config: defaults, claims: map[string]any{}},
+		{name: "a missing end of the path", config: defaults, claims: map[string]any{"realm_access": map[string]any{}}},
+		{name: "a string on the path", config: defaults, claims: map[string]any{"realm_access": "portal-reader"}},
+		{name: "a claim named like the path", config: defaults, claims: map[string]any{claim: []any{"portal-reader"}}},
+		{name: "null", config: defaults, claims: roles(nil)},
+		{name: "a number", config: defaults, claims: roles(float64(1))},
+		{name: "true", config: defaults, claims: roles(true)},
+		{name: "an object", config: defaults, claims: roles(map[string]any{"portal-reader": true})},
+		{name: "a list of other types", config: defaults, claims: roles([]any{float64(1), nil, []any{"portal-reader"}})},
+		{name: "another case", config: defaults, claims: roles([]any{"Portal-Reader"})},
+		{name: "a longer value", config: defaults, claims: roles([]any{"portal-reader-eu", "/portal-reader"})},
+		{name: "two values in one string", config: defaults, claims: roles("portal-reader portal-cost-reader")},
+		{name: "no role configured", claims: roles([]any{"portal-reader", ""})},
+		{
+			name:   "an empty value and empty claims",
+			config: []RoleClaim{{Role: identity.Reader, Claim: claim}, {Role: identity.CostReader, Claim: "groups"}},
+			claims: map[string]any{"realm_access": map[string]any{"roles": []any{"", "x"}}, "groups": ""},
+		},
+		{
+			name:   "a role's value in another claim only",
+			config: []RoleClaim{{Role: identity.Reader, Claim: claim, Value: "portal-reader"}, {Role: identity.CostReader, Claim: "groups", Value: "finance"}},
+			claims: map[string]any{"realm_access": map[string]any{"roles": []any{"finance"}}, "groups": []any{"portal-reader"}},
+		},
+		{
+			name:     "one value for two roles",
+			config:   []RoleClaim{{Role: identity.Reader, Claim: claim, Value: "staff"}, {Role: identity.CostReader, Claim: claim, Value: "staff"}},
+			claims:   roles([]any{"staff"}),
+			expected: readerAndCostReader,
+		},
+		{
+			name:     "one value for a role and the admin",
+			config:   []RoleClaim{{Role: identity.Reader, Claim: claim, Value: "platform-admin"}},
+			claims:   roles([]any{"platform-admin"}),
+			expected: reader,
+			admin:    true,
+		},
+		{
+			name:     "the admin's value in the role's claim",
+			config:   []RoleClaim{{Role: identity.Reader, Claim: "groups", Value: "platform-admin"}},
+			claims:   map[string]any{"groups": []any{"platform-admin"}},
+			expected: reader,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			a := &Auth{opts: Options{AdminClaim: claim, AdminValue: "platform-admin", Roles: tt.config}}
+			if got := a.actorOf("sub-1", "https://id.example.org", tt.claims); !reflect.DeepEqual(got.Roles, tt.expected) || got.Admin != tt.admin {
+				t.Errorf("actorOf(): roles %q, admin %v; want %q, %v", got.Roles, got.Admin, tt.expected, tt.admin)
+			}
+		})
+	}
+}
+
+func TestAuth_signIn_logsRoles(t *testing.T) {
+	t.Parallel()
+
+	for user, expected := range map[string]string{
+		"admin1":      "admin=true roles=[admin]",
+		"reader1":     "admin=false roles=[reader]",
+		"costreader1": "admin=false roles=[cost_reader]",
+		"employee1":   "admin=false roles=[]",
+	} {
+		t.Run(user, func(t *testing.T) {
+			t.Parallel()
+
+			var log strings.Builder
+
+			p := newPortalWith(t, false, "", &syncWriter{w: &log})
+			p.signIn(t, user)
+
+			if !strings.Contains(log.String(), expected) {
+				t.Errorf("log = %q, want %q", log.String(), expected)
+			}
+		})
+	}
+}
+
+func TestAuth_Middleware_sessionRoles(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		config   []RoleClaim
+		recorded []identity.Role
+		expected []string
+	}{
+		{name: "recorded", config: testRoles, recorded: []identity.Role{identity.CostReader, identity.Reader}, expected: []string{"reader", "cost_reader"}},
+		{name: "from before the roles", config: testRoles, expected: []string{}},
+		{name: "none", config: testRoles, recorded: []identity.Role{}, expected: []string{}},
+		{name: "unknown names", config: testRoles, recorded: []identity.Role{"viewer", "", "Reader", "admin", identity.CostReader}, expected: []string{"cost_reader"}},
+		{name: "a role no longer configured", config: testRoles[1:], recorded: []identity.Role{identity.Reader, identity.CostReader}, expected: []string{"cost_reader"}},
+		{name: "a role configured without a value", config: []RoleClaim{{Role: identity.Reader, Claim: "groups"}}, recorded: []identity.Role{identity.Reader}, expected: []string{}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			sessions := newMemSessions()
+			token, _ := sessions.Create(t.Context(), Session{Subject: "sub-1", Name: "person1", Roles: tt.recorded}, time.Now().Add(time.Hour))
+			a := &Auth{sessions: sessions, log: slog.New(slog.DiscardHandler), opts: Options{Roles: tt.config}}
+
+			var got identity.Actor
+
+			h := a.Middleware(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+				got, _ = identity.ActorFrom(r.Context())
+			}))
+
+			r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/me", nil)
+			r.AddCookie(&http.Cookie{Name: "agp_session", Value: token})
+			h.ServeHTTP(httptest.NewRecorder(), r)
+
+			if got.Name != "person1" || got.Admin || !reflect.DeepEqual(got.RoleNames(), tt.expected) {
+				t.Errorf("actor = %+v, want the roles %q", got, tt.expected)
+			}
+		})
+	}
+}
+
 func TestAuth_sessionEnd(t *testing.T) {
 	t.Parallel()
 
@@ -706,6 +861,9 @@ func TestAuth_Middleware_bearer(t *testing.T) {
 	}{
 		{name: "admin", token: iss.AccessToken("admin1", audience, time.Minute), expectedStatus: http.StatusOK, expected: identity.Actor{Name: "admin1", Subject: "0b6f3c1e-admin1", Issuer: iss.URL(), Email: "admin1@example.org", Groups: []string{oidctest.AdminRole}, Admin: true, Person: "0b6f3c1e-admin1"}},
 		{name: "not an admin", token: iss.AccessToken("employee1", audience, time.Minute), expectedStatus: http.StatusOK, expected: identity.Actor{Name: "employee1", Subject: "9c4e1f20-employee1", Issuer: iss.URL(), Email: "employee1@example.org", Groups: []string{"employee"}, Person: "9c4e1f20-employee1"}},
+		{name: "reader", token: iss.AccessToken("reader1", audience, time.Minute), expectedStatus: http.StatusOK, expected: identity.Actor{Name: "reader1", Subject: "3e8b7d52-reader1", Issuer: iss.URL(), Email: "reader1@example.org", Groups: []string{oidctest.ReaderRole}, Roles: []identity.Role{identity.Reader}, Person: "3e8b7d52-reader1"}},
+		{name: "cost reader", token: iss.AccessToken("costreader1", audience, time.Minute), expectedStatus: http.StatusOK, expected: identity.Actor{Name: "costreader1", Subject: "7f1a4c96-costreader1", Issuer: iss.URL(), Email: "costreader1@example.org", Groups: []string{oidctest.CostReaderRole}, Roles: []identity.Role{identity.CostReader}, Person: "7f1a4c96-costreader1"}},
+		{name: "write as a reader", method: http.MethodPost, token: iss.AccessToken("reader1", audience, time.Minute), expectedStatus: http.StatusUnauthorized},
 		{name: "other audience", token: iss.AccessToken("admin1", "account", time.Minute), expectedStatus: http.StatusUnauthorized},
 		{name: "the portal's client in the audience", token: alsoPortal, expectedStatus: http.StatusUnauthorized},
 		{name: "expired", token: expired, expectedStatus: http.StatusUnauthorized},
@@ -861,6 +1019,8 @@ func TestHolds(t *testing.T) {
 		"realm_access": map[string]any{"roles": []any{"employee", "platform-admin"}},
 		"group":        "admins",
 		"nested":       map[string]any{"list": []any{1, "x"}},
+		"empty":        "",
+		"empties":      []any{"", "x"},
 	}
 
 	tests := []struct {
@@ -876,6 +1036,9 @@ func TestHolds(t *testing.T) {
 		{name: "through a string", path: "group.x", value: "admins"},
 		{name: "mixed list", path: "nested.list", value: "x", expected: true},
 		{name: "not a string", path: "nested", value: "x"},
+		{name: "an empty value in an empty string", path: "empty", value: ""},
+		{name: "an empty value in a list", path: "empties", value: ""},
+		{name: "an empty value in a missing claim", path: "groups", value: ""},
 	}
 
 	for _, tt := range tests {

@@ -10,9 +10,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mahauber/agentgateway-portal/internal/auth"
 	"github.com/mahauber/agentgateway-portal/internal/budget"
 	"github.com/mahauber/agentgateway-portal/internal/budgets"
 	"github.com/mahauber/agentgateway-portal/internal/focus"
+	"github.com/mahauber/agentgateway-portal/internal/identity"
 	"github.com/mahauber/agentgateway-portal/internal/intake"
 	"github.com/mahauber/agentgateway-portal/internal/money"
 )
@@ -241,6 +243,57 @@ func TestLoad_defaultIntervalsWithinLifetime(t *testing.T) {
 		if !equal(cfg.Keys.RotationIntervals, expected) {
 			t.Errorf("intervals with %s = %v, want %v", lifetime, cfg.Keys.RotationIntervals, expected)
 		}
+	}
+}
+
+func TestLoad_roles(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		changes  map[string]string
+		expected []auth.RoleClaim
+	}{
+		{name: "none"},
+		{
+			name:     "the claim defaults to the admin's dotted path",
+			changes:  map[string]string{"OIDC_READER_VALUE": "portal-reader"},
+			expected: []auth.RoleClaim{{Role: identity.Reader, Claim: "realm_access.roles", Value: "portal-reader"}},
+		},
+		{
+			name: "a claim of its own",
+			changes: map[string]string{
+				"OIDC_ADMIN_CLAIM": "resource_access.portal.roles", "OIDC_READER_VALUE": "portal-reader",
+				"OIDC_COST_READER_CLAIM": "groups", "OIDC_COST_READER_VALUE": "portal-cost-reader",
+			},
+			expected: []auth.RoleClaim{
+				{Role: identity.Reader, Claim: "resource_access.portal.roles", Value: "portal-reader"},
+				{Role: identity.CostReader, Claim: "groups", Value: "portal-cost-reader"},
+			},
+		},
+		{
+			name:    "the same value for the admin and both roles",
+			changes: map[string]string{"OIDC_READER_VALUE": "platform-admin", "OIDC_COST_READER_VALUE": "platform-admin"},
+			expected: []auth.RoleClaim{
+				{Role: identity.Reader, Claim: "realm_access.roles", Value: "platform-admin"},
+				{Role: identity.CostReader, Claim: "realm_access.roles", Value: "platform-admin"},
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg, err := load(t, with(tt.changes))
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+
+			if !reflect.DeepEqual(cfg.OIDC.Roles, tt.expected) {
+				t.Errorf("OIDC.Roles = %+v, want %+v", cfg.OIDC.Roles, tt.expected)
+			}
+		})
 	}
 }
 
@@ -623,6 +676,10 @@ func TestLoad_rejects(t *testing.T) {
 		{"email verified claim", map[string]string{"OIDC_EMAIL_VERIFIED_CLAIM": ".verified"}, "OIDC_EMAIL_VERIFIED_CLAIM: must be a dotted path"},
 		{"trust unverified email", map[string]string{"OIDC_TRUST_UNVERIFIED_EMAIL": "maybe"}, "OIDC_TRUST_UNVERIFIED_EMAIL"},
 		{"admin value", map[string]string{"OIDC_ADMIN_VALUE": ""}, "OIDC_ADMIN_VALUE: must be set"},
+		{"reader claim", map[string]string{"OIDC_READER_CLAIM": "realm_access..roles", "OIDC_READER_VALUE": "x"}, "OIDC_READER_CLAIM: must be a dotted path"},
+		{"reader claim without a value", map[string]string{"OIDC_READER_CLAIM": "groups"}, "OIDC_READER_VALUE: must be set with OIDC_READER_CLAIM"},
+		{"cost reader claim", map[string]string{"OIDC_COST_READER_CLAIM": ".", "OIDC_COST_READER_VALUE": "x"}, "OIDC_COST_READER_CLAIM: must be a dotted path"},
+		{"cost reader claim without a value", map[string]string{"OIDC_COST_READER_CLAIM": "groups", "OIDC_READER_VALUE": "x"}, "OIDC_COST_READER_VALUE: must be set with OIDC_COST_READER_CLAIM"},
 		{"cookie", map[string]string{"SESSION_COOKIE_SECURE": "maybe"}, "SESSION_COOKIE_SECURE"},
 		{"session", map[string]string{"SESSION_MAX_AGE": "10s"}, "SESSION_MAX_AGE: must be at least 1m"},
 		{"hsts", map[string]string{"HSTS_MAX_AGE": "-1h"}, "HSTS_MAX_AGE"},

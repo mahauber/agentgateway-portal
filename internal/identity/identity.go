@@ -8,11 +8,25 @@ import (
 	"time"
 )
 
+// Role is a role beside admin. It only reads.
+type Role string
+
+// The roles beside admin: Reader reads everything an admin reads, CostReader the cost data, the
+// FOCUS export and the budgets.
+const (
+	Reader     Role = "reader"
+	CostReader Role = "cost_reader"
+)
+
+const adminRole = "admin"
+
 // Actor is the person on whose behalf a request runs. Subject and Issuer identify the person
 // stably; Name is what the portal shows and may change at the provider. Email is the address the
 // provider gave at sign-in, empty when it gave none. Groups are the values of the groups claim at
-// sign-in. Person is the id under which the journal records the person's own calls, the value of
-// the person claim at sign-in (the subject by default), empty when the token carried none.
+// sign-in. Admin and Roles are what the person may do beside their own usage and keys, as the
+// claims at sign-in gave it. Person is the id under which the journal records the person's own
+// calls, the value of the person claim at sign-in (the subject by default), empty when the token
+// carried none.
 type Actor struct {
 	Name    string
 	Subject string
@@ -20,7 +34,28 @@ type Actor struct {
 	Email   string
 	Groups  []string
 	Admin   bool
+	Roles   []Role
 	Person  string
+}
+
+// HoldsAny reports whether the actor holds one of roles. Admin is none of them.
+func (a Actor) HoldsAny(roles []Role) bool {
+	return slices.ContainsFunc(roles, func(r Role) bool { return slices.Contains(a.Roles, r) })
+}
+
+// RoleNames returns every role the actor holds as the API names it, admin first; it is empty, never
+// nil, for an actor without a role.
+func (a Actor) RoleNames() []string {
+	names := make([]string, 0, len(a.Roles)+1)
+	if a.Admin {
+		names = append(names, adminRole)
+	}
+
+	for _, r := range a.Roles {
+		names = append(names, string(r))
+	}
+
+	return names
 }
 
 // SignIn is a session of the portal that has not ended: the person as its sign-in named them, with
