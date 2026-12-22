@@ -1,5 +1,7 @@
 import { chat, type Kind, Portal, sleep, units } from "./kind.ts";
 
+const PORTAL_CACHE_MS = 16_000;
+
 type Check = (name: string, body: () => Promise<[boolean, string]>) => Promise<void>;
 
 type Amount = { dimension: string; values: string[]; amount: string; source: string; state: string; message?: string };
@@ -56,6 +58,25 @@ async function active(portal: Portal, dimension: string, values: string[], amoun
     await sleep(2000);
   }
   return { ok: false, last, ms: Date.now() - start };
+}
+
+async function loadedConfigs(kind: Kind): Promise<string[]> {
+  const names = await kind.kubectl(
+    "get",
+    "pods",
+    "--namespace",
+    "agp-ratelimit",
+    "--selector",
+    "app.kubernetes.io/name=ratelimit",
+    "--output",
+    "jsonpath={.items[*].metadata.name}",
+  );
+  return Promise.all(
+    names
+      .trim()
+      .split(/\s+/)
+      .map((name) => kind.kubectl("get", "--raw", `/api/v1/namespaces/agp-ratelimit/pods/${name}:6070/proxy/rlconfig`)),
+  );
 }
 
 type AlertEntry = {
@@ -287,7 +308,7 @@ export async function budgetChecks(r: BudgetRun) {
     return [ok, `taken over after ${got.ms} ms (${JSON.stringify(got.last)}); ${audit.length} rows outside the portal`];
   });
 
-  await check("a change of the rendered configuration is set back", async () => {
+  await check("a change of the rendered configuration is set back and every replica counts on it again", async () => {
     await replaceData(
       kind,
       "agp-ratelimit",
@@ -295,7 +316,10 @@ export async function budgetChecks(r: BudgetRun) {
       "config.yaml",
       '{"domain":"agentgateway-portal","descriptors":[]}\n',
     );
-    for (let i = 0; i < 30; i++) {
+    const start = Date.now();
+    const seconds = () => Math.round((Date.now() - start) / 1000);
+    let restored = 0;
+    while (restored === 0 && seconds() < 60) {
       const data = await kind.kubectl(
         "get",
         "configmap",
@@ -305,10 +329,24 @@ export async function budgetChecks(r: BudgetRun) {
         "--output",
         "jsonpath={.data.config\\.yaml}",
       );
-      if (data.includes('"small"')) return [true, `set back after about ${i * 2} s`];
+      if (data.includes('"small"')) restored = seconds();
+      else await sleep(2000);
+    }
+    if (restored === 0) return [false, "still empty after 60 s"];
+    await sleep(PORTAL_CACHE_MS);
+    let emptied = 0;
+    while (seconds() < 240) {
+      const missing = (await loadedConfigs(kind)).filter((config) => !config.includes("tier_small")).length;
+      emptied = Math.max(emptied, missing);
+      if (missing === 0) {
+        return [
+          true,
+          `set back after about ${restored} s, loaded by every replica after ${seconds()} s; ${emptied} had loaded the change`,
+        ];
+      }
       await sleep(2000);
     }
-    return [false, "still empty after 60 s"];
+    return [false, `set back after about ${restored} s, but a replica still lacks the budgets after ${seconds()} s`];
   });
 }
 
