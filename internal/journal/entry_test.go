@@ -385,7 +385,9 @@ func TestMappingDecide_person(t *testing.T) {
 		{name: "the subject when the attribute is empty", rec: personCall(str("portal.person", "")), kind: usage.Person, caller: subject},
 		{name: "the attribute alone", rec: withoutSubject(personCall(str("portal.person", oid))), kind: usage.Person, caller: oid},
 		{name: "neither", rec: withoutSubject(personCall()), reason: ReasonNoCaller},
-		{name: "not a string", rec: personCall(num("portal.person", 7)), reason: ReasonInvalid},
+		{name: "the subject when the attribute is no string", rec: personCall(num("portal.person", 7)), kind: usage.Person, caller: subject},
+		{name: "the subject when the attribute is too long", rec: personCall(str("portal.person", strings.Repeat("a", maxText+1))), kind: usage.Person, caller: subject},
+		{name: "no string and no subject", rec: withoutSubject(personCall(num("portal.person", 7))), reason: ReasonNoCaller},
 		{name: "a key ignores it", rec: keyCall(str("portal.person", oid)), kind: usage.VirtualKey, caller: "team-a"},
 		{name: "an agent ignores it", rec: agentCall(str("portal.person", oid)), kind: usage.Agent, caller: "it-helpdesk"},
 	}

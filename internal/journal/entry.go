@@ -271,7 +271,7 @@ func (m Mapping) caller(attrs map[string]*commonpb.AnyValue) (usage.CallerKind, 
 	switch k := usage.CallerKind(kind); k {
 	case usage.Person, usage.Machine:
 		id, err := text(attrs, m.Person)
-		if errors.Is(err, errNotPresent) {
+		if err != nil {
 			id, err = text(attrs, m.Subject)
 		}
 

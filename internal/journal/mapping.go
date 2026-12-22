@@ -7,7 +7,8 @@ package journal
 // attribute and their sum does not exceed the total cost; the input direction gets the rest.
 // MetadataNames are the names of key metadata the journal records, each read from the attribute
 // usage.MetadataAttributePrefix + name; the rest of a record's metadata is left out. The caller of
-// a person or application is read from Person, and from Subject when Person finds no text.
+// a person or application is read from Person, and from Subject when Person finds no
+// text of at most 255 bytes.
 type Mapping struct {
 	AgentNamespace []string
 	Person         []string
