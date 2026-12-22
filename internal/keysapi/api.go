@@ -70,7 +70,9 @@ type handler struct {
 	credits map[string]money.Units
 }
 
-// Register adds the routes of gateways, keys, audit, models and the gateway check to mux.
+// Register adds the routes of gateways, keys, audit, models and the gateway check to mux. The routes
+// that write answer 401 without an actor in the request context and 403 for one who is not an admin;
+// those that read do not check who calls, which server.Handler does before them.
 func Register(mux *http.ServeMux, d Deps) {
 	if d.Now == nil {
 		d.Now = time.Now
@@ -78,7 +80,7 @@ func Register(mux *http.ServeMux, d Deps) {
 
 	h := &handler{Deps: d}
 
-	mux.Handle("GET /api/v1/gateways", h.read(nil))
+	mux.HandleFunc("GET /api/v1/gateways", h.gateways)
 	mux.Handle("GET /api/v1/keys", h.read((*handler).listKeys))
 	mux.Handle("POST /api/v1/keys", h.write((*handler).createKey))
 	mux.Handle("GET /api/v1/keys/{name}", h.read((*handler).getKey))
@@ -93,28 +95,15 @@ func Register(mux *http.ServeMux, d Deps) {
 	mux.Handle("GET /api/v1/gateway", h.read((*handler).gateway))
 }
 
-type actorHandler func(*handler, http.ResponseWriter, *http.Request, identity.Actor)
-
-func (h *handler) read(next actorHandler) http.Handler {
+func (h *handler) read(next func(*handler, http.ResponseWriter, *http.Request)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		a, ok := h.admin(w, r)
-		if !ok {
-			return
-		}
-
-		if next == nil {
-			h.gateways(w)
-
-			return
-		}
-
 		if g, ok := h.on(w, r); ok {
-			next(g, w, r, a)
+			next(g, w, r)
 		}
 	})
 }
 
-func (h *handler) write(next actorHandler) http.Handler {
+func (h *handler) write(next func(*handler, http.ResponseWriter, *http.Request, identity.Actor)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		a, ok := h.admin(w, r)
 		if !ok {
@@ -158,7 +147,7 @@ type gatewayJSON struct {
 	Budgets     bool   `json:"budgets"`
 }
 
-func (h *handler) gateways(w http.ResponseWriter) {
+func (h *handler) gateways(w http.ResponseWriter, _ *http.Request) {
 	out := make([]gatewayJSON, len(h.Gateways))
 	for i, g := range h.Gateways {
 		out[i] = gatewayJSON{Name: g.Name, DisplayName: g.DisplayName, Default: i == 0, Budgets: slices.Contains(h.BudgetGateways, g.Name)}
@@ -182,7 +171,7 @@ func (h *handler) admin(w http.ResponseWriter, r *http.Request) (identity.Actor,
 	return identity.Actor{}, false
 }
 
-func (h *handler) models(w http.ResponseWriter, r *http.Request, _ identity.Actor) {
+func (h *handler) models(w http.ResponseWriter, r *http.Request) {
 	models, err := h.gw.Checker.Models(r.Context())
 	if err != nil {
 		h.fail(w, r, err)
@@ -193,7 +182,7 @@ func (h *handler) models(w http.ResponseWriter, r *http.Request, _ identity.Acto
 	writeJSON(w, http.StatusOK, models)
 }
 
-func (h *handler) gateway(w http.ResponseWriter, r *http.Request, _ identity.Actor) {
+func (h *handler) gateway(w http.ResponseWriter, r *http.Request) {
 	st, err := h.gw.Checker.Status(r.Context())
 	if err != nil {
 		h.fail(w, r, err)

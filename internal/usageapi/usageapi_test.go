@@ -81,9 +81,8 @@ func (f *fakeKeys) WithOwners(_ context.Context, list []keys.Key) error {
 }
 
 var (
-	testNow  = time.Date(2026, time.December, 14, 9, 30, 0, 0, time.UTC)
-	admin    = &identity.Actor{Name: "admin1", Admin: true, Issuer: "https://id.example"}
-	employee = &identity.Actor{Name: "employee1"}
+	testNow = time.Date(2026, time.December, 14, 9, 30, 0, 0, time.UTC)
+	admin   = &identity.Actor{Name: "admin1", Admin: true, Issuer: "https://id.example"}
 )
 
 func key(name string, budget money.Units, owner identity.Contact) keys.Key {
@@ -138,44 +137,6 @@ func people() journal.Ranking {
 			{ID: "sub-bob", Cost: "1", Tokens: 110, Requests: 1, PreviousCost: "3", TopModel: "low"},
 			{ID: "=sub-cy", Cost: "0.25", Tokens: 110, Requests: 1, PreviousCost: "0", TopModel: "high"},
 		},
-	}
-}
-
-func TestUsage_authorization(t *testing.T) {
-	t.Parallel()
-
-	for _, path := range []string{"/api/v1/usage", "/api/v1/usage.csv"} {
-		for _, tt := range []struct {
-			name     string
-			actor    *identity.Actor
-			expected int
-			code     string
-		}{
-			{name: "anonymous", expected: http.StatusUnauthorized, code: "unauthenticated"},
-			{name: "non-admin", actor: employee, expected: http.StatusForbidden, code: "forbidden"},
-			{name: "admin", actor: admin, expected: http.StatusOK},
-		} {
-			t.Run(path+" "+tt.name, func(t *testing.T) {
-				t.Parallel()
-
-				j := &fakeJournal{ranking: people()}
-				w := get(t, newMux(j), path, tt.actor)
-
-				if w.Code != tt.expected {
-					t.Fatalf("status = %d, want %d", w.Code, tt.expected)
-				}
-
-				if tt.code != "" {
-					if got := errorCode(t, w); got != tt.code {
-						t.Errorf("code = %q, want %q", got, tt.code)
-					}
-
-					if len(j.queries) != 0 {
-						t.Error("the journal was read for a refused request")
-					}
-				}
-			})
-		}
 	}
 }
 

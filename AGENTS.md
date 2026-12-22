@@ -25,7 +25,7 @@ FOCUS 1.5 or 1.4. One Go binary with an embedded Svelte 5 frontend.
 | `internal/oidctest/` | an OpenID provider for tests (users admin1, admin2, employee1, their roles in `realm_access.roles` and in `groups`, and an `oid` that differs from the subject, as Entra ID's does; a chooser page without `login_hint`; sends the browser back only to a redirect or post-logout redirect URI registered in its `Client`, and answers 400 to any other); never imported by the binary |
 | `internal/redact/` | the `slog` `ReplaceAttr` that masks key values (`vk-` + 43 base64url characters) anywhere and the values of `Authorization`, `Cookie` and `Set-Cookie` |
 | `internal/intake/` | the check of who sends to the OTLP intake (ADR-018): `Tokens`, the gateways' token hashes from a mounted Secret, read again every ten seconds and compared in constant time; `ServiceAccounts`, the Collectors' projected tokens checked with a `Reviewer` (a TokenReview in the Collector's cluster) and cached; `Guard`, the middleware in front of the journal's `Ingest` that answers 401 or 503 when it enforces, restricts the journal to the credential's gateways (`journal.WithGateways`) and serves its metrics |
-| `internal/server/` | the handler of `:8080` (middleware, `/api/v1/me`, the SPA), of `:4318` (`/v1/logs`) and of `:9090` (`/metrics`, `/healthz`, `/readyz`; `Gate`, the readiness check that fails until opened), the HTTP metrics and `Serve` with graceful shutdown |
+| `internal/server/` | the handler of `:8080` (middleware, `/api/v1/me`, the SPA) with the access table of `access.go`, which decides who may call an `/api/v1` route before its handler runs (`readRoutes`, `personalRoutes`, `ListedRoutes`; a route in neither is for admins only), of `:4318` (`/v1/logs`) and of `:9090` (`/metrics`, `/healthz`, `/readyz`; `Gate`, the readiness check that fails until opened), the HTTP metrics and `Serve` with graceful shutdown |
 | `test/e2e-real/` | the driver of `mise run test:e2e-real`: envtest, the test provider, the binary, the seeded journal and Playwright; not in the image |
 | `test/chart/` | tests only: renders the chart's RBAC and admission policy with `helm template`, applies them to envtest and checks what they refuse and that the keys service, the gateway checker and the Lease writes pass as the portal's service account; renders the PrometheusRule and runs `promtool check rules` and `promtool test rules` on it |
 | `test/scale/` | the load test of `mise run test:scale`: `generate.go` writes synthetic callers and models and, in SQL equivalent to the journal's write statement, 13 months of daily sums and the current month's calls into the schema of migration 009, then the later migrations run; `write.go` drives `journal.Store.Write` with dashboard queries beside it; `main.go` measures the portal's queries, the FOCUS export and the chart queries and applies the limits; `charts/` holds each Superset chart's SQL as Superset 6.1.0 issues it (`<chart>.sql` as shipped, `@month` with one month's time range, `@cost-centre` with the cost centre filter; `{{month}}`, `{{next_month}}` and `{{cost_centre}}` are filled in), `checks/` SQL that must return no rows; not in the image |
@@ -967,16 +967,26 @@ package cannot be made private again.
   frontend's router returns to `/` until that pattern admits it.
 - Every route under `/api/v1` is admin-only but `GET /me`, `GET /me/usage`, `GET /me/keys`,
   `GET /me/budget-requests`, the owner actions under `/me/keys/{name}` (rotate, revoke-previous,
-  revoke, `PATCH`) and `POST /me/budget-requests`, which `ownerRoutes` checks with a key the person
-  does not own; it checks the key before whether the gateway's budgets are controlled, so that such
-  a key answers 404 `not_found` on any gateway.
-  `TestRoutes_adminOnlyButMine` in `cmd/agentgateway-portal` finds every `"<METHOD> /api/v1/…"`
-  pattern in the non-test sources of `internal/` and calls each through the real handler as a
-  person who is not an admin: a new route that answers such a person with anything but 403 fails
-  it, and so does a route found in the sources but not wired in `apis.register`. A route opened on
-  purpose joins `openRoutes` there, an owner action `ownerRoutes` with a body it accepts (it must
-  answer 404 for a key the person does not own). The routes of My usage read the person only from the
-  actor; never give them a parameter, header or body field that names a caller.
+  revoke, `PATCH`) and `POST /me/budget-requests`. The access table of `internal/server/access.go`
+  decides that for the pattern the API mux matches, before the handler runs: `readRoutes` names each
+  route that reads with who may call it, `personalRoutes` those open to every signed-in person, and
+  a route in neither is for admins only. A handler that reads does not check the caller, so it is
+  open wherever it is served without `server.Handler`; a handler that writes keeps its own check
+  (`write` of its package, `signedIn` in `internal/meapi`), and must.
+- A new route under `/api/v1` joins `expectedRoutes` of `cmd/agentgateway-portal/routes_test.go`,
+  and `readRoutes` when it reads or `personalRoutes` when it is under `/me`; never list a write of
+  the admins. The tests hold a table of their own on purpose: change both by hand, never derive one
+  from the other. They find every `"<METHOD> /api/v1/…"` pattern in the non-test sources of
+  `internal/` but `access.go`; a pattern put together from parts escapes them and stays admin-only.
+  `TestRoutes_matrix` calls each as every kind of caller with stubs behind the real
+  `server.Handler`, `TestRoutes_realHandlers` every refused combination with the real handlers (a
+  route not wired in `apis.register` fails there), and `TestRoutes_writesCheckTheCallerThemselves`
+  every write on the bare mux, because behind the access table a write without its own check would
+  not show. An owner action joins `ownerRoutes` with a body it accepts, and must answer 404 for a
+  key the person does not own; `POST /me/budget-requests` checks the key before whether the
+  gateway's budgets are controlled, so that such a key answers 404 `not_found` on any gateway. The
+  routes of My usage read the person only from the actor; never give them a parameter, header or
+  body field that names a caller.
 - An owner action passes `AsOwner` to the key service (`keys.RotateInput`, `RevokeInput`,
   `RevokePreviousInput`, `EditInput`); the service checks ownership right after it reads the
   generations it then writes, before `If-Match` and validation, and answers `ErrNotFound` for a key

@@ -148,54 +148,7 @@ func errorCode(t *testing.T, w *httptest.ResponseRecorder) string {
 	return e.Error.Code
 }
 
-var (
-	admin    = &identity.Actor{Name: "admin1", Admin: true}
-	employee = &identity.Actor{Name: "employee1"}
-)
-
-func TestRoutes_authorization(t *testing.T) {
-	t.Parallel()
-
-	paths := []string{
-		"/api/v1/focus?from=2026-11-01&to=2026-11-30",
-		"/api/v1/focus?from=2026-11-01&to=2026-11-30&format=parquet",
-		"/api/v1/focus?from=2026-11-01&to=2026-11-30&version=1.4",
-		"/api/v1/focus/preview?from=2026-11-01&to=2026-11-30",
-		"/api/v1/costs/summary?from=2026-11-01&to=2026-11-30",
-	}
-
-	tests := []struct {
-		name         string
-		actor        *identity.Actor
-		expected     int
-		expectedCode string
-	}{
-		{name: "anonymous", expected: http.StatusUnauthorized, expectedCode: "unauthenticated"},
-		{name: "non-admin", actor: employee, expected: http.StatusForbidden, expectedCode: "forbidden"},
-		{name: "admin", actor: admin, expected: http.StatusOK},
-	}
-
-	for _, path := range paths {
-		for _, tt := range tests {
-			t.Run(tt.name+" "+path, func(t *testing.T) {
-				t.Parallel()
-
-				w := get(t, newMux(&fakeJournal{}, newFakeExporter()), path, tt.actor)
-				if w.Code != tt.expected {
-					t.Fatalf("status = %d, want %d", w.Code, tt.expected)
-				}
-
-				if tt.expectedCode != "" && errorCode(t, w) != tt.expectedCode {
-					t.Errorf("code = %q, want %q", errorCode(t, w), tt.expectedCode)
-				}
-
-				if tt.expectedCode != "" && strings.Contains(w.Body.String(), "BilledCost") {
-					t.Error("cost data in a refused answer")
-				}
-			})
-		}
-	}
-}
+var admin = &identity.Actor{Name: "admin1", Admin: true}
 
 func TestSummary(t *testing.T) {
 	t.Parallel()

@@ -539,8 +539,7 @@ func TestAccess(t *testing.T) {
 		status       int
 		code         string
 	}{
-		{nil, http.MethodGet, "/api/v1/budgets", http.StatusUnauthorized, "unauthenticated"},
-		{&employee1, http.MethodGet, "/api/v1/budgets", http.StatusForbidden, "forbidden"},
+		{nil, http.MethodPut, "/api/v1/budgets/amounts", http.StatusUnauthorized, "unauthenticated"},
 		{&employee1, http.MethodPut, "/api/v1/budgets/amounts", http.StatusForbidden, "forbidden"},
 		{&admin1, http.MethodGet, "/api/v1/budgets?gateway=staging", http.StatusNotFound, "budgets_off"},
 		{&admin1, http.MethodGet, "/api/v1/budgets?gateway=nope", http.StatusNotFound, "unknown_gateway"},
@@ -559,6 +558,28 @@ func TestAccess(t *testing.T) {
 
 	if w.Code != http.StatusForbidden || errorCode(t, w) != "csrf" {
 		t.Fatalf("PUT without the header = %d %s", w.Code, w.Body)
+	}
+}
+
+func headWithoutHeader(t *testing.T, mux http.Handler, path string) int {
+	t.Helper()
+
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodHead, path, nil)
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, r.WithContext(identity.WithActor(r.Context(), admin1)))
+
+	return w.Code
+}
+
+func TestReads_headNeedsNoCSRFHeader(t *testing.T) {
+	t.Parallel()
+
+	if code := headWithoutHeader(t, newFixture(t, true).mux, "/api/v1/budgets"); code != http.StatusOK {
+		t.Errorf("HEAD /api/v1/budgets = %d, want 200", code)
+	}
+
+	if code := headWithoutHeader(t, newRaiseEnv(t).mux, "/api/v1/budget-requests"); code != http.StatusOK {
+		t.Errorf("HEAD /api/v1/budget-requests = %d, want 200", code)
 	}
 }
 

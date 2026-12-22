@@ -88,18 +88,19 @@ func (a *API) WithAlerts(adminChannel string, thresholds budget.Thresholds) *API
 }
 
 // Register adds GET /api/v1/budgets, PUT /api/v1/budgets/amounts, GET /api/v1/budget-requests,
-// POST /api/v1/budget-requests/{id}/decline and POST /api/v1/raises to mux. All answer 401 without
-// an actor, 403 for one who is not an admin, and take the gateway from the query parameter gateway,
-// the default without one.
+// POST /api/v1/budget-requests/{id}/decline and POST /api/v1/raises to mux. All take the gateway from
+// the query parameter gateway, the default without one. The routes that write answer 401 without an
+// actor and 403 for one who is not an admin; those that read do not check who calls, which
+// server.Handler does before them.
 func (a *API) Register(mux *http.ServeMux) {
-	mux.Handle("GET /api/v1/budgets", a.admin(a.get))
-	mux.Handle("PUT /api/v1/budgets/amounts", a.admin(a.put))
-	mux.Handle("GET /api/v1/budget-requests", a.admin(a.listRequests))
-	mux.Handle("POST /api/v1/budget-requests/{id}/decline", a.admin(a.decline))
-	mux.Handle("POST /api/v1/raises", a.admin(a.raise))
+	mux.Handle("GET /api/v1/budgets", a.read(a.get))
+	mux.Handle("PUT /api/v1/budgets/amounts", a.write(a.put))
+	mux.Handle("GET /api/v1/budget-requests", a.read(a.listRequests))
+	mux.Handle("POST /api/v1/budget-requests/{id}/decline", a.write(a.decline))
+	mux.Handle("POST /api/v1/raises", a.write(a.raise))
 }
 
-func (a *API) admin(next func(http.ResponseWriter, *http.Request, identity.Actor, *Gateway)) http.Handler {
+func (a *API) write(next func(http.ResponseWriter, *http.Request, identity.Actor, *Gateway)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		actor, ok := identity.ActorFrom(r.Context())
 
@@ -112,12 +113,20 @@ func (a *API) admin(next func(http.ResponseWriter, *http.Request, identity.Actor
 			writeError(w, http.StatusForbidden, "forbidden", "admins only")
 
 			return
-		case r.Method != http.MethodGet && r.Header.Get(CSRFHeader) != "1":
+		case r.Header.Get(CSRFHeader) != "1":
 			writeError(w, http.StatusForbidden, "csrf", "writes need the header "+CSRFHeader+": 1")
 
 			return
 		}
 
+		a.read(func(w http.ResponseWriter, r *http.Request, g *Gateway) {
+			next(w, r, actor, g)
+		}).ServeHTTP(w, r)
+	})
+}
+
+func (a *API) read(next func(http.ResponseWriter, *http.Request, *Gateway)) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name := r.URL.Query().Get("gateway")
 		if name == "" && len(a.all) > 0 {
 			name = a.all[0]
@@ -137,7 +146,7 @@ func (a *API) admin(next func(http.ResponseWriter, *http.Request, identity.Actor
 		}
 
 		r.Body = http.MaxBytesReader(w, r.Body, maxBody)
-		next(w, r, actor, &a.gateways[i])
+		next(w, r, &a.gateways[i])
 	})
 }
 
@@ -199,7 +208,7 @@ const (
 	StateNotApplied   = "not_applied"
 )
 
-func (a *API) get(w http.ResponseWriter, r *http.Request, _ identity.Actor, g *Gateway) {
+func (a *API) get(w http.ResponseWriter, r *http.Request, g *Gateway) {
 	ctx := r.Context()
 	settings := g.Usage.Settings()
 

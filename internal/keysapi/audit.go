@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/mahauber/agentgateway-portal/internal/budgets"
-	"github.com/mahauber/agentgateway-portal/internal/identity"
 	"github.com/mahauber/agentgateway-portal/internal/keys"
 	"github.com/mahauber/agentgateway-portal/internal/money"
 )
@@ -240,7 +239,7 @@ func (h *handler) amountRows(ctx context.Context, f keys.AuditFilter, kind budge
 	return out, nil
 }
 
-func (h *handler) audit(w http.ResponseWriter, r *http.Request, _ identity.Actor) {
+func (h *handler) audit(w http.ResponseWriter, r *http.Request) {
 	rows, ok := h.auditRows(w, r)
 	if !ok {
 		return
@@ -259,7 +258,7 @@ func (h *handler) audit(w http.ResponseWriter, r *http.Request, _ identity.Actor
 	writeJSON(w, http.StatusOK, out)
 }
 
-func (h *handler) auditCSV(w http.ResponseWriter, r *http.Request, _ identity.Actor) {
+func (h *handler) auditCSV(w http.ResponseWriter, r *http.Request) {
 	rows, ok := h.auditRows(w, r)
 	if !ok {
 		return

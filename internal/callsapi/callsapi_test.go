@@ -35,9 +35,8 @@ func (f *fakeJournal) Calls(_ context.Context, q journal.CallQuery) ([]journal.C
 }
 
 var (
-	testNow  = time.Date(2026, time.December, 14, 9, 30, 0, 0, time.UTC)
-	admin    = &identity.Actor{Name: "admin1", Admin: true}
-	employee = &identity.Actor{Name: "employee1"}
+	testNow = time.Date(2026, time.December, 14, 9, 30, 0, 0, time.UTC)
+	admin   = &identity.Actor{Name: "admin1", Admin: true}
 )
 
 const traceID = "4bf92f3577b34da6a3ce929d0e0e4736"
@@ -93,46 +92,6 @@ func errorCode(t *testing.T, w *httptest.ResponseRecorder) string {
 	}
 
 	return e.Error.Code
-}
-
-func TestCalls_authorization(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name         string
-		actor        *identity.Actor
-		expected     int
-		expectedCode string
-	}{
-		{name: "anonymous", expected: http.StatusUnauthorized, expectedCode: "unauthenticated"},
-		{name: "non-admin", actor: employee, expected: http.StatusForbidden, expectedCode: "forbidden"},
-		{name: "admin", actor: admin, expected: http.StatusOK},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			j := &fakeJournal{calls: []journal.Call{priced()}}
-			w := get(t, newMux(j, Options{}), "/api/v1/calls", tt.actor)
-
-			if w.Code != tt.expected {
-				t.Fatalf("status = %d, want %d", w.Code, tt.expected)
-			}
-
-			if tt.expectedCode == "" {
-				return
-			}
-
-			if errorCode(t, w) != tt.expectedCode {
-				t.Errorf("code = %q, want %q", errorCode(t, w), tt.expectedCode)
-			}
-
-			if j.asked != 0 || strings.Contains(w.Body.String(), "team-search") {
-				t.Error("the journal was read for a refused request")
-			}
-		})
-	}
 }
 
 func TestCalls_rows(t *testing.T) {

@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/mahauber/agentgateway-portal/internal/focus"
-	"github.com/mahauber/agentgateway-portal/internal/identity"
 	"github.com/mahauber/agentgateway-portal/internal/journal"
 	"github.com/mahauber/agentgateway-portal/internal/money"
 	"github.com/mahauber/agentgateway-portal/internal/usage"
@@ -62,28 +61,12 @@ func New(j Journal, e Exporter, c Counter, log *slog.Logger) *API {
 // takes the FOCUS version 1.4 or 1.5, 1.5 when none is given, and answers 429 with
 // the code busy while the exporter runs as many exports as it allows. The preview takes the same
 // filters and version and returns the first limit rows of that export as JSON, 10 when no limit is
-// given and at most focus.MaxPreviewRows; it never answers busy. All answer 401 without an actor in
-// the request context and 403 for an actor who is not an admin; they expect the session or bearer
-// middleware to have put the actor there.
+// given and at most focus.MaxPreviewRows; it never answers busy. None checks who calls, which
+// server.Handler does before them.
 func (a *API) Register(mux *http.ServeMux) {
-	mux.Handle("GET /api/v1/focus", adminOnly(http.HandlerFunc(a.focus)))
-	mux.Handle("GET /api/v1/focus/preview", adminOnly(http.HandlerFunc(a.preview)))
-	mux.Handle("GET /api/v1/costs/summary", adminOnly(http.HandlerFunc(a.summary)))
-}
-
-func adminOnly(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		actor, ok := identity.ActorFrom(r.Context())
-
-		switch {
-		case !ok:
-			writeError(w, http.StatusUnauthorized, "unauthenticated", "Sign in first.")
-		case !actor.Admin:
-			writeError(w, http.StatusForbidden, "forbidden", "Only admins may read cost data.")
-		default:
-			next.ServeHTTP(w, r)
-		}
-	})
+	mux.HandleFunc("GET /api/v1/focus", a.focus)
+	mux.HandleFunc("GET /api/v1/focus/preview", a.preview)
+	mux.HandleFunc("GET /api/v1/costs/summary", a.summary)
 }
 
 type kindJSON struct {
