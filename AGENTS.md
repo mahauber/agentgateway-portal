@@ -268,7 +268,7 @@ once at 100 percent, still two rows a minute later (the Secret `kind-alerts` poi
 host that does not exist, so both fail and are retried), the audit
 log lists the changes, Usage shows an opened person's tier and use from the rate limit service and both tiers of a person whose tier changes in the month, a hand edit of `budget-amounts-default`
 is taken over with a row by "outside the portal", and a change of `budget-ratelimit-default` is set
-back. It then checks budget requests and raises (`requestChecks`): employee1, with a token of the
+back and then loaded by both replicas, read from their debug port's `/rlconfig`. It then checks budget requests and raises (`requestChecks`): employee1, with a token of the
 test provider's subject, uses up the small tier, asks for more on My usage, admin1 grants it and the
 next call gets 200; a second request is declined and a grant of it afterwards gets 409; a credit of
 5.00 for a used-up person is cut to the counter, the counter in Valkey ends at 0 and the next raise
@@ -1196,6 +1196,11 @@ package cannot be made private again.
   `MaxRequestBytes` (1 MiB). Each descriptor's status stands on its own unless a limit `replaces`
   another named limit of the same request, which the rendered configuration never names; keep it
   so, or a batch answers otherwise than single questions.
+- After a change of `budget-ratelimit-default` is set back, a replica of the rate limit service that
+  loaded the change keeps it until the kubelet's next sync of its volume (54 s on kind, tried
+  2026-12-22), while the other replica counts as before. The gateway and the portal then get
+  different answers; a test that goes on must wait for every replica (`loadedConfigs` in
+  `hack/budgets-kind.ts`).
 - A read of the rate limit service counts nothing only through the `hits_addend` of each
   descriptor (`HitsAddend: wrapperspb.UInt64(0)` in `ratelimit.Client`). The request's own
   `hits_addend` is a plain `uint32` without presence, and the service takes its 0 as 1
