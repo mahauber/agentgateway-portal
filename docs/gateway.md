@@ -329,6 +329,9 @@ spec:
             expression: 'jwt["oid"]'
 ```
 
+- The claim must never change for a person and never pass to another: whoever signs in with a value
+  sees the usage and the budgets recorded under it. Do not use an e-mail address or a user name
+  (`email`, `preferred_username`, `upn`), which a provider can change or give to someone else.
 - The journal reads it for people and applications (caller kind `machine`) alike; an
   application's token of Entra ID carries the `oid` of its service principal.
 - A token without the claim makes the expression fail; agentgateway leaves the attribute out, and

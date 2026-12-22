@@ -17,8 +17,9 @@ import (
 )
 
 // Session is a signed-in person as the ID token named them at sign-in. Issuer is the ID token's
-// issuer; sessions from before it was recorded have none. Person is the value of the person claim,
-// empty when the token had none and in sessions from before it was recorded.
+// issuer; sessions from before it was recorded have none. Person is the value of a person
+// claim other than sub, empty when that claim is sub, when the token had none and in sessions from
+// before it was recorded.
 type Session struct {
 	Subject string
 	Issuer  string

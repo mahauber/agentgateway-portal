@@ -331,11 +331,15 @@ func (a *Auth) complete(r *http.Request, f flow) (Session, time.Time, error) {
 			"claim", a.personClaim(), "subject", idToken.Subject)
 	}
 
-	return Session{
-			Subject: idToken.Subject, Issuer: idToken.Issuer, Name: actor.Name, Email: actor.Email, Groups: actor.Groups,
-			Admin: actor.Admin, IDToken: raw, Person: actor.Person,
-		},
-		a.sessionEnd(token, idToken.Expiry), nil
+	sess := Session{
+		Subject: idToken.Subject, Issuer: idToken.Issuer, Name: actor.Name, Email: actor.Email, Groups: actor.Groups,
+		Admin: actor.Admin, IDToken: raw,
+	}
+	if a.personClaim() != "sub" {
+		sess.Person = actor.Person
+	}
+
+	return sess, a.sessionEnd(token, idToken.Expiry), nil
 }
 
 func (a *Auth) personClaim() string {
@@ -432,7 +436,7 @@ func (a *Auth) Middleware(next http.Handler) http.Handler {
 }
 
 func (a *Auth) personOf(sess Session) string {
-	if sess.Person == "" && a.personClaim() == "sub" {
+	if a.personClaim() == "sub" {
 		return sess.Subject
 	}
 

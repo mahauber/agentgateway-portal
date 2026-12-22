@@ -534,8 +534,8 @@ name of a gateway; without it the default gateway answers, and an unknown name a
 
 **My usage and the journal's caller.** `GET /me/usage` reads the journal's calls of the caller kind
 `person` whose caller is the person id of the portal's sign-in: the value of the claim
-`people.idClaim` (`OIDC_PERSON_CLAIM`, default `sub`) in the ID token, stored with the session
-(ADR-023, #200). The journal records a person's call under the access log attribute `portal.person`,
+`people.idClaim` (`OIDC_PERSON_CLAIM`, default `sub`) in the ID token, stored with the session when
+it is not `sub` (ADR-023, #200). The journal records a person's call under the access log attribute `portal.person`,
 which the chart's access log policy adds with the same claim when it is not `sub`, else under the
 `jwt.sub` of the token the gateway checked. Both must name the person alike: with `sub` the
 gateway and the portal trust the same issuer and the provider gives the person the same subject in

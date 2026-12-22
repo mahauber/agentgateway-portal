@@ -43,8 +43,9 @@ and chose one setting for the gateway's access log and the portal's sign-in.
   tool) and stores it with the session as `person_id` (session migration 005). The actor carries
   it as `Person`. My usage, the person's own budgets and the check that a budget request names the
   person's own budget use it instead of `sub`. A token without the claim still signs in; the log
-  names the claim, and My usage answers `person_id_missing` instead of an empty month. A session
-  from before migration 005 has no person id and stands for its subject while the claim is `sub`.
+  names the claim, and My usage answers `person_id_missing` instead of an empty month. While the
+  claim is `sub`, sessions store no person id and stand for their subject, as those from before
+  migration 005 do, so a later change to another claim shows the notice instead of an empty month.
 - **Kept on the subject**: the binding of person owners to a sign-in (ADR-019), the audit's
   `actor_subject`, the requester of a budget request and the sessions keep `sub` and the issuer.
 - **Budgets per person**: the budget policy's person entry must read the same claim, `jwt.oid`
@@ -92,7 +93,8 @@ claim are, keeps the routes of My usage taking the person from the session alone
 ## Migration
 
 Additive. With the default `sub` the chart adds no attribute, the journal records `jwt.sub`, and
-sessions store the subject as person id. Setting `people.idClaim: oid` takes effect for calls after
+sessions store no person id. Setting `people.idClaim: oid` takes effect for calls after
 the gateway has the new access log policy and for sign-ins after the portal restarted with it;
-people signed in before see the notice on My usage until they sign in again. Change the budget
-policy's person entry to the same claim at the same time.
+people signed in before see the notice on My usage until they sign in again. A change from one
+claim other than `sub` to another shows them no notice: their sessions keep the old id until they
+end. Change the budget policy's person entry to the same claim at the same time.

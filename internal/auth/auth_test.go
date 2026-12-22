@@ -325,6 +325,10 @@ func TestAuth_signIn_recordsIssuer(t *testing.T) {
 		if s.Issuer != p.iss.URL() || s.Subject != "9c4e1f20-employee1" {
 			t.Errorf("session = %q at %q, want employee1 at the ID token's issuer %q", s.Subject, s.Issuer, p.iss.URL())
 		}
+
+		if s.Person != "" {
+			t.Errorf("session keeps the person %q, want none while the claim is sub", s.Person)
+		}
 	}
 }
 
@@ -819,7 +823,7 @@ func TestAuth_Middleware_sessionPerson(t *testing.T) {
 		name, claim, recorded, expected string
 	}{
 		{name: "recorded", claim: "oid", recorded: "oid-1", expected: "oid-1"},
-		{name: "recorded with the default", recorded: "sub-1", expected: "sub-1"},
+		{name: "recorded under another claim before the default", recorded: "oid-1", expected: "sub-1"},
 		{name: "not recorded with the default", expected: "sub-1"},
 		{name: "not recorded with sub", claim: "sub", expected: "sub-1"},
 		{name: "not recorded with another claim", claim: "oid", expected: ""},

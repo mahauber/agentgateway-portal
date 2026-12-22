@@ -370,8 +370,8 @@ or meaning is a major change.
   (`person_id`, empty by default; #200). They follow the same rules: a binary refuses a newer
   session schema, and a session written by the previous release during a rolling upgrade has no
   groups, and no issuer, so it binds no key owner, until the person signs in again. A session
-  without a person id stands for its subject while `people.idClaim` is `sub`; with another claim
-  My usage says the id is missing until the person signs in again.
+  stands for its subject and stores no person id while `people.idClaim` is `sub`; after a change to
+  another claim My usage says the id is missing until the person signs in again.
 - A migration must keep the previous release working while a rolling upgrade runs both: add
   columns and tables, do not drop or rename them in the same release that stops using them.
   Migrations 012 and 016 are exceptions, named in `CHANGELOG.md`: they add `gateway` and `tags` to

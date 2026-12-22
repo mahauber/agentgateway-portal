@@ -969,8 +969,9 @@ package cannot be made private again.
   `sub`) stored with the session (ADR-023); its own budgets and budget requests use the same id,
   while key owners, the audit and the sessions keep `sub`. Nothing checks that the gateway and the
   portal see the same id, and a mismatch shows as a month without calls; a sign-in without the claim
-  answers `person_id_missing`. A session from before session migration 005 has no person id and
-  stands for its subject only while the claim is `sub`. The groups claim is
+  answers `person_id_missing`. While the claim is `sub` a session stores no person id and stands for
+  its subject; never store the subject there, or a later change to another claim shows an empty month
+  instead of `person_id_missing`. The groups claim is
   read at sign-in and kept with the session like the admin claim. A group owner matches a value of
   the claim exactly, case and every `/` included (owner decision of 2026-12-17): no last path
   segment, no domain stripped, so `search-team` matches neither Keycloak's `/platform/search-team`
