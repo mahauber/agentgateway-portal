@@ -149,10 +149,17 @@ namespace that references the backend carrying a gateway's token (`token_referen
 the controller's grant mode; a reference that `route-and-policy` refuses stays listed until it is
 removed.
 
-The token policy applies to all traffic to its backend, not only to the access log: an HTTPRoute of
-the gateway's namespace whose backendRef is that backend would carry the token as well (reasoned from
-how backend policies attach, not tried). Leave routes in that namespace to those who may hold the
-token.
+The token policy applies to all traffic to its backend, not only to the access log. An HTTPRoute of
+the gateway's namespace whose backendRef is that backend sends with the gateway's token, and the
+intake writes its records for that gateway; the copy of a request that the route's `RequestMirror`
+filter sends there carries the token too, but no body (tried on kind with 1.8.0 and 1.8.1 on
+2026-12-22; through a backend without the token policy the intake refused both). Whoever may create
+HTTPRoutes in that namespace and call the gateway can therefore write calls for the gateway without
+reading its Secret, and the NetworkPolicy of the OTLP port does not stop them, since the gateway's
+proxy sends the request. Before turning `enabled` on, leave HTTPRoutes in that namespace to those who
+may hold the token.
+[ADR-018](decisions/ADR-018-a-credential-per-sender-at-the-otlp-intake.md) names two narrower
+attachments that were tried; the chart renders neither.
 
 Do not put the policy on the portal's OTLP Service instead: a policy on a Service applies to every
 proxy that calls it, so another gateway that sends to the same Service would send this gateway's
