@@ -252,7 +252,7 @@ Name `vk-<name>.v<N>`; no selector label, no hash.
 - data `revision.json`:
 
   ```json
-  {"revision":N,"time":"…","actor":"admin1","actor_subject":"…","actor_issuer":"https://…","action":"created|updated|rotated|previous_revoked|revoked|expired|removed|rotation_due|owner_bound|owner_unbound|owner_ambiguous","result":"pending|done|refused|failed","change":{"before":{…},"after":{…}},"reason":"…","message":"…","count":N,"last_time":"…"}
+  {"revision":N,"time":"…","actor":"admin1","actor_subject":"…","actor_issuer":"https://…","actor_role":"admin|owner","action":"created|updated|rotated|previous_revoked|revoked|expired|removed|rotation_due|owner_bound|owner_unbound|owner_ambiguous","result":"pending|done|refused|failed","change":{"before":{…},"after":{…}},"reason":"…","message":"…","count":N,"last_time":"…"}
   ```
 
   `message` says why an action was refused or failed. `actor` is the name shown for the person
@@ -260,8 +260,10 @@ Name `vk-<name>.v<N>`; no selector label, no hash.
   ID token's `sub` and `iss` and identify the person, also when the name changes or is not unique.
   Both are missing in revisions of the background loop (actor `system`, and `portal` for
   `owner_bound` and `owner_ambiguous`) and in revisions written before they were recorded; such a
-  revision shows its `actor` alone. `count` and `last_time` are
-  set on refused revisions only, see below.
+  revision shows its `actor` alone. `actor_role` is the role the person acted in: `owner` on the
+  owner actions under `/me/keys/{name}`, also when the person is an admin, `admin` on every other
+  route. It is missing in revisions of the background loop and in those from before it was
+  recorded. `count` and `last_time` are set on refused revisions only, see below.
   `previous_revoked` records a revoke of the previous key: `change.before` and `change.after` hold
   the newest `generation` and `old_key_expires`, the latest expiry of the older generations before
   and now after. `rotation_due` (actor `system`, result `done`) records that the rotation of a
@@ -279,10 +281,12 @@ Name `vk-<name>.v<N>`; no selector label, no hash.
   does not stop it, and it runs to the end within 30 seconds.
 - Every write action gets a revision; a refused one is written directly with result `refused`.
   Refusals are bounded: a refusal of the same action on the same key by the same person (subject
-  and issuer, or `actor` for revisions without them) with the same `message` within 24 hours of
+  and issuer, or `actor` for revisions without them) in the same `actor_role` (a revision without
+  one matches neither role) with the same `message` within 24 hours of
   an existing refused revision does not write a new one but raises its `count` (absent means 1)
   and sets `last_time` to the time of the latest refusal; `time`, `change` and `reason` stay those
-  of the first. A person gets at most 50 new refused revisions within 24 hours across all keys;
+  of the first. A person gets at most 50 new refused revisions within 24 hours across all keys and
+  both roles;
   a refusal beyond that is still answered as a refusal and logged with the person's name and
   subject (`api request refused`), but leaves no revision.
 
@@ -532,7 +536,7 @@ name of a gateway; without it the default gateway answers, and an unknown name a
 | `POST /keys/{name}/owner/unbind` | `{reason}` with `If-Match` = `resource_version` | 200 `{key}` with the `ETag`; removes the binding of the key's person owner to a sign-in from every generation (revision `owner_unbound`); 428 without `If-Match`; 409 when changed meanwhile, not from the portal, or when the owner is not bound |
 | `POST /keys/{name}/revoke` | `{reason, confirm_name}` | `{name, revoked: true}` |
 | `GET /audit?kind=&month=YYYY-MM&action=&actor=&key=` | | revisions (`kind` `key`), changes of budget amounts (`kind` `amount`), requests for more budget (`request`), declines (`decline`) and raises (`raise`), newest first; a revision with its key `name` and the fields of `revision.json`, a budget row with `time`, `actor`, `actor_subject`, `actor_issuer`, `action` (`amount_set`, `amount_removed`, `budget_requested`, `request_declined` or `budget_raised`), `result` (`done`; for a raise `pending` when its cap is checked, then `done`, `failed` when nothing was credited or `unknown` when the outcome is not known), `reason`, `message` (the error of a failed raise) and `budget: {dimension, values, month, amount, previous_amount, target, key, request_id, raise_id}` (for a raise `amount` the credit and `previous_amount` the counter before it, `target` `budget` or `key`); `kind` keeps one of them; `key` keeps revisions and the budget rows of keys whose name contains it; `actor` matches the display name |
-| `GET /audit.csv` | same filters | revisions as CSV with the columns `time`, `key`, `revision`, `actor`, `action`, `result`, `reason`, `change`, `actor_subject`, `actor_issuer`, `count` (1 for a single action), `last_time`, `kind`, `budget`, `values` (joined by `/`), `month`, `amount`, `previous_amount`, `request_id`, `raise_id` and `error`; a budget row of a key has the key's name in `key` |
+| `GET /audit.csv` | same filters | revisions as CSV with the columns `time`, `key`, `revision`, `actor`, `action`, `result`, `reason`, `change`, `actor_subject`, `actor_issuer`, `count` (1 for a single action), `last_time`, `kind`, `budget`, `values` (joined by `/`), `month`, `amount`, `previous_amount`, `request_id`, `raise_id`, `error` and `actor_role` (empty for budget rows); a budget row of a key has the key's name in `key` |
 | `GET /models` | | offered models `[{name, resource, virtual, accepted}]` (see Gateway side) |
 | `GET /alerts` | | `{channels: [{name, type, admin}], alerts: [{id, rule, gateway, key, model, real_model, budget, value, request_id, threshold, month, channel, status, attempts, error, message, first_at, last_at}]}`: the channels by name and type (`webhook`, `slack`, `teams`), never their URLs; the newest 200 alerts and test messages, the latest try first, `status` `sent` or `failed`, `budget` and `value` the budget beyond keys and its cost centre or model (`value` null for the organisation), `request_id` the request of a `budget_request` alert, fields that do not apply null ([alerts.md](alerts.md)) |
 | `POST /alerts/channels/{name}/test` | | sends a test message to the channel and records it: 200 `{alert}` whether it was sent or failed; 404 `unknown_channel` |
@@ -566,7 +570,8 @@ person (`identity.Contact.Includes`). A key the person does not own answers 404 
 key that does not exist, before the body or `If-Match` is looked at by the service, and writes no
 revision; a key not from the portal answers 404 too. An expired key takes no owner action: 409
 `conflict` ("the key has expired") and a refused revision. Everything else is the admin path:
-the revision names the person as actor with subject and issuer, refusals and failures are
+the revision names the person as actor with subject and issuer and `actor_role` `owner`, which the
+audit log and the key page show as "as owner" beside the name, refusals and failures are
 recorded, a change in between ends in 409 `conflict`, and the gateway and the alerts see the same
 writes. A rotation updates the generation it checked under that generation's `resourceVersion`,
 and an edit and the revocation of the previous key compare `If-Match` with the generation they

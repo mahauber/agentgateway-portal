@@ -32,6 +32,11 @@ database from before the upgrade, also where no role is configured.
   every role a person holds.
 - `GET /api/v1/me` answers `roles`, the roles the person holds, and the log line `signed in` names
   them.
+- The audit log records whether a person changed a key as admin or as its owner on My usage (#228,
+  step 4 of RFC #221): `actor_role` (`admin` or `owner`) in a key's revisions, in `GET /audit` and
+  `GET /keys/{name}`, and as the last column of `/audit.csv`. The audit log and the key page show
+  "as owner" beside the name. An admin who acts on My usage is recorded as owner. Revisions from
+  before and those of the background loop have no role.
 
 ### Changed
 
