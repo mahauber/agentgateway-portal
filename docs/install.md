@@ -176,7 +176,8 @@ data protection who gets them.
 - **Keycloak**: create the realm roles `portal-reader` and `portal-cost-reader` and assign them to
   people or groups; the mapper that puts the realm roles into the ID token for admins carries them
   too. To use groups instead, add a Group Membership mapper to the ID token and set the role's
-  `claim: groups`; with `Full group path` the value is the path, such as `/finance`.
+  `claim: groups`. Keep `Full group path` on, so that the value is the path, such as `/finance`:
+  without it a group `finance` anywhere below another group gives the role as well.
 - **Entra ID**: define app roles with the values `portal-reader` and `portal-cost-reader`, for
   members of the type Users/Groups, on the portal's app registration, and assign people or groups to
   them under Enterprise applications (assigning a group needs Entra ID P1; members of a group nested in
@@ -185,14 +186,23 @@ data protection who gets them.
   the claim `groups` the value is the group's object ID, and a person in more than 200 groups gets
   no `groups` claim and so no role.
 - **Tools**: a bearer token (`oidc.bearerAudience`) needs the value in the same claim of the access
-  token. Give a job that fetches the FOCUS export the cost reader's value rather than the admin's. In
-  Entra ID the app role then belongs to the app registration that is the token's audience, which must
-  not be the portal's own client.
+  token. Give a job that fetches the FOCUS export the cost reader's value rather than the admin's.
+- **Tools with Entra ID**: the app role belongs to the app registration that is the token's audience,
+  which must not be the portal's own client. Set `requestedAccessTokenVersion` to `2` in its manifest,
+  because the default gives v1.0 tokens, whose issuer is not the portal's, and set
+  `oidc.bearerAudience` to its client ID. A job that signs in as itself needs an app role for members
+  of the type Applications, added to the job's own registration under API permissions with admin
+  consent; membership of a group that has the role does not give it one.
+
+Choose a claim that only administrators can change, never one that people edit in their own profile.
 
 Roles are read at sign-in and kept with the session. One given counts from the next sign-in; one taken
 away at the provider lasts until the session ends, at most `sessionMaxAge` (default 10h). To end a
-role at once for everyone, remove its `value` and let the pods restart. The log line `signed in`
-names the roles of each sign-in, and `GET /api/v1/me` answers one's own as `roles`.
+role at once for everyone, remove its `value` and let the pods restart. A changed `value` or `claim`
+counts for new sign-ins only: whoever signed in before keeps the role until their session ends. After
+correcting a `value` that gave the role to the wrong people, end all sessions with
+`DELETE FROM auth_session` in the portal's database; everyone then signs in again. The log line
+`signed in` names the roles of each sign-in, and `GET /api/v1/me` answers one's own as `roles`.
 
 ## Gateway policy
 

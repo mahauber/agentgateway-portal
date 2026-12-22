@@ -56,7 +56,7 @@ These join the actors of ADR-001's threat model.
 | Actor | Can | Mitigations | Accepted risk |
 |---|---|---|---|
 | Reader (value of `oidc.roles.reader` in the claims) | Read keys with their owners' names and e-mail addresses, single calls, spend per person by name, budgets and requests, the audit log, alerts and costs | No route of the role writes, tested per route and caller by session and by bearer token; the writes check for an admin once more; no route of the role answers a key value | Personal data reaches more people than the admins; the organisation decides who gets the role |
-| Cost reader (value of `oidc.roles.costReader`) | Read cost sums, the FOCUS export and budgets | As above; key list, calls, usage by name and audit log answer 403 | The export names people by the id of `people.idClaim`, key names, cost centres and key metadata; `GET /budgets` also carries the names of alert channels and which rate limit replica answers otherwise |
+| Cost reader (value of `oidc.roles.costReader`) | Read cost sums, the FOCUS export and budgets | As above; key list, calls, usage by name and audit log answer 403 | The export names people by the id of `people.idClaim`, key names, cost centres and key metadata; `GET /budgets` also carries the names of alert channels, errors with addresses of the rate limit service and names of Kubernetes objects, and an amount for a single person that someone wrote into `budgets.defaults`, which is refused but listed; exports of a cost reader take the same `FOCUS_MAX_CONCURRENT_EXPORTS` slots and database connections as an admin's |
 | Whoever holds a tool's bearer token with a role | What the role reads, until the token expires | `GET` and `HEAD` only, the audience `oidc.bearerAudience`, never the portal's own client | The portal cannot revoke a token before it expires |
 
 ## Rationale
@@ -88,7 +88,8 @@ a second purpose.
   additive: an installation that configures no role answers as before.
 - A role given at the provider counts from the person's next sign-in. One taken away counts until the
   session ends, at most `sessionMaxAge`; removing the role's `value` from the portal's configuration
-  ends it for open sessions as well.
+  ends it for open sessions as well. The session keeps the role, not the value that gave it, as it does
+  for admin: a changed `value` or `claim` counts for new sign-ins only.
 - Every new route that reads needs a decision per role; until then it is for admins only.
 - Reading leaves no trace of who read what.
 - Until the UI follows (step 3 of the RFC), a person with a role sees My usage alone in the browser

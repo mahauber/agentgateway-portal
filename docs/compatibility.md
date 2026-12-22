@@ -161,7 +161,7 @@ holds, for the person or application the filter names, the budgets everyone in t
 their newest call shares; `budgets` keeps only those of the person or application.
 
 The routes `GET /budgets` and `PUT /budgets/amounts` (#62, 0.4.0) are admin-only, the first also
-open to the roles that read since 0.5.0 (see below). The values of
+open to the roles that read (RFC #221, unreleased, see below). The values of
 an amount's `source` (`portal`, `default`) and `state` (`saved`, `active`, `not_confirmed`,
 `not_applied`) and of an entry's `field` (`caller`, `cost_center`, `model`, `tier`,
 `organisation`, empty) are documented enumerations. `GET /audit` and `/audit.csv` return rows of
@@ -208,7 +208,7 @@ of `/me/usage` accepts the current month and the 12 before it, a range that may 
 release. Opening another route to people who are not admins is a minor change named in
 `CHANGELOG.md`; closing one of these to them needs `/api/v2`.
 
-The roles `reader` and `cost_reader` (RFC #221, ADR-024, since 0.5.0) open the routes that read, those
+The roles `reader` and `cost_reader` (RFC #221, ADR-024, unreleased) open the routes that read, those
 [ADR-024](decisions/ADR-024-read-only-roles-beside-admin.md) lists for each, to people and bearer
 tokens that hold them; nobody does until `oidc.roles` names a value, and every other caller gets the
 answers it got before, with another `message` on some 403. `GET /me` gains `roles`, the roles held as a
@@ -378,7 +378,7 @@ or meaning is a major change.
   `schema_migration` (`internal/auth/migrations`): 001 creates `auth_session`, 002 adds `email`,
   003 the person's groups (`groups`, `text[]`, empty by default), 004 the issuer of the sign-in
   (`issuer`, empty by default; RFC #192), 005 (0.4.0) the person id of the sign-in
-  (`person_id`, empty by default; #200), 006 (0.5.0) the roles beside admin (`roles`, `text[]`,
+  (`person_id`, empty by default; #200), 006 (unreleased) the roles beside admin (`roles`, `text[]`,
   empty by default; RFC #221), of which a name the binary does not know is ignored. They follow the
   same rules: a binary refuses a newer
   session schema, and a session written by the previous release during a rolling upgrade has no
@@ -442,7 +442,7 @@ with `oidc.trustUnverifiedEmail`, missing. An installation whose provider sends 
 claim (Entra ID, AD FS) sets one of the two, or its people are known by subject and issuer only and
 no longer match key owners of the kind `person`. Stored owners do not change.
 
-`oidc.roles` (RFC #221, 0.5.0; `OIDC_READER_VALUE`, `OIDC_READER_CLAIM`, `OIDC_COST_READER_VALUE`,
+`oidc.roles` (RFC #221, unreleased; `OIDC_READER_VALUE`, `OIDC_READER_CLAIM`, `OIDC_COST_READER_VALUE`,
 `OIDC_COST_READER_CLAIM`) gives nobody a role by default: each `value` is empty. `oidc.adminClaim` and
 `oidc.adminValue` keep their meaning; a role's empty `claim` takes `oidc.adminClaim`.
 
