@@ -186,3 +186,19 @@ func RequestView(ctx context.Context, u *Usage, r Request) RequestJSON {
 
 	return out
 }
+
+// OwnRequestView returns r as RequestView does, for the person who asked: without the subjects of
+// the admins who decided and raised and without the error of a raise.
+func OwnRequestView(ctx context.Context, u *Usage, r Request) RequestJSON {
+	out := RequestView(ctx, u, r)
+
+	if out.Decider != nil {
+		out.Decider.Subject = ""
+	}
+
+	if out.Raise != nil {
+		out.Raise.Actor.Subject, out.Raise.Error = "", ""
+	}
+
+	return out
+}

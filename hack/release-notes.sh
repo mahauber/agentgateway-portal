@@ -34,7 +34,7 @@ main() {
     found { print }
   ' "$changelog")"
 
-  if [[ -z ${notes//[[:space:]]/} ]]; then
+  if [[ $notes != *[![:space:]]* ]]; then
     echo "$changelog has no section \"## [$version]\" with content" >&2
     exit 1
   fi
