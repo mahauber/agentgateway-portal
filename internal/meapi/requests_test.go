@@ -299,3 +299,35 @@ func TestMyRequests(t *testing.T) {
 		t.Fatalf("filter = %+v", f)
 	}
 }
+
+func TestMyRequests_hidesTheAdminsSubject(t *testing.T) {
+	t.Parallel()
+
+	admin := identity.Actor{Name: "Ada Admin", Subject: "sub-of-the-admin", Issuer: employee1.Issuer, Admin: true}
+	target := budgets.KeyTarget("ci")
+
+	e := newRequestEnv(t)
+	e.requests.list = []budgets.Request{{
+		ID: 1, Gateway: "default", Month: "2026-12", Requester: employee1, Target: target, Units: 1,
+		State: budgets.RequestGranted, Decided: now, Decider: admin,
+		Raise: &budgets.Raise{
+			ID: 1, Gateway: "default", Month: "2026-12", Actor: admin, Target: target, Requested: 1, Units: 1,
+			State: budgets.RaiseFailed, Error: "ask 10.0.0.7:8081",
+		},
+	}}
+
+	w := get(t, e.mux, "/api/v1/me/budget-requests", &employee1)
+	if w.Code != http.StatusOK {
+		t.Fatalf("GET = %d %s", w.Code, w.Body)
+	}
+
+	body := w.Body.String()
+	if strings.Contains(body, admin.Subject) || strings.Contains(body, "10.0.0.7") {
+		t.Errorf("GET = %s, want neither the admin's subject nor the raise's error", body)
+	}
+
+	got := decode[myRequestsJSON](t, w)
+	if len(got.Requests) != 1 || got.Requests[0].Decider == nil || got.Requests[0].Decider.Name != admin.Name || got.Requests[0].Requester.Subject != employee1.Subject {
+		t.Errorf("GET = %s, want the admin's name and the person's own subject", body)
+	}
+}
