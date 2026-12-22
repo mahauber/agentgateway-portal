@@ -284,8 +284,9 @@ and an unknown name gets 404, that its calls reach the journal under `remote` wh
 are under `default`, that the FOCUS export filtered by `remote` carries its tag and the summary
 lists both gateways, and that its revoke takes effect. With both gateways' tokens and two
 Collectors configured and enforced, it checks the OTLP intake: each gateway's token in use on every
-pod, 401 without a known token, a record of another gateway refused alone, Collectors of both
-clusters checked by TokenReview, a token rotation under continuous calls without a lost record, and,
+pod, 401 without a known token, a record of another gateway refused alone, an HTTPRoute of the
+gateway's namespace that sends with the gateway's token to its token backend (and gets 401 through a
+backend without the token policy), Collectors of both clusters checked by TokenReview, a token rotation under continuous calls without a lost record, and,
 without `--second-cluster`, that an access log policy of another namespace cannot use a gateway's
 token backend under `AGW_BACKEND_REF_GRANT_MODE=route-and-policy`, which the controller gets in
 this run. Last it checks `people.idClaim` (`hack/person-kind.ts`) with a token of admin2 from
@@ -818,8 +819,10 @@ package cannot be made private again.
   1.8.1), but also every other policy reference to another namespace, a Service included, so the
   chart renders a ReferenceGrant for each reference of its own policies to another namespace
   (`templates/referencegrant.yaml`); a new cross-namespace reference in a chart policy needs one
-  there too. `hack/kind.ts` sets the mode (`Kind`'s `backendRefGrantMode`) for `test:kind` without
-  `--release`, whose stack keeps the rate limit service in the namespace `agp-ratelimit`; `--release`
+  there too. An HTTPRoute of the gateway's own namespace to that backend sends with the token
+  even under `route-and-policy` (tried with 1.8.0 and 1.8.1), so whoever may create HTTPRoutes there
+  can write the gateway's calls. `hack/kind.ts` sets the mode (`Kind`'s `backendRefGrantMode`) for
+  `test:kind` without `--release`, whose stack keeps the rate limit service in the namespace `agp-ratelimit`; `--release`
   keeps `route`, since the published charts before this one render no grants, and so does the demo.
 - `TestIngestServeHTTP_gzipBomb` and `TestIngestServeHTTP_largestAccepted` read
   `runtime.MemStats.TotalAlloc`, which counts every goroutine, so they do not run in parallel.
