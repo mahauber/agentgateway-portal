@@ -60,6 +60,10 @@ without it.
   `POST /api/v1/raises` takes an `Idempotency-Key`, which the Credit dialog sends. A key's status,
   used share, budget warning and `keys_budget_warning` take the month's raises off the journal's
   spend, which the key pages show beside it as credited.
+- Usage shows an opened person or application the budget of the cost centre of their newest call,
+  marked as shared, and marks used-up budgets as blocking calls, so an admin sees which budget
+  answers 429 (#209). Credit is offered there and on the budgets of the organisation and of models.
+  `GET /api/v1/usage` gains `shared_budgets`; My usage stays as it is.
 - Teams alerts carry their text in a `RichTextBlock`, so Markdown in a key name or a reason shows
   as written.
 - Migration 022 is new, the tables `budget_request` and `budget_raise` and new columns of

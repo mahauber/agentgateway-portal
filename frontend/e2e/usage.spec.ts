@@ -99,6 +99,39 @@ test("lists the keys a person owns", async ({ page }) => {
   await expect(bodyRows(page).first()).toContainText("ci-report-generator");
 });
 
+test("shows an opened person the used-up budget of the cost centre as shared and blocking", async ({ page }) => {
+  await page.goto("/usage?by=model&caller_kind=person&caller=9e2f41b7-bob");
+  const opened = page.getByRole("region", { name: "Budgets this month" });
+  const rows = opened.locator("tbody tr");
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText("Cost centre CC-2001");
+  await expect(rows.first()).toContainText("Shared: counts everyone in the cost centre");
+  await expect(rows.first()).toContainText("Used up · blocks calls");
+
+  await page.goto("/usage?by=model&caller_kind=person&caller=0b6f3c1e-admin1");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0)).toContainText("Tier small, per person");
+  await expect(rows.nth(0)).toContainText("Used up · blocks calls");
+  await expect(rows.nth(0)).not.toContainText("Shared");
+  await expect(rows.nth(1)).toContainText("Shared: counts everyone in the cost centre");
+  await expect(rows.nth(1)).not.toContainText("Used up");
+
+  await page.goto("/usage?by=model&caller_kind=person&caller=a1b24c90-cy");
+  await expect(bodyRows(page)).toHaveCount(1);
+  await expect(opened).toHaveCount(0);
+});
+
+test.describe("when the rate limit service does not answer", () => {
+  test.use({ scenario: { budgetsDown: true } });
+
+  test("says so for an opened person without a budget to credit", async ({ page }) => {
+    await page.goto("/usage?by=model&caller_kind=person&caller=9e2f41b7-bob");
+    const opened = page.getByRole("region", { name: "Budgets this month" });
+    await expect(opened.getByRole("status")).toHaveText("Budget not available right now.");
+    await expect(page.getByRole("button", { name: /^Credit/ })).toHaveCount(0);
+  });
+});
+
 test("shows the budget of keys for a single month only", async ({ page }) => {
   await page.goto("/usage?by=key");
   const alpha = bodyRows(page).filter({ hasText: "opencode-team-alpha" });

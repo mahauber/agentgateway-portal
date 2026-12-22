@@ -194,7 +194,7 @@ func TestUsage_page(t *testing.T) {
 		`"gateway":null,"id":"sub-ada","last_call":"2026-12-03T10:00:00Z","name":"Ada Testperson","previous_cost":"1.00",` +
 		`"requests":2,"tokens":220,"top_model":"high"},{"budget":null,"budgets":[],"cost":"1.00","gateway":null,"id":"sub-bob",` +
 		`"last_call":null,"name":null,"previous_cost":"3.00","requests":1,"tokens":110,"top_model":"low"}],` +
-		`"organisation":[],"budgets":[],"budgets_unavailable":false,"to":"2026-12","total":{"cost":"3.25","requests":4,"rows":3,"tokens":440}}`
+		`"organisation":[],"budgets":[],"shared_budgets":[],"budgets_unavailable":false,"to":"2026-12","total":{"cost":"3.25","requests":4,"rows":3,"tokens":440}}`
 
 	var got, expected any
 	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {

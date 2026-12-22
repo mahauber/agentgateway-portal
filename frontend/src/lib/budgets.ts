@@ -1,6 +1,6 @@
 import type { Tone } from "./keys";
 import { compareAmounts, currency, formatAmount, withoutCurrency } from "./money";
-import type { AmountRevision, AmountState, Budget, BudgetAmount, BudgetDimension } from "./types";
+import type { AmountRevision, AmountState, Budget, BudgetAmount, BudgetDimension, BudgetEntryValue } from "./types";
 
 export const AMOUNT_ACTIONS = ["amount_set", "amount_removed", "budget_requested", "request_declined", "budget_raised"];
 
@@ -84,6 +84,10 @@ export function budgetLabel(b: Budget): string {
   const parts = b.entries.filter((e) => e.field !== "caller").map((e) => `${e.label || e.name} ${e.value}`);
   const each = b.entries.some((e) => e.field === "caller");
   return `${parts.join(" · ") || "Everyone"}${each ? ", per person" : ""}`;
+}
+
+export function isCostCentrePot(entries: BudgetEntryValue[]): boolean {
+  return entries.length === 1 && entries[0].field === "cost_center";
 }
 
 export function budgetKey(b: Budget): string {

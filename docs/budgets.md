@@ -264,6 +264,10 @@ so it can differ by cents from the journal's sum of the calls; the pages say so 
   application or cost centre in a card, and the organisation budget at the top, all asked in one
   request a page, about 5 ms a page load ([scale.md](scale.md#budgets-beyond-keys-rfc-62)). When the
   service does not answer, the column, the card and the page Budgets say "not available right now".
+- The card of an opened person or application on Usage also shows the pot of the cost centre of their
+  newest call, marked as shared because it counts everyone in the cost centre. A used-up budget there
+  says that it blocks calls, so an admin sees whether a person gets 429 from an own budget or from
+  the pot. My usage does not show the pot.
 - Each replica of the portal keeps the policies, the rendered configuration and the service's
   addresses for 15 seconds; a page asks one address and the next when it fails.
 - A person's tier is the tier whose counter the person used this month: the portal asks for each
@@ -284,7 +288,7 @@ so it can differ by cents from the journal's sum of the calls; the pages say so 
 fixed value, `{name: organisation, expression: '"all"'}`, that every call through it counts on, calls
 with keys included. A policy of your own adds the same descriptor. It is an emergency cap: the page
 Budgets shows it as "Organisation" with one amount, which applies to every call once set; Usage shows
-how much of it is used.
+how much of it is used and offers Credit.
 
 ## Requests and raises
 
@@ -316,8 +320,9 @@ sees it at once; the raise ends with the month, because the next month's counter
 Amounts, the journal and the FOCUS export stay as they are.
 
 - **What can be raised**: any budget of the policies, by its descriptor and the value of each
-  entry (Usage offers Credit on the budgets of an opened person, application or cost centre), and a
-  key's budget (Credit on the key's page). A key's raise sends the key policy's budget descriptor,
+  entry (Usage offers Credit on the budgets of an opened person, application or cost centre, on the
+  pot of an opened person's cost centre, on the organisation budget and, on the tab Models, on a
+  model's budget, the tightest when it has several), and a key's budget (Credit on the key's page). A key's raise sends the key policy's budget descriptor,
   the one entry `apiKey.name` with the limitOverride of `monthly_budget_units`, with the override
   the chart's expression yields: the key's units for a hard budget, the largest counter otherwise.
   The key policy must send to the budgets' rate limit service.
@@ -344,7 +349,8 @@ Amounts, the journal and the FOCUS export stay as they are.
   with its outcome: `done`, `failed` or `unknown` with the error. Its amount is the credit and its
   previous amount the counter before it.
 - A raise touches only the counter it names: a person blocked by a cost centre's pot needs a raise
-  of that pot.
+  of that pot, which Usage offers on the opened person and which gives everyone in the cost centre
+  more.
 - **A key's status after a raise**: the key's spend stays the journal's sum (`spend_month`), and the
   applied raises of the month show beside it (`credited_month`). The status, the used share, the
   budget warning and the gauge `keys_budget_warning` take the credits off the spend, as the counter
