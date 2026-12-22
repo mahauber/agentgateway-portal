@@ -18,6 +18,10 @@ exits. The chart sets every variable from its values, each described in
 | `OIDC_SCOPES` | `oidc.scopes` | `openid profile email` | scopes of the sign-in; must contain `openid` |
 | `OIDC_ADMIN_CLAIM` | `oidc.adminClaim` | required (chart: `realm_access.roles`) | dotted path into the claims whose string or list must hold the admin value |
 | `OIDC_ADMIN_VALUE` | `oidc.adminValue` | required (chart: `platform-admin`) | value that makes an admin |
+| `OIDC_READER_VALUE` | `oidc.roles.reader.value` | empty, nobody holds the role | value that makes a reader, who reads everything an admin reads and writes nothing ([roles](install.md#roles)); matched exactly, as the admin value is |
+| `OIDC_READER_CLAIM` | `oidc.roles.reader.claim` | `OIDC_ADMIN_CLAIM` | dotted path into the claims whose string or list must hold the reader value; refused without that value |
+| `OIDC_COST_READER_VALUE` | `oidc.roles.costReader.value` | empty, nobody holds the role | value that makes a cost reader, who reads cost data, the FOCUS export and budgets ([roles](install.md#roles)); matched exactly |
+| `OIDC_COST_READER_CLAIM` | `oidc.roles.costReader.claim` | `OIDC_ADMIN_CLAIM` | dotted path into the claims whose string or list must hold the cost reader value; refused without that value |
 | `OIDC_NAME_CLAIM` | `oidc.nameClaim` | `preferred_username` | claim recorded as the actor; the subject when missing |
 | `OIDC_EMAIL_VERIFIED_CLAIM` | `oidc.emailVerifiedClaim` | `email_verified` | dotted path into the claims that must be `true` or `"true"` for the `email` claim to name the person; `xms_edov` for Entra ID |
 | `OIDC_TRUST_UNVERIFIED_EMAIL` | `oidc.trustUnverifiedEmail` | `false` | `true` takes the `email` claim also when `OIDC_EMAIL_VERIFIED_CLAIM` is missing (AD FS); `false` in that claim still drops it. With `true` the portal binds no key owner to a sign-in ([ADR-019](decisions/ADR-019-bind-person-owners-to-their-sign-in.md)): owners of the kind `person` keep matching by e-mail address |
@@ -68,8 +72,8 @@ exits. The chart sets every variable from its values, each described in
 | `LOG_FORMAT` | `logFormat` | `json` | `json` or `text` |
 
 The FOCUS export takes `version=1.5` (the default) or `version=1.4`. Bearer tokens read it like
-this, with `$TOKEN` an access token of the audience `oidc.bearerAudience` that carries the admin
-claim:
+this, with `$TOKEN` an access token of the audience `oidc.bearerAudience` whose claims hold the
+value of the cost reader, reader or admin role:
 
 ```bash
 curl -H "Authorization: Bearer $TOKEN" -o focus.parquet \

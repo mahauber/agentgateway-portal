@@ -160,7 +160,8 @@ application, a cost centre and a model, in the page's `budgets` for the person o
 holds, for the person or application the filter names, the budgets everyone in the cost centre of
 their newest call shares; `budgets` keeps only those of the person or application.
 
-The routes `GET /budgets` and `PUT /budgets/amounts` (#62, 0.4.0) are admin-only. The values of
+The routes `GET /budgets` and `PUT /budgets/amounts` (#62, 0.4.0) are admin-only, the first also
+open to the roles that read since 0.5.0 (see below). The values of
 an amount's `source` (`portal`, `default`) and `state` (`saved`, `active`, `not_confirmed`,
 `not_applied`) and of an entry's `field` (`caller`, `cost_center`, `model`, `tier`,
 `organisation`, empty) are documented enumerations. `GET /audit` and `/audit.csv` return rows of
@@ -206,6 +207,14 @@ keeps answering such a person 403. Their fields follow the rules above; the para
 of `/me/usage` accepts the current month and the 12 before it, a range that may grow in a minor
 release. Opening another route to people who are not admins is a minor change named in
 `CHANGELOG.md`; closing one of these to them needs `/api/v2`.
+
+The roles `reader` and `cost_reader` (RFC #221, ADR-024, since 0.5.0) open the routes that read, those
+[ADR-024](decisions/ADR-024-read-only-roles-beside-admin.md) lists for each, to people and bearer
+tokens that hold them; nobody does until `oidc.roles` names a value, and every other caller gets the
+answers it got before, with another `message` on some 403. `GET /me` gains `roles`, the roles held as a
+list of `admin`, `reader` and `cost_reader`, a documented enumeration; `admin` stays. A new role, or
+another route for one of these, is a minor change named in `CHANGELOG.md`; closing a route to a role
+needs `/api/v2`. No role but admin writes outside `/me`.
 
 The owner actions `POST /me/keys/{name}/rotate`, `POST /me/keys/{name}/revoke-previous`,
 `POST /me/keys/{name}/revoke` and `PATCH /me/keys/{name}` (#96) were added in 0.3.0 and are
@@ -369,9 +378,11 @@ or meaning is a major change.
   `schema_migration` (`internal/auth/migrations`): 001 creates `auth_session`, 002 adds `email`,
   003 the person's groups (`groups`, `text[]`, empty by default), 004 the issuer of the sign-in
   (`issuer`, empty by default; RFC #192), 005 (0.4.0) the person id of the sign-in
-  (`person_id`, empty by default; #200). They follow the same rules: a binary refuses a newer
+  (`person_id`, empty by default; #200), 006 (0.5.0) the roles beside admin (`roles`, `text[]`,
+  empty by default; RFC #221), of which a name the binary does not know is ignored. They follow the
+  same rules: a binary refuses a newer
   session schema, and a session written by the previous release during a rolling upgrade has no
-  groups, and no issuer, so it binds no key owner, until the person signs in again. A session
+  groups, no roles, and no issuer, so it binds no key owner, until the person signs in again. A session
   stands for its subject and stores no person id while `people.idClaim` is `sub`; after a change to
   another claim My usage says the id is missing until the person signs in again.
 - A migration must keep the previous release working while a rolling upgrade runs both: add
@@ -430,6 +441,10 @@ the boolean `false`; now it takes it only when the verification claim is `true` 
 with `oidc.trustUnverifiedEmail`, missing. An installation whose provider sends no verification
 claim (Entra ID, AD FS) sets one of the two, or its people are known by subject and issuer only and
 no longer match key owners of the kind `person`. Stored owners do not change.
+
+`oidc.roles` (RFC #221, 0.5.0; `OIDC_READER_VALUE`, `OIDC_READER_CLAIM`, `OIDC_COST_READER_VALUE`,
+`OIDC_COST_READER_CLAIM`) gives nobody a role by default: each `value` is empty. `oidc.adminClaim` and
+`oidc.adminValue` keep their meaning; a role's empty `claim` takes `oidc.adminClaim`.
 
 ### Configuration
 
