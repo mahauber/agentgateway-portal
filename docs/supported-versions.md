@@ -4,7 +4,7 @@ The versions of the systems around the portal that a release supports, and how t
 tested. A supported version is one for which bug reports are accepted and fixed; the second table
 shows which of them the tests cover. Other versions may work but are not checked. Dropping a supported version is a minor release (see [compatibility.md](compatibility.md)).
 
-As of 2026-12-16, for release 0.3.0:
+As of 2026-12-22, for release 0.4.0:
 
 | System | Supported | Notes |
 |---|---|---|

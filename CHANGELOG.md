@@ -11,6 +11,42 @@ without it.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-22
+
+Budgets beyond keys for tiers per person, cost centres, models and the organisation, requests for
+more budget, a check of who sends to the OTLP intake, person owners bound to their sign-in, one
+currency for the whole installation, and one claim that names a person at the gateway and the
+portal. Read "Upgrading from 0.3.0" before upgrading: several changes need a look at your values,
+and a downgrade needs the database from before the upgrade. The image is
+`ghcr.io/mahauber/agentgateway-portal:0.4.0`, the chart
+`oci://ghcr.io/mahauber/charts/agentgateway-portal` version 0.4.0.
+
+### Upgrading from 0.3.0
+
+- Back up the database before the upgrade ([docs/scale.md](docs/scale.md#backup)). The migrations
+  020 (FOCUS views), 021 and 022 (tables for budgets) and the session migrations 004 and 005 are
+  new, and a binary refuses a schema newer than its own: a downgrade to 0.3.0 needs the database
+  restored from that backup.
+- **Currency**: rename `focus.billingCurrency` to `currency` and `keys.unitsPerEuro` to
+  `keys.unitsPerCurrencyUnit`; the chart refuses the old keys. The default is now `USD`: set
+  `currency: EUR` if your price catalogs are in EUR.
+- **E-mail addresses** count only when the token says they are verified. With Entra ID or AD FS set
+  `oidc.emailVerifiedClaim` or `oidc.trustUnverifiedEmail` as described under Changed, or people no
+  longer match their keys.
+- **Group owners** match the groups claim exactly. Check the group owners of your keys, with
+  Keycloak's full group path the leading `/`.
+- **Access log attributes**: remove `portal.gateway`, `portal.caller_name` and the `portal.tags.`
+  attributes of `keys.metadataNames` from `gatewayPolicy.accessLog.attributes`; the chart adds them
+  itself and now refuses a second one.
+- With Entra ID and app registrations of their own for gateway and portal, set `people.idClaim: oid`,
+  or My usage stays empty as in 0.3.0. Calls recorded before stay under the old id
+  ([docs/gateway.md](docs/gateway.md#person-attribute)).
+- The page Mine is now `/my-usage`; `/mine` answers 404.
+- With Superset, run `superset/focus-reader.sql` again with `--set currency=<currency>` and import
+  the assets again ([docs/superset.md](docs/superset.md)).
+- Budgets beyond keys and the check of the OTLP intake's senders are off until you configure them
+  ([docs/budgets.md](docs/budgets.md), [docs/gateway.md](docs/gateway.md)).
+
 ### Added
 
 - Budgets beyond keys (RFC #62, ADR-016, docs/budgets.md): the portal reads the budget descriptors

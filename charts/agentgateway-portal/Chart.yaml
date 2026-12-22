@@ -2,8 +2,8 @@ apiVersion: v2
 name: agentgateway-portal
 description: Virtual keys and cost data for agentgateway in Kubernetes mode
 type: application
-version: 0.3.0
-appVersion: 0.3.0
+version: 0.4.0
+appVersion: 0.4.0
 home: https://github.com/mahauber/agentgateway-portal
 sources:
   - https://github.com/mahauber/agentgateway-portal
@@ -29,36 +29,34 @@ annotations:
         - linux/arm64
   artifacthub.io/changes: |
     - kind: added
-      description: Every key has an owner, a person by e-mail address or subject or a group as the groups claim carries it
+      description: Budgets beyond keys for tiers per person, cost centres, models and the organisation, set on the new page Budgets
     - kind: added
-      description: Key metadata from an allow list, in the call log, the daily and monthly sums and the FOCUS tags
+      description: Usage and My usage show the month's budgets as the rate limit service counts them, and Usage which one blocks a person
     - kind: added
-      description: Rotation reminders at an interval chosen per key, and keys beyond the maximum lifetime marked
+      description: Alerts for the budgets of the organisation, cost centres and models
     - kind: added
-      description: Alerts for budgets, expiry, rotation and lost prices to signed webhooks, Slack, Teams and e-mail
+      description: People request more budget on My usage; admins grant it as a credit until the end of the month or decline it
     - kind: added
-      description: The page Mine, where every signed-in person sees their own usage and the keys they own
+      description: The OTLP intake can check who sends, a token per gateway or a Collector's ServiceAccount token
     - kind: added
-      description: Owners rotate and revoke their keys and choose their alert channel on the page Mine
+      description: The chart renders ReferenceGrants for its policies' references to other namespaces
     - kind: added
-      description: The admin page Usage ranks people, applications, cost centres, keys, agents and models
+      description: Person owners of keys are bound to their sign-in; admins unbind them
     - kind: added
-      description: The chart's access log policy adds the caller name from gatewayPolicy.accessLog.callerNameClaim
+      description: people.idClaim names a person the same at the gateway and the portal, oid for Entra ID
     - kind: added
-      description: The Superset dataset focus_v1_5 gains the column gateway
+      description: A documentation site on GitHub Pages
     - kind: changed
-      description: usage_monthly and the FOCUS views split a key's day by its set of metadata
+      description: One setting currency (default USD) replaces focus.billingCurrency, and keys.unitsPerCurrencyUnit replaces keys.unitsPerEuro
     - kind: changed
-      description: People who are not admins see the page Mine instead of being refused
+      description: FOCUS 1.5 gains SubAccountId, SubAccountName and SubAccountType per gateway
     - kind: changed
-      description: The edit form checks the expiry against keys.maxLifetime only when it changes
+      description: Group owners match the groups claim exactly, and e-mail addresses count only when verified (oidc.emailVerifiedClaim)
     - kind: changed
-      description: The cost page counts and previews the FOCUS rows in under a second at enterprise size
+      description: The sidebar groups its pages into sections, and the page Mine is My usage at /my-usage
     - kind: changed
-      description: Migrations 014 to 019 and session migrations 002 and 003 are new; a downgrade to 0.2.0 needs a database backup from before the upgrade
+      description: The portal has a logo of its own
     - kind: changed
-      description: Pods of 0.2.0 answer the OTLP intake with 503 during the rolling upgrade once migration 016 has run
-    - kind: fixed
-      description: The Superset dataset usage_monthly offers the columns gateway and tags, and the dashboard filters by them
-    - kind: fixed
-      description: Migrations longer than a minute no longer loop; they run within database.migrationTimeout with the probes up
+      description: The chart refuses an access log attribute in gatewayPolicy.accessLog.attributes that it adds itself
+    - kind: changed
+      description: Migrations 020 to 022 and session migrations 004 and 005 are new; a downgrade to 0.3.0 needs a database backup from before the upgrade

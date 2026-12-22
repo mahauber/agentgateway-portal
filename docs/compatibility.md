@@ -55,7 +55,7 @@ AgentgatewayPolicy; operators write those expressions against the names below (A
   or name, or nothing, and refuses an edit of a key whose group owner has no `email` until the
   owner is changed;
 - for an owner of the kind `person`, the optional `subject`, `issuer` and `bound_at` (RFC #192,
-  ADR-019, after 0.3.0) bind it to the sign-in the portal's background loop found for its e-mail
+  ADR-019, since 0.4.0) bind it to the sign-in the portal's background loop found for its e-mail
   address; such an owner matches by `subject` and `issuer` only. The optional `ambiguous_since`
   of a person owner not bound records that sign-ins of several people held its address; it stays
   until an edit names the owner, and meanwhile nobody matches the owner by e-mail address. This is
@@ -95,7 +95,7 @@ downgrade keeps the audit log readable. The action `previous_revoked`, written b
 shows it as it is. So is `rotation_due`, which the background loop writes since 0.3.0, with the
 state fields `rotation_interval_days` and `rotation_due`. So are `owner_bound` and
 `owner_ambiguous` (actor `portal`, the background loop) and `owner_unbound` (the admin) of
-RFC #192, after 0.3.0, with the state field `sign_ins` (`[{"subject","issuer","name"}]`). A release before `count` shows a refused revision that
+RFC #192, since 0.4.0, with the state field `sign_ins` (`[{"subject","issuer","name"}]`). A release before `count` shows a refused revision that
 stands for several refusals as one.
 
 ### HTTP API
@@ -114,7 +114,7 @@ creator), `GET /me` answers with `contact`, calls answer with `metadata`, and `G
 `/costs/summary`, `/focus` and `/focus/preview` take the query parameters `metadata.<name>`, each
 an exact value of a key's metadata. An owner carries the optional field `group`, which
 `POST` and `PATCH /keys` require for an owner of the kind `group`; `email` stays an e-mail
-address and is optional for a group. After 0.3.0 (RFC #192) an owner of the kind `person` answers
+address and is optional for a group. Since 0.4.0 (RFC #192) an owner of the kind `person` answers
 with the read-only fields `subject`, `issuer` and `bound_at` once it is bound to a sign-in, and
 `ambiguous_since` while it is ambiguous, which `POST` and `PATCH /keys` refuse (400); keys answer
 with `owner_ambiguous`; and the admin route
@@ -142,43 +142,43 @@ create and edit were added in 0.3.0. The values of an alert's `rule` (`budget`, 
 enumerations; a channel's `type` gains `email` in 0.3.0. The body of a signed webhook ([alerts.md](alerts.md#signed-webhook)), its signature
 header `X-Portal-Signature-256` and the HMAC-SHA256 over the exact body follow the same rules as
 `/api/v1`: fields are only added, and a receiver ignores fields it does not know. The rule `budget`
-gains `currency` (RFC #189, unreleased) next to `spend` and `monthly_budget`. The texts of the
-messages may change in any release. The alerts of budgets beyond keys (#177, unreleased) add the
+gains `currency` (RFC #189, 0.4.0) next to `spend` and `monthly_budget`. The texts of the
+messages may change in any release. The alerts of budgets beyond keys (#177, 0.4.0) add the
 `rule` values `organisation_budget`, `cost_center_budget` and `model_budget`, the fields `budget`
 and `value` of an alert in `GET /alerts`, and the webhook fields `budget`, `value`, `amount`, `used`
 and `currency`; a client that knows only the earlier rules shows such an alert by its `rule` and
-`message`. The rule `budget_request` (#157, unreleased) is a new value of `rule` as well, with the
+`message`. The rule `budget_request` (#157, 0.4.0) is a new value of `rule` as well, with the
 field `request_id` of an alert in `GET /alerts` and the webhook fields `request_id`, `requester`, `amount` (the amount asked for), `currency`, `reason`,
 and `key` or `budget` and `values`.
 
 The routes `GET /usage` and `GET /usage.csv` were added in 0.3.0. The values of `by` and `sort` are
 documented enumerations; the `cursor` of `GET /usage` is opaque as that of `GET /calls`, and
 `/usage.csv` adds columns only at the end. A person's `budget` and a cost centre's stay null. Budgets
-beyond keys (#62, unreleased) come, for the current month, in the row field `budgets` of a person, an
+beyond keys (#62, 0.4.0) come, for the current month, in the row field `budgets` of a person, an
 application, a cost centre and a model, in the page's `budgets` for the person or cost centre the filter names, and in `organisation`;
-`budgets_unavailable` says the rate limit service did not answer. `shared_budgets` (#209, unreleased)
+`budgets_unavailable` says the rate limit service did not answer. `shared_budgets` (#209, 0.4.0)
 holds, for the person or application the filter names, the budgets everyone in the cost centre of
 their newest call shares; `budgets` keeps only those of the person or application.
 
-The routes `GET /budgets` and `PUT /budgets/amounts` (#62, unreleased) are admin-only. The values of
+The routes `GET /budgets` and `PUT /budgets/amounts` (#62, 0.4.0) are admin-only. The values of
 an amount's `source` (`portal`, `default`) and `state` (`saved`, `active`, `not_confirmed`,
 `not_applied`) and of an entry's `field` (`caller`, `cost_center`, `model`, `tier`,
 `organisation`, empty) are documented enumerations. `GET /audit` and `/audit.csv` return rows of
 `kind` `amount` beside the revisions of keys (`kind` `key`) unless `kind=key` asks for revisions
 only; a client that reads revisions alone filters by `kind`. `/audit.csv` adds the columns `kind`,
 `budget`, `values`, `month`, `amount` and `previous_amount` at the end. `GET /me/usage` gains
-`budgets` and `budgets_unavailable`. `GET /me` gains `currency` (RFC #189, unreleased), the ISO 4217
+`budgets` and `budgets_unavailable`. `GET /me` gains `currency` (RFC #189, 0.4.0), the ISO 4217
 code of every amount; amounts stay decimal strings without a currency in every other route. A
 dimension of `GET /budgets` carries `alerts` (#177), its channel and thresholds, null for a dimension
 that does not alert.
 
-`GET /me/usage` gains `person_id_missing` (#200, unreleased): true when the sign-in carried no
+`GET /me/usage` gains `person_id_missing` (#200, 0.4.0): true when the sign-in carried no
 person id (the claim of `people.idClaim`), with an empty month and no budgets; false otherwise.
 The route reads the person's calls and budgets under that id, which is the subject with the default
 `people.idClaim: sub`, as before.
 
 The admin routes `GET /budget-requests`, `POST /budget-requests/{id}/decline` and `POST /raises`
-and the routes `GET` and `POST /me/budget-requests` (#157, unreleased) are new; the last two are
+and the routes `GET` and `POST /me/budget-requests` (#157, 0.4.0) are new; the last two are
 open to every signed-in person for the person's own budgets and keys, a minor change. The values
 of a request's `state` (`open`, `granted`, `declined`, `expired`), a raise's `state` (`pending`,
 `applied`, `failed`, `unknown`) and a target's `kind` (`budget`, `key`) are documented
@@ -213,14 +213,14 @@ open to every signed-in person for the keys that person owns; `GET /me/keys` gai
 `alerts`, `previous_expires`, `resource_version` and `gateways` with them. A key the person does
 not own answers 404 on every one of them; the fields an owner may change are the alert channel
 only, and adding one is a minor change named in `CHANGELOG.md`. The revisions these routes write
-are those of the admin routes, with the owner as actor. Since RFC #192 (after 0.3.0) a person
+are those of the admin routes, with the owner as actor. Since RFC #192 (since 0.4.0) a person
 owner bound to a sign-in owns the key by subject and issuer only, not by e-mail address, on these
 routes and on `GET /me/keys`, whose `owner` shows `subject`, `issuer` and `bound_at`.
 
 The OTLP intake `/v1/logs` follows the OTLP/HTTP specification. The health endpoints and the names
 and labels of the metrics are stable within a major version; new metrics are minor changes, such as
 the gauge `keys_rotation_due` (label `gateway`) of 0.3.0 and the counter `alerts_deferred_total`
-(#177, unreleased).
+(#177, 0.4.0).
 
 The check of sender credentials at the intake (ADR-018) is off by default; without
 `journal.intake.auth` an upgrade takes every request as before. Once it is enabled, a request
@@ -355,8 +355,8 @@ or meaning is a major change.
   sum from the single calls kept at the upgrade. A release before it writes neither column; its
   sums keep the time and name they had, and the triggers keep the monthly sums exact. 020 replaces
   `focus_v1_5` with the columns `SubAccountId`, `SubAccountName` and `SubAccountType` after
-  `RequesterDetails`. 021 (unreleased) the table `budget_audit` of the changes of budget amounts,
-  append-only by trigger ([budgets.md](budgets.md)). 022 (unreleased) the tables `budget_request`
+  `RequesterDetails`. 021 (0.4.0) the table `budget_audit` of the changes of budget amounts,
+  append-only by trigger ([budgets.md](budgets.md)). 022 (0.4.0) the tables `budget_request`
   and `budget_raise` of requests for more budget and raises at the counter, and in `budget_audit`
   the kinds `request`, `decline` and `raise` and the columns `target_kind`, `request_id`,
   `raise_id`, `result` (`done` by default) and `error`
@@ -368,7 +368,7 @@ or meaning is a major change.
 - The sessions have migrations of their own, numbered under the app `auth` in
   `schema_migration` (`internal/auth/migrations`): 001 creates `auth_session`, 002 adds `email`,
   003 the person's groups (`groups`, `text[]`, empty by default), 004 the issuer of the sign-in
-  (`issuer`, empty by default; RFC #192), 005 (unreleased) the person id of the sign-in
+  (`issuer`, empty by default; RFC #192), 005 (0.4.0) the person id of the sign-in
   (`person_id`, empty by default; #200). They follow the same rules: a binary refuses a newer
   session schema, and a session written by the previous release during a rolling upgrade has no
   groups, and no issuer, so it binds no key owner, until the person signs in again. A session
@@ -394,7 +394,7 @@ keys of `alerts.channels` were added in 0.3.0.
 `gatewayPolicy.accessLog.callerNameClaim` (0.3.0) adds the attribute `portal.caller_name` to the
 chart's access log policy, `preferred_username` by default; a journal of an earlier release ignores
 it, and an empty value leaves it out.
-`gatewayPolicy.accessLog.attributes` (#207, unreleased) may no longer hold an attribute the chart's
+`gatewayPolicy.accessLog.attributes` (#207, 0.4.0) may no longer hold an attribute the chart's
 access log policy adds itself ([gateway.md](gateway.md#export)): values that do fail `helm upgrade`
 until the entry is removed.
 `database.migrationTimeout` (0.3.0, `DATABASE_MIGRATION_TIMEOUT`) bounds the migrations at start,
@@ -409,15 +409,15 @@ the export's `BillingCurrency` was `EUR` by default; an installation whose price
 euro sets `currency: EUR`.
 
 `budgets`, `gateways[].budgets`, `networkPolicy.egress.rateLimit` and
-`gatewayPolicy.rateLimit.organisationBudget` (unreleased) control nothing by default: `budgets.enabled`
-and `organisationBudget.enabled` are false. `budgets.alerts` (#177, unreleased) is empty by default;
+`gatewayPolicy.rateLimit.organisationBudget` (0.4.0) control nothing by default: `budgets.enabled`
+and `organisationBudget.enabled` are false. `budgets.alerts` (#177, 0.4.0) is empty by default;
 an installation with budgets and `alerts.adminChannel` then gets the alerts of the organisation's,
 cost centres' and models' budgets there at `alerts.budgetThresholds`.
 
 `oidc.groupsClaim` (0.3.0) defaults to `groups`; it only adds keys of a person's groups to the
 page My usage and changes nothing an admin sees.
 
-`people.idClaim` (#200, unreleased, `OIDC_PERSON_CLAIM`) defaults to `sub`, which keeps the
+`people.idClaim` (#200, 0.4.0, `OIDC_PERSON_CLAIM`) defaults to `sub`, which keeps the
 previous behaviour: the chart's access log policy adds nothing and the journal records `jwt.sub`.
 Another value makes the policy add the access log attribute `portal.person`
 ([gateway.md](gateway.md#person-attribute)), which the journal reads before `jwt.sub` for people
@@ -425,7 +425,7 @@ and applications; a journal of an earlier release ignores it. The journal's rows
 change keep the old id.
 
 `oidc.emailVerifiedClaim` (default `email_verified`) and `oidc.trustUnverifiedEmail` (default
-`false`) are new after 0.3.0. Before, the portal took the `email` claim unless `email_verified` was
+`false`) are new since 0.4.0. Before, the portal took the `email` claim unless `email_verified` was
 the boolean `false`; now it takes it only when the verification claim is `true` or `"true"`, or,
 with `oidc.trustUnverifiedEmail`, missing. An installation whose provider sends no verification
 claim (Entra ID, AD FS) sets one of the two, or its people are known by subject and issuer only and
