@@ -1122,6 +1122,83 @@ async function intakeChecks(portal: Portal, gateway: string, remoteGateway: stri
     ];
   });
 
+  await check("an HTTPRoute to a gateway's token backend sends with its token", async () => {
+    const name = `e2e-${run}-intake-route`;
+    const plain = "e2e-otlp-plain";
+    const tokenBackend = "agentgateway-portal-otlp";
+    const key = await createKey(portal, name, ["*"], "1");
+    const spec = await kind.kubectl(
+      "get",
+      "agentgatewaybackend",
+      tokenBackend,
+      "--namespace",
+      "ai-gateway",
+      "--output",
+      "jsonpath={.spec}",
+    );
+    const rule = (backend: string) => ({
+      matches: [{ path: { type: "PathPrefix", value: `/${backend}/v1` } }],
+      filters: [
+        { type: "URLRewrite", urlRewrite: { path: { type: "ReplacePrefixMatch", replacePrefixMatch: "/v1" } } },
+      ],
+      backendRefs: [{ group: "agentgateway.dev", kind: "AgentgatewayBackend", name: backend }],
+    });
+    const objects = JSON.stringify({
+      apiVersion: "v1",
+      kind: "List",
+      items: [
+        {
+          apiVersion: "agentgateway.dev/v1alpha1",
+          kind: "AgentgatewayBackend",
+          metadata: { name: plain, namespace: "ai-gateway" },
+          spec: JSON.parse(spec),
+        },
+        {
+          apiVersion: "gateway.networking.k8s.io/v1",
+          kind: "HTTPRoute",
+          metadata: { name: "e2e-otlp", namespace: "ai-gateway" },
+          spec: {
+            parentRefs: [{ name: "agentgateway", sectionName: "direct" }],
+            rules: [rule(plain), rule(tokenBackend)],
+          },
+        },
+      ],
+    });
+    const send = async (backend: string) => {
+      const response = await fetch(`${gateway}/${backend}/v1/logs`, {
+        method: "POST",
+        headers: { "content-type": "application/x-protobuf", authorization: `Bearer ${key}` },
+        body: otlpBody([intakeCall(`${name}-${backend}`, "default")]),
+      });
+      return { status: response.status, text: await response.text() };
+    };
+    const missing = async () =>
+      metric(await portalMetrics(), "journal_intake_unauthenticated_total", { reason: "missing" });
+    try {
+      await kind.kubectlIn(objects, "apply", "--server-side", "--force-conflicts", "--filename", "-");
+      const before = await missing();
+      const without = await until(
+        () => send(plain),
+        (s) => s === 401,
+        30,
+      );
+      const counted = (await missing()) - before;
+      const withToken = await send(tokenBackend);
+      const written = await gatewaysOf(`${name}-${tokenBackend}`, 1);
+      const refused = await gatewaysOf(`${name}-${plain}`, 0);
+      return [
+        without.status === 401 &&
+          counted >= 1 &&
+          refused.length === 0 &&
+          withToken.status === 200 &&
+          written.join(",") === "default",
+        `through a backend without the token policy HTTP ${without.status}, counted missing +${counted}, ${refused.length} rows; through the token backend HTTP ${withToken.status}, journal rows under ${written.join(",") || "none"}`,
+      ];
+    } finally {
+      await kind.kubectlIn(objects, "delete", "--ignore-not-found", "--filename", "-");
+    }
+  });
+
   await check("a collector's ServiceAccount token writes for its gateways only", async () => {
     const caller = `e2e-${run}-intake-collector`;
     const token = (
