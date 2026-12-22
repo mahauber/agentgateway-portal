@@ -264,7 +264,7 @@ func TestHandler_metrics(t *testing.T) {
 	f.do(t, http.MethodGet, "/api/v1/keys/team-a", nil, nil)
 	f.do(t, http.MethodGet, "/api/v1/keys/team-b", nil, nil)
 	f.do(t, http.MethodGet, "/audit", nil, nil)
-	f.do(t, http.MethodGet, "/api/v1/panic", nil, nil)
+	f.do(t, http.MethodGet, "/api/v1/panic", nil, map[string]string{"X-Test-Actor": "admin1"})
 	f.do(t, "BREW", "/", nil, map[string]string{"Origin": origin})
 
 	journal := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
