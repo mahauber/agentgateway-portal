@@ -125,7 +125,7 @@ people:
   # as the caller of people and applications instead of `jwt.sub`; a gateway's own access log
   # policy adds the same attribute. Entra ID: `oid`, since its `sub` differs per app
   # registration. A budget policy's entry of the person must read the same claim, such as
-  # `jwt.oid`. Its value must never change or pass to another person, so not `email` or
+  # `default(jwt.oid, jwt.sub)`. Its value must never change or pass to another person, so not `email` or
   # `preferred_username`. Calls recorded before a change stay under the old id.
   idClaim: sub
   # idClaim: oid

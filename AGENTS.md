@@ -292,7 +292,7 @@ this run. Last it checks `people.idClaim` (`hack/person-kind.ts`) with a token o
 `POST /mint` whose `sub` differs from the portal's sign-in and whose `oid` is the provider's: the
 listener `people` sends its access log through the default gateway's token backend; without the
 setting admin2's My usage month is empty although the journal has the call; then the access log
-adds `portal.person`, the budget policy's person entries read `jwt.oid`, the portal is upgraded
+adds `portal.person`, the budget policy's person entries read `default(jwt.oid, jwt.sub)`, the portal is upgraded
 with `people.idClaim=oid` and its port-forward started again on the same port, and admin2, signed in
 again, sees the calls and the own tier budget. Each phase calls until the journal has a call, up to
 three times: the proxy's first export after the access log policy changed was lost with "HTTP export

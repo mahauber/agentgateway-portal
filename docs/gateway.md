@@ -335,14 +335,17 @@ spec:
 - The journal reads it for people and applications (caller kind `machine`) alike; an
   application's token of Entra ID carries the `oid` of its service principal.
 - A token without the claim makes the expression fail; agentgateway leaves the attribute out, and
-  the journal records the call under `jwt.sub`, never drops it.
+  the journal records the call under `jwt.sub`, never drops it. The same holds for a claim whose
+  value is not a string of at most 255 bytes, such as a number; the portal's sign-in reads strings
+  only, so My usage says the person id is missing then.
 - Calls recorded before the change stay under the subject: they carry no `oid` and cannot be
   mapped. My usage shows a person's calls from the change on, and the page Usage lists the person
   under the subject for the time before it.
 - A sign-in whose ID token lacks the claim still works; My usage then says that the person id is
   missing, and the portal's log names the claim (`the ID token names no person id`).
 - Budgets per person ([budgets.md](budgets.md)) count under the value the budget policy's person
-  entry reads; it must read the same claim, `jwt.oid` here.
+  entry reads; it must read the same claim, `default(jwt.oid, jwt.sub)` here. A change of the claim
+  starts these counters again at zero, so make it at the start of a month.
 - Key owners stay bound to the subject and issuer of the portal's sign-in (ADR-019), and the audit
   and sessions record the subject as before.
 

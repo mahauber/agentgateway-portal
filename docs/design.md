@@ -377,7 +377,7 @@ JSON file `GATEWAYS_FILE`.
   price.
 - OTLP/HTTP intake on `:4318/v1/logs` (protobuf, plain or gzip), deduplication by trace and span
   id (hash fallback), 503 when Postgres is down so that the collector retries. The OTLP decoding
-  is fuzzed. Callers are people and applications (`jwt.sub`), virtual keys (`virtual_key`) and agents
+  is fuzzed. Callers are people and applications (`portal.person`, else `jwt.sub`), virtual keys (`virtual_key`) and agents
   (`agent_namespace`).
 - **Gateway**: each call is recorded under the gateway the access log attribute `portal.gateway`
   names, `default` without it (migration 012: `gateway` in `journal_event`, `journal_daily`,

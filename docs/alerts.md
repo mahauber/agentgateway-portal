@@ -268,7 +268,7 @@ exact body with the channel's signing key. Any 2xx answer counts as delivered.
 | `gateway` | all but `test` | the gateway's name, `default` for the portal's own cluster |
 | `key` | `budget`, `expiry`, `rotation_overlap`, `rotation_due`; `budget_request` for a key | the key's name |
 | `request_id`, `requester`, `amount`, `reason` | `budget_request` | the request's id, the person's display name, the amount asked for, a decimal string in `currency`, and the person's reason |
-| `budget`, `values` | `budget_request` for a budget of the policies | the budget's dimension and the value of each entry, the person's subject included |
+| `budget`, `values` | `budget_request` for a budget of the policies | the budget's dimension and the value of each entry, the person's id (the claim of `people.idClaim`, the subject by default) included |
 | `model`, `real_model` | `price_loss` | the model as callers named it and the model that served it |
 | `channel` | all | the channel's name |
 | `threshold` | `budget` and the budgets beyond keys | the share of the budget or amount in percent |

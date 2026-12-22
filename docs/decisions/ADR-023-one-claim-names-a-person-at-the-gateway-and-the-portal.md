@@ -48,8 +48,8 @@ and chose one setting for the gateway's access log and the portal's sign-in.
   migration 005 do, so a later change to another claim shows the notice instead of an empty month.
 - **Kept on the subject**: the binding of person owners to a sign-in (ADR-019), the audit's
   `actor_subject`, the requester of a budget request and the sessions keep `sub` and the issuer.
-- **Budgets per person**: the budget policy's person entry must read the same claim, `jwt.oid`
-  with Entra ID. The docs say so, and the page Budgets warns when a person entry's expression does
+- **Budgets per person**: the budget policy's person entry must read the same claim,
+  `default(jwt.oid, jwt.sub)` with Entra ID, whose default is the journal's. The docs say so, and the page Budgets warns when a person entry's expression does
   not read the claim of `people.idClaim`. The check compares text (`jwt.<claim>`,
   `jwt["<claim>"]`, `jwt['<claim>']`) and parses no CEL.
 - **Existing data** stays as recorded: rows from before the change carry no `oid` and remain under
@@ -97,4 +97,6 @@ sessions store no person id. Setting `people.idClaim: oid` takes effect for call
 the gateway has the new access log policy and for sign-ins after the portal restarted with it;
 people signed in before see the notice on My usage until they sign in again. A change from one
 claim other than `sub` to another shows them no notice: their sessions keep the old id until they
-end. Change the budget policy's person entry to the same claim at the same time.
+end. Change the budget policy's person entry to the same claim at the same time, at the start of a
+month and with no open requests for budgets per person: the counters belong to the old value, so
+everyone starts again at zero, and a grant of an older request credits a counter no call uses.

@@ -93,7 +93,7 @@ its calls reach the journal and the FOCUS export under its name, and that its re
 Without --release it then checks the claim that names people with a token of admin2 whose subject
 differs from the portal's sign-in, as Entra ID issues it per app registration, and the same oid:
 without people.idClaim admin2's My usage month is empty although the journal has the call; after
-the people listener's access log adds portal.person and its budget policy reads jwt.oid, and the
+the people listener's access log adds portal.person and its budget policy reads that claim, and the
 portal is upgraded with people.idClaim=oid, My usage shows admin2's calls and own tier budget.
 With --second-cluster that gateway runs in a second kind cluster <name>-2 (default agp-e2e-2), whose
 API server the portal reaches over the kind network, and which sends its access log to a NodePort of

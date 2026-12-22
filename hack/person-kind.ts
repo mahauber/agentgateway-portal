@@ -120,7 +120,7 @@ export async function personClaimChecks(r: PersonRun) {
 
   kind.say("reading the claim oid for people: access log, budget policy and the portal with people.idClaim=oid");
   await accessLog(kind, r.tokenBackend, true);
-  await personEntries(kind, "jwt.oid");
+  await personEntries(kind, "default(jwt.oid, jwt.sub)");
   await r.reinstall(["people.idClaim=oid"]);
 
   await check("with people.idClaim oid, My usage shows the person's calls and own budgets", async () => {

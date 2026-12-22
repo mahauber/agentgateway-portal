@@ -117,8 +117,9 @@ without it.
   attribute `portal.person` with it, the journal records people and applications under it instead
   of `jwt.sub`, and the portal reads it at sign-in, so that My usage, the person's own budgets and
   budget requests find the person's calls. A gateway with an access log policy of its own adds the
-  same attribute, and a budget policy's person entry must read the same claim (`jwt.oid`); the
-  page Budgets warns when it does not. A sign-in without the claim still works: My usage says that
+  same attribute, and a budget policy's person entry must read the same claim
+  (`default(jwt.oid, jwt.sub)`); the page Budgets warns when it does not. Change the claim at the
+  start of a month, since budgets per person start again at zero with it. A sign-in without the claim still works: My usage says that
   the person id is missing (`person_id_missing` in `GET /api/v1/me/usage`) instead of showing an
   empty month, and the log names the claim. Calls recorded before the change stay under the old
   subject; My usage shows a person's calls from the change on, and Usage lists the person under the
