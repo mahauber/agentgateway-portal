@@ -176,6 +176,10 @@ without it.
 - The journal takes at most 10^12 tokens per direction (input, output, cache read, cache write) in
   one record; a record above that is not written and counts under the new reason
   `too_many_tokens` of `journal_records_ignored_total`.
+- The chart refuses to render when `gatewayPolicy.accessLog.attributes` holds an attribute that its
+  access log policy adds itself, and names the value that sets it (#207); before, it rendered the
+  attribute twice. Remove the entry from the list; to keep an expression of your own for
+  `portal.caller_name`, set `gatewayPolicy.accessLog.callerNameClaim` to an empty string.
 - **Breaking**: a key's group owner matches a value of the groups claim exactly, case and every `/`
   included; before, case and one leading `/` were ignored. A group owner written without `group`
   matches by its `email` exactly as well. Step: check the group owners of your keys and enter each

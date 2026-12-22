@@ -385,3 +385,68 @@ func TestValues_personClaim(t *testing.T) {
 		})
 	}
 }
+
+func TestValues_accessLogAttributes(t *testing.T) {
+	t.Parallel()
+
+	helm, err := exec.LookPath("helm")
+	if err != nil {
+		t.Skip("helm missing: run the tests through mise, for example with `mise run test`")
+	}
+
+	tests := []struct {
+		name      string
+		set       []string
+		attribute string
+		setBy     string
+	}{
+		{name: "gateway", attribute: "portal.gateway", setBy: "the chart"},
+		{name: "caller name by default", attribute: "portal.caller_name", setBy: "gatewayPolicy.accessLog.callerNameClaim"},
+		{name: "caller name without the claim", set: []string{"--set", "gatewayPolicy.accessLog.callerNameClaim="}, attribute: "portal.caller_name"},
+		{name: "person with another claim", set: []string{"--set", "people.idClaim=oid"}, attribute: "portal.person", setBy: "people.idClaim"},
+		{name: "person with the subject", attribute: "portal.person"},
+		{name: "metadata", set: []string{"--set-json", `keys.metadataNames=["environment","project"]`}, attribute: "portal.tags.project", setBy: "keys.metadataNames"},
+		{name: "metadata not in the allow list", set: []string{"--set-json", `keys.metadataNames=["environment"]`}, attribute: "portal.tags.project"},
+		{name: "a default of the list", attribute: "cost_center"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			args := append([]string{
+				"template", release, chartDir, "-f", chartDir + "/ci/minimal-values.yaml", "--show-only", "templates/agentgatewaypolicy.yaml",
+				"--set", "gatewayPolicy.enabled=true", "--set", "keys.namespace=ai-gateway",
+				"--set", "gatewayPolicy.rateLimit.backendRef.name=ratelimit", "--set", "gatewayPolicy.rateLimit.domain=keys",
+				"--set-json", `gatewayPolicy.accessLog.attributes=[{"name":"` + tt.attribute + `","expression":"jwt.own"}]`,
+			}, tt.set...)
+
+			var out bytes.Buffer
+
+			cmd := exec.CommandContext(t.Context(), helm, args...)
+			cmd.Stdout, cmd.Stderr = &out, &out
+			err := cmd.Run()
+
+			if tt.setBy != "" {
+				want := "gatewayPolicy.accessLog.attributes: " + tt.attribute + " is already set by " + tt.setBy + "; remove it from the list"
+				if err == nil || !strings.Contains(out.String(), want) {
+					t.Errorf("helm template = %v, %s; want a refusal %q", err, out.String(), want)
+				}
+
+				return
+			}
+
+			if err != nil {
+				t.Fatalf("helm template = %v, %s; want it rendered", err, out.String())
+			}
+
+			if want := "- name: \"" + tt.attribute + "\"\n            expression: 'jwt.own'"; !strings.Contains(out.String(), want) {
+				t.Errorf("helm template = %s, want %q", out.String(), want)
+			}
+
+			if n := strings.Count(out.String(), tt.attribute); n != 1 {
+				t.Errorf("helm template names %s %d times, want once: %s", tt.attribute, n, out.String())
+			}
+		})
+	}
+}
