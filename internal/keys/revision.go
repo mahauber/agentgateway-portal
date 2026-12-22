@@ -50,6 +50,24 @@ const (
 	ResultFailed  Result = "failed"
 )
 
+// ActorRole is the role a person acted in.
+type ActorRole string
+
+// The roles of the actor of a revision: RoleAdmin for the admin's actions, RoleOwner for those taken
+// AsOwner on the page My usage, whether or not the person is an admin too.
+const (
+	RoleAdmin ActorRole = "admin"
+	RoleOwner ActorRole = "owner"
+)
+
+func roleOf(asOwner bool) ActorRole {
+	if asOwner {
+		return RoleOwner
+	}
+
+	return RoleAdmin
+}
+
 // State is what a revision records about a key before or after its action.
 type State struct {
 	Purpose       string       `json:"purpose,omitempty"`
@@ -92,10 +110,10 @@ type Change struct {
 
 // Revision is one write action on a key, stored as the ConfigMap vk-<name>.v<N>. Actor is the
 // name shown for the person; ActorSubject and ActorIssuer identify the person and are empty in
-// revisions of the cleanup loop and in those written before they were recorded. A refused
-// revision stands for Count refusals (one when Count is zero) of the same action on the same key
-// by the same person with the same message, the first at Time and the last at LastTime; Change
-// and Reason are those of the first.
+// revisions of the cleanup loop and in those written before they were recorded, as is ActorRole. A
+// refused revision stands for Count refusals (one when Count is zero) of the same action on the
+// same key by the same person in the same role with the same message, the first at Time and the
+// last at LastTime; Change and Reason are those of the first.
 type Revision struct {
 	Key          string    `json:"-"`
 	Number       int       `json:"revision"`
@@ -103,6 +121,7 @@ type Revision struct {
 	Actor        string    `json:"actor"`
 	ActorSubject string    `json:"actor_subject,omitempty"`
 	ActorIssuer  string    `json:"actor_issuer,omitempty"`
+	ActorRole    ActorRole `json:"actor_role,omitempty"`
 	Action       Action    `json:"action"`
 	Result       Result    `json:"result"`
 	Change       Change    `json:"change"`
@@ -205,13 +224,14 @@ func (s *Service) listRevisions(ctx context.Context, name string) ([]Revision, e
 	return out, nil
 }
 
-func (s *Service) newRevision(actor identity.Actor, name string, action Action, reason string) *Revision {
+func (s *Service) newRevision(actor identity.Actor, role ActorRole, name string, action Action, reason string) *Revision {
 	return &Revision{
 		Key:          name,
 		Time:         s.opts.Now().UTC().Truncate(time.Second),
 		Actor:        actor.Name,
 		ActorSubject: actor.Subject,
 		ActorIssuer:  actor.Issuer,
+		ActorRole:    role,
 		Action:       action,
 		Result:       ResultPending,
 		Reason:       reason,
@@ -356,7 +376,7 @@ func (r *Revision) repeatOf(own []Revision) (Revision, bool) {
 
 func (r *Revision) repeats(p Revision) bool {
 	return p.Result == ResultRefused && p.Key == r.Key && p.Action == r.Action && p.Message == r.Message &&
-		r.sameActor(p) && r.follows(p)
+		r.sameActor(p) && p.ActorRole == r.ActorRole && r.follows(p)
 }
 
 func (r *Revision) recentRefusals(revs []Revision) int {

@@ -155,16 +155,16 @@ func TestService_asOwner_group(t *testing.T) {
 			continue
 		}
 
-		done = append(done, string(r.Action)+" by "+r.Actor+" "+r.ActorSubject+" "+r.ActorIssuer)
+		done = append(done, string(r.Action)+" by "+r.Actor+" "+r.ActorSubject+" "+r.ActorIssuer+" as "+string(r.ActorRole))
 	}
 
 	expect(t, "done revisions", done, []string{
-		"created by admin1 sub-admin1 " + testIssuer,
-		"rotated by member sub-member " + testIssuer,
-		"previous_revoked by member sub-member " + testIssuer,
-		"updated by member sub-member " + testIssuer,
-		"updated by member sub-member " + testIssuer,
-		"revoked by member sub-member " + testIssuer,
+		"created by admin1 sub-admin1 " + testIssuer + " as admin",
+		"rotated by member sub-member " + testIssuer + " as owner",
+		"previous_revoked by member sub-member " + testIssuer + " as owner",
+		"updated by member sub-member " + testIssuer + " as owner",
+		"updated by member sub-member " + testIssuer + " as owner",
+		"revoked by member sub-member " + testIssuer + " as owner",
 	})
 }
 
