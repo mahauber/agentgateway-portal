@@ -509,7 +509,6 @@ func TestBudgetRequests(t *testing.T) {
 	}
 
 	for _, c := range []struct{ method, path, body string }{
-		{http.MethodGet, "/api/v1/budget-requests", ""},
 		{http.MethodPost, "/api/v1/budget-requests/1/decline", `{"reason":"r"}`},
 		{http.MethodPost, "/api/v1/raises", `{"request_id":1}`},
 	} {

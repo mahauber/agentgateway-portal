@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"maps"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -20,6 +21,7 @@ import (
 	"time"
 
 	"github.com/mahauber/agentgateway-portal/internal/alertsapi"
+	"github.com/mahauber/agentgateway-portal/internal/auth"
 	"github.com/mahauber/agentgateway-portal/internal/budgets"
 	"github.com/mahauber/agentgateway-portal/internal/budgetsapi"
 	"github.com/mahauber/agentgateway-portal/internal/callsapi"
@@ -28,18 +30,66 @@ import (
 	"github.com/mahauber/agentgateway-portal/internal/keys"
 	"github.com/mahauber/agentgateway-portal/internal/keysapi"
 	"github.com/mahauber/agentgateway-portal/internal/meapi"
+	"github.com/mahauber/agentgateway-portal/internal/oidctest"
 	"github.com/mahauber/agentgateway-portal/internal/server"
 	"github.com/mahauber/agentgateway-portal/internal/usage"
 	"github.com/mahauber/agentgateway-portal/internal/usageapi"
 )
 
-const testOrigin = "https://portal.example.org"
+const (
+	testOrigin = "https://portal.example.org"
+	audience   = "agentgateway-portal-api"
+
+	anonymous  = ""
+	person     = "employee1"
+	admin      = "admin1"
+	stubStatus = http.StatusTeapot
+)
 
 var (
 	routePattern = regexp.MustCompile(`"((?:GET|HEAD|POST|PUT|PATCH|DELETE) /api/v1/[^"]*)"`)
 	pathValue    = regexp.MustCompile(`\{[^}]+\}`)
-	openRoutes   = []string{"GET /api/v1/me", "GET /api/v1/me/usage", "GET /api/v1/me/keys", "GET /api/v1/me/budget-requests"}
-	ownerRoutes  = map[string]string{
+	callers      = []string{anonymous, person, admin}
+
+	// expectedRoutes names, for every route, the callers who may call it.
+	expectedRoutes = map[string][]string{
+		"GET /api/v1/alerts":                          {admin},
+		"GET /api/v1/audit":                           {admin},
+		"GET /api/v1/audit.csv":                       {admin},
+		"GET /api/v1/budget-requests":                 {admin},
+		"GET /api/v1/budgets":                         {admin},
+		"GET /api/v1/calls":                           {admin},
+		"GET /api/v1/costs/summary":                   {admin},
+		"GET /api/v1/focus":                           {admin},
+		"GET /api/v1/focus/preview":                   {admin},
+		"GET /api/v1/gateway":                         {admin},
+		"GET /api/v1/gateways":                        {admin},
+		"GET /api/v1/keys":                            {admin},
+		"GET /api/v1/keys/{name}":                     {admin},
+		"GET /api/v1/models":                          {admin},
+		"GET /api/v1/usage":                           {admin},
+		"GET /api/v1/usage.csv":                       {admin},
+		"PATCH /api/v1/keys/{name}":                   {admin},
+		"POST /api/v1/alerts/channels/{name}/test":    {admin},
+		"POST /api/v1/budget-requests/{id}/decline":   {admin},
+		"POST /api/v1/keys":                           {admin},
+		"POST /api/v1/keys/{name}/owner/unbind":       {admin},
+		"POST /api/v1/keys/{name}/revoke":             {admin},
+		"POST /api/v1/keys/{name}/revoke-previous":    {admin},
+		"POST /api/v1/keys/{name}/rotate":             {admin},
+		"POST /api/v1/raises":                         {admin},
+		"PUT /api/v1/budgets/amounts":                 {admin},
+		"GET /api/v1/me":                              {person, admin},
+		"GET /api/v1/me/budget-requests":              {person, admin},
+		"GET /api/v1/me/keys":                         {person, admin},
+		"GET /api/v1/me/usage":                        {person, admin},
+		"PATCH /api/v1/me/keys/{name}":                {person, admin},
+		"POST /api/v1/me/budget-requests":             {person, admin},
+		"POST /api/v1/me/keys/{name}/revoke":          {person, admin},
+		"POST /api/v1/me/keys/{name}/revoke-previous": {person, admin},
+		"POST /api/v1/me/keys/{name}/rotate":          {person, admin},
+	}
+	ownerRoutes = map[string]string{
 		"POST /api/v1/me/keys/{name}/rotate":          `{"overlap_days":0,"reason":"r"}`,
 		"POST /api/v1/me/keys/{name}/revoke-previous": `{"reason":"r"}`,
 		"POST /api/v1/me/keys/{name}/revoke":          `{"reason":"r","confirm_name":"x"}`,
@@ -95,7 +145,7 @@ func (testAuth) Middleware(next http.Handler) http.Handler {
 		if name := r.Header.Get("X-Test-Actor"); name != "" {
 			r = r.WithContext(identity.WithActor(r.Context(), identity.Actor{
 				Name: name, Subject: "sub-" + name, Issuer: "https://id.example", Email: name + "@example.org",
-				Groups: []string{"team@example.org"}, Admin: name == "admin1",
+				Groups: []string{"team@example.org"}, Admin: name == admin,
 			}))
 		}
 
@@ -118,8 +168,11 @@ func registeredRoutes(t *testing.T) []string {
 
 	var found []string
 
-	err := filepath.WalkDir(filepath.Join("..", "..", "internal"), func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+	internal := filepath.Join("..", "..", "internal")
+	accessTable := filepath.Join(internal, "server", "access.go")
+
+	err := filepath.WalkDir(internal, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") || path == accessTable {
 			return err
 		}
 
@@ -140,13 +193,18 @@ func registeredRoutes(t *testing.T) []string {
 
 	slices.Sort(found)
 
-	return slices.Compact(found)
+	found = slices.Compact(found)
+	if len(found) < 20 {
+		t.Fatalf("found only %d routes: %q", len(found), found)
+	}
+
+	return found
 }
 
-func uiHandler() http.Handler {
+func realAPIs() apis {
 	log := slog.New(slog.DiscardHandler)
-	public, _ := url.Parse(testOrigin)
-	routes := apis{
+
+	return apis{
 		keys:    keysapi.Deps{Log: log},
 		costs:   costsapi.New(nil, nil, nil, log),
 		calls:   callsapi.New(nil, callsapi.Options{}, log),
@@ -155,9 +213,57 @@ func uiHandler() http.Handler {
 		usage:   usageapi.New(nil, nil, nil, log),
 		budgets: budgetsapi.New(nil, []string{"default"}, nil, log),
 	}
+}
 
-	return server.Handler(server.Options{PublicURL: public, Log: log, Metrics: server.NewMetrics()}, testAuth{}, routes.register,
+func handlerOf(signIn server.Authenticator, register func(*http.ServeMux)) http.Handler {
+	public, _ := url.Parse(testOrigin)
+
+	return server.Handler(server.Options{PublicURL: public, Log: slog.New(slog.DiscardHandler), Metrics: server.NewMetrics()}, signIn, register,
 		server.SPA(fstest.MapFS{"index.html": {Data: []byte("<!doctype html>")}}))
+}
+
+func uiHandler() http.Handler {
+	return handlerOf(testAuth{}, realAPIs().register)
+}
+
+func stubs(routes []string) func(*http.ServeMux) {
+	return func(mux *http.ServeMux) {
+		for _, route := range routes {
+			if route != "GET /api/v1/me" {
+				mux.HandleFunc(route, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(stubStatus) })
+			}
+		}
+	}
+}
+
+func target(route string) (method, path string) {
+	method, pattern, _ := strings.Cut(route, " ")
+
+	return method, pathValue.ReplaceAllString(pattern, "x")
+}
+
+func write(route string) bool {
+	return !strings.HasPrefix(route, "GET ")
+}
+
+func headers(caller string) map[string]string {
+	return map[string]string{"Origin": testOrigin, keysapi.CSRFHeader: "1", "Content-Type": "application/json", "X-Test-Actor": caller}
+}
+
+func mayCall(caller, route string) bool {
+	if allowed, ok := expectedRoutes[route]; ok {
+		return slices.Contains(allowed, caller)
+	}
+
+	return caller == admin
+}
+
+func refusal(caller string) (int, string) {
+	if caller == anonymous {
+		return http.StatusUnauthorized, "unauthenticated"
+	}
+
+	return http.StatusForbidden, "forbidden"
 }
 
 func call(t *testing.T, h http.Handler, method, path string, header map[string]string) (int, string) {
@@ -193,63 +299,229 @@ func callWith(t *testing.T, h http.Handler, method, path, body string, header ma
 	return w.Code, e.Error.Code
 }
 
-func TestRoutes_adminOnlyButMine(t *testing.T) {
+func TestRoutes_expectedTable(t *testing.T) {
 	t.Parallel()
 
 	routes := registeredRoutes(t)
-	for _, open := range append(slices.Collect(maps.Keys(ownerRoutes)), openRoutes...) {
-		if !slices.Contains(routes, open) {
-			t.Errorf("%s is not registered", open)
+
+	for _, route := range routes {
+		if _, ok := expectedRoutes[route]; !ok {
+			t.Errorf("%s has no entry in expectedRoutes: decide who may call it", route)
 		}
 	}
 
-	if len(routes) < 20 {
-		t.Fatalf("found only %d routes: %q", len(routes), routes)
-	}
-
-	h := uiHandler()
-
-	for _, route := range routes {
-		checkRoute(t, h, route)
+	for route := range expectedRoutes {
+		if !slices.Contains(routes, route) {
+			t.Errorf("%s is expected but not registered", route)
+		}
 	}
 }
 
-func checkRoute(t *testing.T, h http.Handler, route string) {
+func TestRoutes_accessTable(t *testing.T) {
+	t.Parallel()
+
+	var wantRead, wantPersonal []string
+
+	for _, route := range slices.Sorted(maps.Keys(expectedRoutes)) {
+		switch {
+		case mayCall(person, route):
+			wantPersonal = append(wantPersonal, route)
+		case !write(route):
+			wantRead = append(wantRead, route)
+		}
+	}
+
+	read, personal := server.ListedRoutes()
+	if !slices.Equal(read, wantRead) {
+		t.Errorf("the server's table of read routes = %q, want %q", read, wantRead)
+	}
+
+	if !slices.Equal(personal, wantPersonal) {
+		t.Errorf("the server's list of personal routes = %q, want %q", personal, wantPersonal)
+	}
+}
+
+func TestRoutes_matrix(t *testing.T) {
+	t.Parallel()
+
+	routes := registeredRoutes(t)
+	h := handlerOf(testAuth{}, stubs(routes))
+
+	for _, route := range routes {
+		method, path := target(route)
+
+		methods := []string{method}
+		if !write(route) {
+			methods = append(methods, http.MethodHead)
+		}
+
+		for _, caller := range callers {
+			want, wantCode := refusal(caller)
+			if mayCall(caller, route) {
+				want, wantCode = stubStatus, ""
+			}
+
+			if want == stubStatus && route == "GET /api/v1/me" {
+				want = http.StatusOK
+			}
+
+			for _, m := range methods {
+				if status, code := call(t, h, m, path, headers(caller)); status != want || code != wantCode {
+					t.Errorf("%s with %s as %q = %d %q, want %d %q", route, m, caller, status, code, want, wantCode)
+				}
+			}
+		}
+	}
+}
+
+func TestRoutes_realHandlers(t *testing.T) {
+	t.Parallel()
+
+	h := uiHandler()
+
+	for _, route := range registeredRoutes(t) {
+		method, path := target(route)
+
+		for _, caller := range callers {
+			if mayCall(caller, route) {
+				continue
+			}
+
+			want, wantCode := refusal(caller)
+			if status, code := call(t, h, method, path, headers(caller)); status != want || code != wantCode {
+				t.Errorf("%s as %q = %d %q, want %d %q", route, caller, status, code, want, wantCode)
+			}
+		}
+
+		if mayCall(person, route) {
+			checkPersonal(t, h, route)
+		}
+
+		if write(route) {
+			checkForged(t, h, route)
+		}
+	}
+}
+
+func checkPersonal(t *testing.T, h http.Handler, route string) {
 	t.Helper()
 
-	method, pattern, _ := strings.Cut(route, " ")
-	path := pathValue.ReplaceAllString(pattern, "x")
-	sent := map[string]string{"Origin": testOrigin, keysapi.CSRFHeader: "1", "Content-Type": "application/json"}
+	method, path := target(route)
+	want, wantCode := http.StatusOK, ""
 
-	if status, code := call(t, h, method, path, sent); status != http.StatusUnauthorized || code != "unauthenticated" {
-		t.Errorf("%s anonymous = %d %s, want 401 unauthenticated", route, status, code)
-	}
-
-	sent["X-Test-Actor"] = "employee1"
-	status, code := call(t, h, method, path, sent)
-
-	want, wantCode := http.StatusForbidden, "forbidden"
-	if slices.Contains(openRoutes, route) {
-		want, wantCode = http.StatusOK, ""
-	}
-
-	if body, ok := ownerRoutes[route]; ok {
-		status, code = callWith(t, h, method, path, body, sent)
+	body, owner := ownerRoutes[route]
+	if owner {
 		want, wantCode = http.StatusNotFound, "not_found"
 	}
 
-	if status != want || code != wantCode {
+	if status, code := callWith(t, h, method, path, body, headers(person)); status != want || code != wantCode {
 		t.Errorf("%s as a person who is not an admin = %d %q, want %d %q", route, status, code, want, wantCode)
 	}
+}
 
-	if method == http.MethodGet || method == http.MethodHead {
-		return
+func checkForged(t *testing.T, h http.Handler, route string) {
+	t.Helper()
+
+	method, path := target(route)
+
+	for header, wantCode := range map[string]string{"Origin": "cross_origin", keysapi.CSRFHeader: "csrf"} {
+		sent := headers(admin)
+		delete(sent, header)
+
+		if status, code := call(t, h, method, path, sent); status != http.StatusForbidden || code != wantCode {
+			t.Errorf("%s without %s = %d %q, want 403 %s", route, header, status, code, wantCode)
+		}
+	}
+}
+
+func TestRoutes_writesCheckTheCallerThemselves(t *testing.T) {
+	t.Parallel()
+
+	mux := http.NewServeMux()
+	realAPIs().register(mux)
+	h := testAuth{}.Middleware(mux)
+
+	for _, route := range registeredRoutes(t) {
+		if !write(route) {
+			continue
+		}
+
+		method, path := target(route)
+
+		for _, caller := range callers {
+			if mayCall(caller, route) {
+				continue
+			}
+
+			want, wantCode := refusal(caller)
+			if status, code := call(t, h, method, path, headers(caller)); status != want || code != wantCode {
+				t.Errorf("%s without the access table as %q = %d %q, want %d %q", route, caller, status, code, want, wantCode)
+			}
+		}
+	}
+}
+
+type noSessions struct{}
+
+func (noSessions) Create(context.Context, auth.Session, time.Time) (string, error) {
+	return "", errors.New("not used")
+}
+
+func (noSessions) Lookup(context.Context, string) (auth.Session, bool, error) {
+	return auth.Session{}, false, nil
+}
+
+func (noSessions) Delete(context.Context, string) error { return nil }
+
+func TestRoutes_bearer(t *testing.T) {
+	t.Parallel()
+
+	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	delete(sent, "Origin")
+	iss := oidctest.Start(ln, oidctest.Client{})
+	t.Cleanup(iss.Close)
 
-	if status, code := call(t, h, method, path, sent); status != http.StatusForbidden || code != "cross_origin" {
-		t.Errorf("%s without Origin = %d %s, want 403 cross_origin", route, status, code)
+	signIn, err := auth.New(t.Context(), auth.Options{
+		Issuer: iss.URL(), ClientID: oidctest.ClientID, AdminClaim: "realm_access.roles", AdminValue: oidctest.AdminRole,
+		NameClaim: "preferred_username", BearerAudience: audience, HTTP: &http.Client{Timeout: 5 * time.Second},
+	}, noSessions{}, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	routes := registeredRoutes(t)
+	h := handlerOf(signIn, stubs(routes))
+
+	for _, caller := range []string{person, admin} {
+		sent := headers(caller)
+		sent["Authorization"] = "Bearer " + iss.AccessToken(caller, audience, time.Minute)
+
+		for _, route := range routes {
+			method, path := target(route)
+
+			want, wantCode := refusal(caller)
+
+			switch {
+			case write(route):
+				want, wantCode = refusal(anonymous)
+			case route == "GET /api/v1/me":
+				want, wantCode = http.StatusOK, ""
+			case mayCall(caller, route):
+				want, wantCode = stubStatus, ""
+			}
+
+			if status, code := call(t, h, method, path, sent); status != want || code != wantCode {
+				t.Errorf("%s with a bearer token of %s = %d %q, want %d %q", route, caller, status, code, want, wantCode)
+			}
+		}
+	}
+
+	forged := map[string]string{"Authorization": "Bearer forged.token.value"}
+	if status, code := call(t, h, http.MethodGet, "/api/v1/keys", forged); status != http.StatusUnauthorized || code != "unauthenticated" {
+		t.Errorf("a forged bearer token = %d %q, want 401 unauthenticated", status, code)
 	}
 }
 

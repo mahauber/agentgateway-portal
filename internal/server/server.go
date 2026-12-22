@@ -52,12 +52,14 @@ type Options struct {
 }
 
 // Handler returns the handler of the UI and API listener. register adds the API routes under
-// /api/v1 to the mux it is given; GET /api/v1/me is added here.
+// /api/v1 to the mux it is given; GET /api/v1/me is added here. The access table decides who may
+// call a route before its handler runs: 401 without an actor, 403 for an actor the table does not
+// admit, and a route the table does not name (see ListedRoutes) is for admins only.
 func Handler(o Options, auth Authenticator, register func(*http.ServeMux), spa http.Handler) http.Handler {
 	api := http.NewServeMux()
 	register(api)
 	api.HandleFunc("GET /api/v1/me", me(o.Currency))
-	api.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
+	api.HandleFunc(unknownRoute, func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "No such route.")
 	})
 
@@ -66,7 +68,7 @@ func Handler(o Options, auth Authenticator, register func(*http.ServeMux), spa h
 	mux.HandleFunc("GET /auth/callback", auth.Callback)
 	mux.HandleFunc("POST /auth/logout", auth.Logout)
 	mux.Handle("/auth/", http.NotFoundHandler())
-	mux.Handle("/api/", auth.Middleware(named(api)))
+	mux.Handle("/api/", auth.Middleware(named(access(api))))
 	mux.Handle("/", spa)
 
 	return recoverer(o.Log, securityHeaders(o, limits(sameOrigin(o.PublicURL.String(), o.Metrics.instrument(mux)))))
@@ -74,13 +76,7 @@ func Handler(o Options, auth Authenticator, register func(*http.ServeMux), spa h
 
 func me(currency string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		a, ok := identity.ActorFrom(r.Context())
-		if !ok || a.Name == "" {
-			writeError(w, http.StatusUnauthorized, "unauthenticated", "Sign in first.")
-
-			return
-		}
-
+		a, _ := identity.ActorFrom(r.Context())
 		writeJSON(w, http.StatusOK, struct {
 			Name     string           `json:"name"`
 			Admin    bool             `json:"admin"`

@@ -111,9 +111,8 @@ func TestRoutes_authorization(t *testing.T) {
 		csrf   bool
 		want   int
 	}{
-		{"list anonymous", http.MethodGet, "/api/v1/alerts", nil, false, http.StatusUnauthorized},
-		{"list non-admin", http.MethodGet, "/api/v1/alerts", employee, false, http.StatusForbidden},
 		{"list admin", http.MethodGet, "/api/v1/alerts", admin, false, http.StatusOK},
+		{"list admin with head", http.MethodHead, "/api/v1/alerts", admin, false, http.StatusOK},
 		{"test anonymous", http.MethodPost, "/api/v1/alerts/channels/team/test", nil, true, http.StatusUnauthorized},
 		{"test non-admin", http.MethodPost, "/api/v1/alerts/channels/team/test", employee, true, http.StatusForbidden},
 		{"test without csrf", http.MethodPost, "/api/v1/alerts/channels/team/test", admin, false, http.StatusForbidden},

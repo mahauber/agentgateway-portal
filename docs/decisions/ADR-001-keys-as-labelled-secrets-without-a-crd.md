@@ -7,6 +7,15 @@ Accepted
 Note of 2026-12-16: Postgres also holds the audit log of budget amounts, whose amounts are
 ConfigMaps ([ADR-016](ADR-016-budget-amounts-in-configmaps-rendered-for-the-rate-limit-service.md)).
 
+Note of 2026-12-22 (issue [#223](https://github.com/mahauber/agentgateway-portal/issues/223), RFC
+[#221](https://github.com/mahauber/agentgateway-portal/issues/221)): the threat model below says
+that every `/api/v1` route refuses without the admin claim. That no longer holds for the routes
+under `/api/v1/me`, which every signed-in person may call for their own data, keys and budget requests
+([ADR-014](ADR-014-mine-a-read-only-page-for-every-signed-in-person.md),
+[ADR-015](ADR-015-owners-keep-their-keys-on-mine.md),
+[ADR-022](ADR-022-budget-requests-and-raises-at-the-counter.md)). One table in the server names them;
+every other route, one the table does not name included, is for admins only.
+
 ## Date
 
 2026-12-11

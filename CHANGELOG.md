@@ -11,6 +11,19 @@ without it.
 
 ## [Unreleased]
 
+### Changed
+
+- One table in the server decides who may call a route under `/api/v1`, and a route it does not name
+  is for admins only (#223, step 1 of RFC #221). Who may call what stays the same; the `message` of
+  most 401 and 403 answers is worded alike now, their `code` is unchanged.
+
+### Fixed
+
+- `HEAD` on `/api/v1/alerts`, `/api/v1/budgets` and `/api/v1/budget-requests` answers an admin as
+  `GET` does, instead of 403 `csrf` without the header `X-Portal-Request`.
+- `http_requests_total` and `http_request_duration_seconds` count a signed-in API request whose
+  handler panicked under its route instead of `/api/`.
+
 ## [0.4.0] - 2026-12-22
 
 Budgets beyond keys for tiers per person, cost centres, models and the organisation, requests for

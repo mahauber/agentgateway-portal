@@ -170,7 +170,7 @@ func TestHandler_sameOrigin(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			header := map[string]string{}
+			header := map[string]string{"X-Test-Actor": "admin1"}
 			if tt.origin != "" {
 				header["Origin"] = tt.origin
 			}
@@ -216,18 +216,20 @@ func TestHandler_limits(t *testing.T) {
 
 	f := newFixture(t, 0)
 
+	admin := map[string]string{"Origin": origin, "X-Test-Actor": "admin1"}
+
 	big := strings.NewReader(strings.Repeat("x", maxBody+1))
-	if w := f.do(t, http.MethodPost, "/api/v1/keys", big, map[string]string{"Origin": origin}); w.Code != http.StatusRequestEntityTooLarge {
+	if w := f.do(t, http.MethodPost, "/api/v1/keys", big, admin); w.Code != http.StatusRequestEntityTooLarge {
 		t.Errorf("a body over the limit = %d, want the handler to fail reading it", w.Code)
 	}
 
-	f.do(t, http.MethodGet, "/api/v1/keys/a", nil, nil)
+	f.do(t, http.MethodGet, "/api/v1/keys/a", nil, admin)
 
 	if f.deadline != requestDeadline {
 		t.Errorf("API deadline = %v, want %v", f.deadline, requestDeadline)
 	}
 
-	f.do(t, http.MethodGet, "/api/v1/focus", nil, nil)
+	f.do(t, http.MethodGet, "/api/v1/focus", nil, admin)
 
 	if f.deadline != exportDeadline {
 		t.Errorf("export deadline = %v, want %v", f.deadline, exportDeadline)
@@ -238,8 +240,9 @@ func TestHandler_panic(t *testing.T) {
 	t.Parallel()
 
 	f := newFixture(t, 0)
+	admin := map[string]string{"X-Test-Actor": "admin1"}
 
-	w := f.do(t, http.MethodGet, "/api/v1/panic", nil, nil)
+	w := f.do(t, http.MethodGet, "/api/v1/panic", nil, admin)
 	if w.Code != http.StatusInternalServerError || errorCode(t, w) != "internal" || strings.Contains(w.Body.String(), "vk-secret") {
 		t.Errorf("panic = %d %s", w.Code, w.Body.String())
 	}
@@ -254,17 +257,20 @@ func TestHandler_panic(t *testing.T) {
 		}
 	}()
 
-	f.do(t, http.MethodGet, "/api/v1/abort", nil, nil)
+	f.do(t, http.MethodGet, "/api/v1/abort", nil, admin)
 }
 
 func TestHandler_metrics(t *testing.T) {
 	t.Parallel()
 
 	f := newFixture(t, 0)
-	f.do(t, http.MethodGet, "/api/v1/keys/team-a", nil, nil)
-	f.do(t, http.MethodGet, "/api/v1/keys/team-b", nil, nil)
+	admin := map[string]string{"X-Test-Actor": "admin1"}
+	f.do(t, http.MethodGet, "/api/v1/keys/team-a", nil, admin)
+	f.do(t, http.MethodGet, "/api/v1/keys/team-b", nil, admin)
+	f.do(t, http.MethodGet, "/api/v1/keys/team-c", nil, map[string]string{"X-Test-Actor": "employee1"})
+	f.do(t, http.MethodGet, "/api/v1/keys/team-c", nil, nil)
 	f.do(t, http.MethodGet, "/audit", nil, nil)
-	f.do(t, http.MethodGet, "/api/v1/panic", nil, map[string]string{"X-Test-Actor": "admin1"})
+	f.do(t, http.MethodGet, "/api/v1/panic", nil, admin)
 	f.do(t, "BREW", "/", nil, map[string]string{"Origin": origin})
 
 	journal := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -277,10 +283,12 @@ func TestHandler_metrics(t *testing.T) {
 	body := w.Body.String()
 	for _, want := range []string{
 		`http_requests_total{code="200",method="GET",route="GET /api/v1/keys/{name}"} 2`,
+		`http_requests_total{code="403",method="GET",route="GET /api/v1/keys/{name}"} 1`,
+		`http_requests_total{code="401",method="GET",route="GET /api/v1/keys/{name}"} 1`,
 		`http_requests_total{code="200",method="GET",route="/"} 1`,
 		`http_requests_total{code="500",method="GET",route="GET /api/v1/panic"} 1`,
 		`http_requests_total{code="405",method="other",route="/"} 1`,
-		`http_request_duration_seconds_bucket{method="GET",route="GET /api/v1/keys/{name}",le="+Inf"} 2`,
+		`http_request_duration_seconds_bucket{method="GET",route="GET /api/v1/keys/{name}",le="+Inf"} 4`,
 		"journal_records_accepted_total 7",
 		"go_goroutines",
 	} {

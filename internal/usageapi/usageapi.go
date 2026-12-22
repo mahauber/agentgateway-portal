@@ -78,26 +78,11 @@ func New(j Journal, gateways []Gateway, b []*budgets.Usage, log *slog.Logger) *A
 	return &API{journal: j, gateways: gateways, budgets: b, log: log, now: time.Now}
 }
 
-// Register adds GET /api/v1/usage and GET /api/v1/usage.csv to mux. Both answer 401 without an
-// actor in the request context and 403 for an actor who is not an admin.
+// Register adds GET /api/v1/usage and GET /api/v1/usage.csv to mux. Neither checks who
+// calls, which server.Handler does before them.
 func (a *API) Register(mux *http.ServeMux) {
-	mux.Handle("GET /api/v1/usage", adminOnly(http.HandlerFunc(a.page)))
-	mux.Handle("GET /api/v1/usage.csv", adminOnly(http.HandlerFunc(a.csv)))
-}
-
-func adminOnly(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		actor, ok := identity.ActorFrom(r.Context())
-
-		switch {
-		case !ok:
-			writeError(w, http.StatusUnauthorized, "unauthenticated", "Sign in first.")
-		case !actor.Admin:
-			writeError(w, http.StatusForbidden, "forbidden", "Only admins may read the usage of others.")
-		default:
-			next.ServeHTTP(w, r)
-		}
-	})
+	mux.HandleFunc("GET /api/v1/usage", a.page)
+	mux.HandleFunc("GET /api/v1/usage.csv", a.csv)
 }
 
 type request struct {

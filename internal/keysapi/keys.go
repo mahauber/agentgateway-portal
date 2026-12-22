@@ -264,7 +264,7 @@ func spendOf(totals map[string]usage.Total, listed map[string]bool) monthSpend {
 	return m
 }
 
-func (h *handler) listKeys(w http.ResponseWriter, r *http.Request, _ identity.Actor) {
+func (h *handler) listKeys(w http.ResponseWriter, r *http.Request) {
 	revoked, err := withRevoked(r)
 	if err != nil {
 		h.fail(w, r, err)
@@ -361,7 +361,7 @@ func (h *handler) usageUnavailable(ctx context.Context, err error) {
 	h.Log.WarnContext(ctx, "usage unavailable", "error", err)
 }
 
-func (h *handler) getKey(w http.ResponseWriter, r *http.Request, _ identity.Actor) {
+func (h *handler) getKey(w http.ResponseWriter, r *http.Request) {
 	revoked, err := withRevoked(r)
 	if err != nil {
 		h.fail(w, r, err)
