@@ -584,6 +584,7 @@ export interface UsageTable {
   next_cursor: string | null;
   organisation: Budget[];
   budgets: Budget[];
+  shared_budgets: Budget[];
   budgets_unavailable: boolean;
 }
 

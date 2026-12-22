@@ -156,7 +156,9 @@ documented enumerations; the `cursor` of `GET /usage` is opaque as that of `GET 
 `/usage.csv` adds columns only at the end. A person's `budget` and a cost centre's stay null. Budgets
 beyond keys (#62, unreleased) come, for the current month, in the row field `budgets` of a person, an
 application, a cost centre and a model, in the page's `budgets` for the person or cost centre the filter names, and in `organisation`;
-`budgets_unavailable` says the rate limit service did not answer.
+`budgets_unavailable` says the rate limit service did not answer. `shared_budgets` (#209, unreleased)
+holds, for the person or application the filter names, the budgets everyone in the cost centre of
+their newest call shares; `budgets` keeps only those of the person or application.
 
 The routes `GET /budgets` and `PUT /budgets/amounts` (#62, unreleased) are admin-only. The values of
 an amount's `source` (`portal`, `default`) and `state` (`saved`, `active`, `not_confirmed`,

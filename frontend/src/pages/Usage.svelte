@@ -9,7 +9,7 @@
   import SortHeader from "../components/SortHeader.svelte";
   import Status from "../components/Status.svelte";
   import { api, errorMessage } from "../lib/api";
-  import { budgetLabel, tightest } from "../lib/budgets";
+  import { budgetLabel, isCostCentrePot, tightest } from "../lib/budgets";
   import { formatCount, formatRecent, formatTokens, monthLabel } from "../lib/format";
   import { gatewayLabel, keyHref } from "../lib/gateways";
   import { gateways } from "../lib/gateways.svelte";
@@ -41,6 +41,7 @@
   } from "../lib/usage";
 
   const PAGE = 50;
+  const BLOCKS = "Used up · blocks calls";
   const now = new Date();
   const months = monthChoices(now);
 
@@ -141,7 +142,17 @@
     if (filter.sort === "requests") return formatCount(value);
     return formatAmount(value.toFixed(2));
   }
+
+  function creditLabel(b: Budget): string {
+    return `Credit ${budgetLabel(b)}${gateways.several ? ` on ${gatewayLabel(gateways.list, b.gateway)}` : ""}`;
+  }
 </script>
+
+{#snippet credit(b: Budget)}
+  <button type="button" class="btn" aria-label={creditLabel(b)} onclick={() => (crediting = b)}
+    ><HandCoins size={16} />Credit</button
+  >
+{/snippet}
 
 <div class="titlerow">
   <div>
@@ -240,23 +251,24 @@
       <div class="orgbar">
         <Bar percent={org.percent} />
         <div class="small muted">{formatAmount(org.used)} of {formatAmount(org.amount)} · {formatAmount(org.remaining)} left</div>
-        {#if org.used_up}<div class="small tone-bad">Used up</div>{/if}
+        {#if org.used_up}<div class="small tone-bad">{BLOCKS}</div>{/if}
       </div>
+      {@render credit(org)}
     </section>
   {/each}
-  {#if table.budgets.length || table.budgets_unavailable}
+  {@const opened = [...table.budgets, ...table.shared_budgets]}
+  {#if opened.length || table.budgets_unavailable}
     <section class="card titled" aria-labelledby="u-budgets">
       <h2 id="u-budgets" class="card-head">Budgets this month</h2>
       <div class="card-body">
         {#if table.budgets_unavailable}
           <p class="muted none" role="status">Budget not available right now.</p>
         {/if}
-        {#if table.budgets.length}
-          <BudgetTable budgets={table.budgets}>
-            {#snippet action(b)}
-              <button type="button" class="btn" aria-label="Credit {budgetLabel(b)}" onclick={() => (crediting = b)}
-                ><HandCoins size={16} />Credit</button
-              >
+        {#if opened.length}
+          <BudgetTable budgets={opened} action={credit} usedUp={BLOCKS}>
+            {#snippet note(b)}
+              {#if gateways.several}<div class="small muted">{gatewayLabel(gateways.list, b.gateway)}</div>{/if}
+              {#if isCostCentrePot(b.entries)}<div class="small muted">Shared: counts everyone in the cost centre</div>{/if}
             {/snippet}
           </BudgetTable>
           <p class="small muted none">The use is the gateway's counter and can differ by cents from the sum of the calls.</p>
@@ -342,6 +354,7 @@
                       {formatAmount(b.used)} of {formatAmount(b.amount)} · {budgetLabel(b)}{#if row.budgets.length > 1}{" "}(+{row.budgets.length - 1}){/if}
                     </div>
                     {#if b.used_up}<div class="small tone-bad">Used up</div>{/if}
+                    {#if filter.by === "model"}{@render credit(b)}{/if}
                   {:else if table.budgets_unavailable && row.id}
                     <span class="small muted">Not available right now</span>
                   {:else}
