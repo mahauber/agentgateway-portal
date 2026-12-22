@@ -6,9 +6,12 @@ package journal
 // added up. A record has a cost per direction only when each of the three finds at least one
 // attribute and their sum does not exceed the total cost; the input direction gets the rest.
 // MetadataNames are the names of key metadata the journal records, each read from the attribute
-// usage.MetadataAttributePrefix + name; the rest of a record's metadata is left out.
+// usage.MetadataAttributePrefix + name; the rest of a record's metadata is left out. The caller of
+// a person or application is read from Person, and from Subject when Person finds no
+// text of at most 255 bytes.
 type Mapping struct {
 	AgentNamespace []string
+	Person         []string
 	Subject        []string
 	VirtualKey     []string
 	CallerKind     []string
@@ -33,11 +36,14 @@ type Mapping struct {
 
 // DefaultMapping returns the attribute names that agentgateway 1.8 writes into its access log,
 // with the caller attributes, the cost per direction and the gateway's name that the gateway
-// policy adds (docs/gateway.md), and no metadata names. In 1.8 the input tokens include the tokens
-// read from and written to the prompt cache, which are logged once more on their own.
+// policy adds (docs/gateway.md), and no metadata names. A person or application is read from the
+// attribute portal.person that the policy adds for a claim other than sub, else from jwt.sub. In
+// 1.8 the input tokens include the tokens read from and written to the prompt cache, which are
+// logged once more on their own.
 func DefaultMapping() Mapping {
 	return Mapping{
 		AgentNamespace: []string{"agent_namespace"},
+		Person:         []string{"portal.person"},
 		Subject:        []string{"jwt.sub"},
 		VirtualKey:     []string{"virtual_key"},
 		CallerKind:     []string{"caller_kind"},

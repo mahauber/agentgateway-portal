@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { budgetChecks, requestChecks } from "./budgets-kind.ts";
+import { personClaimChecks } from "./person-kind.ts";
 import {
   chat,
   freePort,
@@ -89,6 +90,11 @@ ServiceAccount with its RBAC and admission policy there and the kubeconfig Secre
 which reaches the API server through it. It checks that a key issued for that gateway lives in its
 namespace and works there only, that the gateway check and the models are those of that gateway, that
 its calls reach the journal and the FOCUS export under its name, and that its revoke takes effect.
+Without --release it then checks the claim that names people with a token of admin2 whose subject
+differs from the portal's sign-in, as Entra ID issues it per app registration, and the same oid:
+without people.idClaim admin2's My usage month is empty although the journal has the call; after
+the people listener's access log adds portal.person and its budget policy reads that claim, and the
+portal is upgraded with people.idClaim=oid, My usage shows admin2's calls and own tier budget.
 With --second-cluster that gateway runs in a second kind cluster <name>-2 (default agp-e2e-2), whose
 API server the portal reaches over the kind network, and which sends its access log to a NodePort of
 the portal's OTLP port; the second cluster is created, reused and deleted like the first. With --superset it also installs the Superset
@@ -1497,27 +1503,31 @@ async function main(): Promise<number> {
       : undefined;
     const remoteValues = values.release ? undefined : await remoteSetup(fixtures);
     const alertValues = values.release ? {} : await alertSetup();
-    await kind.installPortal(
-      source,
-      `http://127.0.0.1:${portalPort}`,
-      IN_CLUSTER_ISSUER,
-      [],
-      remoteValues && ((cidrs) => JSON.stringify({ ...JSON.parse(remoteValues(cidrs)), ...alertValues })),
-    );
+    const installPortal = (sets: string[]) =>
+      kind.installPortal(
+        source,
+        `http://127.0.0.1:${portalPort}`,
+        IN_CLUSTER_ISSUER,
+        sets,
+        remoteValues && ((cidrs) => JSON.stringify({ ...JSON.parse(remoteValues(cidrs)), ...alertValues })),
+      );
+    await installPortal([]);
     const portalURL = await kind.forward("agentgateway-portal", "agentgateway-portal", 8080, portalPort);
     const gateway = await kind.forward("ai-gateway", "agentgateway", 8080, await freePort());
     const issuer = await kind.forward("agp-fixtures", "fixtures", 8080, await freePort());
     kind.say(`running the checks against agentgateway ${version} and the portal from ${source.describe}`);
     const portal = new Portal(portalURL, issuer);
     const prefix = await checks(portal, gateway);
+    let people = "";
+    let mint = "";
     if (!values.release) {
       await check("the portal names the configured currency in /me", async () => {
         const res = await portal.call("GET", "/me");
         const currency = res.status === 200 ? (JSON.parse(res.text) as { currency?: string }).currency : undefined;
         return [currency === "EUR", `GET /me: HTTP ${res.status}, currency ${currency}`];
       });
-      const people = await kind.forward("ai-gateway", "agentgateway", 8082, await freePort());
-      const mint = await kind.forward("agp-fixtures", "fixtures", 8082, await freePort());
+      people = await kind.forward("ai-gateway", "agentgateway", 8082, await freePort());
+      mint = await kind.forward("agp-fixtures", "fixtures", 8082, await freePort());
       kind.say("running the checks of budgets beyond keys");
       await budgetChecks({
         kind,
@@ -1538,6 +1548,22 @@ async function main(): Promise<number> {
       await remoteChecks(portal, gateway, remoteGateway, prefix.slice("e2e-".length, -1));
       kind.say("running the checks of the OTLP intake's credentials");
       await intakeChecks(portal, gateway, remoteGateway, prefix.slice("e2e-".length, -1));
+    }
+    if (!values.release) {
+      kind.say("running the checks of the claim that names people");
+      await personClaimChecks({
+        kind,
+        portal,
+        check,
+        gateway: people,
+        mint,
+        run,
+        tokenBackend: remoteValues !== undefined,
+        reinstall: async (sets) => {
+          await installPortal(sets);
+          await kind.forward("agentgateway-portal", "agentgateway-portal", 8080, portalPort);
+        },
+      });
     }
     if (superset) {
       kind.say("waiting for Superset");

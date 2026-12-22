@@ -150,7 +150,7 @@ func ownBudgets(t *testing.T, service *rateLimitService) (ownUsage, int) {
 func TestUsage_ownBudgets(t *testing.T) {
 	t.Parallel()
 
-	service := &rateLimitService{used: map[string]uint32{"small/" + employee1.Subject: 500_000}}
+	service := &rateLimitService{used: map[string]uint32{"small/" + employee1.Person: 500_000, "small/" + employee1.Subject: 900_000}}
 
 	body, code := ownBudgets(t, service)
 	if code != http.StatusOK || body.BudgetsUnavailable {
@@ -162,7 +162,7 @@ func TestUsage_ownBudgets(t *testing.T) {
 	}
 
 	for _, subject := range service.asked {
-		if subject != employee1.Subject {
+		if subject != employee1.Person {
 			t.Fatalf("asked for %v, want only the signed-in person", service.asked)
 		}
 	}

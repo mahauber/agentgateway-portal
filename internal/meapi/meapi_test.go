@@ -29,10 +29,10 @@ var (
 
 	employee1 = identity.Actor{
 		Name: "employee1", Subject: "9c4e1f20-employee1", Issuer: issuer, Email: "employee1@example.org",
-		Groups: []string{"employee", "team-search@example.org"},
+		Groups: []string{"employee", "team-search@example.org"}, Person: "oid-employee1",
 	}
-	employee2 = identity.Actor{Name: "employee2", Subject: "1a2b3c4d-employee2", Issuer: issuer, Email: "employee2@example.org"}
-	admin1    = identity.Actor{Name: "admin1", Subject: "0b6f3c1e-admin1", Issuer: issuer, Email: "admin1@example.org", Admin: true}
+	employee2 = identity.Actor{Name: "employee2", Subject: "1a2b3c4d-employee2", Issuer: issuer, Email: "employee2@example.org", Person: "oid-employee2"}
+	admin1    = identity.Actor{Name: "admin1", Subject: "0b6f3c1e-admin1", Issuer: issuer, Email: "admin1@example.org", Admin: true, Person: "oid-admin1"}
 )
 
 type monthCall struct {
@@ -188,8 +188,9 @@ func TestUsage_personFromTheActorOnly(t *testing.T) {
 	t.Parallel()
 
 	j := &fakeJournal{byCaller: map[string]usage.Month{
-		employee1.Subject: {Spend: 12_345, Calls: 3},
-		employee2.Subject: {Spend: 99_999, Calls: 9},
+		employee1.Person:  {Spend: 12_345, Calls: 3},
+		employee2.Person:  {Spend: 99_999, Calls: 9},
+		employee1.Subject: {Spend: 77_777, Calls: 7},
 	}}
 	mux := newAPI(j)
 
@@ -225,8 +226,8 @@ func TestUsage_personFromTheActorOnly(t *testing.T) {
 	}
 
 	for _, c := range j.months {
-		if c.kind != usage.Person || c.caller != employee1.Subject || !c.month.Equal(december) {
-			t.Errorf("the journal was asked for %+v, want person %s in December", c, employee1.Subject)
+		if c.kind != usage.Person || c.caller != employee1.Person || !c.month.Equal(december) {
+			t.Errorf("the journal was asked for %+v, want person %s in December", c, employee1.Person)
 		}
 	}
 
@@ -272,7 +273,7 @@ func TestUsage_body(t *testing.T) {
 	t.Parallel()
 
 	day := func(d int) time.Time { return time.Date(2026, time.December, d, 0, 0, 0, 0, time.UTC) }
-	j := &fakeJournal{byCaller: map[string]usage.Month{employee1.Subject: {
+	j := &fakeJournal{byCaller: map[string]usage.Month{employee1.Person: {
 		Spend: 25_001, Calls: 3, Unpriced: 1, Tokens: usage.Tokens{Input: 300, Output: 30, CacheRead: 40, CacheWrite: 20},
 		ByModel: []usage.ModelSpend{{Model: "high", Calls: 1, Tokens: 220, Spend: 25_000}, {Model: "low", Calls: 2, Tokens: 110, Spend: 1, Unpriced: 1}},
 		Days: []usage.Day{
@@ -287,7 +288,7 @@ func TestUsage_body(t *testing.T) {
 		`"spend":"0.25001","calls":3,"unpriced_calls":1,"tokens_in":300,"tokens_out":30,"cache_read":40,"cache_write":20,` +
 		`"by_model":[{"model":"high","calls":1,"tokens":220,"cost":"0.25","unpriced_calls":0},{"model":"low","calls":2,"tokens":110,"cost":"0.00001","unpriced_calls":1}],` +
 		`"by_day":[{"day":"2026-12-02","calls":1,"tokens":220,"cost":"0.25","unpriced_calls":0,"by_model":[{"model":"high","calls":1,"tokens":220,"cost":"0.25","unpriced_calls":0}]},` +
-		`{"day":"2026-12-03","calls":2,"tokens":110,"cost":"0.00001","unpriced_calls":1,"by_model":[{"model":"low","calls":2,"tokens":110,"cost":"0.00001","unpriced_calls":1}]}],"budgets":[],"budgets_unavailable":false}`
+		`{"day":"2026-12-03","calls":2,"tokens":110,"cost":"0.00001","unpriced_calls":1,"by_model":[{"model":"low","calls":2,"tokens":110,"cost":"0.00001","unpriced_calls":1}]}],"budgets":[],"budgets_unavailable":false,"person_id_missing":false}`
 
 	if body != want {
 		t.Errorf("body =\n%s\nwant\n%s", body, want)
@@ -296,6 +297,32 @@ func TestUsage_body(t *testing.T) {
 	empty := get(t, newAPI(&fakeJournal{}), "/api/v1/me/usage", &employee1)
 	if !strings.Contains(empty.Body.String(), `"spend":"0.00","calls":0`) || !strings.Contains(empty.Body.String(), `"by_model":[],"by_day":[]`) {
 		t.Errorf("a month without calls = %s, want zeros and empty lists", empty.Body)
+	}
+}
+
+func TestUsage_personIDMissing(t *testing.T) {
+	t.Parallel()
+
+	j := &fakeJournal{byCaller: map[string]usage.Month{"": {Spend: 1, Calls: 1}, employee1.Subject: {Spend: 2, Calls: 2}}}
+	nobody := employee1
+	nobody.Person = ""
+
+	for _, target := range []string{"/api/v1/me/usage", "/api/v1/me/usage?month=2026-11"} {
+		w := get(t, newAPI(j), target, &nobody)
+		got := decode[usageJSON](t, w)
+
+		if w.Code != http.StatusOK || !got.PersonIDMissing || got.Calls != 0 || got.Spend != 0 || len(got.ByDay) != 0 ||
+			len(got.Budgets) != 0 || got.BudgetsUnavailable || len(got.Months) != MonthsBack+1 {
+			t.Errorf("%s = %d %s, want an empty month that says the person id is missing", target, w.Code, w.Body)
+		}
+	}
+
+	if len(j.months) != 0 {
+		t.Errorf("the journal was asked for %+v, want no read without a person id", j.months)
+	}
+
+	if w := get(t, newAPI(j), "/api/v1/me/usage", &employee1); decode[usageJSON](t, w).PersonIDMissing {
+		t.Errorf("with a person id = %s, want person_id_missing false", w.Body)
 	}
 }
 

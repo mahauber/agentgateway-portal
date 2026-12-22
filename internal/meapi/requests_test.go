@@ -80,7 +80,7 @@ func newRequestEnv(t *testing.T) *requestEnv {
 		t.Fatal(err)
 	}
 
-	service := &rateLimitService{cfg: cfg, used: map[string]uint32{"small/" + employee1.Subject: 500_000, "large/" + employee2.Subject: 100}}
+	service := &rateLimitService{cfg: cfg, used: map[string]uint32{"small/" + employee1.Person: 500_000, "large/" + employee2.Person: 100, "large/" + employee1.Subject: 100}}
 	u := budgets.NewUsage(budgets.Settings{
 		Gateway: "default", Policies: []budgets.PolicyRef{{Namespace: "ns", Name: "p"}}, UnitsPerCurrencyUnit: 100_000,
 		Entries: map[string]budgets.Mapping{"tier": {Field: budgets.Tier, Label: "Tier"}, "user": {Field: budgets.Caller}},
@@ -121,7 +121,7 @@ func (e *requestEnv) post(t *testing.T, path, body string, actor identity.Actor)
 func TestRequest(t *testing.T) {
 	t.Parallel()
 
-	own := `{"kind":"budget","dimension":"tier/user","values":["small","` + employee1.Subject + `"]}`
+	own := `{"kind":"budget","dimension":"tier/user","values":["small","` + employee1.Person + `"]}`
 
 	tests := []struct {
 		name     string
@@ -134,10 +134,14 @@ func TestRequest(t *testing.T) {
 		{name: "own key", body: `{"target":{"kind":"key","key":"ci"},"amount":"5.00","reason":"release"}`, want: http.StatusCreated},
 		{
 			name: "someone else's budget", want: http.StatusNotFound, wantCode: "not_found",
-			body: `{"target":{"kind":"budget","dimension":"tier/user","values":["large","` + employee2.Subject + `"]},"amount":"1.00","reason":"r"}`,
+			body: `{"target":{"kind":"budget","dimension":"tier/user","values":["large","` + employee2.Person + `"]},"amount":"1.00","reason":"r"}`,
 		},
 		{
 			name: "a tier the person did not use", want: http.StatusNotFound, wantCode: "not_found",
+			body: `{"target":{"kind":"budget","dimension":"tier/user","values":["large","` + employee1.Person + `"]},"amount":"1.00","reason":"r"}`,
+		},
+		{
+			name: "a budget under the person's subject", want: http.StatusNotFound, wantCode: "not_found",
 			body: `{"target":{"kind":"budget","dimension":"tier/user","values":["large","` + employee1.Subject + `"]},"amount":"1.00","reason":"r"}`,
 		},
 		{name: "someone else's key", body: `{"target":{"kind":"key","key":"theirs"},"amount":"1.00","reason":"r"}`, want: http.StatusNotFound, wantCode: "not_found"},
@@ -191,8 +195,27 @@ func checkStored(t *testing.T, got budgets.RequestJSON, stored budgets.Request) 
 		t.Fatalf("request = %+v, stored %+v", got, stored)
 	}
 
-	if stored.Target.Kind == budgets.TargetBudget && (stored.Units != 1_000_000 || !slices.Equal(got.Target.Values, []string{"small", employee1.Subject})) {
+	if stored.Target.Kind == budgets.TargetBudget && (stored.Units != 1_000_000 || !slices.Equal(got.Target.Values, []string{"small", employee1.Person})) {
 		t.Fatalf("stored %+v, answered %+v", stored, got)
+	}
+}
+
+func TestRequest_withoutPersonID(t *testing.T) {
+	t.Parallel()
+
+	e := newRequestEnv(t)
+	nobody := employee1
+	nobody.Person = ""
+
+	for _, values := range [][]string{{"small", ""}, {"small", employee1.Person}, {"small", employee1.Subject}} {
+		body := `{"target":{"kind":"budget","dimension":"tier/user","values":["` + strings.Join(values, `","`) + `"]},"amount":"1.00","reason":"r"}`
+		if w := e.post(t, "/api/v1/me/budget-requests", body, nobody); w.Code != http.StatusNotFound {
+			t.Errorf("%v = %d %s, want 404 without a person id", values, w.Code, w.Body)
+		}
+	}
+
+	if w := e.post(t, "/api/v1/me/budget-requests", `{"target":{"kind":"key","key":"ci"},"amount":"1.00","reason":"r"}`, nobody); w.Code != http.StatusCreated {
+		t.Errorf("own key = %d %s, want 201: keys are owned by the sign-in", w.Code, w.Body)
 	}
 }
 

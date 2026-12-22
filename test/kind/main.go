@@ -116,6 +116,7 @@ func run(ctx context.Context, log *slog.Logger, a addrs, issuerURL string, clien
 
 type mintRequest struct {
 	Subject    string   `json:"sub"`
+	ObjectID   string   `json:"oid"`
 	Name       string   `json:"name"`
 	Groups     []string `json:"groups"`
 	CostCenter string   `json:"cost_center"`
@@ -141,6 +142,10 @@ func mintHandler(issuer *oidctest.Issuer, issuerURL string) http.Handler {
 
 		if req.CostCenter != "" {
 			claims["cost_center"] = req.CostCenter
+		}
+
+		if req.ObjectID != "" {
+			claims["oid"] = req.ObjectID
 		}
 
 		w.Header().Set("Content-Type", "application/json")

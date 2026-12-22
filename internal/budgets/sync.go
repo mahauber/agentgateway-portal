@@ -78,7 +78,7 @@ func (s *Syncer) Sync(ctx context.Context) error {
 		return err
 	}
 
-	d, err := Discover(ctx, s.Policies, s.Settings.Policies, s.Settings.Entries)
+	d, err := Discover(ctx, s.Policies, s.Settings.Policies, s.Settings.Entries, s.Settings.PersonClaim)
 	if err != nil {
 		return err
 	}

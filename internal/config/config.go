@@ -135,6 +135,9 @@ type OIDC struct {
 	// GroupsClaim is a dotted path into the token's claims whose value, a string or a list of
 	// strings, names the groups of the person.
 	GroupsClaim string
+	// PersonClaim is a dotted path into the token's claims whose string value names the person as
+	// the gateway's access log does, the same in the gateway's and the portal's tokens.
+	PersonClaim string
 	// EmailVerifiedClaim is a dotted path into the token's claims that says whether the e-mail
 	// address is verified; TrustUnverifiedEmail takes the address also when that claim is missing.
 	EmailVerifiedClaim   string
@@ -216,7 +219,7 @@ func Load(getenv func(string) string, readFile func(string) ([]byte, error)) (Co
 		Check:       cfg.Gateway,
 	}}, r.gateways(cfg.Keys, cfg.Gateway)...)
 	cfg.IntakeAuth = r.intakeAuth(cfg.Gateways)
-	cfg.Budgets = r.budgets(cfg.Gateways, cfg.Alerts.Channels)
+	cfg.Budgets = r.budgets(cfg.Gateways, cfg.Alerts.Channels, cfg.OIDC.PersonClaim)
 	cfg.FOCUS.GatewayDisplayNames = make(map[string]string, len(cfg.Gateways))
 
 	for _, g := range cfg.Gateways {
@@ -260,6 +263,7 @@ func (r *reader) oidc(public *url.URL) OIDC {
 		AdminValue:     r.required("OIDC_ADMIN_VALUE"),
 		NameClaim:      r.text("OIDC_NAME_CLAIM", "preferred_username"),
 		GroupsClaim:    r.text("OIDC_GROUPS_CLAIM", "groups"),
+		PersonClaim:    r.text("OIDC_PERSON_CLAIM", "sub"),
 		BearerAudience: r.getenv("OIDC_BEARER_AUDIENCE"),
 
 		EmailVerifiedClaim:   r.text("OIDC_EMAIL_VERIFIED_CLAIM", "email_verified"),
@@ -283,6 +287,10 @@ func (r *reader) oidc(public *url.URL) OIDC {
 
 	if slices.Contains(strings.Split(o.GroupsClaim, "."), "") {
 		r.fail("OIDC_GROUPS_CLAIM", errors.New("must be a dotted path such as groups"))
+	}
+
+	if slices.Contains(strings.Split(o.PersonClaim, "."), "") {
+		r.fail("OIDC_PERSON_CLAIM", errors.New("must be a dotted path such as oid"))
 	}
 
 	if slices.Contains(strings.Split(o.EmailVerifiedClaim, "."), "") {

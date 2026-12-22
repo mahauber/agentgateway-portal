@@ -159,6 +159,7 @@ func TestLoad_defaults(t *testing.T) {
 		{"scopes", cfg.OIDC.Scopes, []string{"openid", "profile", "email"}},
 		{"name claim", cfg.OIDC.NameClaim, "preferred_username"},
 		{"groups claim", cfg.OIDC.GroupsClaim, "groups"},
+		{"person claim", cfg.OIDC.PersonClaim, "sub"},
 		{"email verified claim", cfg.OIDC.EmailVerifiedClaim, "email_verified"},
 		{"trust unverified email", cfg.OIDC.TrustUnverifiedEmail, false},
 		{"bearer audience", cfg.OIDC.BearerAudience, ""},
@@ -618,6 +619,7 @@ func TestLoad_rejects(t *testing.T) {
 		{"scopes without openid", map[string]string{"OIDC_SCOPES": "profile"}, "OIDC_SCOPES: must contain openid"},
 		{"admin claim", map[string]string{"OIDC_ADMIN_CLAIM": "realm_access..roles"}, "OIDC_ADMIN_CLAIM: must be a dotted path"},
 		{"groups claim", map[string]string{"OIDC_GROUPS_CLAIM": "groups."}, "OIDC_GROUPS_CLAIM: must be a dotted path"},
+		{"person claim", map[string]string{"OIDC_PERSON_CLAIM": "ext..person"}, "OIDC_PERSON_CLAIM: must be a dotted path"},
 		{"email verified claim", map[string]string{"OIDC_EMAIL_VERIFIED_CLAIM": ".verified"}, "OIDC_EMAIL_VERIFIED_CLAIM: must be a dotted path"},
 		{"trust unverified email", map[string]string{"OIDC_TRUST_UNVERIFIED_EMAIL": "maybe"}, "OIDC_TRUST_UNVERIFIED_EMAIL"},
 		{"admin value", map[string]string{"OIDC_ADMIN_VALUE": ""}, "OIDC_ADMIN_VALUE: must be set"},
@@ -705,7 +707,7 @@ func TestLoad_budgets(t *testing.T) {
 
 	cfg, err := load(t, with(map[string]string{
 		"GATEWAYS_FILE": "/run/gateways.json", "BUDGETS_FILE": "/run/budgets.json", "BUDGET_UNITS_PER_CURRENCY_UNIT": "10000",
-		"ALERT_CHANNELS_FILE": "/run/channels.json",
+		"ALERT_CHANNELS_FILE": "/run/channels.json", "OIDC_PERSON_CLAIM": "oid",
 	}))
 	if err != nil {
 		t.Fatalf("Load() = %v", err)
@@ -736,6 +738,7 @@ func TestLoad_budgets(t *testing.T) {
 			"model":        {Thresholds: budget.Thresholds{}},
 		}},
 		{"no alerts", lab.Alerts, map[string]budgets.Alerting{}},
+		{"person claim", []string{cfg.OIDC.PersonClaim, def.PersonClaim, lab.PersonClaim}, []string{"oid", "oid", "oid"}},
 	}
 
 	for _, tt := range tests {

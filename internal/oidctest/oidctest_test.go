@@ -1,6 +1,8 @@
 package oidctest_test
 
 import (
+	"encoding/base64"
+	"encoding/json"
 	"net"
 	"net/http"
 	"net/url"
@@ -134,5 +136,39 @@ func TestIssuer_endSession(t *testing.T) {
 
 	if got := iss.Logouts(); !slices.Equal(got, []string{"accepted"}) {
 		t.Errorf("Logouts() = %q, want only the accepted one", got)
+	}
+}
+
+func TestIssuer_AccessToken_objectID(t *testing.T) {
+	t.Parallel()
+
+	iss := startIssuer(t)
+	seen := map[string]bool{}
+
+	for _, u := range oidctest.Users() {
+		parts := strings.Split(iss.AccessToken(u.Username, "agentgateway", time.Minute), ".")
+		if len(parts) != 3 {
+			t.Fatalf("token of %s has %d parts", u.Username, len(parts))
+		}
+
+		payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var claims struct {
+			Sub string `json:"sub"`
+			OID string `json:"oid"`
+		}
+
+		if err := json.Unmarshal(payload, &claims); err != nil {
+			t.Fatal(err)
+		}
+
+		if claims.Sub != u.Subject || claims.OID != u.ObjectID || claims.OID == "" || claims.OID == claims.Sub || seen[claims.OID] {
+			t.Errorf("claims of %s = %+v, want the subject %q and a unique oid %q that differs from it", u.Username, claims, u.Subject, u.ObjectID)
+		}
+
+		seen[claims.OID] = true
 	}
 }

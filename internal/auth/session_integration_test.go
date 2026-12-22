@@ -94,8 +94,8 @@ func TestMigrate(t *testing.T) {
 	auth := count(t, pool, "SELECT count(*) FROM schema_migration WHERE app = 'auth'")
 	jrnl := count(t, pool, "SELECT count(*) FROM schema_migration WHERE app = 'journal'")
 
-	if auth != 4 || jrnl != before {
-		t.Errorf("schema_migration holds %d auth and %d journal rows, want 4 and %d", auth, jrnl, before)
+	if auth != 5 || jrnl != before {
+		t.Errorf("schema_migration holds %d auth and %d journal rows, want 5 and %d", auth, jrnl, before)
 	}
 
 	if err := journal.Migrate(t.Context(), pool, slog.New(slog.DiscardHandler), focus.Migrations()); err != nil {
@@ -150,7 +150,7 @@ func TestSessions(t *testing.T) {
 
 	want := Session{
 		Subject: "sub-1", Issuer: "https://id.example", Name: "admin1", Email: "admin1@example.org", Groups: []string{"platform-admin", "team@example.org"},
-		Admin: true, IDToken: "a.b.c",
+		Admin: true, IDToken: "a.b.c", Person: "oid-1",
 	}
 	token := mustCreate(t, s, want, now.Add(time.Hour))
 	short := mustCreate(t, s, Session{Subject: "sub-2", Name: "employee1"}, now.Add(time.Minute))
@@ -167,6 +167,15 @@ func TestSessions(t *testing.T) {
 		t.Error("the token itself is stored")
 	}
 
+	if _, err := pool.Exec(t.Context(), `INSERT INTO auth_session (token_hash, subject, name, admin, id_token, expires_at)
+		VALUES ($1, 'sub-old', 'before the person id', false, '', $2)`, hash("old"), now.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+
+	if got, ok := found(t, s, "old"); !ok || got.Person != "" || got.Subject != "sub-old" {
+		t.Errorf("Lookup of a session from before the person id = %+v %v, want no person id", got, ok)
+	}
+
 	clock = func() time.Time { return now.Add(2 * time.Minute) }
 
 	if _, ok := found(t, s, short); ok {
@@ -175,8 +184,8 @@ func TestSessions(t *testing.T) {
 
 	mustCreate(t, s, Session{Subject: "sub-3", Name: "admin2"}, now.Add(time.Hour))
 
-	if n := count(t, pool, "SELECT count(*) FROM auth_session"); n != 2 {
-		t.Errorf("%d sessions after the ended one was cleaned up, want 2", n)
+	if n := count(t, pool, "SELECT count(*) FROM auth_session"); n != 3 {
+		t.Errorf("%d sessions after the ended one was cleaned up, want 3", n)
 	}
 
 	if err := s.Delete(t.Context(), token); err != nil {

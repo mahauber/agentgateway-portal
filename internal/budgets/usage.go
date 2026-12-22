@@ -64,7 +64,7 @@ func (s *Usage) clock() time.Time { return s.now() }
 // a caller whose context ends while it runs returns at once.
 func (s *Usage) Discovery(ctx context.Context) (Discovery, error) {
 	return s.discovery.get(ctx, s.clock, cacheTTL, func(ctx context.Context) (Discovery, error) {
-		return Discover(ctx, s.policies, s.settings.Policies, s.settings.Entries)
+		return Discover(ctx, s.policies, s.settings.Policies, s.settings.Entries, s.settings.PersonClaim)
 	})
 }
 

@@ -263,7 +263,7 @@ export class Kind {
   readonly work: string;
   readonly kubeconfig: string;
   private readonly env: NodeJS.ProcessEnv;
-  private readonly forwards: ChildProcess[] = [];
+  private readonly forwards = new Map<number, ChildProcess>();
 
   constructor(
     readonly cluster: string,
@@ -362,7 +362,7 @@ export class Kind {
   }
 
   stopForwards() {
-    for (const child of this.forwards) child.kill();
+    for (const child of this.forwards.values()) child.kill();
   }
 
   async buildImage(name: string, dockerfile: string): Promise<string> {
@@ -682,6 +682,12 @@ export class Kind {
   }
 
   async forwardTo(namespace: string, target: string, port: number, local: number): Promise<string> {
+    const previous = this.forwards.get(local);
+    if (previous && previous.exitCode === null && previous.signalCode === null) {
+      const gone = new Promise((done) => previous.once("exit", done));
+      previous.kill();
+      await gone;
+    }
     const child = spawn(
       "kubectl",
       [
@@ -697,7 +703,7 @@ export class Kind {
       ],
       { env: this.env, stdio: "ignore" },
     );
-    this.forwards.push(child);
+    this.forwards.set(local, child);
     const base = `http://127.0.0.1:${local}`;
     for (let i = 0; i < 60; i++) {
       try {

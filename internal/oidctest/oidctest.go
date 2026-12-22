@@ -35,22 +35,24 @@ type Client struct {
 	PostLogoutRedirectURIs []string
 }
 
-// User is a person the issuer signs in.
+// User is a person the issuer signs in. ObjectID is sent as the claim oid, as Entra ID names a
+// person the same in every application's tokens while the subject differs per application.
 type User struct {
 	Subject  string
+	ObjectID string
 	Username string
 	Email    string
 	Roles    []string
 }
 
 // Users returns the people of the tests: admin1 and admin2 hold AdminRole, employee1 does not. Their
-// tokens carry the roles twice, in realm_access.roles and in groups; admin1's and employee1's carry
-// an e-mail address, admin2's none.
+// tokens carry the roles twice, in realm_access.roles and in groups, and an oid that differs from the
+// subject; admin1's and employee1's carry an e-mail address, admin2's none.
 func Users() []User {
 	return []User{
-		{Subject: "0b6f3c1e-admin1", Username: "admin1", Email: "admin1@example.org", Roles: []string{AdminRole}},
-		{Subject: "5d2a9e47-admin2", Username: "admin2", Roles: []string{AdminRole, "employee"}},
-		{Subject: "9c4e1f20-employee1", Username: "employee1", Email: "employee1@example.org", Roles: []string{"employee"}},
+		{Subject: "0b6f3c1e-admin1", ObjectID: "oid-7a41c2e8-admin1", Username: "admin1", Email: "admin1@example.org", Roles: []string{AdminRole}},
+		{Subject: "5d2a9e47-admin2", ObjectID: "oid-2f93d6b0-admin2", Username: "admin2", Roles: []string{AdminRole, "employee"}},
+		{Subject: "9c4e1f20-employee1", ObjectID: "oid-c5e8170a-employee1", Username: "employee1", Email: "employee1@example.org", Roles: []string{"employee"}},
 	}
 }
 
@@ -277,7 +279,7 @@ func (i *Issuer) claims(u User, audience string, lifetime time.Duration) map[str
 	now := time.Now()
 
 	claims := map[string]any{
-		"iss": i.url, "aud": audience, "sub": u.Subject, "iat": now.Unix(), "exp": now.Add(lifetime).Unix(),
+		"iss": i.url, "aud": audience, "sub": u.Subject, "oid": u.ObjectID, "iat": now.Unix(), "exp": now.Add(lifetime).Unix(),
 		"preferred_username": u.Username, "realm_access": map[string]any{"roles": u.Roles}, "groups": u.Roles,
 	}
 

@@ -72,6 +72,9 @@ type Settings struct {
 	Alerts map[string]Alerting
 	// KeyPolicy is the gateway's key policy, whose budget descriptor a raise of a key sends.
 	KeyPolicy PolicyRef
+	// PersonClaim is the dotted path of the token claim that names a person, which the entry of
+	// the person must read; sub when empty.
+	PersonClaim string
 }
 
 // AmountsName is the name of the ConfigMap of the amounts set in the portal.

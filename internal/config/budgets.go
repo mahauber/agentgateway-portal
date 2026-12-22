@@ -51,7 +51,7 @@ type budgetRateLimit struct {
 
 const maxLabel = 64
 
-func (r *reader) budgets(gateways []Gateway, channels []alerts.Channel) []budgets.Settings {
+func (r *reader) budgets(gateways []Gateway, channels []alerts.Channel, personClaim string) []budgets.Settings {
 	path := r.getenv(budgetsFile)
 	if path == "" {
 		return nil
@@ -80,6 +80,7 @@ func (r *reader) budgets(gateways []Gateway, channels []alerts.Channel) []budget
 
 	for i, e := range entries {
 		s, problems := budgetSettings(e, gateways)
+		s.PersonClaim = personClaim
 
 		var alertProblems []string
 

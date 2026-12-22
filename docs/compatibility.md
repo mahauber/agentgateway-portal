@@ -170,6 +170,11 @@ code of every amount; amounts stay decimal strings without a currency in every o
 dimension of `GET /budgets` carries `alerts` (#177), its channel and thresholds, null for a dimension
 that does not alert.
 
+`GET /me/usage` gains `person_id_missing` (#200, unreleased): true when the sign-in carried no
+person id (the claim of `people.idClaim`), with an empty month and no budgets; false otherwise.
+The route reads the person's calls and budgets under that id, which is the subject with the default
+`people.idClaim: sub`, as before.
+
 The admin routes `GET /budget-requests`, `POST /budget-requests/{id}/decline` and `POST /raises`
 and the routes `GET` and `POST /me/budget-requests` (#157, unreleased) are new; the last two are
 open to every signed-in person for the person's own budgets and keys, a minor change. The values
@@ -361,9 +366,12 @@ or meaning is a major change.
 - The sessions have migrations of their own, numbered under the app `auth` in
   `schema_migration` (`internal/auth/migrations`): 001 creates `auth_session`, 002 adds `email`,
   003 the person's groups (`groups`, `text[]`, empty by default), 004 the issuer of the sign-in
-  (`issuer`, empty by default; RFC #192). They follow the same rules: a binary refuses a newer
+  (`issuer`, empty by default; RFC #192), 005 (unreleased) the person id of the sign-in
+  (`person_id`, empty by default; #200). They follow the same rules: a binary refuses a newer
   session schema, and a session written by the previous release during a rolling upgrade has no
-  groups, and no issuer, so it binds no key owner, until the person signs in again.
+  groups, and no issuer, so it binds no key owner, until the person signs in again. A session
+  stands for its subject and stores no person id while `people.idClaim` is `sub`; after a change to
+  another claim My usage says the id is missing until the person signs in again.
 - A migration must keep the previous release working while a rolling upgrade runs both: add
   columns and tables, do not drop or rename them in the same release that stops using them.
   Migrations 012 and 016 are exceptions, named in `CHANGELOG.md`: they add `gateway` and `tags` to
@@ -403,6 +411,13 @@ cost centres' and models' budgets there at `alerts.budgetThresholds`.
 
 `oidc.groupsClaim` (0.3.0) defaults to `groups`; it only adds keys of a person's groups to the
 page My usage and changes nothing an admin sees.
+
+`people.idClaim` (#200, unreleased, `OIDC_PERSON_CLAIM`) defaults to `sub`, which keeps the
+previous behaviour: the chart's access log policy adds nothing and the journal records `jwt.sub`.
+Another value makes the policy add the access log attribute `portal.person`
+([gateway.md](gateway.md#person-attribute)), which the journal reads before `jwt.sub` for people
+and applications; a journal of an earlier release ignores it. The journal's rows from before a
+change keep the old id.
 
 `oidc.emailVerifiedClaim` (default `email_verified`) and `oidc.trustUnverifiedEmail` (default
 `false`) are new after 0.3.0. Before, the portal took the `email` claim unless `email_verified` was

@@ -148,6 +148,9 @@ type usageJSON struct {
 	Budgets []budgets.JSON `json:"budgets"`
 	// BudgetsUnavailable reports that the rate limit service did not answer for the budgets.
 	BudgetsUnavailable bool `json:"budgets_unavailable"`
+	// PersonIDMissing reports that the sign-in carried no person id, so that no calls or budgets of
+	// the person can be found; the month is then empty.
+	PersonIDMissing bool `json:"person_id_missing"`
 }
 
 func modelsJSON(in []usage.ModelSpend) []modelJSON {
@@ -175,29 +178,41 @@ func (a *API) usage(w http.ResponseWriter, r *http.Request, actor identity.Actor
 		month = m
 	}
 
-	m, err := a.journal.CallerMonth(r.Context(), usage.Person, actor.Subject, month)
-	if err != nil {
-		a.log.ErrorContext(r.Context(), "own usage unavailable", "subject", actor.Subject, "error", err)
-		writeError(w, http.StatusServiceUnavailable, "unavailable", "Your usage cannot be read right now.")
+	var m usage.Month
 
-		return
+	if actor.Person != "" {
+		var err error
+
+		m, err = a.journal.CallerMonth(r.Context(), usage.Person, actor.Person, month)
+		if err != nil {
+			a.log.ErrorContext(r.Context(), "own usage unavailable", "subject", actor.Subject, "error", err)
+			writeError(w, http.StatusServiceUnavailable, "unavailable", "Your usage cannot be read right now.")
+
+			return
+		}
 	}
 
 	out := usageJSON{
 		Month: month.Format(monthLayout), Months: make([]string, 0, len(months)), Spend: m.Spend, Calls: m.Calls,
 		UnpricedCalls: m.Unpriced, TokensIn: m.Tokens.Input, TokensOut: m.Tokens.Output, CacheRead: m.Tokens.CacheRead,
 		CacheWrite: m.Tokens.CacheWrite, ByModel: modelsJSON(m.ByModel), ByDay: make([]dayJSON, 0, len(m.Days)),
-		Budgets: []budgets.JSON{},
+		Budgets: []budgets.JSON{}, PersonIDMissing: actor.Person == "",
 	}
 
 	for _, mo := range months {
 		out.Months = append(out.Months, mo.Format(monthLayout))
 	}
 
+	if out.PersonIDMissing {
+		writeJSON(w, http.StatusOK, out)
+
+		return
+	}
+
 	ask, cancel := context.WithTimeout(r.Context(), budgets.AskWithin)
 	defer cancel()
 
-	if found, err := budgets.OfPerson(ask, a.budgets, month, actor.Subject); err != nil {
+	if found, err := budgets.OfPerson(ask, a.budgets, month, actor.Person); err != nil {
 		a.log.WarnContext(r.Context(), "own budgets unavailable", "subject", actor.Subject, "error", err)
 
 		out.BudgetsUnavailable = true

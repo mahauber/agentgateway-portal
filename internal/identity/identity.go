@@ -11,7 +11,8 @@ import (
 // Actor is the person on whose behalf a request runs. Subject and Issuer identify the person
 // stably; Name is what the portal shows and may change at the provider. Email is the address the
 // provider gave at sign-in, empty when it gave none. Groups are the values of the groups claim at
-// sign-in.
+// sign-in. Person is the id under which the journal records the person's own calls, the value of
+// the person claim at sign-in (the subject by default), empty when the token carried none.
 type Actor struct {
 	Name    string
 	Subject string
@@ -19,6 +20,7 @@ type Actor struct {
 	Email   string
 	Groups  []string
 	Admin   bool
+	Person  string
 }
 
 // SignIn is a session of the portal that has not ended: the person as its sign-in named them, with

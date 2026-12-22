@@ -74,13 +74,31 @@ spec:
 
 | `journal` | The entry's value is | Used for |
 |---|---|---|
-| `caller` | the person's or machine's subject, `jwt.sub` | the entry of the person: an amount never names it, each person gets a counter of its own |
+| `caller` | the person's or machine's id, `jwt.sub`, or the claim of `people.idClaim`, such as `default(jwt.oid, jwt.sub)` | the entry of the person: an amount never names it, each person gets a counter of its own |
 | `cost_center` | the cost centre, as in the journal's attribute `cost_center` | a cost centre's pot; for a person's budget, the cost centre of the person's newest call in the journal |
 | `model` | the model the caller named | a model's budget |
 | `tier` | a budget tier, such as `small` or `large` | the amount of each tier; the portal asks the rate limit service for every tier that has an amount of its own to find the person's |
 | `organisation` | one fixed value, a CEL string literal in double or single quotes, such as `'"all"'` in YAML | the organisation-wide budget, which counts every call |
 
 An entry without a mapping still gets amounts; the portal shows no use for its budgets.
+
+The entry of the person must read the claim of `people.idClaim` (default `sub`), the id under
+which the journal records the person's calls and My usage finds them ([gateway.md](gateway.md#person-attribute)).
+With Entra ID, whose subject differs per app registration, that is `people.idClaim: oid` and
+`{name: user, expression: 'default(jwt.oid, jwt.sub)'}`. Keep `jwt.sub` as the default, as the
+journal does: with `jwt.oid` alone a token without the claim is not counted on the budget at all, so
+nothing limits that person, and with `default(jwt.oid, "")` everyone without the claim shares one
+counter. The page Budgets warns when the expression of a person entry
+does not read that claim: it looks for `jwt.<claim>`, `jwt["<claim>"]` or `jwt['<claim>']` in
+the text of the expression and does not parse the CEL, so it does not warn about either of these,
+and an expression that reaches the claim another way warns although it works. A person's budget whose
+entry reads another claim counts at the gateway, but neither My usage nor a request for more finds
+it.
+
+Change the claim at the start of a month. The counter of a person belongs to the value of the entry,
+so everyone starts again at zero with the new claim and can spend the amount a second time that
+month. Decline the open requests for budgets per person first: a grant afterwards credits the old
+counter, which no call uses any more.
 
 ### Entra ID: app roles instead of groups
 
