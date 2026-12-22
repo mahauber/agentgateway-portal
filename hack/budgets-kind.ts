@@ -1,4 +1,4 @@
-import { chat, type Kind, Portal, sleep, units } from "./kind.ts";
+import { chat, type Kind, Portal, sleep, units, until } from "./kind.ts";
 
 const PORTAL_CACHE_MS = 16_000;
 
@@ -95,6 +95,44 @@ async function alerts(portal: Portal): Promise<AlertEntry[]> {
   const page = await portal.call("GET", "/alerts");
   if (page.status !== 200) throw new Error(`GET /alerts answered ${page.status}: ${page.text}`);
   return (JSON.parse(page.text) as { alerts: AlertEntry[] }).alerts;
+}
+
+export async function waitForSigningKey(gateway: string, mint: string, run: string) {
+  const bearer = await token(mint, `e2e-${run}-signing-key`, [], `CC-${run}`);
+  const last = await until(
+    () => chat(gateway, bearer, "stub-priced", { prefix: "" }),
+    (s) => s === 200,
+    330,
+  );
+  if (last.status !== 200) throw new Error(`the gateway answers the provider's token ${last.status}: ${last.text}`);
+}
+
+export async function resetBudgets(kind: Kind, portal: Portal) {
+  kind.say("removing the budget counters, amounts and open requests of earlier runs");
+  await valkey(kind, "FLUSHALL");
+  const reason = "kind end-to-end test, reset";
+  const start = Date.now();
+  for (;;) {
+    const left = (await amounts(portal)).filter((a) => a.source === "portal");
+    if (left.length === 0) break;
+    if (Date.now() - start > 60_000) throw new Error(`amounts of an earlier run stay: ${JSON.stringify(left)}`);
+    for (const { dimension, values, amount } of left) {
+      const answer = await portal.call("PUT", "/budgets/amounts", {
+        dimension,
+        values,
+        amount: null,
+        seen: amount,
+        reason,
+      });
+      if (answer.status === 409) await sleep(2000);
+      else body(answer, 200, "PUT /budgets/amounts");
+    }
+  }
+  const list = body<{ requests: Request[] }>(await portal.call("GET", "/budget-requests"), 200, "GET /budget-requests");
+  for (const { id } of list.requests.filter((q) => q.state === "open")) {
+    const path = `/budget-requests/${id}/decline`;
+    body(await portal.call("POST", path, { reason }), 200, `POST ${path}`);
+  }
 }
 
 async function set(portal: Portal, dimension: string, values: string[], amount: string, seen: string | null) {
@@ -382,17 +420,39 @@ async function mine(person: Portal, id: number): Promise<Request | undefined> {
   return list.requests.find((r) => r.id === id);
 }
 
+async function valkey(kind: Kind, ...args: string[]): Promise<string> {
+  const out = await kind.kubectl(
+    "exec",
+    "--namespace",
+    "agp-ratelimit",
+    "deploy/valkey",
+    "--",
+    "valkey-cli",
+    "-e",
+    ...args,
+  );
+  return out.trim();
+}
+
 async function counter(kind: Kind, subject: string): Promise<number> {
-  const valkey = ["exec", "--namespace", "agp-ratelimit", "deploy/valkey", "--", "valkey-cli"];
-  const keys = (await kind.kubectl(...valkey, "--scan", "--pattern", `*_tier_small_user_${subject}_*`))
-    .trim()
-    .split("\n");
+  const keys = (await valkey(kind, "--scan", "--pattern", `*_tier_small_user_${subject}_*`)).split("\n");
   if (keys.length !== 1 || !keys[0]) throw new Error(`counters of ${subject}: ${JSON.stringify(keys)}`);
-  return Number((await kind.kubectl(...valkey, "GET", keys[0])).trim());
+  return Number(await valkey(kind, "GET", keys[0]));
+}
+
+async function auditCounts(portal: Portal): Promise<Record<string, number>> {
+  const kinds = await Promise.all(
+    ["request", "decline", "raise"].map(async (kind) => {
+      const rows = body<AuditRow[]>(await portal.call("GET", `/audit?kind=${kind}`), 200, `GET /audit?kind=${kind}`);
+      return [kind, rows.length] as const;
+    }),
+  );
+  return Object.fromEntries(kinds);
 }
 
 export async function requestChecks(r: BudgetRun & { keys: string }) {
   const { portal, check, gateway, run } = r;
+  const audited = await auditCounts(portal);
   const person = new Portal(portal.base, portal.issuer);
   await person.signIn("employee1");
   const bearer = await token(r.mint, EMPLOYEE1, [], `CC-${run}`);
@@ -531,13 +591,8 @@ export async function requestChecks(r: BudgetRun & { keys: string }) {
   );
 
   await check("the audit log lists the requests, the decline and the raises", async () => {
-    const kinds = await Promise.all(
-      ["request", "decline", "raise"].map(async (kind) => {
-        const rows = body<AuditRow[]>(await portal.call("GET", `/audit?kind=${kind}`), 200, `GET /audit?kind=${kind}`);
-        return [kind, rows.length] as const;
-      }),
-    );
-    const count = Object.fromEntries(kinds);
+    const now = await auditCounts(portal);
+    const count = Object.fromEntries(Object.entries(now).map(([kind, rows]) => [kind, rows - audited[kind]]));
     return [count.request >= 3 && count.decline >= 1 && count.raise >= 3, JSON.stringify(count)];
   });
 }
