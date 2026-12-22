@@ -327,6 +327,8 @@ func (r *reader) roles(adminClaim string) []auth.RoleClaim {
 		}
 
 		switch {
+		case value != strings.TrimSpace(value):
+			r.fail(s.value, errors.New("must not start or end with white space"))
 		case value != "":
 			out = append(out, auth.RoleClaim{Role: s.role, Claim: cmp.Or(claim, adminClaim), Value: value})
 		case claim != "":

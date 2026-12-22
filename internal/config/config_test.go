@@ -678,6 +678,8 @@ func TestLoad_rejects(t *testing.T) {
 		{"admin value", map[string]string{"OIDC_ADMIN_VALUE": ""}, "OIDC_ADMIN_VALUE: must be set"},
 		{"reader claim", map[string]string{"OIDC_READER_CLAIM": "realm_access..roles", "OIDC_READER_VALUE": "x"}, "OIDC_READER_CLAIM: must be a dotted path"},
 		{"reader claim without a value", map[string]string{"OIDC_READER_CLAIM": "groups"}, "OIDC_READER_VALUE: must be set with OIDC_READER_CLAIM"},
+		{"reader value with a space", map[string]string{"OIDC_READER_VALUE": " portal-reader"}, "OIDC_READER_VALUE: must not start or end with white space"},
+		{"cost reader value of spaces", map[string]string{"OIDC_COST_READER_VALUE": " "}, "OIDC_COST_READER_VALUE: must not start or end with white space"},
 		{"cost reader claim", map[string]string{"OIDC_COST_READER_CLAIM": ".", "OIDC_COST_READER_VALUE": "x"}, "OIDC_COST_READER_CLAIM: must be a dotted path"},
 		{"cost reader claim without a value", map[string]string{"OIDC_COST_READER_CLAIM": "groups", "OIDC_READER_VALUE": "x"}, "OIDC_COST_READER_VALUE: must be set with OIDC_COST_READER_CLAIM"},
 		{"cookie", map[string]string{"SESSION_COOKIE_SECURE": "maybe"}, "SESSION_COOKIE_SECURE"},

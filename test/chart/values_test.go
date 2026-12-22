@@ -402,6 +402,7 @@ func TestValues_roles(t *testing.T) {
 		refused  bool
 	}{
 		{name: "default", absent: []string{"OIDC_READER_", "OIDC_COST_READER_"}},
+		{name: "no roles, as with the values of 0.4.0", set: []string{"oidc.roles=null"}, absent: []string{"OIDC_READER_", "OIDC_COST_READER_"}},
 		{
 			name:     "a value",
 			set:      []string{"oidc.roles.reader.value=portal-reader"},
