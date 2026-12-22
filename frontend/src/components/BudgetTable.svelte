@@ -5,7 +5,12 @@
   import type { Budget } from "../lib/types";
   import Bar from "./Bar.svelte";
 
-  let { budgets, action }: { budgets: Budget[]; action?: Snippet<[Budget]> } = $props();
+  let {
+    budgets,
+    action,
+    note,
+    usedUp = "Used up",
+  }: { budgets: Budget[]; action?: Snippet<[Budget]>; note?: Snippet<[Budget]>; usedUp?: string } = $props();
 </script>
 
 <div class="scroll">
@@ -22,11 +27,11 @@
     <tbody>
       {#each budgets as b (budgetKey(b))}
         <tr>
-          <td>{budgetLabel(b)}</td>
+          <td>{budgetLabel(b)}{@render note?.(b)}</td>
           <td>
             <Bar percent={b.percent} />
             <span class="small muted">{formatAmount(b.used)}</span>
-            {#if b.used_up}<br /><span class="small tone-bad">Used up</span>{/if}
+            {#if b.used_up}<br /><span class="small tone-bad">{usedUp}</span>{/if}
           </td>
           <td class="num">{formatAmount(b.amount)}</td>
           <td class="num">{formatAmount(b.remaining)}</td>

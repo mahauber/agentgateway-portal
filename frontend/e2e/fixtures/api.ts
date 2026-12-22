@@ -725,6 +725,8 @@ export class MockApi {
     }
     const search = (q.get("q") ?? "").toLowerCase();
     const single = from === to;
+    const current = single && to === this.data.now.slice(0, 7);
+    const down = this.scenario.budgetsDown === true;
     let rows: UsageRow[] = [...groups.values()].map((list) => {
       const first = list[0];
       const id = idOf(first);
@@ -750,12 +752,11 @@ export class MockApi {
         top_model: by === "model" ? null : top,
         last_call: lasts.length ? (lasts.sort().at(-1) ?? null) : null,
         budgets:
-          single &&
-          to === this.data.now.slice(0, 7) &&
-          !this.scenario.budgetsDown &&
-          (by === "person" || by === "machine")
+          current && !down && (by === "person" || by === "machine")
             ? this.data.personBudgets(id)
-            : [],
+            : current && !down && by === "model"
+              ? (this.data.modelBudgets?.(id) ?? [])
+              : [],
         budget: key?.monthly_budget
           ? {
               used: cost,
@@ -776,9 +777,10 @@ export class MockApi {
     const start = q.get("cursor") ? Number(atob(q.get("cursor") ?? "")) : 0;
     const limit = Number(q.get("limit") ?? 50);
     const page = rows.slice(start, start + limit);
-    const current = single && to === this.data.now.slice(0, 7);
-    const down = this.scenario.budgetsDown === true;
     const opened = (callerKind === "person" || callerKind === "machine") && caller !== "";
+    const costCentre = sums
+      .filter((s) => s.caller_kind === callerKind && s.caller === caller && s.month === to)
+      .sort((a, b) => (b.last_call ?? "").localeCompare(a.last_call ?? ""))[0]?.cost_center;
     return route.fulfill({
       json: {
         by,
@@ -796,6 +798,8 @@ export class MockApi {
         next_cursor: start + limit < rows.length ? btoa(String(start + limit)) : null,
         organisation: current && !down ? this.data.organisation : [],
         budgets: current && !down && opened ? this.data.personBudgets(caller) : [],
+        shared_budgets:
+          current && !down && opened && costCentre ? (this.data.costCentreBudgets?.(costCentre) ?? []) : [],
         budgets_unavailable: current && down,
       } satisfies UsageTable,
     });

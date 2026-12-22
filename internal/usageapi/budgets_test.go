@@ -26,6 +26,7 @@ type budgetCluster struct {
 	client.Reader
 
 	rendered []byte
+	noPots   bool
 }
 
 func (c budgetCluster) Get(_ context.Context, _ client.ObjectKey, obj client.Object, _ ...client.GetOption) error {
@@ -39,9 +40,15 @@ func (c budgetCluster) Get(_ context.Context, _ client.ObjectKey, obj client.Obj
 
 			return map[string]any{"entries": out, "unit": "Tokens", "cost": "c"}
 		}
+
+		descriptors := []any{entries("x", "tier", "user"), entries("x", "model"), entries(`"all"`, "org")}
+		if !c.noPots {
+			descriptors = append(descriptors, entries("x", "cost_center"))
+		}
+
 		o.Object = map[string]any{"spec": map[string]any{"traffic": map[string]any{"rateLimit": map[string]any{"global": map[string]any{
 			"backendRef": map[string]any{"name": "ratelimit", "port": int64(8081)}, "domain": "budgets",
-			"descriptors": []any{entries("x", "tier", "user"), entries("x", "cost_center"), entries("x", "model"), entries(`"all"`, "org")},
+			"descriptors": descriptors,
 		}}}}}
 	case *corev1.ConfigMap:
 		o.Data = map[string]string{budgets.ConfigFile: string(c.rendered)}
@@ -58,6 +65,8 @@ func (budgetJournal) CallerFacts(_ context.Context, _ string, _ time.Time, calle
 		out[c] = journal.CallerFacts{CostCenter: "CC-1"}
 	}
 
+	out["sub-without"] = journal.CallerFacts{}
+
 	return out, nil
 }
 
@@ -73,6 +82,7 @@ type rateLimitService struct {
 	mu      sync.Mutex
 	cfg     *ratelimit.Config
 	used    map[string]uint32
+	noPots  bool
 	down    bool
 	hang    bool
 	asked   []string
@@ -160,7 +170,7 @@ func budgetUsage(t *testing.T, service *rateLimitService) *budgets.Usage {
 		t.Fatal(err)
 	}
 
-	c := budgetCluster{rendered: file}
+	c := budgetCluster{rendered: file, noPots: service.noPots}
 	s := budgets.Settings{
 		Gateway: "default", Policies: []budgets.PolicyRef{{Namespace: "ns", Name: "people"}}, UnitsPerCurrencyUnit: 100_000,
 		Entries: map[string]budgets.Mapping{
@@ -189,6 +199,7 @@ type budgetPage struct {
 		Budgets []budgetOf `json:"budgets"`
 	} `json:"rows"`
 	Budgets            []budgetOf `json:"budgets"`
+	SharedBudgets      []budgetOf `json:"shared_budgets"`
 	BudgetsUnavailable bool       `json:"budgets_unavailable"`
 	Organisation       []budgetOf `json:"organisation"`
 }
@@ -271,6 +282,59 @@ func TestUsage_budgetsOfAnOpenedPerson(t *testing.T) {
 	b := p.Budgets[0]
 	if b.Dimension != "tier/user" || b.Amount != "20.00" || b.Used != "20.00" || b.Remaining != "0.00" || b.Percent != 100 || !b.UsedUp {
 		t.Fatalf("budget = %+v", b)
+	}
+}
+
+func TestUsage_sharedBudgetsOfAnOpenedPerson(t *testing.T) {
+	t.Parallel()
+
+	service := &rateLimitService{used: map[string]uint32{"tier=large,user=sub-ada": 500_000, "cost_center=CC-1": 60_000_000}}
+	w := get(t, budgetMux(t, service, people()), "/api/v1/usage?by=person&from=2026-12&to=2026-12&caller_kind=person&caller=sub-ada", admin)
+	p := decodeAs[budgetPage](t, w)
+
+	if len(p.Budgets) != 1 || p.Budgets[0].Dimension != "tier/user" || p.Budgets[0].UsedUp {
+		t.Fatalf("own budgets = %+v", p.Budgets)
+	}
+
+	want := budgetOf{Dimension: "cost_center", Amount: "500.00", Used: "500.00", Remaining: "0.00", Percent: 100, UsedUp: true}
+	if len(p.SharedBudgets) != 1 || p.SharedBudgets[0] != want {
+		t.Fatalf("shared budgets = %+v, want %+v", p.SharedBudgets, want)
+	}
+
+	if service.batches != 1 {
+		t.Fatalf("%d requests with %v, want one for the page", service.batches, service.asked)
+	}
+}
+
+func TestUsage_withoutSharedBudgets(t *testing.T) {
+	t.Parallel()
+
+	const opened = "/api/v1/usage?by=model&from=2026-12&to=2026-12&caller_kind=person&caller="
+
+	pot := map[string]uint32{"cost_center=CC-1": 60_000_000}
+
+	for name, tc := range map[string]struct {
+		service     *rateLimitService
+		target      string
+		unavailable bool
+	}{
+		"a person without a cost centre":      {service: &rateLimitService{used: pot}, target: opened + "sub-without"},
+		"a gateway without such a budget":     {service: &rateLimitService{used: pot, noPots: true}, target: opened + "sub-ada"},
+		"a service that does not answer":      {service: &rateLimitService{down: true}, target: opened + "sub-ada", unavailable: true},
+		"a list of people without one open":   {service: &rateLimitService{used: pot}, target: "/api/v1/usage?by=person&from=2026-12&to=2026-12"},
+		"a cost centre, whose pot is budgets": {service: &rateLimitService{used: pot}, target: "/api/v1/usage?by=person&from=2026-12&to=2026-12&cost_center=CC-1"},
+		"a past month":                        {service: &rateLimitService{used: pot}, target: strings.ReplaceAll(opened, "2026-12", "2026-11") + "sub-ada"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			w := get(t, budgetMux(t, tc.service, people()), tc.target, admin)
+			p := decodeAs[budgetPage](t, w)
+
+			if w.Code != http.StatusOK || p.SharedBudgets == nil || len(p.SharedBudgets) != 0 || p.BudgetsUnavailable != tc.unavailable {
+				t.Fatalf("%d %s", w.Code, w.Body)
+			}
+		})
 	}
 }
 

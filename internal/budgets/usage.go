@@ -177,6 +177,8 @@ func (s *Usage) loadServiceView(ctx context.Context, d Discovery) (serviceView, 
 type Query struct {
 	// People are the subjects of people or machines.
 	People []string
+	// PotsOf is the one of People whose cost centre's pots are asked for, empty for none.
+	PotsOf string
 	// Values are cost centres or models by their field.
 	Values map[Field][]string
 	// Organisation asks for the organisation-wide budget.
@@ -190,6 +192,10 @@ type Answer struct {
 	// has used this month, with the cost centre of the person's newest call. A person without use
 	// of a tier this month has no budget of that dimension.
 	People map[string][]Budget
+	// Pots holds the counter of each dimension whose only entry is the cost centre, where an amount
+	// applies, for the cost centre of the newest call of Query.PotsOf. Everyone in the cost centre
+	// counts on it.
+	Pots []Budget
 	// Values holds by field and value the counter of each dimension whose only entry is that field,
 	// where an amount applies.
 	Values map[Field]map[string][]Budget
@@ -199,6 +205,7 @@ type Answer struct {
 
 type target struct {
 	person string
+	pot    bool
 	field  Field
 	value  string
 	org    bool
@@ -241,6 +248,8 @@ func (a *Answer) add(t target, dim Dimension, b Budget) {
 	switch {
 	case t.org:
 		a.Organisation = &b
+	case t.pot:
+		a.Pots = append(a.Pots, b)
 	case t.person != "":
 		if b.Used > 0 || b.overLimit || !hasTier(dim) {
 			a.People[t.person] = append(a.People[t.person], b)
@@ -255,23 +264,15 @@ func (a *Answer) add(t target, dim Dimension, b Budget) {
 }
 
 func (s *Usage) questions(ctx context.Context, v view, month time.Time, q Query) ([]question, []target, error) {
-	qs, targets, err := s.peopleQuestions(ctx, v, month, q.People)
+	qs, targets, err := s.peopleQuestions(ctx, v, month, q)
 	if err != nil {
 		return nil, nil, err
 	}
 
 	for _, field := range slices.Sorted(maps.Keys(q.Values)) {
-		values := uniq(q.Values[field])
-
-		for _, dim := range v.dims {
-			if len(dim.Entries) != 1 || dim.Entries[0].Field != field {
-				continue
-			}
-
-			for _, value := range values {
-				qs = append(qs, question{dim: dim, entries: []ratelimit.Entry{{Key: dim.Entries[0].Name, Value: value}}})
-				targets = append(targets, target{field: field, value: value})
-			}
+		for _, single := range singleQuestions(v, field, q.Values[field]) {
+			qs = append(qs, single)
+			targets = append(targets, target{field: field, value: single.entries[0].Value})
 		}
 	}
 
@@ -289,8 +290,24 @@ func (s *Usage) questions(ctx context.Context, v view, month time.Time, q Query)
 	return qs, targets, nil
 }
 
-func (s *Usage) peopleQuestions(ctx context.Context, v view, month time.Time, subjects []string) ([]question, []target, error) {
-	people := uniq(subjects)
+func singleQuestions(v view, field Field, values []string) []question {
+	var qs []question
+
+	for _, dim := range v.dims {
+		if len(dim.Entries) != 1 || dim.Entries[0].Field != field {
+			continue
+		}
+
+		for _, value := range uniq(values) {
+			qs = append(qs, question{dim: dim, entries: []ratelimit.Entry{{Key: dim.Entries[0].Name, Value: value}}})
+		}
+	}
+
+	return qs
+}
+
+func (s *Usage) peopleQuestions(ctx context.Context, v view, month time.Time, q Query) ([]question, []target, error) {
+	people := uniq(q.People)
 	if len(people) == 0 {
 		return nil, nil, nil
 	}
@@ -312,6 +329,11 @@ func (s *Usage) peopleQuestions(ctx context.Context, v view, month time.Time, su
 				targets = append(targets, target{person: subject})
 			}
 		}
+	}
+
+	for _, pot := range singleQuestions(v, CostCenter, []string{facts[q.PotsOf].CostCenter}) {
+		qs = append(qs, pot)
+		targets = append(targets, target{pot: true})
 	}
 
 	return qs, targets, nil
@@ -550,10 +572,12 @@ func (b Budget) JSON() JSON {
 	}
 }
 
-// AnswerJSON is what Of found across gateways, as the API shows it: the budgets of each person, of
-// each value by field, tightest first, and the organisation budget of each gateway that has one.
+// AnswerJSON is what Of found across gateways, as the API shows it: the budgets of each person, the
+// pots of a person's cost centre and the budgets of each value by field, tightest first, and the
+// organisation budget of each gateway that has one.
 type AnswerJSON struct {
 	People       map[string][]JSON
+	Pots         []JSON
 	Values       map[Field]map[string][]JSON
 	Organisation []JSON
 }
@@ -566,6 +590,7 @@ func Of(ctx context.Context, services []*Usage, month time.Time, q Query) (Answe
 	values := map[Field]map[string][]Budget{}
 
 	var (
+		pots []Budget
 		org  []Budget
 		errs []error
 	)
@@ -582,6 +607,8 @@ func Of(ctx context.Context, services []*Usage, month time.Time, q Query) (Answe
 			people[subject] = append(people[subject], list...)
 		}
 
+		pots = append(pots, a.Pots...)
+
 		for field, byValue := range a.Values {
 			if values[field] == nil {
 				values[field] = map[string][]Budget{}
@@ -597,7 +624,7 @@ func Of(ctx context.Context, services []*Usage, month time.Time, q Query) (Answe
 		}
 	}
 
-	out := AnswerJSON{People: map[string][]JSON{}, Values: map[Field]map[string][]JSON{}, Organisation: []JSON{}}
+	out := AnswerJSON{People: map[string][]JSON{}, Pots: jsonOf(pots), Values: map[Field]map[string][]JSON{}, Organisation: []JSON{}}
 
 	for subject, list := range people {
 		out.People[subject] = jsonOf(list)

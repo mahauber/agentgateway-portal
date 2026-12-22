@@ -45,8 +45,9 @@ The owner decided the design on 2026-12-16 and 2026-12-17.
 
 - **A gateway proves itself with a bearer token of its own.** It sends the token through an
   AgentgatewayPolicy with `backend.auth.secretRef` on an AgentgatewayBackend in its own namespace
-  that points at the portal's OTLP Service, so the token reaches the export of that gateway only;
-  the chart renders both for the default gateway (`gatewayPolicy.accessLog.tokenSecret`).
+  that points at the portal's OTLP Service, so no other gateway's export sends the token (HTTPRoutes
+  of that namespace can, see Consequences); the chart renders both for the default gateway
+  (`gatewayPolicy.accessLog.tokenSecret`).
 - **The portal keeps only SHA-256 hashes** of the tokens, in a Secret with one key per gateway and
   one hash per line (`journal.intake.auth.tokenHashesSecret`), mounted and read again every ten
   seconds. It compares a presented token's hash with every loaded hash in constant time. A
@@ -106,6 +107,23 @@ The owner decided the design on 2026-12-16 and 2026-12-17.
   same cluster would send the first one's token (tried on kind with 1.8.0 on 2026-12-20: a policy
   in the portal's namespace on its OTLP Service attached to the Gateway of another namespace, whose
   export then carried that token).
+- **An attachment that only the access log uses.** The CRDs of v1.8.0 have none: the settings under
+  `backend` of an AgentgatewayPolicy target a Gateway, ListenerSet, route, Service or
+  AgentgatewayBackend, `frontend.accessLog.otlp` has no authentication of its own, and its `url`
+  takes no policy (read on 2026-12-22). Two setups that keep the token from HTTPRoutes were tried on
+  kind with 1.8.0 and 1.8.1 on 2026-12-22, both under `route-and-policy` (issue
+  [#202](https://github.com/mahauber/agentgateway-portal/issues/202)). The chart uses neither;
+  adopting one is left to the owner:
+  - `backend.authorization` in the token policy with the action `Require` and the expression
+    `!has(source.address)`. The proxy's own export has no client connection, so it still arrives with
+    the token, while an HTTPRoute to the backend gets 403 and the copy of a `RequestMirror` filter is
+    not sent. It rests on the proxy leaving `source` unset for its own calls, which its CEL reference
+    does not promise. An invalid expression refuses the export as well, and its records are lost.
+  - The backend, the token policy and the token's Secret in a namespace of their own, with a
+    ReferenceGrant there that admits only AgentgatewayPolicies of the gateway's namespace. The access
+    log still arrives with the token, while an HTTPRoute of the gateway's namespace to that backend
+    gets `ResolvedRefs=False` with `RefNotPermitted` and sends nothing. It needs a namespace more per
+    gateway.
 - **The remote issuer's JWKS** instead of a TokenReview for Collectors in other clusters. The
   TokenReview goes through the kubeconfig and the egress the portal already has for that cluster,
   needs no key cache, and also refuses a token whose pod or ServiceAccount is gone.
@@ -116,6 +134,14 @@ The owner decided the design on 2026-12-16 and 2026-12-17.
   in its namespace: the agentgateway controller reads every Secret of the cluster, and a policy
   author there can attach the token to any route to the OTLP port. A gateway can still claim any
   caller or cost; the credential only fixes which gateway it speaks for.
+- The credential also binds the gateway's name to whoever may create HTTPRoutes in its namespace and
+  call the gateway: an HTTPRoute there whose backendRef is the token's AgentgatewayBackend sends with
+  the token, and the intake writes its records for that gateway (tried on kind with 1.8.0 and 1.8.1 on
+  2026-12-22; the same request through a backend without the token policy got 401). The NetworkPolicy
+  of the OTLP port does not help, since the request comes from the gateway's proxy. So leaving
+  HTTPRoutes in that namespace to those who may hold the token is a prerequisite before
+  `journal.intake.auth.enabled`; `mise run test:kind` checks that the token is attached, so a version
+  of agentgateway that changes it shows. Other route kinds were not tried.
 - Under the agentgateway controller's default `AGW_BACKEND_REF_GRANT_MODE` `route`, a policy in
   any namespace may reference the AgentgatewayBackend of another namespace without a ReferenceGrant,
   and the token on that backend goes with its calls (tried on kind with 1.8.0 on 2026-12-20 with an

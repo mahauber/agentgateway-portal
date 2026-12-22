@@ -47,6 +47,11 @@ spec:
   `accessLog.otlp.attributes` is not set; once it is set, it replaces them for the export, and
   every attribute below must be listed there instead (`crates/agentgateway/src/proxy/httpproxy.rs`,
   lines 215 to 224 at v1.8.0).
+- The chart refuses to render when `gatewayPolicy.accessLog.attributes` holds an attribute that its
+  access log policy adds itself: `portal.gateway`, `portal.caller_name` unless
+  `gatewayPolicy.accessLog.callerNameClaim` is empty, `portal.person` unless `people.idClaim` is
+  `sub`, and `portal.tags.<name>` for each name of `keys.metadataNames`. For an expression of your
+  own for `portal.caller_name`, set `callerNameClaim` to an empty string.
 - agentgateway leaves out an attribute whose expression fails or yields null, for example any
   `llm.cost.…` of a call the price catalog cannot price (`telemetry/log.rs`, lines 640 to 648).
   The journal treats a missing attribute as described in the tables.
@@ -144,10 +149,17 @@ namespace that references the backend carrying a gateway's token (`token_referen
 the controller's grant mode; a reference that `route-and-policy` refuses stays listed until it is
 removed.
 
-The token policy applies to all traffic to its backend, not only to the access log: an HTTPRoute of
-the gateway's namespace whose backendRef is that backend would carry the token as well (reasoned from
-how backend policies attach, not tried). Leave routes in that namespace to those who may hold the
-token.
+The token policy applies to all traffic to its backend, not only to the access log. An HTTPRoute of
+the gateway's namespace whose backendRef is that backend sends with the gateway's token, and the
+intake writes its records for that gateway; the copy of a request that the route's `RequestMirror`
+filter sends there carries the token too, but no body (tried on kind with 1.8.0 and 1.8.1 on
+2026-12-22; through a backend without the token policy the intake refused both). Whoever may create
+HTTPRoutes in that namespace and call the gateway can therefore write calls for the gateway without
+reading its Secret, and the NetworkPolicy of the OTLP port does not stop them, since the gateway's
+proxy sends the request. Before turning `enabled` on, leave HTTPRoutes in that namespace to those who
+may hold the token.
+[ADR-018](decisions/ADR-018-a-credential-per-sender-at-the-otlp-intake.md) names two narrower
+attachments that were tried; the chart renders neither.
 
 Do not put the policy on the portal's OTLP Service instead: a policy on a Service applies to every
 proxy that calls it, so another gateway that sends to the same Service would send this gateway's
