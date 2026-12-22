@@ -235,7 +235,7 @@ test("the cost data page sums the seeded journal and downloads FOCUS", async ({ 
   expect(text).not.toContain(",EUR,");
 });
 
-test("the call log lists the seeded calls with their trace links, for admins only", async ({ page, playwright }) => {
+test("the call log lists the seeded calls with their trace links, not without a role", async ({ page, playwright }) => {
   await signIn(page, "admin1");
   await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Calls" }).click();
   const rows = page.getByRole("region", { name: "Calls" }).locator("tbody tr");
@@ -301,7 +301,9 @@ test("an admin ranks the previous month's usage with the names from the access l
   await request.dispose();
 });
 
-test("a tool reads the FOCUS export and its preview with a bearer token of an admin only", async ({ playwright }) => {
+test("a tool reads the FOCUS export and its preview with a bearer token, not without a role", async ({
+  playwright,
+}) => {
   const { from, to } = lastMonth();
   const request = await playwright.request.newContext({ baseURL: process.env.PORTAL_URL });
   const path = `/api/v1/focus?from=${from}&to=${to}&format=parquet`;
