@@ -14,8 +14,10 @@ without it.
 ### Changed
 
 - One table in the server decides who may call a route under `/api/v1`, and a route it does not name
-  is for admins only (#223, step 1 of RFC #221). Who may call what stays the same; the `message` of
-  most 401 and 403 answers is worded alike now, their `code` is unchanged.
+  is for admins only (#223, step 1 of RFC #221). Who may call what stays the same but for one
+  case: a bearer token with neither `sub` nor the claim of `oidc.nameClaim` gets 401 on `/focus`,
+  `/costs/summary`, `/calls` and `/usage` too, as it did on every other route. The `message` of most
+  401 and 403 answers is worded alike now, their `code` is unchanged.
 
 ### Fixed
 

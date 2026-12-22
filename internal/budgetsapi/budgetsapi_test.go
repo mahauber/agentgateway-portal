@@ -561,6 +561,28 @@ func TestAccess(t *testing.T) {
 	}
 }
 
+func headWithoutHeader(t *testing.T, mux http.Handler, path string) int {
+	t.Helper()
+
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodHead, path, nil)
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, r.WithContext(identity.WithActor(r.Context(), admin1)))
+
+	return w.Code
+}
+
+func TestReads_headNeedsNoCSRFHeader(t *testing.T) {
+	t.Parallel()
+
+	if code := headWithoutHeader(t, newFixture(t, true).mux, "/api/v1/budgets"); code != http.StatusOK {
+		t.Errorf("HEAD /api/v1/budgets = %d, want 200", code)
+	}
+
+	if code := headWithoutHeader(t, newRaiseEnv(t).mux, "/api/v1/budget-requests"); code != http.StatusOK {
+		t.Errorf("HEAD /api/v1/budget-requests = %d, want 200", code)
+	}
+}
+
 func TestPutWithoutAuditRow(t *testing.T) {
 	t.Parallel()
 

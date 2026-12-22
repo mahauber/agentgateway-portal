@@ -51,6 +51,9 @@ var (
 	pathValue    = regexp.MustCompile(`\{[^}]+\}`)
 	callers      = []string{anonymous, person, admin}
 
+	anyMethodRoute = regexp.MustCompile(`Handle(?:Func)?\(\s*"([^" ]*/api/v1[^"]*)"`)
+	registration   = regexp.MustCompile(`\w\.register\b`)
+
 	// expectedRoutes names, for every route, the callers who may call it.
 	expectedRoutes = map[string][]string{
 		"GET /api/v1/alerts":                          {admin},
@@ -185,6 +188,10 @@ func registeredRoutes(t *testing.T) []string {
 			found = append(found, m[1])
 		}
 
+		for _, m := range anyMethodRoute.FindAllStringSubmatch(string(src), -1) {
+			t.Errorf("%s registers %s without a method: it would answer every method, and no test here sees it", path, m[1])
+		}
+
 		return nil
 	})
 	if err != nil {
@@ -314,6 +321,34 @@ func TestRoutes_expectedTable(t *testing.T) {
 		if !slices.Contains(routes, route) {
 			t.Errorf("%s is expected but not registered", route)
 		}
+	}
+}
+
+func TestRoutes_onlyBehindTheAccessTable(t *testing.T) {
+	t.Parallel()
+
+	reached := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(stubStatus) })
+	listeners := map[string]http.Handler{
+		"OTLP":   server.OTLP(reached, slog.New(slog.DiscardHandler)),
+		"probes": server.Probes(server.NewMetrics(), http.NotFoundHandler()),
+	}
+
+	for name, h := range listeners {
+		for route := range expectedRoutes {
+			method, path := target(route)
+			if status, body := call(t, h, method, path, headers(admin)); status != http.StatusNotFound {
+				t.Errorf("%s on the %s listener = %d %s, want 404", route, name, status, body)
+			}
+		}
+	}
+
+	src, err := os.ReadFile("main.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if uses := registration.FindAll(src, -1); len(uses) != 1 || !strings.Contains(string(src), "signIn, routes.register, server.SPA(") {
+		t.Errorf("main.go registers the API %d times, want once, as the argument of server.Handler", len(uses))
 	}
 }
 
