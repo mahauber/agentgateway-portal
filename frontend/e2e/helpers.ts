@@ -9,6 +9,7 @@ export const test = base.extend<{ scenario: Scenario; api: MockApi; problems: st
       const api = new MockApi(structuredClone(scenario));
       await api.install(page);
       await use(api);
+      expect(api.refused, "requests the person's roles do not allow").toEqual([]);
     },
     { auto: true },
   ],

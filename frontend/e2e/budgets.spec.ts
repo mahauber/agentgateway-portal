@@ -145,12 +145,12 @@ test.describe("with the rate limit service down", () => {
   });
 });
 
-test.describe("as a person who is not an admin", () => {
+test.describe("as a person without a role", () => {
   test.use({ scenario: { me: EMPLOYEE } });
 
-  test("the budgets page is for admins only", async ({ page }) => {
+  test("the budgets page is closed", async ({ page }) => {
     await page.goto("/budgets");
-    await expect(page.getByRole("heading", { name: "Admins only" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "No access" })).toBeVisible();
     await expect(nav(page).getByRole("link", { name: "Budgets" })).toHaveCount(0);
   });
 });

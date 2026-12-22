@@ -3,6 +3,7 @@
   import Header from "./components/Header.svelte";
   import Sidebar from "./components/Sidebar.svelte";
   import Status from "./components/Status.svelte";
+  import { accessOf } from "./lib/access";
   import { api } from "./lib/api";
   import { gateways } from "./lib/gateways.svelte";
   import { setCurrency } from "./lib/money";
@@ -34,14 +35,15 @@
   );
 
   const route = $derived(matchRoute(router.path));
-  const page = $derived(visiblePage(route, me.data?.admin ?? false));
+  const access = $derived(accessOf(me.data ?? { admin: false, roles: [] }));
+  const page = $derived(visiblePage(route, access));
   const view = $derived(
     page === "costs" || page === "calls" || page === "alerts" || page === "myUsage" || page === "usage"
       ? router.path
       : `${router.path}?${gateways.selected}`,
   );
   const section = $derived(page === "myUsage" ? "myUsage" : navSection(route));
-  const title = $derived(page === "notAllowed" ? "Admins only" : TITLES[page]);
+  const title = $derived(page === "notAllowed" ? "No access" : TITLES[page]);
   let main: HTMLElement | undefined = $state();
   let firstPath = true;
   let gatewaysLoaded = false;
@@ -51,7 +53,7 @@
   });
 
   $effect(() => {
-    if (me.data?.admin && !gatewaysLoaded) {
+    if (access.gateways && !gatewaysLoaded) {
       gatewaysLoaded = true;
       untrack(() => gateways.load());
     }
@@ -70,9 +72,9 @@
 <svelte:document onclick={interceptLinks} />
 
 <a class="skip" href="#main">Skip to content</a>
-<Header me={me.data} title={TITLES[section as keyof typeof TITLES] ?? title} />
+<Header me={me.data} roles={access.roles} title={TITLES[section as keyof typeof TITLES] ?? title} />
 <div class="shell">
-  {#if me.data}<Sidebar {section} page={route.page} {theme} admin={me.data.admin} />{/if}
+  {#if me.data}<Sidebar {section} page={route.page} {theme} {access} />{/if}
   <div class="content">
     <main id="main" class="main" tabindex="-1" bind:this={main}>
       {#if !me.data}
@@ -82,23 +84,23 @@
       {:else}
         {#key view}
           {#if page === "myUsage"}
-            <MyUsage me={me.data} />
+            <MyUsage me={me.data} {access} />
           {:else if route.page === "keys"}
-            <KeyList />
+            <KeyList {access} />
           {:else if route.page === "key"}
-            <KeyDetail name={route.name} />
+            <KeyDetail name={route.name} {access} />
           {:else if route.page === "budgets"}
-            <Budgets />
+            <Budgets {access} />
           {:else if route.page === "calls"}
             <Calls />
           {:else if route.page === "audit"}
             <Audit />
           {:else if route.page === "costs"}
-            <Costs />
+            <Costs {access} />
           {:else if route.page === "alerts"}
-            <Alerts />
+            <Alerts {access} />
           {:else if route.page === "usage"}
-            <Usage />
+            <Usage {access} />
           {:else}
             <NotFound />
           {/if}

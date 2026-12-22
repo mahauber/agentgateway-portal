@@ -83,7 +83,27 @@ export const OWNER: Me = {
   currency: "EUR",
 };
 
-export const MEMBERSHIPS: Record<string, string[]> = { employee1: ["team-alpha@example.org"] };
+export const READER: Me = {
+  name: "reader1",
+  admin: false,
+  roles: ["reader"],
+  contact: { kind: "person", email: "reader1@example.org", name: "reader1" },
+  currency: "EUR",
+};
+
+export const COST_READER: Me = {
+  name: "costreader1",
+  admin: false,
+  roles: ["cost_reader"],
+  contact: { kind: "person", email: "costreader1@example.org", name: "costreader1" },
+  currency: "EUR",
+};
+
+export const MEMBERSHIPS: Record<string, string[]> = {
+  employee1: ["team-alpha@example.org"],
+  reader1: ["team-alpha@example.org"],
+  costreader1: ["team-alpha@example.org"],
+};
 
 export interface MyModelSeed {
   model: string;

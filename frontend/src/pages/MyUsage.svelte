@@ -13,6 +13,7 @@
   import RotateDialog from "../components/RotateDialog.svelte";
   import Status from "../components/Status.svelte";
   import Tone from "../components/Tone.svelte";
+  import type { Access } from "../lib/access";
   import { api } from "../lib/api";
   import { formatCount, formatDate, formatDayMonth, formatRecent, formatTokens, monthLabel } from "../lib/format";
   import { keyHref } from "../lib/gateways";
@@ -26,7 +27,7 @@
   import { budgetTarget, hasOpenRequest, isPerPerson, keyTarget, requestStateLabel, requestStateTone, targetLabel, wire } from "../lib/requests";
   import type { Me, MyBudgetRequests, MyGateway, MyKey, MyKeys, MyUsage, RaiseTarget } from "../lib/types";
 
-  let { me }: { me: Me } = $props();
+  let { me, access }: { me: Me; access: Access } = $props();
 
   const now = new Date();
   const usage = new Resource<MyUsage>();
@@ -274,7 +275,7 @@
             {#each owned as key (`${key.gateway}/${key.name}`)}
               <tr>
                 <td class="name">
-                  {#if me.admin}
+                  {#if access.opens("key")}
                     <a href={keyHref(keyPath(key.name), key.gateway)}>{key.name}</a>
                   {:else}
                     <span class="mono">{key.name}</span>

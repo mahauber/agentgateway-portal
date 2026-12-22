@@ -24,6 +24,7 @@ import type {
   RaiseTarget,
   Revision,
   Revoked,
+  Role,
   Updated,
   Usage,
   UsageBy,
@@ -84,8 +85,32 @@ function error(route: Route, status: number, code: string, message: string) {
   return route.fulfill({ status, json: { error: { code, message } } });
 }
 
+const READ_ROUTES: [RegExp, Role[]][] = [
+  [/^\/alerts$/, ["reader"]],
+  [/^\/audit(\.csv)?$/, ["reader"]],
+  [/^\/budget-requests$/, ["reader"]],
+  [/^\/budgets$/, ["reader", "cost_reader"]],
+  [/^\/calls$/, ["reader"]],
+  [/^\/costs\/summary$/, ["reader", "cost_reader"]],
+  [/^\/focus(\/preview)?$/, ["reader", "cost_reader"]],
+  [/^\/gateway$/, ["reader"]],
+  [/^\/gateways$/, ["reader", "cost_reader"]],
+  [/^\/keys(\/[^/]+)?$/, ["reader"]],
+  [/^\/models$/, ["reader"]],
+  [/^\/usage(\.csv)?$/, ["reader"]],
+];
+
+function mayCall(me: Me, method: string, path: string): boolean {
+  if (me.admin) return true;
+  return (
+    method === "GET" &&
+    READ_ROUTES.some(([route, roles]) => route.test(path) && roles.some((role) => me.roles.includes(role)))
+  );
+}
+
 export class MockApi {
   readonly calls: Recorded[] = [];
+  readonly refused: string[] = [];
   keys: Key[];
   revoked: Key[];
   revisions: Revision[];
@@ -244,7 +269,10 @@ export class MockApi {
       const ifMatch = request.headers()["if-match"] ?? "";
       return api.ownerAction(route, me, decodeURIComponent(owned[1]), owned[2] ?? "alerts", body, ifMatch);
     }
-    if (!me.admin) return error(route, 403, "forbidden", "Admins only.");
+    if (!mayCall(me, method, path)) {
+      this.refused.push(`${method} ${path}`);
+      return error(route, 403, "forbidden", "Your roles do not allow this.");
+    }
     if (method !== "GET" && request.headers()["x-portal-request"] !== "1") {
       return error(route, 403, "csrf", "The request header X-Portal-Request is missing.");
     }

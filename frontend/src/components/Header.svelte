@@ -5,7 +5,7 @@
   import { PRODUCT } from "../lib/routes";
   import type { Me } from "../lib/types";
 
-  let { me, title }: { me: Me | null; title: string } = $props();
+  let { me, roles, title }: { me: Me | null; roles: string; title: string } = $props();
 </script>
 
 <header>
@@ -20,7 +20,7 @@
   </a>
   {#if me}
     <div class="end">
-      <span class="who"><UserRound size={14} />{me.name}<span class="role">{me.admin ? " · admin" : ""}</span></span>
+      <span class="who"><UserRound size={14} />{me.name}<span class="role">{roles ? ` · ${roles}` : ""}</span></span>
       <form method="post" action="/auth/logout">
         <button type="submit" class="btn"><LogOut size={16} />Sign out</button>
       </form>

@@ -2,11 +2,14 @@
   import Send from "@lucide/svelte/icons/send";
   import Status from "../components/Status.svelte";
   import Tone from "../components/Tone.svelte";
+  import type { Access } from "../lib/access";
   import { channelTypeLabel, ruleLabel, subjectHref, subjectOf, thresholdOf } from "../lib/alerts";
   import { api, errorMessage } from "../lib/api";
   import { formatRecent } from "../lib/format";
   import { Resource } from "../lib/resource.svelte";
   import type { AlertEntry, AlertList } from "../lib/types";
+
+  let { access }: { access: Access } = $props();
 
   const now = new Date();
   const list = new Resource<AlertList>();
@@ -65,7 +68,7 @@
                 <th>Channel</th>
                 <th>Type</th>
                 <th>Receives</th>
-                <th><span class="sr-only">Test</span></th>
+                {#if access.write}<th><span class="sr-only">Test</span></th>{/if}
               </tr>
             </thead>
             <tbody>
@@ -78,21 +81,23 @@
                       ? "Lost prices of models and budgets without a channel (admin channel)"
                       : "Alerts of the keys that choose it and of the budgets that name it"}
                   </td>
-                  <td class="test">
-                    <button
-                      type="button"
-                      class="btn"
-                      disabled={testing !== ""}
-                      aria-label="Send a test message to {c.name}"
-                      onclick={() => test(c.name)}><Send size={14} />Send test</button
-                    >
-                    {#if results[c.name]}
-                      <span class="small result" role="status"
-                        ><Tone tone={results[c.name].tone} label={results[c.name].tone === "ok" ? "Sent" : "Failed"} />
-                        {results[c.name].text}</span
+                  {#if access.write}
+                    <td class="test">
+                      <button
+                        type="button"
+                        class="btn"
+                        disabled={testing !== ""}
+                        aria-label="Send a test message to {c.name}"
+                        onclick={() => test(c.name)}><Send size={14} />Send test</button
                       >
-                    {/if}
-                  </td>
+                      {#if results[c.name]}
+                        <span class="small result" role="status"
+                          ><Tone tone={results[c.name].tone} label={results[c.name].tone === "ok" ? "Sent" : "Failed"} />
+                          {results[c.name].text}</span
+                        >
+                      {/if}
+                    </td>
+                  {/if}
                 </tr>
               {/each}
             </tbody>

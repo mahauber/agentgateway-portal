@@ -11,6 +11,7 @@
   import SortHeader from "../components/SortHeader.svelte";
   import Status from "../components/Status.svelte";
   import Tone from "../components/Tone.svelte";
+  import type { Access } from "../lib/access";
   import { api } from "../lib/api";
   import { formatDate, formatRecent, monthLabel, monthOf } from "../lib/format";
   import {
@@ -37,6 +38,8 @@
   import { router } from "../lib/router.svelte";
   import { nextSort, parseSort, type SortKeys, sortParams, sortRows } from "../lib/sort";
   import type { Gateway, Key, KeyList, Model } from "../lib/types";
+
+  let { access }: { access: Access } = $props();
 
   const now = new Date();
   const list = new Resource<KeyList>();
@@ -140,7 +143,7 @@
       </div>
     {/if}
   </div>
-  {#if list.data}
+  {#if access.write && list.data}
     <button type="button" class="primary desktop-only" onclick={() => (creating = true)}><Plus size={16} />New key</button>
   {/if}
 </div>
@@ -150,12 +153,14 @@
 {#if empty}
   <section class="card empty" aria-labelledby="first-key">
     <KeyRound size={48} strokeWidth={1.5} class="empty-icon" />
-    <h2 id="first-key">Issue the first key</h2>
+    <h2 id="first-key">{access.write ? "Issue the first key" : "No keys yet"}</h2>
     <p class="muted intro">
       A virtual key lets a tool that cannot sign in through your identity provider call models at the gateway. It has
       its own models, monthly budget and expiry date. You see the key once; the gateway stores only its hash.
     </p>
-    <button type="button" class="primary" onclick={() => (creating = true)}><Plus size={16} />New key</button>
+    {#if access.write}
+      <button type="button" class="primary" onclick={() => (creating = true)}><Plus size={16} />New key</button>
+    {/if}
   </section>
   <section class="card titled" aria-labelledby="gateway-check">
     <h2 id="gateway-check" class="card-head">Gateway check</h2>
@@ -389,7 +394,7 @@
   {/if}
 {/if}
 
-{#if list.data}
+{#if access.write && list.data}
   <button type="button" class="primary fab phone-only" onclick={() => (creating = true)}><Plus size={16} />New key</button>
 {/if}
 
