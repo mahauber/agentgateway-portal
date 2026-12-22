@@ -18,7 +18,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/mahauber/agentgateway-portal/internal/identity"
 	"github.com/mahauber/agentgateway-portal/internal/journal"
 	"github.com/mahauber/agentgateway-portal/internal/usage"
 )
@@ -82,25 +81,10 @@ func CheckTraceURL(template string) error {
 	return nil
 }
 
-// Register adds GET /api/v1/calls to mux. It answers 401 without an actor in the request context
-// and 403 for an actor who is not an admin.
+// Register adds GET /api/v1/calls to mux. It does not check who calls, which server.Handler does
+// before it.
 func (a *API) Register(mux *http.ServeMux) {
-	mux.Handle("GET /api/v1/calls", adminOnly(http.HandlerFunc(a.calls)))
-}
-
-func adminOnly(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		actor, ok := identity.ActorFrom(r.Context())
-
-		switch {
-		case !ok:
-			writeError(w, http.StatusUnauthorized, "unauthenticated", "Sign in first.")
-		case !actor.Admin:
-			writeError(w, http.StatusForbidden, "forbidden", "Only admins may read the call log.")
-		default:
-			next.ServeHTTP(w, r)
-		}
-	})
+	mux.HandleFunc("GET /api/v1/calls", a.calls)
 }
 
 type tokensJSON struct {

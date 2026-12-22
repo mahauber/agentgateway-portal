@@ -485,7 +485,11 @@ every signed-in person may read, and the owner actions `POST /me/keys/{name}/rot
 `PATCH /me/keys/{name}`, which every signed-in person may send for the keys they own, and
 `GET` and `POST /me/budget-requests`, a person's own requests for more budget; on any other
 route a signed-in non-admin gets 403. A request
-without a session or bearer gets 401 everywhere. The routes under `/me` take the person from the
+without a session or bearer gets 401 on every route. One table in the server decides this before a
+route's handler runs (RFC #221): it lists the routes that read and, apart from them, those under
+`/me`, and a route in neither list is for admins only. The routes that write, those under `/me`
+included, check the caller once more themselves. A path or method that matches no route answers 404
+`not_found` to everyone. The routes under `/me` take the person from the
 session or bearer alone, never from a query parameter, header or body. CSRF protection: a `SameSite=Lax`, `HttpOnly` session cookie (`__Host-` prefixed and
 `Secure` under https), an `Origin` check that refuses every request but GET, HEAD and OPTIONS
 whose `Origin` is not exactly the portal's URL (sign-out included), and the header

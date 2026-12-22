@@ -59,7 +59,7 @@ func (a *API) months() []string {
 	return out
 }
 
-func (a *API) listRequests(w http.ResponseWriter, r *http.Request, _ identity.Actor, g *Gateway) {
+func (a *API) listRequests(w http.ResponseWriter, r *http.Request, g *Gateway) {
 	months := a.months()
 	month := months[0]
 

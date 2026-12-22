@@ -30,13 +30,17 @@ var routes = []route{
 	{method: http.MethodGet, path: "/api/v1/gateway", ok: http.StatusOK},
 }
 
-func TestRegister_refused(t *testing.T) {
+func TestRegister_writesRefused(t *testing.T) {
 	t.Parallel()
 
 	mux := http.NewServeMux()
 	Register(mux, Deps{Log: slog.New(slog.DiscardHandler)})
 
 	for _, rt := range routes {
+		if rt.method == http.MethodGet {
+			continue
+		}
+
 		t.Run(rt.method+" "+rt.path, func(t *testing.T) {
 			t.Parallel()
 
@@ -46,19 +50,14 @@ func TestRegister_refused(t *testing.T) {
 				headers map[string]string
 				status  int
 				code    string
-				write   bool
 			}{
 				{name: "anonymous", status: http.StatusUnauthorized, code: "unauthenticated"},
 				{name: "non-admin", actor: employee, status: http.StatusForbidden, code: "forbidden"},
-				{name: "admin without csrf header", actor: admin, headers: map[string]string{CSRFHeader: ""}, status: http.StatusForbidden, code: "csrf", write: true},
-				{name: "admin with a wrong csrf header", actor: admin, headers: map[string]string{CSRFHeader: "true"}, status: http.StatusForbidden, code: "csrf", write: true},
+				{name: "admin without csrf header", actor: admin, headers: map[string]string{CSRFHeader: ""}, status: http.StatusForbidden, code: "csrf"},
+				{name: "admin with a wrong csrf header", actor: admin, headers: map[string]string{CSRFHeader: "true"}, status: http.StatusForbidden, code: "csrf"},
 			}
 
 			for _, c := range cases {
-				if c.write && rt.method == http.MethodGet {
-					continue
-				}
-
 				w := do(t, mux, call{method: rt.method, path: rt.path, body: rt.body, actor: c.actor, headers: c.headers})
 
 				var body errorBody

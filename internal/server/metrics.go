@@ -58,13 +58,13 @@ func (m *Metrics) MustRegister(cs ...prometheus.Collector) {
 
 type routeKey struct{}
 
-func named(mux *http.ServeMux) http.Handler {
+func named(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mux.ServeHTTP(w, r)
-
 		if p, ok := r.Context().Value(routeKey{}).(*string); ok {
-			*p = r.Pattern
+			defer func() { *p = r.Pattern }()
 		}
+
+		next.ServeHTTP(w, r)
 	})
 }
 

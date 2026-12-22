@@ -40,14 +40,15 @@ func New(a Alerts, log *slog.Logger) *API {
 	return &API{alerts: a, log: log}
 }
 
-// Register adds GET /api/v1/alerts and POST /api/v1/alerts/channels/{name}/test to mux. Both answer
-// 401 without an actor in the request context and 403 for an actor who is not an admin.
+// Register adds GET /api/v1/alerts and POST /api/v1/alerts/channels/{name}/test to mux. The test
+// answers 401 without an actor in the request context and 403 for an actor who is not an admin; the
+// list does not check who calls, which server.Handler does before it.
 func (a *API) Register(mux *http.ServeMux) {
-	mux.Handle("GET /api/v1/alerts", adminOnly(http.HandlerFunc(a.list)))
-	mux.Handle("POST /api/v1/alerts/channels/{name}/test", adminOnly(http.HandlerFunc(a.test)))
+	mux.HandleFunc("GET /api/v1/alerts", a.list)
+	mux.Handle("POST /api/v1/alerts/channels/{name}/test", write(http.HandlerFunc(a.test)))
 }
 
-func adminOnly(next http.Handler) http.Handler {
+func write(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		actor, ok := identity.ActorFrom(r.Context())
 
@@ -56,7 +57,7 @@ func adminOnly(next http.Handler) http.Handler {
 			writeError(w, http.StatusUnauthorized, "unauthenticated", "sign in first")
 		case !actor.Admin:
 			writeError(w, http.StatusForbidden, "forbidden", "admins only")
-		case r.Method != http.MethodGet && r.Header.Get(CSRFHeader) != "1":
+		case r.Header.Get(CSRFHeader) != "1":
 			writeError(w, http.StatusForbidden, "csrf", "writes need the header "+CSRFHeader+": 1")
 		default:
 			next.ServeHTTP(w, r)
