@@ -171,7 +171,7 @@
                 <td class="nowrap">{formatRecent(rev.time, now)}</td>
                 <td><a href={gateways.href(keyPath(rev.name))}>{rev.name}</a></td>
                 <td>{d.title}</td>
-                <td>{rev.actor}</td>
+                <td>{rev.actor}{#if rev.actor_role === "owner"}{" "}<span class="small nowrap">as owner</span>{/if}</td>
                 <td>
                   {#if d.detail.length}<Segments parts={d.detail} />{:else if rev.reason}“{rev.reason}”{/if}
                 </td>

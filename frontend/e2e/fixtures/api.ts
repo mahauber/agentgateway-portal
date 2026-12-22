@@ -201,7 +201,14 @@ export class MockApi {
 
   private revise(name: string, rev: Omit<Revision, "name" | "revision" | "time" | "actor">) {
     const revision = Math.max(0, ...this.revisions.filter((r) => r.name === name).map((r) => r.revision)) + 1;
-    this.revisions.push({ name, revision, time: this.data.now, actor: this.acting ?? this.data.admin.name, ...rev });
+    this.revisions.push({
+      name,
+      revision,
+      time: this.data.now,
+      actor: this.acting ?? this.data.admin.name,
+      actor_role: this.acting ? "owner" : "admin",
+      ...rev,
+    });
   }
 
   private list(withRevoked: boolean) {

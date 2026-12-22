@@ -463,11 +463,13 @@ test("a member of the owning group rotates and revokes the group's key on My usa
 
   await signIn(page, "admin1");
   const audit = await (await page.request.get("/api/v1/audit?key=e2e-team")).json();
-  expect(audit.map((r: { action: string; actor: string }) => `${r.action} ${r.actor}`)).toEqual([
-    "revoked employee1",
-    "previous_revoked employee1",
-    "rotated employee1",
-    "created admin1",
+  expect(
+    audit.map((r: { action: string; actor: string; actor_role: string }) => `${r.action} ${r.actor} ${r.actor_role}`),
+  ).toEqual([
+    "revoked employee1 owner",
+    "previous_revoked employee1 owner",
+    "rotated employee1 owner",
+    "created admin1 admin",
   ]);
   expect(audit[0]).toMatchObject({ actor_subject: "9c4e1f20-employee1", reason: "Project ended" });
   const cleanup = await page.request.post("/api/v1/keys/e2e-admins/revoke", {
