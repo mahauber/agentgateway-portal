@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { type Browser, chromium, type Page } from "@playwright/test";
 import { MockApi, type Scenario } from "../e2e/fixtures/api.ts";
@@ -6,6 +6,7 @@ import { SHOWCASE, SHOWCASE_PERSON } from "../e2e/fixtures/showcase.ts";
 import { base, withPreview } from "./preview.ts";
 
 const origin = "http://portal.example.org";
+const NOISE = { channel: 16, share: 0.002 };
 
 const [outArg] = process.argv.slice(2);
 if (!outArg) {
@@ -112,6 +113,7 @@ async function shoot(browser: Browser, shot: Shot): Promise<boolean> {
   await page.clock.setFixedTime(new Date(SHOWCASE.now));
   await new MockApi(shot.scenario, SHOWCASE).install(page);
   const file = `${out}/${shot.name}.webp`;
+  let outcome = "written";
   try {
     await page.goto(shot.path);
     await page.getByRole("heading", { level: 1 }).first().waitFor({ state: "attached" });
@@ -122,34 +124,81 @@ async function shoot(browser: Browser, shot: Shot): Promise<boolean> {
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await page.mouse.move(0, 0);
     const png = await page.screenshot({ fullPage: shot.fullPage, animations: "disabled", caret: "hide" });
-    const encoded = await page.evaluate(async (base64) => {
-      const binary = atob(base64);
-      const bytes = new Uint8Array(binary.length);
-      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-      const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
-      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
-      const ctx = canvas.getContext("2d");
-      if (!ctx) throw new Error("no 2d context");
-      ctx.drawImage(bitmap, 0, 0);
-      const blob = await canvas.convertToBlob({ type: "image/webp", quality: 0.9 });
-      return Array.from(new Uint8Array(await blob.arrayBuffer()));
-    }, png.toString("base64"));
-    const webp = Buffer.from(encoded);
-    if (webp.toString("ascii", 0, 4) !== "RIFF" || webp.toString("ascii", 8, 12) !== "WEBP") {
-      throw new Error("not a WebP file");
+    const existing = existsSync(file) ? readFileSync(file).toString("base64") : null;
+    const encoded = await page.evaluate(
+      async ({ png, existing, noise }) => {
+        const blobOf = (base64: string, type: string) => {
+          const binary = atob(base64);
+          const bytes = new Uint8Array(binary.length);
+          for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+          return new Blob([bytes], { type });
+        };
+        const draw = async (image: Blob) => {
+          const bitmap = await createImageBitmap(image);
+          const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+          const ctx = canvas.getContext("2d");
+          if (!ctx) throw new Error("no 2d context");
+          ctx.drawImage(bitmap, 0, 0);
+          return { canvas, pixels: ctx.getImageData(0, 0, bitmap.width, bitmap.height) };
+        };
+        const onlyNoise = (a: ImageData, b: ImageData) => {
+          if (a.width !== b.width || a.height !== b.height) return false;
+          let changed = 0;
+          for (let i = 0; i < a.data.length; i += 4) {
+            const difference = Math.max(
+              Math.abs(a.data[i] - b.data[i]),
+              Math.abs(a.data[i + 1] - b.data[i + 1]),
+              Math.abs(a.data[i + 2] - b.data[i + 2]),
+            );
+            if (difference > noise.channel) return false;
+            if (difference > 0) changed++;
+          }
+          return changed <= noise.share * a.width * a.height;
+        };
+        const { canvas } = await draw(blobOf(png, "image/png"));
+        const webp = await canvas.convertToBlob({ type: "image/webp", quality: 0.9 });
+        if (existing) {
+          const before = await draw(blobOf(existing, "image/webp"));
+          const after = await draw(webp);
+          if (onlyNoise(before.pixels, after.pixels)) return null;
+        }
+        return Array.from(new Uint8Array(await webp.arrayBuffer()));
+      },
+      { png: png.toString("base64"), existing, noise: NOISE },
+    );
+    if (encoded) {
+      const webp = Buffer.from(encoded);
+      if (webp.toString("ascii", 0, 4) !== "RIFF" || webp.toString("ascii", 8, 12) !== "WEBP") {
+        throw new Error("not a WebP file");
+      }
+      writeFileSync(file, webp);
+    } else {
+      outcome = "unchanged";
     }
-    writeFileSync(file, webp);
   } catch (error) {
     problems.push(String(error));
   }
   await context.close();
-  console.log(problems.length ? `failed ${file}\n  ${problems.join("\n  ")}` : file);
+  console.log(problems.length ? `failed ${file}\n  ${problems.join("\n  ")}` : `${outcome} ${file}`);
   return problems.length === 0;
+}
+
+async function launch(): Promise<Browser> {
+  const args = ["--lang=en-GB"];
+  if (process.platform !== "darwin") return chromium.launch({ args });
+  const server = await chromium.launchServer();
+  const shell = server.process().spawnfile;
+  await server.close();
+  return chromium.launch({
+    args,
+    executablePath: resolve("../hack/chromium-overlay-scrollbars.sh"),
+    env: { ...process.env, CHROMIUM: shell },
+  });
 }
 
 const ok = await withPreview(async () => {
   mkdirSync(out, { recursive: true });
-  const browser = await chromium.launch({ args: ["--lang=en-GB"] });
+  const browser = await launch();
   let ok = true;
   for (const shot of SHOTS) ok = (await shoot(browser, shot)) && ok;
   await browser.close();
