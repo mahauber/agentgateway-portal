@@ -6,7 +6,7 @@ optionally a ServiceMonitor and a PrometheusRule, a ValidatingAdmissionPolicy fo
 writes, and optionally the AgentgatewayPolicies of a Gateway listener. The documentation of the
 portal is at <https://mahauber.github.io/agentgateway-portal/>.
 
-![The portal's key list with invented sample data: virtual keys with status, cost centre, models, budget used this month, expiry and last call](https://raw.githubusercontent.com/mahauber/agentgateway-portal/v0.3.0/docs/images/keys.png)
+![The portal's key list with invented sample data: virtual keys with status, cost centre, models, budget used this month, expiry and last call](https://raw.githubusercontent.com/mahauber/agentgateway-portal/v0.4.0/docs/images/keys.webp)
 
 ## Before installing
 
