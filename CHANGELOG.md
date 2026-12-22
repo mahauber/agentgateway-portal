@@ -11,6 +11,14 @@ without it.
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-23
+
+The page Budgets now opens by its address: in 0.4.0 a reload, a bookmark or the link of a budget
+alert got 404. There is no migration and no change of the values, so an upgrade from 0.4.0 and a
+downgrade to it need no further step. The image is `ghcr.io/mahauber/agentgateway-portal:0.4.1`, the
+chart `oci://ghcr.io/mahauber/charts/agentgateway-portal` version 0.4.1. From 0.3.0 read
+"Upgrading from 0.3.0" below first.
+
 ### Changed
 
 - One table in the server decides who may call a route under `/api/v1`, and a route it does not name
