@@ -28,14 +28,16 @@ Admins also set the monthly amounts of budgets beyond keys, of people per tier o
 cost centres, models and the organisation, which the gateway's policies name as rate limit
 descriptors; the portal renders them into the rate limit service's configuration (RFC #62,
 [ADR-016](decisions/ADR-016-budget-amounts-in-configmaps-rendered-for-the-rate-limit-service.md),
-[budgets.md](budgets.md)). Raises, the reconciliation of journal and counter and the carry-over at a
-tier change follow.
+[budgets.md](budgets.md)). A person asks for more of an own budget or key on My usage, and admins
+grant that or credit any budget for the rest of the month (#157,
+[ADR-022](decisions/ADR-022-budget-requests-and-raises-at-the-counter.md)). The reconciliation of
+journal and counter and the carry-over at a tier change follow.
 
 One portal serves several gateways, in its own cluster or in others (see "Several gateways"
 below).
 
 Not in v1: self-service beyond the page My usage (no keys created by their owners), approval flow, per-key routing or guardrails, own
-analytics beyond the screens listed under UI, OpenCost plugin (after v1), budget requests by people (#157), models
+analytics beyond the screens listed under UI, OpenCost plugin (after v1), models
 attached through a ListenerSet (later).
 
 Why it exists: the agentgateway maintainers said in issue #2665 (July 2026) that a writable UI is
@@ -527,7 +529,7 @@ name of a gateway; without it the default gateway answers, and an unknown name a
 | `GET /gateway` | | policy status: `policy`, `found`, `accepted`, `attached`, `message`, `gateway`, `listener`, `selector`, `selector_matches`, `key_entries`, `budget_descriptor`, `budget_mode_warnings` (an offered mode that no descriptor of the policy reads: `apiKey.budget_mode` for soft and throttle, `apiKey.throttle_requests_per_minute` for throttle), `checked_at`, `base_url`, `ancestors[]`, `intake_warning` (only while the OTLP intake does not enforce sender credentials and more than one gateway is configured), `token_reference_warnings` (AgentgatewayPolicies of other namespaces that reference the backend carrying the gateway's token for the OTLP intake) |
 | `GET /costs/summary?from=&to=&gateway=&metadata.<name>=` | | `{from, to, currency, cost, calls, tokens, rows, by_caller_kind[], by_gateway[], unpriced, unpriced_calls, journal_start}`; `by_gateway` is `[{gateway, cost, calls}]`, the most expensive first; `unpriced_calls` is the stored number of calls without a price in the range, recorded at 0 and included in `calls`; `unpriced` counts the calls without a price this process received since it started (`journal_records_unpriced_total`); `price_losses` lists the price losses of every caller, independent of `from` and `to` (see "Price losses" below) |
 | `GET /calls` | `from`, `to` (RFC 3339; default the 24 hours before now), `caller_kind`, `caller`, `key` (shorthand for `caller_kind=virtual_key&caller=<key>`), `cost_center`, `model`, `client`, `gateway`, `metadata.<name>` (each an exact value), `unpriced` (`true` for the calls without a price only), `type` (`model`, the default and the only type yet), `dir` (`desc`, the default, newest first, or `asc`), `limit` (1 to 200, default 50), `cursor` | `{from, to, kept_from, calls[], next_cursor}`; see "Call log" below |
-| `GET /usage` | `by` (`person`, the default, `machine`, `cost_center`, `key`, `agent` or `model`), `from`, `to` (`YYYY-MM`, at most 13 months; default the current month), `gateway`, `cost_center` or `without_cost_center=true`, `caller_kind` and `caller` (each an exact value), `q` (search), `sort` (`cost`, the default, `tokens` or `requests`), `dir` (`desc`, the default, or `asc`), `limit` (1 to 200, default 50), `cursor` | `{by, from, to, previous_from, previous_to, total, rows[], next_cursor, organisation}`; see "Usage" below |
+| `GET /usage` | `by` (`person`, the default, `machine`, `cost_center`, `key`, `agent` or `model`), `from`, `to` (`YYYY-MM`, at most 13 months; default the current month), `gateway`, `cost_center` or `without_cost_center=true`, `caller_kind` and `caller` (each an exact value), `q` (search), `sort` (`cost`, the default, `tokens` or `requests`), `dir` (`desc`, the default, or `asc`), `limit` (1 to 200, default 50), `cursor` | `{by, from, to, previous_from, previous_to, total, rows[], next_cursor, organisation, budgets, shared_budgets, budgets_unavailable}`; see "Usage" below |
 | `GET /usage.csv` | the parameters of `/usage` but `limit` and `cursor` | every row of that table as CSV with the columns `<by>`, `gateway`, `name`, `cost`, `tokens`, `requests`, `previous_cost`, `top_model`, `last_call`, `budget_used`, `budget_limit` and `budget_percent` |
 | `GET /focus` | see above | CSV or Parquet stream |
 | `GET /focus/preview` | the filters and `version` of `/focus`, `limit` (1 to 100, default 10) | `{version, rows[]}`, the first `limit` rows of that export in its order, each an object keyed by FOCUS column: decimals and text as strings, times in RFC 3339, `SkuPriceDetails`, `Tags` and `RequesterDetails` as JSON objects, empty columns null; not counted against the export limit |
@@ -615,7 +617,10 @@ model in the format of `/me/usage`, tightest first, asked for the rows of the pa
 empty otherwise). For a range of the current month, `budgets` holds the
 budgets of the person or application that `caller` names, else of the cost centre that
 `cost_center` names, on each gateway whose budgets the portal controls, as the rate limit service
-counts them; `organisation` the organisation budget of each such gateway; `budgets_unavailable` is
+counts them; `shared_budgets` holds, for the person or application that `caller` names, the pots of
+the cost centre of their newest call through each such gateway this month, which count everyone in the
+cost centre, in the same format, and is empty otherwise; `organisation` the organisation budget of
+each such gateway; `budgets_unavailable` is
 true when the service does not answer ([budgets.md](budgets.md#use)). `total` sums every row the filters select
 (`{rows, cost, tokens, requests}`). The filters stack: `cost_center` or `without_cost_center`
 keeps the calls of that cost centre, `caller_kind` and `caller` the calls of that caller, and for
@@ -690,8 +695,9 @@ request for that counter is open the button reads "Requested". The card "My requ
 person's requests with their state, the amount credited and the admin's reason. The page Budgets
 shows a card "Requests" with the number of open ones and the month's requests, each with Grant (the
 credit dialog with the request's amount; less needs a reason) and Decline (a reason) while it is
-open. Usage offers "Credit" on each budget of an opened person, application or cost centre, and the
-key page "Credit" for a key with a monthly budget on such a gateway: a dialog with an amount and a
+open. Usage offers "Credit" on each budget of an opened person, application or cost centre, the
+shared pot of an opened person's cost centre among them, on the organisation budget and on a model's
+budget in the Budget column, each for the budget it names, and the key page "Credit" for a key with a monthly budget on such a gateway: a dialog with an amount and a
 reason that afterwards says what was credited and, when the counter cut it, why. Nothing of the
 admin's edit form shows there. An admin's key names link to the key page. A person who is not an admin sees the sidebar with My usage alone and My usage on `/`;
 any admin page says it is for admins and links to My usage, without calling an admin route. With more than one gateway, a
@@ -737,10 +743,13 @@ amount, Change and Remove (portal amounts only) open a dialog with the values, t
 reason. Usage shows the organisation budget above the chart, the tightest budget of the
 current month of each person, application, cost centre or model in the Budget column ("Not
 available right now" when the service does not answer), and the card "Budgets this month" for an opened person,
-application or cost centre; My usage shows the card "My budgets this month". Both cards say under
+application or cost centre. For a person or application that card also lists the pot of the cost
+centre of their newest call; a pot says "Shared: counts everyone in the cost centre", there and in
+its credit dialog. A used-up budget of the card and of the organisation says "Used up · blocks
+calls". My usage shows the card "My budgets this month", with the person's own budgets only. Both cards say under
 the table that the use is the gateway's counter and can differ by cents from the sum of the calls,
 and "Budget not available right now" when the rate limit service does not answer. The audit
-log filters by kind, keys or budget amounts, and says that amounts from Git are in Git's history.
+log filters by kind (keys, budget amounts, budget requests, declined requests or raises) and says that amounts from Git are in Git's history.
 
 The UI carries the display name "Portal for agentgateway" and its own logo, and a footer line that
 it is not affiliated with or endorsed by the agentgateway or kagent projects. Look and layout follow

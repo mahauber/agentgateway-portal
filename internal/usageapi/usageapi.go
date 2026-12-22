@@ -150,6 +150,9 @@ type pageJSON struct {
 	// Budgets holds the budgets of the person, machine or cost centre the filter names in a range of
 	// the current month, as the rate limit service counts them.
 	Budgets []budgets.JSON `json:"budgets"`
+	// SharedBudgets holds, for the person or machine the filter names in a range of the current
+	// month, the budgets everyone in the cost centre of their newest call counts on.
+	SharedBudgets []budgets.JSON `json:"shared_budgets"`
 	// BudgetsUnavailable reports that the rate limit service did not answer for the budgets.
 	BudgetsUnavailable bool `json:"budgets_unavailable"`
 }
@@ -181,6 +184,7 @@ func (a *API) page(w http.ResponseWriter, r *http.Request) {
 		By: req.by, From: req.query.From.Format(monthLayout), To: req.query.To.Format(monthLayout),
 		PreviousFrom: req.previous[0].Format(monthLayout), PreviousTo: req.previous[1].Format(monthLayout),
 		Total: total, Rows: []rowJSON{}, Organisation: []budgets.JSON{}, Budgets: []budgets.JSON{},
+		SharedBudgets: []budgets.JSON{},
 	}
 
 	rows := ranking.Rows
@@ -502,6 +506,7 @@ func (a *API) addBudgets(ctx context.Context, req request, out *pageJSON) {
 		out.Budgets = append(out.Budgets, found.Values[budgets.CostCenter][costCenter]...)
 	}
 
+	out.SharedBudgets = append(out.SharedBudgets, found.Pots...)
 	out.Organisation = append(out.Organisation, found.Organisation...)
 }
 
@@ -533,6 +538,7 @@ func budgetQuery(req request, rows []rowJSON) (budgets.Query, budgets.Field) {
 	switch {
 	case subject != "":
 		q.People = append(q.People, subject)
+		q.PotsOf = subject
 	case costCenter != "":
 		q.Values[budgets.CostCenter] = append(q.Values[budgets.CostCenter], costCenter)
 	}

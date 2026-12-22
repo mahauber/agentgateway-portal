@@ -48,6 +48,8 @@ export interface Fixtures {
   myUsage: (month: string) => MyUsage | null;
   budgets: () => BudgetPage;
   personBudgets: (caller: string) => Budget[];
+  costCentreBudgets?: (costCentre: string) => Budget[];
+  modelBudgets?: (model: string) => Budget[];
   organisation: Budget[];
   amountRevisions?: () => AmountRevision[];
   budgetRequests?: () => BudgetRequest[];
@@ -291,11 +293,54 @@ export function personBudgets(caller: string): Budget[] {
   ];
 }
 
+const POTS: Record<string, Budget> = {
+  "CC-1001": {
+    gateway: "default",
+    dimension: "cost_center",
+    entries: [{ name: "cost_center", label: "Cost centre", field: "cost_center", value: "CC-1001" }],
+    amount: "500.00",
+    used: "61.30",
+    remaining: "438.70",
+    percent: 12,
+    used_up: false,
+  },
+  "CC-2001": {
+    gateway: "default",
+    dimension: "cost_center",
+    entries: [{ name: "cost_center", label: "Cost centre", field: "cost_center", value: "CC-2001" }],
+    amount: "200.00",
+    used: "200.00",
+    remaining: "0.00",
+    percent: 100,
+    used_up: true,
+  },
+};
+
+export function costCentreBudgets(costCentre: string): Budget[] {
+  return POTS[costCentre] ? [POTS[costCentre]] : [];
+}
+
+export function modelBudgets(model: string): Budget[] {
+  if (model !== "high") return [];
+  return [
+    {
+      gateway: "default",
+      dimension: "model",
+      entries: [{ name: "model", label: "Model", field: "model", value: model }],
+      amount: "50.00",
+      used: "41.00",
+      remaining: "9.00",
+      percent: 82,
+      used_up: false,
+    },
+  ];
+}
+
 export const ORGANISATION_BUDGET: Budget[] = [
   {
     gateway: "default",
     dimension: "organisation",
-    entries: [{ name: "organisation", label: "Organisation", field: "organisation", value: "" }],
+    entries: [{ name: "organisation", label: "Organisation", field: "organisation", value: "all" }],
     amount: "10000.00",
     used: "812.40",
     remaining: "9187.60",
@@ -1161,6 +1206,8 @@ export const FIXTURES: Fixtures = {
   budgets: budgetPage,
   budgetRequests,
   personBudgets,
+  costCentreBudgets,
+  modelBudgets,
   organisation: ORGANISATION_BUDGET,
   now: NOW,
   namespace: NAMESPACE,

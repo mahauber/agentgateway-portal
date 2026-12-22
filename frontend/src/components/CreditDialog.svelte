@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { ApiError, errorMessage } from "../lib/api";
-  import { parseAmount } from "../lib/budgets";
+  import { isCostCentrePot, parseAmount } from "../lib/budgets";
   import { compareAmounts, currency, formatAmount, formatZero } from "../lib/money";
   import { targetLabel } from "../lib/requests";
   import type { BudgetRaise, BudgetRequest, NewRaise, RaiseTarget } from "../lib/types";
@@ -90,6 +90,7 @@
           {#if request}
             {request.requester.name} asks for {formatAmount(request.amount)}: “{request.reason}”.
           {/if}
+          {#if isCostCentrePot(target.entries ?? [])}This budget is shared: it counts everyone in the cost centre.{/if}
           A credit lowers this month's counter at the rate limit service; it ends with the month. It is capped by what the
           counter stands at{#if used}, now {formatAmount(used)}{/if}.
         </div>

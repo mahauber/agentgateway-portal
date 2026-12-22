@@ -143,6 +143,48 @@ test("an admin credits an opened person's budget on Usage and is told when the c
   });
 });
 
+for (const { what, path, button, title, target } of [
+  {
+    what: "the shared budget of an opened person's cost centre",
+    path: "/usage?by=model&caller_kind=person&caller=9e2f41b7-bob",
+    button: "Credit Cost centre CC-2001",
+    title: "Credit: Cost centre CC-2001",
+    target: { kind: "budget", dimension: "cost_center", values: ["CC-2001"] },
+  },
+  {
+    what: "the organisation's budget",
+    path: "/usage",
+    button: "Credit Organisation",
+    title: "Credit: Organisation",
+    target: { kind: "budget", dimension: "organisation", values: ["all"] },
+  },
+  {
+    what: "a model's budget",
+    path: "/usage?by=model",
+    button: "Credit Model high",
+    title: "Credit: Model high",
+    target: { kind: "budget", dimension: "model", values: ["high"] },
+  },
+]) {
+  test(`an admin credits ${what} on Usage`, async ({ page, api }) => {
+    await page.goto(path);
+    await page.getByRole("button", { name: button, exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: title });
+    await expect(dialog.getByText("it counts everyone in the cost centre")).toHaveCount(
+      target.dimension === "cost_center" ? 1 : 0,
+    );
+    await dialog.getByLabel("Amount (EUR)").fill("5");
+    await dialog.getByLabel("Reason").fill("Month-end close");
+    await dialog.getByRole("button", { name: "Credit" }).click();
+    await expect(dialog.getByRole("status")).toContainText("Credited €5.00");
+
+    const [write] = api.writes();
+    expect(write.path).toBe("/raises");
+    expect(write.query.get("gateway")).toBe("default");
+    expect(write.body).toMatchObject({ target, amount: "5.00", reason: "Month-end close" });
+  });
+}
+
 test("an admin credits a key on its page", async ({ page, api }) => {
   await page.goto("/keys/opencode-team-alpha");
   await page.getByRole("button", { name: "Credit" }).click();

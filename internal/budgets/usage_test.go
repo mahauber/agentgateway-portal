@@ -191,6 +191,10 @@ func TestPersonBudgets(t *testing.T) {
 			t.Fatalf("asked %v, want %s among them", service.asked, want)
 		}
 	}
+
+	if slices.Contains(service.asked, "cost_center=CC-1") {
+		t.Fatalf("asked %v, want no pot of the cost centre for the person alone", service.asked)
+	}
 }
 
 func checkAda(t *testing.T, tier, each Budget) {
