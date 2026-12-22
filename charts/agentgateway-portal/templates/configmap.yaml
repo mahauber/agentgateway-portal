@@ -27,6 +27,22 @@ data:
   OIDC_SCOPES: {{ join " " .Values.oidc.scopes | quote }}
   OIDC_ADMIN_CLAIM: {{ .Values.oidc.adminClaim | quote }}
   OIDC_ADMIN_VALUE: {{ .Values.oidc.adminValue | quote }}
+  {{- with .Values.oidc.roles.reader }}
+  {{- with .claim }}
+  OIDC_READER_CLAIM: {{ . | quote }}
+  {{- end }}
+  {{- with .value }}
+  OIDC_READER_VALUE: {{ . | quote }}
+  {{- end }}
+  {{- end }}
+  {{- with .Values.oidc.roles.costReader }}
+  {{- with .claim }}
+  OIDC_COST_READER_CLAIM: {{ . | quote }}
+  {{- end }}
+  {{- with .value }}
+  OIDC_COST_READER_VALUE: {{ . | quote }}
+  {{- end }}
+  {{- end }}
   OIDC_NAME_CLAIM: {{ .Values.oidc.nameClaim | quote }}
   OIDC_GROUPS_CLAIM: {{ .Values.oidc.groupsClaim | quote }}
   OIDC_PERSON_CLAIM: {{ .Values.people.idClaim | quote }}
