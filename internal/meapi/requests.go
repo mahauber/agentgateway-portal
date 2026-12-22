@@ -72,7 +72,7 @@ func (a *API) myRequests(w http.ResponseWriter, r *http.Request, actor identity.
 
 	for _, req := range list {
 		if u := a.usageOf(req.Gateway); u != nil {
-			out.Requests = append(out.Requests, budgets.RequestView(r.Context(), u, req))
+			out.Requests = append(out.Requests, budgets.OwnRequestView(r.Context(), u, req))
 		}
 	}
 
@@ -158,7 +158,7 @@ func (a *API) request(w http.ResponseWriter, r *http.Request, actor identity.Act
 	}
 
 	a.log.InfoContext(ctx, "budget requested", "gateway", g.Name, "request", req.ID, "subject", actor.Subject)
-	writeJSON(w, http.StatusCreated, map[string]budgets.RequestJSON{"request": budgets.RequestView(ctx, u, req)})
+	writeJSON(w, http.StatusCreated, map[string]budgets.RequestJSON{"request": budgets.OwnRequestView(ctx, u, req)})
 }
 
 func (a *API) ownTarget(ctx context.Context, actor identity.Actor, g Gateway, u *budgets.Usage, month time.Time, t budgets.Target) error {

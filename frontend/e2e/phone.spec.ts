@@ -43,3 +43,10 @@ test("on a phone a budget's alerts wrap below its title inside the card", async 
   const box = await line.boundingBox();
   expect(card && box && box.x >= card.x && box.x + box.width <= card.x + card.width).toBe(true);
 });
+
+test("on a phone the budgets of an opened person scroll inside their card", async ({ page }) => {
+  await page.goto("/usage?by=model&caller_kind=person&caller=0b6f3c1e-admin1");
+  await expect(page.getByRole("columnheader", { name: "Actions" })).toBeAttached();
+  const widths = await page.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
+  expect(widths).toEqual([412, 412]);
+});
