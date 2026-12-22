@@ -122,29 +122,30 @@ export async function personClaimChecks(r: PersonRun) {
   await accessLog(kind, r.tokenBackend, true);
   await personEntries(kind, "default(jwt.oid, jwt.sub)");
   await r.reinstall(["people.idClaim=oid"]);
+  const before = await journalled(portal, ADMIN2.oid);
 
   await check("with people.idClaim oid, My usage shows the person's calls and own budgets", async () => {
     const person = new Portal(portal.base, portal.issuer);
     await person.signIn(ADMIN2.username);
     const statuses: number[] = [];
     let mine = await myUsage(person);
-    for (let i = 0; i < 3 && !(mine.calls > 0 && ownTier(mine)); i++) {
+    for (let i = 0; i < 3 && !(mine.calls > before && ownTier(mine)); i++) {
       statuses.push((await chat(gateway, bearer, "stub-priced", { prefix: "" })).status);
-      await waitJournalled(portal, ADMIN2.oid, 1, 20);
+      await waitJournalled(portal, ADMIN2.oid, before + 1, 20);
       mine = await myUsage(person);
     }
     const recorded = await journalled(portal, ADMIN2.oid);
     const tier = ownTier(mine);
     const ok =
       statuses.includes(200) &&
-      recorded >= 1 &&
+      recorded > before &&
       mine.calls === recorded &&
       !mine.person_id_missing &&
       tier !== undefined &&
       units(tier.used) > 0n;
     return [
       ok,
-      `calls ${statuses.join(",")}; ${recorded} journalled under the oid; My usage ${mine.calls} calls, budgets ${JSON.stringify(mine.budgets)}`,
+      `calls ${statuses.join(",")}; ${recorded} journalled under the oid, ${before} of them by earlier runs; My usage ${mine.calls} calls, budgets ${JSON.stringify(mine.budgets)}`,
     ];
   });
 }

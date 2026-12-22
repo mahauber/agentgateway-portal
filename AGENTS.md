@@ -315,9 +315,14 @@ first; the portal reaches its API server at the node's address on port 6443, and
 access log to the NodePort 31318 of the portal's OTLP port (`externalTrafficPolicy: Local`, so the
 portal's NetworkPolicy admits the second node's address). It prints `PASS` or `FAIL` per check, writes pods, events, the agentgateway resources
 and the logs to `--logs` (default under the temporary folder) when one fails, and deletes the
-cluster and its kubeconfig at the end unless `--keep`. Key names carry the run's time, so a kept
-cluster can run it again. It needs Docker and network access to the registries; a run on a cluster
-with cached images took about two minutes.
+cluster and its kubeconfig at the end unless `--keep`. Key names carry the run's time, and each run
+first undoes what an earlier or interrupted one left: the stack is applied again, and `resetBudgets`
+empties Valkey, removes the portal's budget amounts and declines open budget requests, so a kept
+cluster can run it again. The journal and the audit log stay; a check on a fixed person or on audit
+rows counts from what it finds. The provider signs with a new key after every start, and the
+gateway answered its tokens with 401 for up to its five-minute JWKS refresh, so the budget checks
+wait for the first accepted one. It needs Docker and network access to the registries; a run on a cluster
+with cached images took eleven to fifteen minutes (seen 2026-12-22).
 
 `mise run test:kind -- --superset` adds Superset to the same run. Superset, its operator and Bun
 are used by this test and the demo only; the repository ships the assets, the role's SQL and the docs, nothing

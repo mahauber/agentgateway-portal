@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { budgetChecks, requestChecks } from "./budgets-kind.ts";
+import { budgetChecks, requestChecks, resetBudgets, waitForSigningKey } from "./budgets-kind.ts";
 import { personClaimChecks } from "./person-kind.ts";
 import {
   chat,
@@ -1349,6 +1349,7 @@ async function intakeChecks(portal: Portal, gateway: string, remoteGateway: stri
 }
 
 const ACCESS_LOG_POLICY = "agentgateway-portal-keys-access-log";
+const OWN_BACKEND = { backendRef: { namespace: null }, filter: "has(llm.requestModel)" };
 
 async function patchAccessLog(otlp: Record<string, unknown>) {
   await kind.kubectl(
@@ -1417,7 +1418,7 @@ async function grantChecks(remoteGateway: string) {
       }
       if (defaultUsed) crossed = Math.max(crossed, 1);
     } finally {
-      await patchAccessLog({ backendRef: { namespace: null }, filter: "has(llm.requestModel)" });
+      await patchAccessLog(OWN_BACKEND);
     }
     return [
       status.includes("ReferenceGrant") && crossed === 0 && control >= 5 && remoteUsed,
@@ -1478,6 +1479,7 @@ async function remoteSetup(fixtures: string): Promise<(cidrs: string[]) => strin
     });
   } else {
     await kind.installRemoteGateway(version, fixtures, vars, false);
+    await patchAccessLog(OWN_BACKEND);
   }
   kind.say(`giving the portal access to the gateway ${REMOTE.GATEWAY} through hack/remote-gateway.sh (${server})`);
   await kind.must([
@@ -1605,6 +1607,9 @@ async function main(): Promise<number> {
       });
       people = await kind.forward("ai-gateway", "agentgateway", 8082, await freePort());
       mint = await kind.forward("agp-fixtures", "fixtures", 8082, await freePort());
+      await resetBudgets(kind, portal);
+      kind.say("waiting until the gateway accepts the provider's signing key");
+      await waitForSigningKey(people, mint, run);
       kind.say("running the checks of budgets beyond keys");
       await budgetChecks({
         kind,
