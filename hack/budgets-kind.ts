@@ -25,11 +25,17 @@ export type BudgetRun = {
   alertChannel?: string;
 };
 
-async function token(mint: string, sub: string, groups: string[], costCenter: string): Promise<string> {
+export async function token(
+  mint: string,
+  sub: string,
+  groups: string[],
+  costCenter: string,
+  oid?: string,
+): Promise<string> {
   const response = await fetch(`${mint}/mint`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ sub, name: sub, groups, cost_center: costCenter, audience: "agentgateway" }),
+    body: JSON.stringify({ sub, oid, name: sub, groups, cost_center: costCenter, audience: "agentgateway" }),
   });
   if (!response.ok) throw new Error(`mint answered ${response.status}`);
   return ((await response.json()) as { access_token: string }).access_token;

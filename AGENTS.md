@@ -294,7 +294,11 @@ listener `people` sends its access log through the default gateway's token backe
 setting admin2's My usage month is empty although the journal has the call; then the access log
 adds `portal.person`, the budget policy's person entries read `jwt.oid`, the portal is upgraded
 with `people.idClaim=oid` and its port-forward started again on the same port, and admin2, signed in
-again, sees the calls and the own tier budget. `--second-cluster` puts that gateway into
+again, sees the calls and the own tier budget. Each phase calls until the journal has a call, up to
+three times: the proxy's first export after the access log policy changed was lost with "HTTP export
+failed: network error" (agentgateway 1.8.1, seen 2026-12-21). Before that switch the listener
+`people` sends to the OTLP Service without a token, which the enforced intake refuses, so its calls
+of the budget checks never reach the journal (seen 2026-12-21). `--second-cluster` puts that gateway into
 a second kind cluster `<name>-2` (default `agp-e2e-2`), created, reused, kept and deleted with the
 first; the portal reaches its API server at the node's address on port 6443, and its proxy sends the
 access log to the NodePort 31318 of the portal's OTLP port (`externalTrafficPolicy: Local`, so the
