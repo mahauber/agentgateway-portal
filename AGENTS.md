@@ -235,7 +235,7 @@ controller and proxy images of that version from `test/versions`, pinned by dige
 `test/kind/stack.yaml`; builds the portal image and the fixtures image of `test/kind`
 from the working tree, loads them into kind, and installs the chart with its gateway policy,
 NetworkPolicy and `currency=EUR`, the currency the fixtures' price catalogs are read in (a release
-keeps its own default). With `--release <version>` it builds only the fixtures image and installs the
+before 0.4.0 has no such value and exports EUR). With `--release <version>` it builds only the fixtures image and installs the
 published release instead, as `SECURITY.md` says to verify it: it downloads `SHA256SUMS`, its
 Sigstore bundle and the two digest files from the GitHub release, verifies `SHA256SUMS` with
 `cosign verify-blob` and the digest files against it, verifies image and chart by digest with
@@ -836,9 +836,11 @@ package cannot be made private again.
   (`templates/referencegrant.yaml`); a new cross-namespace reference in a chart policy needs one
   there too. An HTTPRoute of the gateway's own namespace to that backend sends with the token
   even under `route-and-policy` (tried with 1.8.0 and 1.8.1), so whoever may create HTTPRoutes there
-  can write the gateway's calls. `hack/kind.ts` sets the mode (`Kind`'s `backendRefGrantMode`) for
-  `test:kind` without `--release`, whose stack keeps the rate limit service in the namespace `agp-ratelimit`; `--release`
-  keeps `route`, since the published charts before this one render no grants, and so does the demo.
+  can write the gateway's calls. `backendRefGrantMode` in `hack/kind.ts` sets the mode for
+  `test:kind` and the demo, whose stack keeps the rate limit service in the namespace
+  `agp-ratelimit`: `route-and-policy` for the working tree and `--release` from 0.4.0 on, its
+  prereleases included, and the controller's default for older releases, whose charts render no
+  grants.
 - `TestIngestServeHTTP_gzipBomb` and `TestIngestServeHTTP_largestAccepted` read
   `runtime.MemStats.TotalAlloc`, which counts every goroutine, so they do not run in parallel.
   Under `-race` reading the body allocates about twice as much (20 MiB instead of 10 MiB for a

@@ -235,7 +235,7 @@ const { values } = parseArgs({
 });
 
 const version = values["agentgateway-version"];
-const kind = new Kind(CLUSTER, "demo");
+const kind = new Kind(CLUSTER, "demo", values.release);
 const ports = [PORTAL_PORT, ISSUER_PORT, GATEWAY_PORT, SUPERSET_PORT];
 const needed = values.superset ? ports : ports.filter((port) => port !== SUPERSET_PORT);
 
@@ -582,7 +582,7 @@ async function up(): Promise<number> {
   const [created, fixtures, source] = await settle([
     kind.up(await clusterConfig()),
     kind.buildImage("agentgateway-portal-kind-fixtures", "test/kind/Dockerfile"),
-    kind.portalSource(values.release),
+    kind.portalSource(),
   ]);
   if (!created) await hostPortsMapped();
   kind.say("loading the images into kind");

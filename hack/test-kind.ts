@@ -58,11 +58,12 @@ cluster <name> (default agp-e2e) with a kubeconfig file of its own under the sys
 folder, or reuses it when it exists, and never reads or changes any other kubeconfig or cluster.
 Installs the Gateway API CRDs, agentgateway's CRDs and controller at the given version (default
 ${NEWEST}; supported: ${Object.keys(VERSIONS).join(", ")}; the node image, the agentgateway images and Postgres
-come from test/versions through hack/versions.sh), Postgres, Valkey with Envoy's rate limit service, a
+come from test/versions through hack/versions.sh), the controller with AGW_BACKEND_REF_GRANT_MODE=route-and-policy
+unless --release names a version before 0.4.0, Postgres, Valkey with Envoy's rate limit service, a
 price catalog, the stub model upstream and OpenID provider of test/kind, and the portal with its gateway
 policy: by default from charts/agentgateway-portal with an image built from the working tree
-and loaded into kind, and currency EUR; with --release, the published chart and image of that release (such as 0.1.0),
-both verified with cosign against the release workflow's identity first, the image pulled by digest.
+and loaded into kind, and currency EUR; with --release, the published chart and image of that release (such as 0.4.0),
+both verified with cosign against the release workflow's identity first, the image pulled by digest, and currency EUR from 0.4.0 on.
 Then checks through the gateway, with a key issued through the portal's API, that a call succeeds, a
 model the key does not name is refused, an expired generation is refused, the budget answers 429, a
 key with a soft budget keeps answering 200 past it, a throttled key gets its requests per minute and
@@ -123,9 +124,8 @@ const { values } = parseArgs({
 });
 
 const version = values["agentgateway-version"];
-const grantMode = values.release ? undefined : "route-and-policy";
-const kind = new Kind(values.cluster, "test-kind", grantMode);
-const second = values["second-cluster"] ? new Kind(`${values.cluster}-2`, "test-kind-2", grantMode) : undefined;
+const kind = new Kind(values.cluster, "test-kind", values.release);
+const second = values["second-cluster"] ? new Kind(`${values.cluster}-2`, "test-kind-2", values.release) : undefined;
 const logs = values.logs ?? join(tmpdir(), `agp-kind-${values.cluster}-logs`);
 
 function createKey(
@@ -1562,7 +1562,7 @@ async function main(): Promise<number> {
     const [, fixtures, source] = await settle([
       kind.up(config),
       kind.buildImage("agentgateway-portal-kind-fixtures", "test/kind/Dockerfile"),
-      kind.portalSource(values.release),
+      kind.portalSource(),
       second ? second.up(config) : Promise.resolve(false),
     ]);
     kind.say("loading the images into kind");
