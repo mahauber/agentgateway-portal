@@ -42,6 +42,9 @@ const (
 
 	anonymous  = ""
 	person     = "employee1"
+	reader     = "reader1"
+	costReader = "costreader1"
+	both       = "bothroles1"
 	admin      = "admin1"
 	stubStatus = http.StatusTeapot
 )
@@ -49,29 +52,41 @@ const (
 var (
 	routePattern = regexp.MustCompile(`"((?:GET|HEAD|POST|PUT|PATCH|DELETE) /api/v1/[^"]*)"`)
 	pathValue    = regexp.MustCompile(`\{[^}]+\}`)
-	callers      = []string{anonymous, person, admin}
+	callers      = []string{anonymous, person, reader, costReader, both, admin}
+	rolesHeld    = map[string][]identity.Role{
+		reader:     {identity.Reader},
+		costReader: {identity.CostReader},
+		both:       {identity.Reader, identity.CostReader},
+	}
+	roleClaims = map[string][]string{
+		person:     {"employee"},
+		reader:     {oidctest.ReaderRole},
+		costReader: {oidctest.CostReaderRole},
+		both:       {oidctest.ReaderRole, oidctest.CostReaderRole},
+		admin:      {oidctest.AdminRole},
+	}
 
 	anyMethodRoute = regexp.MustCompile(`Handle(?:Func)?\(\s*"([^" ]*/api/v1[^"]*)"`)
 	registration   = regexp.MustCompile(`\w\.register\b`)
 
 	// expectedRoutes names, for every route, the callers who may call it.
 	expectedRoutes = map[string][]string{
-		"GET /api/v1/alerts":                          {admin},
-		"GET /api/v1/audit":                           {admin},
-		"GET /api/v1/audit.csv":                       {admin},
-		"GET /api/v1/budget-requests":                 {admin},
-		"GET /api/v1/budgets":                         {admin},
-		"GET /api/v1/calls":                           {admin},
-		"GET /api/v1/costs/summary":                   {admin},
-		"GET /api/v1/focus":                           {admin},
-		"GET /api/v1/focus/preview":                   {admin},
-		"GET /api/v1/gateway":                         {admin},
-		"GET /api/v1/gateways":                        {admin},
-		"GET /api/v1/keys":                            {admin},
-		"GET /api/v1/keys/{name}":                     {admin},
-		"GET /api/v1/models":                          {admin},
-		"GET /api/v1/usage":                           {admin},
-		"GET /api/v1/usage.csv":                       {admin},
+		"GET /api/v1/alerts":                          {reader, both, admin},
+		"GET /api/v1/audit":                           {reader, both, admin},
+		"GET /api/v1/audit.csv":                       {reader, both, admin},
+		"GET /api/v1/budget-requests":                 {reader, both, admin},
+		"GET /api/v1/budgets":                         {reader, costReader, both, admin},
+		"GET /api/v1/calls":                           {reader, both, admin},
+		"GET /api/v1/costs/summary":                   {reader, costReader, both, admin},
+		"GET /api/v1/focus":                           {reader, costReader, both, admin},
+		"GET /api/v1/focus/preview":                   {reader, costReader, both, admin},
+		"GET /api/v1/gateway":                         {reader, both, admin},
+		"GET /api/v1/gateways":                        {reader, costReader, both, admin},
+		"GET /api/v1/keys":                            {reader, both, admin},
+		"GET /api/v1/keys/{name}":                     {reader, both, admin},
+		"GET /api/v1/models":                          {reader, both, admin},
+		"GET /api/v1/usage":                           {reader, both, admin},
+		"GET /api/v1/usage.csv":                       {reader, both, admin},
 		"PATCH /api/v1/keys/{name}":                   {admin},
 		"POST /api/v1/alerts/channels/{name}/test":    {admin},
 		"POST /api/v1/budget-requests/{id}/decline":   {admin},
@@ -82,15 +97,15 @@ var (
 		"POST /api/v1/keys/{name}/rotate":             {admin},
 		"POST /api/v1/raises":                         {admin},
 		"PUT /api/v1/budgets/amounts":                 {admin},
-		"GET /api/v1/me":                              {person, admin},
-		"GET /api/v1/me/budget-requests":              {person, admin},
-		"GET /api/v1/me/keys":                         {person, admin},
-		"GET /api/v1/me/usage":                        {person, admin},
-		"PATCH /api/v1/me/keys/{name}":                {person, admin},
-		"POST /api/v1/me/budget-requests":             {person, admin},
-		"POST /api/v1/me/keys/{name}/revoke":          {person, admin},
-		"POST /api/v1/me/keys/{name}/revoke-previous": {person, admin},
-		"POST /api/v1/me/keys/{name}/rotate":          {person, admin},
+		"GET /api/v1/me":                              {person, reader, costReader, both, admin},
+		"GET /api/v1/me/budget-requests":              {person, reader, costReader, both, admin},
+		"GET /api/v1/me/keys":                         {person, reader, costReader, both, admin},
+		"GET /api/v1/me/usage":                        {person, reader, costReader, both, admin},
+		"PATCH /api/v1/me/keys/{name}":                {person, reader, costReader, both, admin},
+		"POST /api/v1/me/budget-requests":             {person, reader, costReader, both, admin},
+		"POST /api/v1/me/keys/{name}/revoke":          {person, reader, costReader, both, admin},
+		"POST /api/v1/me/keys/{name}/revoke-previous": {person, reader, costReader, both, admin},
+		"POST /api/v1/me/keys/{name}/rotate":          {person, reader, costReader, both, admin},
 	}
 	ownerRoutes = map[string]string{
 		"POST /api/v1/me/keys/{name}/rotate":          `{"overlap_days":0,"reason":"r"}`,
@@ -148,7 +163,7 @@ func (testAuth) Middleware(next http.Handler) http.Handler {
 		if name := r.Header.Get("X-Test-Actor"); name != "" {
 			r = r.WithContext(identity.WithActor(r.Context(), identity.Actor{
 				Name: name, Subject: "sub-" + name, Issuer: "https://id.example", Email: name + "@example.org",
-				Groups: []string{"team@example.org"}, Admin: name == admin,
+				Groups: []string{"team@example.org"}, Admin: name == admin, Roles: rolesHeld[name],
 			}))
 		}
 
@@ -429,7 +444,9 @@ func TestRoutes_realHandlers(t *testing.T) {
 		}
 
 		if mayCall(person, route) {
-			checkPersonal(t, h, route)
+			for _, caller := range []string{person, reader, costReader, both} {
+				checkPersonal(t, h, route, caller)
+			}
 		}
 
 		if write(route) {
@@ -438,7 +455,7 @@ func TestRoutes_realHandlers(t *testing.T) {
 	}
 }
 
-func checkPersonal(t *testing.T, h http.Handler, route string) {
+func checkPersonal(t *testing.T, h http.Handler, route, caller string) {
 	t.Helper()
 
 	method, path := target(route)
@@ -449,8 +466,8 @@ func checkPersonal(t *testing.T, h http.Handler, route string) {
 		want, wantCode = http.StatusNotFound, "not_found"
 	}
 
-	if status, code := callWith(t, h, method, path, body, headers(person)); status != want || code != wantCode {
-		t.Errorf("%s as a person who is not an admin = %d %q, want %d %q", route, status, code, want, wantCode)
+	if status, code := callWith(t, h, method, path, body, headers(caller)); status != want || code != wantCode {
+		t.Errorf("%s as %q, who is not an admin = %d %q, want %d %q", route, caller, status, code, want, wantCode)
 	}
 }
 
@@ -496,20 +513,24 @@ func TestRoutes_writesCheckTheCallerThemselves(t *testing.T) {
 	}
 }
 
-type noSessions struct{}
+type callerSessions struct{}
 
-func (noSessions) Create(context.Context, auth.Session, time.Time) (string, error) {
+func (callerSessions) Create(context.Context, auth.Session, time.Time) (string, error) {
 	return "", errors.New("not used")
 }
 
-func (noSessions) Lookup(context.Context, string) (auth.Session, bool, error) {
-	return auth.Session{}, false, nil
+func (callerSessions) Lookup(_ context.Context, token string) (auth.Session, bool, error) {
+	if !slices.Contains(callers, token) || token == anonymous {
+		return auth.Session{}, false, nil
+	}
+
+	return auth.Session{Name: token, Subject: "sub-" + token, Admin: token == admin, Roles: rolesHeld[token]}, true, nil
 }
 
-func (noSessions) Delete(context.Context, string) error { return nil }
+func (callerSessions) Delete(context.Context, string) error { return nil }
 
-func TestRoutes_bearer(t *testing.T) {
-	t.Parallel()
+func realSignIn(t *testing.T) (*auth.Auth, *oidctest.Issuer) {
+	t.Helper()
 
 	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
@@ -521,18 +542,61 @@ func TestRoutes_bearer(t *testing.T) {
 
 	signIn, err := auth.New(t.Context(), auth.Options{
 		Issuer: iss.URL(), ClientID: oidctest.ClientID, AdminClaim: "realm_access.roles", AdminValue: oidctest.AdminRole,
+		Roles: []auth.RoleClaim{
+			{Role: identity.Reader, Claim: "realm_access.roles", Value: oidctest.ReaderRole},
+			{Role: identity.CostReader, Claim: "groups", Value: oidctest.CostReaderRole},
+		},
 		NameClaim: "preferred_username", BearerAudience: audience, HTTP: &http.Client{Timeout: 5 * time.Second},
-	}, noSessions{}, slog.New(slog.DiscardHandler))
+	}, callerSessions{}, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
 
+	return signIn, iss
+}
+
+func TestRoutes_session(t *testing.T) {
+	t.Parallel()
+
+	signIn, _ := realSignIn(t)
 	routes := registeredRoutes(t)
 	h := handlerOf(signIn, stubs(routes))
 
-	for _, caller := range []string{person, admin} {
+	for _, caller := range callers {
 		sent := headers(caller)
-		sent["Authorization"] = "Bearer " + iss.AccessToken(caller, audience, time.Minute)
+		sent["Cookie"] = "agp_session=" + caller
+
+		for _, route := range routes {
+			method, path := target(route)
+			want, wantCode := refusal(caller)
+
+			switch {
+			case mayCall(caller, route) && route == "GET /api/v1/me":
+				want, wantCode = http.StatusOK, ""
+			case mayCall(caller, route):
+				want, wantCode = stubStatus, ""
+			}
+
+			if status, code := call(t, h, method, path, sent); status != want || code != wantCode {
+				t.Errorf("%s with a session of %q = %d %q, want %d %q", route, caller, status, code, want, wantCode)
+			}
+		}
+	}
+}
+
+func TestRoutes_bearer(t *testing.T) {
+	t.Parallel()
+
+	signIn, iss := realSignIn(t)
+	routes := registeredRoutes(t)
+	h := handlerOf(signIn, stubs(routes))
+
+	for _, caller := range []string{person, reader, costReader, both, admin} {
+		sent := headers(caller)
+		sent["Authorization"] = "Bearer " + iss.Sign(map[string]any{
+			"iss": iss.URL(), "aud": audience, "sub": "sub-" + caller, "exp": time.Now().Add(time.Minute).Unix(), "preferred_username": caller,
+			"realm_access": map[string]any{"roles": roleClaims[caller]}, "groups": roleClaims[caller],
+		})
 
 		for _, route := range routes {
 			method, path := target(route)

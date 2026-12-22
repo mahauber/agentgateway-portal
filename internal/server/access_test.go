@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -73,7 +74,13 @@ func TestAccess_unlistedRoute(t *testing.T) {
 		for _, c := range []struct {
 			actor  string
 			status int
-		}{{"", http.StatusUnauthorized}, {"employee1", http.StatusForbidden}, {"admin1", stubStatus}} {
+		}{
+			{"", http.StatusUnauthorized},
+			{"employee1", http.StatusForbidden},
+			{"reader1", http.StatusForbidden},
+			{"costreader1", http.StatusForbidden},
+			{"admin1", stubStatus},
+		} {
 			if w := callAs(t, h, c.actor, tt.method, tt.target); w.Code != c.status {
 				t.Errorf("%s %s as %q = %d, want %d", tt.method, tt.target, c.actor, w.Code, c.status)
 			}
@@ -96,12 +103,15 @@ func TestAccess_paths(t *testing.T) {
 	for _, tt := range []struct {
 		method, target             string
 		anonymous, employee, admin int
+		costReader                 int
 		location                   string
 	}{
 		{method: http.MethodGet, target: "/api/v1/keys", anonymous: 401, employee: 403, admin: stubStatus},
 		{method: http.MethodHead, target: "/api/v1/keys", anonymous: 401, employee: 403, admin: stubStatus},
 		{method: http.MethodGet, target: "/api/v1/keys?gateway=me", anonymous: 401, employee: 403, admin: stubStatus},
-		{method: http.MethodGet, target: "/api/v1/focus?format=parquet&version=1.4", anonymous: 401, employee: 403, admin: stubStatus},
+		{method: http.MethodGet, target: "/api/v1/focus?format=parquet&version=1.4", anonymous: 401, employee: 403, costReader: stubStatus, admin: stubStatus},
+		{method: http.MethodHead, target: "/api/v1/budgets", anonymous: 401, employee: 403, costReader: stubStatus, admin: stubStatus},
+		{method: http.MethodGet, target: "/api/v1/budgets/", anonymous: 404, employee: 404, admin: 404},
 		{method: http.MethodGet, target: "/api/v1/%6beys", anonymous: 401, employee: 403, admin: stubStatus},
 		{method: http.MethodGet, target: "/api/v1/keys/a%2Fb", anonymous: 401, employee: 403, admin: stubStatus},
 		{method: http.MethodGet, target: "/api/v1/keys/%2e%2e%2fme", anonymous: 401, employee: 403, admin: stubStatus},
@@ -131,7 +141,9 @@ func TestAccess_paths(t *testing.T) {
 		{method: http.MethodGet, target: "/api/v1/me/../keys", anonymous: 307, employee: 307, admin: 307, location: "/api/v1/keys"},
 		{method: http.MethodGet, target: "/auth/../api/v1/keys", anonymous: 307, employee: 307, admin: 307, location: "/api/v1/keys"},
 	} {
-		for actor, status := range map[string]int{"": tt.anonymous, "employee1": tt.employee, "admin1": tt.admin} {
+		for actor, status := range map[string]int{
+			"": tt.anonymous, "employee1": tt.employee, "reader1": tt.admin, "costreader1": cmp.Or(tt.costReader, tt.employee), "admin1": tt.admin,
+		} {
 			w := callAs(t, h, actor, tt.method, tt.target)
 			if w.Code != status || w.Header().Get("Location") != tt.location {
 				t.Errorf("%s %s as %q = %d to %q, want %d to %q", tt.method, tt.target, actor, w.Code, w.Header().Get("Location"), status, tt.location)
@@ -166,7 +178,7 @@ func TestAccess_order(t *testing.T) {
 
 	h := stubHandler(t, fakeAuth{}, "POST /api/v1/keys")
 
-	for _, actor := range []string{"", "employee1", "admin1"} {
+	for _, actor := range []string{"", "employee1", "reader1", "costreader1", "admin1"} {
 		r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/v1/keys", strings.NewReader("{}"))
 		r.Header.Set("Origin", "https://evil.example")
 		r.Header.Set("X-Test-Actor", actor)
@@ -179,12 +191,26 @@ func TestAccess_order(t *testing.T) {
 		}
 	}
 
-	w := callAs(t, h, "employee1", http.MethodPost, "/api/v1/keys")
-	if w.Code != http.StatusForbidden || errorCode(t, w) != "forbidden" {
-		t.Errorf("a write as employee1 = %d, want 403 forbidden", w.Code)
-	}
+	for _, actor := range []string{"employee1", "reader1", "costreader1"} {
+		w := callAs(t, h, actor, http.MethodPost, "/api/v1/keys")
+		if w.Code != http.StatusForbidden || errorCode(t, w) != "forbidden" {
+			t.Errorf("a write as %s = %d, want 403 forbidden", actor, w.Code)
+		}
 
-	if w.Header().Get("Cache-Control") != "no-store" || w.Header().Get("Content-Security-Policy") == "" {
-		t.Errorf("headers of a refusal = %v", w.Header())
+		if w.Header().Get("Cache-Control") != "no-store" || w.Header().Get("Content-Security-Policy") == "" {
+			t.Errorf("headers of a refusal = %v", w.Header())
+		}
+	}
+}
+
+func TestAccess_refusalNamesNoRole(t *testing.T) {
+	t.Parallel()
+
+	h := stubHandler(t, fakeAuth{}, "GET /api/v1/keys", "GET /api/v1/focus")
+
+	for _, target := range []string{"/api/v1/keys", "/api/v1/focus"} {
+		if w := callAs(t, h, "employee1", http.MethodGet, target); w.Code != http.StatusForbidden || strings.Contains(strings.ToLower(w.Body.String()), "admin") {
+			t.Errorf("GET %s as employee1 = %d %s, want 403 without a claim that only admins may read it", target, w.Code, w.Body)
+		}
 	}
 }

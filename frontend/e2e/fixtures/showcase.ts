@@ -31,6 +31,7 @@ const NAMESPACE = "ai-gateway";
 const ADMIN = {
   name: "admin1",
   admin: true,
+  roles: ["admin" as const],
   contact: { kind: "person" as const, email: "admin1@example.org", name: "admin1" },
   currency: "EUR",
 };
@@ -38,6 +39,7 @@ const ADMIN = {
 export const SHOWCASE_PERSON: Me = {
   name: "employee1",
   admin: false,
+  roles: [],
   contact: { kind: "person", email: "employee1@example.org", name: "employee1" },
   currency: "EUR",
 };
