@@ -84,13 +84,19 @@ func adminExec(t *testing.T, admin, sql string) {
 func freshPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 
+	return freshDatabase(t, "")
+}
+
+func freshDatabase(t *testing.T, options string) *pgxpool.Pool {
+	t.Helper()
+
 	admin := os.Getenv("TEST_DATABASE_URL")
 	if admin == "" {
 		t.Skip("TEST_DATABASE_URL is not set; run mise run test:db")
 	}
 
 	name := "people_test_" + strings.ToLower(rand.Text())
-	adminExec(t, admin, "CREATE DATABASE "+name)
+	adminExec(t, admin, "CREATE DATABASE "+name+options)
 	t.Cleanup(func() { adminExec(t, admin, "DROP DATABASE "+name+" WITH (FORCE)") })
 
 	u, err := url.Parse(admin)
@@ -264,6 +270,26 @@ func fillDatabase(t *testing.T, pool *pgxpool.Pool) {
 		add(me, "journal_event", with(caller, values{"occurred_at": now}))
 		add(me, "journal_daily", with(caller, values{"day": now}))
 		add(me, "journal_monthly", with(caller, values{"month": time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, -1, 0)}))
+
+		for _, kind := range []string{"virtual_key", "agent"} {
+			same := values{"caller_kind": kind, "caller_id": me.journalID()}
+			add(carla, "journal_event", with(same, values{"occurred_at": now, "request_id": carla.mark(kind) + me.prefix}))
+			add(carla, "journal_daily", with(same, values{"day": now}))
+			add(carla, "journal_monthly", with(same, values{"month": time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, -1, 0)}))
+		}
+
+		for _, entry := range []string{"tier", "cost_center"} {
+			foreign := with(target, values{"descriptor": []string{entry, "user"}, "budget_values": []string{me.journalID(), carla.journalID()}})
+			add(carla, "budget_request", with(with(foreign, actedBy("requester", carla)), values{
+				"units": 1, "state": "open", "decided_at": nil, "decider": "", "decider_subject": "", "decider_issuer": "", "decision": "",
+			}))
+			add(carla, "budget_raise", with(with(foreign, actedBy("actor", carla)), values{
+				"requested_units": 1, "units": 1, "counter_units": 1, "state": "applied", "done_at": now, "idempotency_key": nil, "request_id": nil,
+			}))
+			add(carla, "budget_audit", with(with(foreign, actedBy("actor", carla)), values{
+				"kind": "amount", "target_kind": nil, "result": "done", "request_id": nil,
+			}))
+		}
 
 		asked := with(with(mine, actedBy("requester", me)), values{
 			"units": 100_000, "state": "declined", "decided_at": now, "reason": about("budget_request.reason"),
@@ -574,7 +600,7 @@ func budgetGateway(t *testing.T, pool *pgxpool.Pool, amounts string, down bool) 
 	descriptor := []string{"tier", "user"}
 	set := budgets.Settings{
 		Gateway: "default", Namespace: namespace, Policies: []budgets.PolicyRef{{Namespace: namespace, Name: "people"}}, UnitsPerCurrencyUnit: 100_000,
-		Entries:   map[string]budgets.Mapping{"tier": {Field: budgets.Tier}, "user": {Field: budgets.Caller}},
+		Entries:   map[string]budgets.Mapping{"tier": {Field: budgets.Tier}, "user": {Field: budgets.Caller}, "cost_center": {Field: budgets.CostCenter}},
 		RateLimit: budgets.RateLimit{Namespace: namespace, Name: "rendered"},
 	}
 

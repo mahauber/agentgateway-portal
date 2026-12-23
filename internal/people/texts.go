@@ -5,7 +5,6 @@ import (
 	"slices"
 	"strings"
 	"unicode"
-	"unicode/utf8"
 )
 
 const (
@@ -60,35 +59,35 @@ func (t *texts) joined() string {
 	return b.String()
 }
 
+type term struct {
+	folded []rune
+	own    bool
+}
+
 func (t *texts) removeOthers() {
-	text := strings.ToLower(t.joined())
-	terms := slices.Clone(t.own)
+	text := string(fold(t.joined()))
+
+	terms := make([]term, 0, len(t.own))
+	for _, s := range t.own {
+		terms = append(terms, term{folded: fold(s), own: true})
+	}
 
 	slices.Sort(t.others)
 
 	for _, s := range slices.Compact(t.others) {
-		if utf8.RuneCountInString(s) > 1 && strings.Contains(text, strings.ToLower(s)) && !containsFold(t.own, s) {
-			terms = append(terms, s)
+		if folded := fold(s); len(folded) > 1 && strings.Contains(text, string(folded)) {
+			terms = append(terms, term{folded: folded})
 		}
 	}
 
-	slices.SortStableFunc(terms, func(a, b string) int { return len(b) - len(a) })
-
-	for i, s := range terms {
-		terms[i] = regexp.QuoteMeta(s)
-	}
-
-	var pattern *regexp.Regexp
-	if len(terms) > 0 {
-		pattern = regexp.MustCompile(`(?i)(?:` + strings.Join(terms, "|") + `)`)
-	}
+	slices.SortStableFunc(terms, func(a, b term) int { return len(b.folded) - len(a.folded) })
 
 	for _, s := range t.all {
-		*s = t.without(*s, pattern)
+		*s = t.without(*s, terms)
 	}
 }
 
-func (t *texts) without(s string, others *regexp.Regexp) string {
+func (t *texts) without(s string, terms []term) string {
 	s = emailPattern.ReplaceAllStringFunc(s, func(email string) string {
 		if containsFold(t.own, email) {
 			return email
@@ -97,34 +96,51 @@ func (t *texts) without(s string, others *regexp.Regexp) string {
 		return removed
 	})
 
-	if others == nil {
-		return s
-	}
+	text, folded := []rune(s), fold(s)
 
 	var b strings.Builder
 
-	end := 0
+	for at := 0; at < len(text); {
+		i := slices.IndexFunc(terms, func(x term) bool {
+			return hasPrefix(folded[at:], x.folded) && (x.own || len(x.folded) >= shortTerm || alone(text, at, at+len(x.folded)))
+		})
 
-	for _, m := range others.FindAllStringIndex(s, -1) {
-		b.WriteString(s[end:m[0]])
+		if i < 0 {
+			b.WriteRune(text[at])
 
-		if found := s[m[0]:m[1]]; containsFold(t.own, found) || utf8.RuneCountInString(found) < shortTerm && !alone(s, m[0], m[1]) {
-			b.WriteString(found)
+			at++
+
+			continue
+		}
+
+		end := at + len(terms[i].folded)
+		if terms[i].own {
+			b.WriteString(string(text[at:end]))
 		} else {
 			b.WriteString(removed)
 		}
 
-		end = m[1]
+		at = end
 	}
 
-	return b.String() + s[end:]
+	return b.String()
 }
 
-func alone(s string, from, to int) bool {
-	before, _ := utf8.DecodeLastRuneInString(s[:from])
-	after, _ := utf8.DecodeRuneInString(s[to:])
+func fold(s string) []rune {
+	out := []rune(s)
+	for i, r := range out {
+		out[i] = unicode.ToLower(r)
+	}
 
-	return !inWord(before) && !inWord(after)
+	return out
+}
+
+func hasPrefix(text, prefix []rune) bool {
+	return len(text) >= len(prefix) && slices.Equal(text[:len(prefix)], prefix)
+}
+
+func alone(text []rune, from, to int) bool {
+	return (from == 0 || !inWord(text[from-1])) && (to == len(text) || !inWord(text[to]))
 }
 
 func inWord(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }

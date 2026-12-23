@@ -27,11 +27,11 @@ func exportOf(t *testing.T, s *Service, p Person) string {
 	t.Helper()
 
 	var b bytes.Buffer
-	if err := s.Export(t.Context(), p, func() io.Writer { return &b }); err != nil {
+	if err := s.Export(t.Context(), p, false, func() io.Writer { return &b }); err != nil {
 		t.Fatal(err)
 	}
 
-	if !json.Valid(b.Bytes()) {
+	if !json.Valid(b.Bytes()) || !strings.HasSuffix(b.String(), `,"complete":true}`) && !strings.HasSuffix(b.String(), ",\"complete\":true}\n") {
 		t.Fatalf("the export is not valid JSON: %s", b.String())
 	}
 
@@ -231,7 +231,7 @@ func TestExport_incomplete(t *testing.T) {
 	t.Run("a cluster does not answer", func(t *testing.T) {
 		s := New(pool, []Gateway{local, {Name: "remote", Keys: deadCluster{}}}, nil, "EUR", log)
 
-		err := s.Export(t.Context(), Of(anna.actor()), neverBegins(t))
+		err := s.Export(t.Context(), Of(anna.actor()), true, neverBegins(t))
 		if u, ok := errors.AsType[*UnavailableError](err); !ok || u.Gateway != "remote" {
 			t.Errorf("Export() = %v, want the gateway remote unavailable", err)
 		}
@@ -241,7 +241,7 @@ func TestExport_incomplete(t *testing.T) {
 		}
 
 		before := recorded(t, s)
-		if err := s.ExportFor(t.Context(), anna.confirmed(), bob.actor(), "case 1", func(int64) io.Writer { return neverBegins(t)() }); err == nil {
+		if err := s.ExportFor(t.Context(), anna.confirmed(), bob.actor(), "case 1", true, func(int64) io.Writer { return neverBegins(t)() }); err == nil {
 			t.Error("ExportFor() without a cluster succeeded")
 		}
 
@@ -252,7 +252,7 @@ func TestExport_incomplete(t *testing.T) {
 
 	t.Run("the rate limit service does not answer", func(t *testing.T) {
 		s := New(pool, []Gateway{local}, []BudgetGateway{budgetGateway(t, pool, "", true)}, "EUR", log)
-		if _, ok := errors.AsType[*UnavailableError](s.Export(t.Context(), Of(anna.actor()), neverBegins(t))); !ok {
+		if _, ok := errors.AsType[*UnavailableError](s.Export(t.Context(), Of(anna.actor()), true, neverBegins(t))); !ok {
 			t.Error("Export() did not report the gateway")
 		}
 	})
@@ -262,16 +262,37 @@ func TestExport_incomplete(t *testing.T) {
 		cm := &corev1.ConfigMap{Data: map[string]string{"revision.json": "{"}}
 		cm.Name, cm.Namespace, cm.Labels = "vk-x.v1", namespace, map[string]string{keys.LabelRevision: "true", keys.LabelName: "x"}
 
-		if err := c.Create(t.Context(), cm); err != nil {
+		service := keyService(t, c)
+		owner := identity.Contact{Kind: identity.ContactPerson, Email: anna.email()}
+		_, _, err := service.Create(t.Context(), bob.actor(), keys.CreateInput{Name: "laptop", Settings: settings(owner, "p")})
+
+		var secret corev1.Secret
+
+		if err = errors.Join(err, c.Create(t.Context(), cm), c.Get(t.Context(), client.ObjectKey{Namespace: namespace, Name: "vk-laptop-1"}, &secret)); err != nil {
 			t.Fatal(err)
 		}
 
-		s := New(pool, []Gateway{{Name: "default", Keys: keyService(t, c)}}, []BudgetGateway{budgetGateway(t, pool, "- units: x", false)}, "EUR", log)
-		export := exportOf(t, s, Of(anna.actor()))
+		secret.Annotations[keys.AnnotationOwner] = `{"kind":"person","email":"anna@example.org"`
+		if err := c.Update(t.Context(), &secret); err != nil {
+			t.Fatal(err)
+		}
 
-		for _, text := range []string{"1 revisions of gateway default cannot be read", "The budget amounts of gateway default cannot be read"} {
-			if !strings.Contains(export, text) {
-				t.Errorf("the export does not say %q: %s", text, export)
+		s := New(pool, []Gateway{{Name: "default", Keys: service}}, []BudgetGateway{budgetGateway(t, pool, "- units: x", false)}, "EUR", log)
+
+		for _, m := range []marked{anna, bob} {
+			export := exportOf(t, s, Of(m.actor()))
+
+			for _, text := range []string{
+				"1 revisions of gateway default cannot be read", "1 key Secrets of gateway default cannot be read",
+				"The budget amounts of gateway default cannot be read",
+			} {
+				if !strings.Contains(export, text) {
+					t.Errorf("the export of %s does not say %q: %s", m.name, text, export)
+				}
+			}
+
+			if owned := partOf(t, export, "keys"); len(owned) > 0 {
+				t.Errorf("a key whose owner cannot be read belongs to %s: %v", m.name, owned)
 			}
 		}
 	})
@@ -279,11 +300,11 @@ func TestExport_incomplete(t *testing.T) {
 	t.Run("the client goes away", func(t *testing.T) {
 		s := New(pool, []Gateway{local}, nil, "EUR", log)
 
-		if err := s.Export(t.Context(), Of(anna.actor()), func() io.Writer { return &brokenPipe{after: 100} }); !errors.Is(err, io.ErrClosedPipe) {
+		if err := s.Export(t.Context(), Of(anna.actor()), false, func() io.Writer { return &brokenPipe{after: 100} }); !errors.Is(err, io.ErrClosedPipe) {
 			t.Errorf("Export() = %v, want the write error", err)
 		}
 
-		err := s.ExportFor(t.Context(), anna.confirmed(), bob.actor(), "case 2", func(int64) io.Writer { return &brokenPipe{after: 100} })
+		err := s.ExportFor(t.Context(), anna.confirmed(), bob.actor(), "case 2", true, func(int64) io.Writer { return &brokenPipe{after: 100} })
 		if last := recorded(t, s)[0]; err == nil || last.Reason != "case 2" || last.State != "failed" || last.Done == nil {
 			t.Errorf("ExportFor() = %v, recorded %+v; want it failed", err, last)
 		}
@@ -316,7 +337,7 @@ func TestExportFor_records(t *testing.T) {
 
 	var id int64
 
-	if err := s.ExportFor(t.Context(), anna.confirmed(), bob.actor(), "case 2026-114", func(n int64) io.Writer {
+	if err := s.ExportFor(t.Context(), anna.confirmed(), bob.actor(), "case 2026-114", true, func(n int64) io.Writer {
 		id = n
 
 		return io.Discard
@@ -338,7 +359,7 @@ func TestExportFor_records(t *testing.T) {
 		t.Errorf("the record names the person: %s", row)
 	}
 
-	if err := s.Export(t.Context(), Of(anna.actor()), func() io.Writer { return io.Discard }); err != nil || len(recorded(t, s)) != 1 {
+	if err := s.Export(t.Context(), Of(anna.actor()), true, func() io.Writer { return io.Discard }); err != nil || len(recorded(t, s)) != 1 {
 		t.Errorf("an own export = %v, recorded %+v; want no record", err, recorded(t, s))
 	}
 
@@ -359,16 +380,17 @@ func TestExport_oneAtATime(t *testing.T) {
 	s := New(freshPool(t), []Gateway{{Name: "default", Keys: stuck}}, nil, "EUR", slog.New(slog.DiscardHandler))
 	first := make(chan error, 1)
 
-	go func() { first <- s.Export(t.Context(), Of(anna.actor()), func() io.Writer { return io.Discard }) }()
+	go func() { first <- s.Export(t.Context(), Of(anna.actor()), true, func() io.Writer { return io.Discard }) }()
 
 	<-stuck.entered
 
-	if err := s.Export(t.Context(), Of(bob.actor()), neverBegins(t)); !errors.Is(err, ErrBusy) {
+	if err := s.Export(t.Context(), Of(bob.actor()), true, neverBegins(t)); !errors.Is(err, ErrBusy) {
 		t.Errorf("a second export = %v, want ErrBusy", err)
 	}
 
-	if err := s.ExportFor(t.Context(), bob.confirmed(), anna.actor(), "r", func(int64) io.Writer { return neverBegins(t)() }); !errors.Is(err, ErrBusy) {
-		t.Errorf("a second export by an admin = %v, want ErrBusy", err)
+	s.gateways = nil
+	if err := s.ExportFor(t.Context(), bob.confirmed(), anna.actor(), "r", true, func(int64) io.Writer { return io.Discard }); err != nil {
+		t.Errorf("an admin's export beside one's own = %v", err)
 	}
 
 	close(stuck.leave)
@@ -457,7 +479,7 @@ func TestSearch(t *testing.T) {
 		t.Errorf("Search(nobody) = %+v, %v", found, err)
 	}
 
-	for _, text := range []string{"", " a ", strings.Repeat("a", MaxText+1)} {
+	for _, text := range []string{"", " a ", "an\x00na", strings.Repeat("a", MaxText+1)} {
 		if _, err := f.Search(t.Context(), text); !errors.Is(err, ErrText) {
 			t.Errorf("Search(%q) = %v, want ErrText", text, err)
 		}

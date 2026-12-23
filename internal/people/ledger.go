@@ -36,7 +36,7 @@ type sessionJSON struct {
 }
 
 const holdersSQL = `
-SELECT DISTINCT email, subject, issuer FROM auth_session WHERE lower(email) = ANY($1) AND subject <> '' AND issuer <> ''`
+SELECT DISTINCT email, subject, issuer FROM auth_session WHERE lower(email` + unicodeRules + `) = ANY($1) AND subject <> '' AND issuer <> ''`
 
 const journalNamesSQL = `
 SELECT DISTINCT caller_name FROM journal_monthly
@@ -258,7 +258,7 @@ WITH known (term) AS (
     UNION SELECT unnest(ARRAY[actor, actor_subject]) FROM budget_audit
     UNION SELECT unnest(ARRAY[actor, actor_subject]) FROM person_request
 )
-SELECT term FROM known WHERE term <> '' AND position(lower(term) IN lower($1)) > 0`
+SELECT term FROM known WHERE term <> '' AND position(lower(term` + unicodeRules + `) IN ` + lowerText + `) > 0`
 
 func collect[T any](ctx context.Context, tx pgx.Tx, what, sql string, args ...any) ([]T, error) {
 	rows, err := tx.Query(ctx, sql, args...)

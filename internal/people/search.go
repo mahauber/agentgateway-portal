@@ -20,8 +20,8 @@ const (
 	MaxResults = 50
 )
 
-// ErrText is returned by Search for a text that is too short or too long.
-var ErrText = fmt.Errorf("text must have %d to %d characters", MinText, MaxText)
+// ErrText is returned by Search for a text that is too short or too long or holds a NUL.
+var ErrText = fmt.Errorf("text must have %d to %d characters, none of them NUL", MinText, MaxText)
 
 // Found is what a search proposes; none of it is certain to be the same person. Truncated reports
 // that a list had more than MaxResults.
@@ -63,12 +63,21 @@ type FoundOwner struct {
 	Keys    []string             `json:"keys"`
 }
 
+const unicodeRules = ` COLLATE "pg_c_utf8"`
+
+const lowerText = `lower($1::text` + unicodeRules + `)`
+
+const (
+	contains = `position(` + lowerText + ` IN lower(`
+	anywhere = unicodeRules + `)) > 0`
+)
+
 const searchSessionsSQL = `
 SELECT DISTINCT ON (subject, issuer) subject, issuer, name, email, person_id
 FROM auth_session
-WHERE subject <> '' AND issuer <> '' AND (position(lower($1) IN lower(subject)) > 0 OR position(lower($1) IN lower(name)) > 0
-    OR position(lower($1) IN lower(email)) > 0 OR position(lower($1) IN lower(person_id)) > 0
-    OR subject = ANY($2) OR lower(email) = ANY($3))
+WHERE subject <> '' AND issuer <> '' AND (` + contains + `subject` + anywhere + ` OR ` + contains + `name` + anywhere + `
+    OR ` + contains + `email` + anywhere + ` OR ` + contains + `person_id` + anywhere + `
+    OR subject = ANY($2) OR lower(email` + unicodeRules + `) = ANY($3))
 ORDER BY subject, issuer, created_at DESC`
 
 const searchBudgetsSQL = `
@@ -80,7 +89,7 @@ FROM (
     UNION ALL SELECT actor_subject, actor_issuer, actor, at FROM budget_audit
     UNION ALL SELECT actor_subject, actor_issuer, actor, created_at FROM person_request
 ) AS acted (subject, issuer, name, at)
-WHERE subject <> '' AND issuer <> '' AND (position(lower($1) IN lower(subject)) > 0 OR position(lower($1) IN lower(name)) > 0)
+WHERE subject <> '' AND issuer <> '' AND (` + contains + `subject` + anywhere + ` OR ` + contains + `name` + anywhere + `)
 ORDER BY subject, issuer, at DESC`
 
 const searchJournalSQL = `
@@ -89,8 +98,8 @@ SELECT caller_id, coalesce((array_agg(caller_name ORDER BY last_call_at DESC NUL
 FROM journal_monthly
 WHERE caller_kind = 'person' AND caller_id IN (
     SELECT caller_id FROM journal_monthly
-    WHERE caller_kind = 'person' AND (caller_id = ANY($2) OR position(lower($1) IN lower(caller_id)) > 0
-        OR position(lower($1) IN lower(caller_name)) > 0))
+    WHERE caller_kind = 'person' AND (caller_id = ANY($2) OR ` + contains + `caller_id` + anywhere + `
+        OR ` + contains + `caller_name` + anywhere + `))
 GROUP BY caller_id
 ORDER BY max(month) DESC, caller_id
 LIMIT $3`
@@ -102,7 +111,7 @@ LIMIT $3`
 // gateway that cannot be read returns an UnavailableError.
 func (s *Service) Search(ctx context.Context, text string) (Found, error) {
 	text = strings.TrimSpace(text)
-	if n := utf8.RuneCountInString(text); n < MinText || n > MaxText {
+	if n := utf8.RuneCountInString(text); n < MinText || n > MaxText || strings.ContainsRune(text, 0) {
 		return Found{}, ErrText
 	}
 

@@ -77,6 +77,7 @@ func TestPerson_Check(t *testing.T) {
 		"no subject":       {Person{SignIns: []SignIn{{Issuer: "i"}}}, false},
 		"an empty id":      {Person{JournalIDs: []string{"a", " "}}, false},
 		"an empty address": {Person{JournalIDs: []string{"a"}, Emails: []string{""}}, false},
+		"a NUL":            {Person{JournalIDs: []string{"a\x00"}}, false},
 		"a long id":        {Person{JournalIDs: []string{strings.Repeat("a", MaxIDBytes+1)}}, false},
 		"too many":         {Person{JournalIDs: many}, false},
 	} {
@@ -99,10 +100,11 @@ func TestTexts_removeOthers(t *testing.T) {
 		{"subject 7f-bob.", "subject [removed]."},
 		{"a+b (x", "a+b (x"},
 		{"X x", "X x"},
+		{"FÜR ÖZLEM AY und ilker", "FÜR [removed] und [removed]"},
 	} {
 		words := texts{}
 		words.isOwn("Anna Berg", "anna@example.org", "")
-		words.isOther("Bob Zwei", "Anna Bergmann", "Al", "7f-bob", "anna berg", "x", "", "nobody (else")
+		words.isOther("Bob Zwei", "Anna Bergmann", "Al", "7f-bob", "anna berg", "x", "", "nobody (else", "Özlem Ay", "İlker")
 		got := words.keep(tt.text)
 		words.removeOthers()
 
@@ -121,6 +123,34 @@ func revision(number int, owner identity.Contact, signIns ...keys.SignIn) keys.R
 		Key: "k", Number: number, Actor: "Admin", ActorSubject: "admin", ActorIssuer: testIssuer, ActorRole: keys.RoleAdmin, Action: keys.ActionUpdated,
 		Result: keys.ResultDone, Change: keys.Change{After: &keys.State{Owner: &owner, SignIns: signIns}}, Reason: "a reason",
 	}
+}
+
+func acted(number int, subject string, action keys.Action, role keys.ActorRole) keys.Revision {
+	return keys.Revision{
+		Key: "k", Number: number, Actor: "Actor " + subject, ActorSubject: subject, ActorIssuer: testIssuer, ActorRole: role, Action: action, Result: keys.ResultDone,
+		Change: keys.Change{Before: &keys.State{Generation: 1}},
+	}
+}
+
+func otherKey(owner identity.Contact) keys.Revision {
+	r := revision(1, owner)
+	r.Key = "other"
+
+	return r
+}
+
+func alertsChanged(owner identity.Contact) keys.Revision {
+	r := acted(2, "s2", keys.ActionUpdated, "")
+	r.Change = keys.Change{Before: &keys.State{Purpose: "p", Owner: &owner}, After: &keys.State{Purpose: "p", Owner: &owner, Alerts: &keys.Alerts{Channel: "team"}}}
+
+	return r
+}
+
+func createdFor(subject string, owner identity.Contact) keys.Revision {
+	r := otherKey(owner)
+	r.Action, r.Actor, r.ActorSubject, r.Reason = keys.ActionCreated, "THE DESK", subject, ""
+
+	return r
 }
 
 func TestDocument_sharedAddress(t *testing.T) {
@@ -146,6 +176,58 @@ func TestDocument_sharedAddress(t *testing.T) {
 		"another key is bound to someone else": {
 			keys.Held{Keys: []keys.Key{{Name: "a", Owner: unbound}, {Name: "b", Owner: foreign}}, Revisions: []keys.Revision{revision(1, unbound), revision(2, bound)}},
 			"keys [a self] actions [2 self]",
+		},
+		"someone else acted as its owner": {
+			keys.Held{Revisions: []keys.Revision{revision(1, unbound), acted(2, "s2", keys.ActionRotated, keys.RoleOwner), otherKey(unbound)}},
+			"keys [] actions []",
+		},
+		"the person acted as its owner": {
+			keys.Held{Revisions: []keys.Revision{revision(1, unbound), acted(2, "s1", keys.ActionRotated, keys.RoleOwner), otherKey(unbound)}},
+			"keys [] actions [1 self 2 other 1 self]",
+		},
+		"an admin acted on it": {
+			keys.Held{Revisions: []keys.Revision{revision(1, unbound), acted(2, "s2", keys.ActionRevoked, keys.RoleAdmin), otherKey(unbound)}},
+			"keys [] actions [1 self 1 self]",
+		},
+		"someone acted on it before roles were recorded": {
+			keys.Held{Revisions: []keys.Revision{revision(1, unbound), acted(2, "s2", keys.ActionRevoked, ""), otherKey(unbound)}},
+			"keys [] actions []",
+		},
+		"someone else chose the alert channel before roles were recorded": {
+			keys.Held{Revisions: []keys.Revision{revision(1, unbound), alertsChanged(unbound), otherKey(unbound)}},
+			"keys [] actions []",
+		},
+		"someone else acted as the owner of a live key before its first revision left": {
+			keys.Held{
+				Keys:      []keys.Key{{Name: "k", Owner: unbound}},
+				Revisions: []keys.Revision{acted(2, "s2", keys.ActionRotated, keys.RoleOwner), otherKey(unbound)},
+			},
+			"keys [k self] actions []",
+		},
+		"someone else acted as a later owner": {
+			keys.Held{Revisions: []keys.Revision{revision(1, unbound), revision(2, foreign), acted(3, "s2", keys.ActionRotated, keys.RoleOwner)}},
+			"keys [] actions []",
+		},
+		"someone acted as an owner of another address": {
+			keys.Held{Revisions: []keys.Revision{
+				revision(1, unbound), revision(2, identity.Contact{Kind: identity.ContactPerson, Email: "bob@example.org"}),
+				acted(3, "s2", keys.ActionRotated, keys.RoleOwner),
+			}},
+			"keys [] actions [1 self]",
+		},
+		"someone else created a key for themselves": {
+			keys.Held{Revisions: []keys.Revision{revision(1, unbound), createdFor("s2", unbound)}},
+			"keys [] actions []",
+		},
+		"the person created a key for themselves": {
+			keys.Held{Revisions: []keys.Revision{revision(1, unbound), createdFor("s1", unbound)}},
+			"keys [] actions [1 self 1 self]",
+		},
+		"a group's contact address of someone else": {
+			keys.Held{
+				Keys: []keys.Key{{Name: "a", Owner: identity.Contact{Kind: identity.ContactGroup, Group: "desk", Email: "info@example.org"}}, {Name: "b", Owner: foreign}},
+			},
+			"keys [] actions []",
 		},
 		"ambiguous": {
 			keys.Held{Keys: []keys.Key{{Name: "a", Owner: ambiguous}}, Revisions: []keys.Revision{revision(1, unbound), revision(2, ambiguous, both...)}},

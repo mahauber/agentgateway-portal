@@ -3,6 +3,7 @@ package people
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -122,6 +123,10 @@ func holdersIn(clusters []cluster) []holder {
 			add(k.Owner.Email, k.Owner.Subject, k.Owner.Issuer)
 		}
 
+		for _, a := range actedAsOwner(c) {
+			add(a.email, a.Subject, a.Issuer)
+		}
+
 		for _, r := range c.Revisions {
 			for _, st := range statesOf(r) {
 				if st.Owner == nil {
@@ -138,6 +143,77 @@ func holdersIn(clusters []cluster) []holder {
 	}
 
 	return out
+}
+
+func actedAsOwner(c cluster) []holder {
+	var out []holder
+
+	owners := firstOwners(c)
+
+	for _, r := range c.Revisions {
+		if st := r.Change.Before; st != nil && st.Owner != nil {
+			owners[r.Key] = *st.Owner
+		}
+
+		if o := owners[r.Key]; o.Kind == identity.ContactPerson && mayActAsOwner(r) {
+			out = append(out, holder{email: o.Email, Subject: r.ActorSubject, Issuer: r.ActorIssuer})
+		}
+
+		if st := r.Change.After; st != nil && st.Owner != nil {
+			if o := *st.Owner; o.Kind == identity.ContactPerson && o.Name != "" && strings.EqualFold(o.Name, r.Actor) {
+				out = append(out, holder{email: o.Email, Subject: r.ActorSubject, Issuer: r.ActorIssuer})
+			}
+
+			if r.Result == keys.ResultDone {
+				owners[r.Key] = *st.Owner
+			}
+		}
+	}
+
+	return out
+}
+
+func firstOwners(c cluster) map[string]identity.Contact {
+	out := map[string]identity.Contact{}
+
+	for _, r := range c.Revisions {
+		for _, st := range statesOf(r) {
+			if _, known := out[r.Key]; !known && st.Owner != nil {
+				out[r.Key] = *st.Owner
+			}
+		}
+	}
+
+	for _, k := range c.Keys {
+		if _, known := out[k.Name]; !known {
+			out[k.Name] = k.Owner
+		}
+	}
+
+	return out
+}
+
+func mayActAsOwner(r keys.Revision) bool {
+	if r.ActorRole != "" {
+		return r.ActorRole == keys.RoleOwner
+	}
+
+	switch r.Action {
+	case keys.ActionRotated, keys.ActionPreviousRevoked, keys.ActionRevoked:
+		return true
+	case keys.ActionUpdated:
+		return r.Change.Before == nil || r.Change.After == nil || onlyAlertsChanged(*r.Change.Before, *r.Change.After)
+	case keys.ActionCreated, keys.ActionExpired, keys.ActionRemoved, keys.ActionRotationDue, keys.ActionOwnerBound,
+		keys.ActionOwnerUnbound, keys.ActionOwnerAmbiguous:
+	}
+
+	return false
+}
+
+func onlyAlertsChanged(before, after keys.State) bool {
+	before.Alerts, after.Alerts = nil, nil
+
+	return reflect.DeepEqual(before, after)
 }
 
 func statesOf(r keys.Revision) []keys.State {
@@ -168,11 +244,20 @@ func (d *document) owned(c identity.Contact) bool {
 	return c.Subject != "" || !containsFold(d.contested, c.Email)
 }
 
+func (d *document) reachesGroup(c identity.Contact) bool {
+	return d.person.reachesGroup(c) && !containsFold(d.contested, c.Email)
+}
+
 func (d *document) readKeys(clusters []cluster) {
 	for _, c := range clusters {
-		if c.Unreadable > 0 {
+		if c.UnreadableSecrets > 0 {
 			d.incomplete = append(d.incomplete, fmt.Sprintf(
-				"%d revisions of gateway %s cannot be read; whether they name the person is not known.", c.Unreadable, c.gateway))
+				"%d key Secrets of gateway %s cannot be read; whether they name the person is not known.", c.UnreadableSecrets, c.gateway))
+		}
+
+		if c.UnreadableRevisions > 0 {
+			d.incomplete = append(d.incomplete, fmt.Sprintf(
+				"%d revisions of gateway %s cannot be read; whether they name the person is not known.", c.UnreadableRevisions, c.gateway))
 		}
 
 		for _, k := range c.Keys {
@@ -204,7 +289,7 @@ func (d *document) addKey(gateway string, k keys.Key) {
 		}
 
 		d.keys = append(d.keys, out)
-	case d.person.reachesGroup(k.Owner):
+	case d.reachesGroup(k.Owner):
 		d.keys = append(d.keys, keyJSON{Gateway: gateway, Name: k.Name, Owner: contactJSON{Who: partyGroup, Email: k.Owner.Email}})
 	}
 }
@@ -276,7 +361,7 @@ func (d *document) ownerOf(st *keys.State) (*contactJSON, bool) {
 	d.words.isOther(o.Name, o.Subject, o.Email)
 
 	switch {
-	case d.person.reachesGroup(o):
+	case d.reachesGroup(o):
 		return &contactJSON{Who: partyGroup, Email: o.Email}, true
 	case o.Kind == identity.ContactGroup:
 		return &contactJSON{Who: partyGroup}, false

@@ -3,6 +3,7 @@ package peopleapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -24,6 +25,7 @@ type fakePeople struct {
 	person   people.Person
 	by       identity.Actor
 	reason   string
+	gzip     bool
 	exports  int
 }
 
@@ -33,8 +35,8 @@ func (f *fakePeople) Search(_ context.Context, text string) (people.Found, error
 	return f.found, f.err
 }
 
-func (f *fakePeople) Export(_ context.Context, p people.Person, begin func() io.Writer) error {
-	f.person = p
+func (f *fakePeople) Export(_ context.Context, p people.Person, compressed bool, begin func() io.Writer) error {
+	f.person, f.gzip = p, compressed
 	f.exports++
 
 	if f.err != nil {
@@ -46,10 +48,10 @@ func (f *fakePeople) Export(_ context.Context, p people.Person, begin func() io.
 	return errors.Join(err, f.late)
 }
 
-func (f *fakePeople) ExportFor(ctx context.Context, p people.Person, by identity.Actor, reason string, begin func(int64) io.Writer) error {
+func (f *fakePeople) ExportFor(ctx context.Context, p people.Person, by identity.Actor, reason string, compressed bool, begin func(int64) io.Writer) error {
 	f.by, f.reason = by, reason
 
-	return f.Export(ctx, p, func() io.Writer { return begin(7) })
+	return f.Export(ctx, p, compressed, func() io.Writer { return begin(7) })
 }
 
 var (
@@ -143,6 +145,7 @@ func TestExport_answers(t *testing.T) {
 		"a control in it":   `{"journal_ids":["a"],"reason":"a\nb"}`,
 		"a half sign-in":    `{"sign_ins":[{"subject":"s"}],"reason":"r"}`,
 		"an unknown member": `{"journal_ids":["a"],"reason":"r","preview":true}`,
+		"a NUL in an id":    `{"journal_ids":["a\u0000"],"reason":"r"}`,
 		"no JSON":           `x`,
 		"two values":        valid + valid,
 		"too large":         `{"journal_ids":["` + strings.Repeat("a", maxBody) + `"],"reason":"r"}`,
@@ -170,10 +173,11 @@ func TestExport_failures(t *testing.T) {
 			text   string
 		}{
 			{people.ErrBusy, http.StatusTooManyRequests, `"busy"`},
+			{fmt.Errorf("write: %w", people.ErrTooLarge), http.StatusInsufficientStorage, `"too_large"`},
 			{&people.UnavailableError{Gateway: "remote", Err: errors.New("dial 10.0.0.1")}, http.StatusServiceUnavailable, "The gateway remote cannot be read right now"},
 			{errors.New("dial 10.0.0.1"), http.StatusServiceUnavailable, "cannot be read completely"},
 		} {
-			if strings.HasSuffix(route.target, "search") && errors.Is(tt.err, people.ErrBusy) {
+			if strings.HasSuffix(route.target, "search") && (errors.Is(tt.err, people.ErrBusy) || errors.Is(tt.err, people.ErrTooLarge)) {
 				continue
 			}
 
@@ -184,6 +188,26 @@ func TestExport_failures(t *testing.T) {
 
 			if (w.Header().Get("Retry-After") == "60") != (tt.status == http.StatusTooManyRequests) || w.Header().Get("Content-Disposition") != "" {
 				t.Errorf("%s with %v answers the headers %v", route.target, tt.err, w.Header())
+			}
+		}
+	}
+}
+
+func TestExport_encoding(t *testing.T) {
+	t.Parallel()
+
+	for accepted, expected := range map[string]bool{
+		"": false, "gzip": true, "br, GZIP ;q=0.5": true, "gzip;q=0": false, "gzip; q=0.0, br": false, "gzip;q=x": false, "x-gzip-not, identity": false,
+	} {
+		f := &fakePeople{}
+		header := map[string]string{"Accept-Encoding": accepted}
+
+		for _, w := range []*httptest.ResponseRecorder{
+			send(t, f, &employee, http.MethodGet, "/api/v1/me/export", "", header),
+			send(t, f, &admin, http.MethodPost, "/api/v1/people/export", `{"journal_ids":["a"],"reason":"r"}`, header),
+		} {
+			if got := w.Header().Get("Content-Encoding"); f.gzip != expected || (got == "gzip") != expected || w.Header().Get("Vary") != "Accept-Encoding" {
+				t.Errorf("Accept-Encoding %q: compressed %t, headers %v", accepted, f.gzip, w.Header())
 			}
 		}
 	}

@@ -12,6 +12,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -32,8 +33,8 @@ const (
 // People searches and exports; *people.Service is one.
 type People interface {
 	Search(ctx context.Context, text string) (people.Found, error)
-	Export(ctx context.Context, p people.Person, begin func() io.Writer) error
-	ExportFor(ctx context.Context, p people.Person, by identity.Actor, reason string, begin func(id int64) io.Writer) error
+	Export(ctx context.Context, p people.Person, compressed bool, begin func() io.Writer) error
+	ExportFor(ctx context.Context, p people.Person, by identity.Actor, reason string, compressed bool, begin func(id int64) io.Writer) error
 }
 
 // API holds the handlers of the routes.
@@ -50,7 +51,8 @@ func New(p People, log *slog.Logger) *API {
 
 // Register adds POST /api/v1/people/search, POST /api/v1/people/export and GET /api/v1/me/export to
 // mux. The two of the admins check the caller themselves; the exports answer 429 with the code busy
-// while another export runs on this instance.
+// while another one of the same route is built on this instance, 507 with the code too_large for a
+// document beyond people.MaxFileBytes, and are compressed with gzip for a client that accepts it.
 func (a *API) Register(mux *http.ServeMux) {
 	mux.Handle("POST /api/v1/people/search", a.admin(a.search))
 	mux.Handle("POST /api/v1/people/export", a.admin(a.export))
@@ -135,12 +137,12 @@ func (a *API) export(w http.ResponseWriter, r *http.Request, actor identity.Acto
 		return
 	}
 
-	record := int64(0)
+	record, compressed := int64(0), acceptsGzip(r)
 
-	err := a.people.ExportFor(r.Context(), p, actor, in.Reason, func(id int64) io.Writer {
+	err := a.people.ExportFor(r.Context(), p, actor, in.Reason, compressed, func(id int64) io.Writer {
 		record = id
 
-		return begin(w, fmt.Sprintf("person-export-%d.json", id))
+		return begin(w, fmt.Sprintf("person-export-%d.json", id), compressed)
 	})
 	if record != 0 {
 		a.log.InfoContext(r.Context(), "person exported", "actor", actor.Name, "subject", actor.Subject, "id", record, "complete", err == nil)
@@ -157,12 +159,12 @@ func (a *API) mine(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	began := false
+	began, compressed := false, acceptsGzip(r)
 
-	err := a.people.Export(r.Context(), people.Of(actor), func() io.Writer {
+	err := a.people.Export(r.Context(), people.Of(actor), compressed, func() io.Writer {
 		began = true
 
-		return begin(w, "my-data-"+a.now().UTC().Format(time.DateOnly)+".json")
+		return begin(w, "my-data-"+a.now().UTC().Format(time.DateOnly)+".json", compressed)
 	})
 	if began {
 		a.log.InfoContext(r.Context(), "own data exported", "subject", actor.Subject, "complete", err == nil)
@@ -171,8 +173,34 @@ func (a *API) mine(w http.ResponseWriter, r *http.Request) {
 	a.done(w, r, "own export", err, began)
 }
 
-func begin(w http.ResponseWriter, name string) io.Writer {
+func acceptsGzip(r *http.Request) bool {
+	for accepted := range strings.SplitSeq(strings.Join(r.Header.Values("Accept-Encoding"), ","), ",") {
+		coding, weight, _ := strings.Cut(accepted, ";")
+		if !strings.EqualFold(strings.TrimSpace(coding), "gzip") {
+			continue
+		}
+
+		q, given := strings.CutPrefix(strings.ReplaceAll(strings.ToLower(weight), " ", ""), "q=")
+		if !given {
+			return true
+		}
+
+		v, err := strconv.ParseFloat(q, 64)
+
+		return err == nil && v > 0
+	}
+
+	return false
+}
+
+func begin(w http.ResponseWriter, name string, compressed bool) io.Writer {
 	h := w.Header()
+	h.Add("Vary", "Accept-Encoding")
+
+	if compressed {
+		h.Set("Content-Encoding", "gzip")
+	}
+
 	h.Set("Content-Type", "application/json")
 	h.Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name))
 	h.Set("Cache-Control", "no-store")
@@ -190,6 +218,10 @@ func (a *API) done(w http.ResponseWriter, r *http.Request, what string, err erro
 	case errors.Is(err, people.ErrBusy):
 		w.Header().Set("Retry-After", "60")
 		writeError(w, http.StatusTooManyRequests, "busy", "Another export is running. Try again in a minute.")
+	case errors.Is(err, people.ErrTooLarge):
+		a.log.ErrorContext(r.Context(), what+" too large", "max_bytes", people.MaxFileBytes)
+		writeError(w, http.StatusInsufficientStorage, "too_large",
+			"The data is more than one export can hold. Nothing was exported; an admin can read it in the portal's database.")
 	default:
 		a.fail(w, r, what, err)
 	}

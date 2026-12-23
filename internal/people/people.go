@@ -77,8 +77,10 @@ func (p Person) Check() error {
 		ids = append(ids, in.Subject, in.Issuer)
 	}
 
-	if slices.ContainsFunc(ids, func(id string) bool { return strings.TrimSpace(id) == "" || len(id) > MaxIDBytes }) {
-		return fmt.Errorf("an id must have 1 to %d bytes, and a sign-in needs its subject and its issuer", MaxIDBytes)
+	if slices.ContainsFunc(ids, func(id string) bool {
+		return strings.TrimSpace(id) == "" || len(id) > MaxIDBytes || strings.ContainsRune(id, 0)
+	}) {
+		return fmt.Errorf("an id must have 1 to %d bytes and no NUL, and a sign-in needs its subject and its issuer", MaxIDBytes)
 	}
 
 	return nil

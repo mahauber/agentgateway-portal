@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
+
 	"github.com/mahauber/agentgateway-portal/internal/identity"
 )
 
@@ -176,17 +178,19 @@ func giveOwners(list []Key, revs []Revision) {
 }
 
 // Held is everything the key objects of a gateway hold: the keys that have a Secret, each with its
-// owner as WithOwners gives it, every revision by key and number, and how many revisions could not
-// be read.
+// owner as WithOwners gives it, and every revision by key and number. UnreadableSecrets counts the
+// Secrets whose entry or owner cannot be read, the keys of which are not in Keys, and
+// UnreadableRevisions the revisions that cannot be.
 type Held struct {
-	Keys       []Key
-	Revisions  []Revision
-	Unreadable int
+	Keys                []Key
+	Revisions           []Revision
+	UnreadableSecrets   int
+	UnreadableRevisions int
 }
 
 // Held returns everything the key objects of the gateway hold.
 func (s *Service) Held(ctx context.Context) (Held, error) {
-	list, err := s.List(ctx)
+	secrets, err := s.listSecrets(ctx)
 	if err != nil {
 		return Held{}, err
 	}
@@ -196,9 +200,42 @@ func (s *Service) Held(ctx context.Context) (Held, error) {
 		return Held{}, err
 	}
 
-	giveOwners(list, revs)
+	h := Held{Revisions: revs, UnreadableRevisions: unreadable}
+	broken := map[string]bool{}
 
-	return Held{Keys: list, Revisions: revs, Unreadable: unreadable}, nil
+	for i := range secrets {
+		if obj := &secrets[i]; !readable(obj) {
+			h.UnreadableSecrets++
+			broken[obj.Labels[LabelName]] = isManaged(obj)
+		}
+	}
+
+	h.Keys = s.keysOf(slices.DeleteFunc(secrets, func(obj corev1.Secret) bool {
+		return !readable(&obj) || isManaged(&obj) && broken[obj.Labels[LabelName]]
+	}))
+	giveOwners(h.Keys, revs)
+
+	return h, nil
+}
+
+func readable(obj *corev1.Secret) bool {
+	if isManaged(obj) {
+		if _, err := parseManaged(obj); err != nil {
+			return false
+		}
+	}
+
+	owner := obj.Annotations[AnnotationOwner]
+	if owner == "" {
+		return true
+	}
+
+	switch decodeOwner(owner).Kind {
+	case identity.ContactPerson, identity.ContactGroup, identity.ContactSubject:
+		return true
+	}
+
+	return false
 }
 
 func settingsOf(st State) Settings {

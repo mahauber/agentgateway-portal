@@ -24,11 +24,15 @@ import (
 // changes its meaning raises it.
 const Format = 1
 
-// ErrBusy is returned by an export while another one runs on the same service.
+// ErrBusy is returned by an export while another one of its kind, of people for themselves or of
+// admins, is built on the same service, or while the finished ones not yet sent fill its memory.
 var ErrBusy = errors.New("people: another export is running")
 
 // CountersWithin bounds the wait for the rate limit services' answers in an export.
 const CountersWithin = 10 * time.Second
+
+// ReadWithin bounds how long an export holds its database connection and its locks.
+const ReadWithin = time.Minute
 
 const (
 	recordWithin = 30 * time.Second
@@ -57,7 +61,8 @@ type BudgetGateway struct {
 	Amounts Amounts
 }
 
-// Service searches people and exports what the portal holds about one. One export runs at a time.
+// Service searches people and exports what the portal holds about one. It builds one export of a
+// person for themselves and one of an admin at a time.
 type Service struct {
 	pool     *pgxpool.Pool
 	gateways []Gateway
@@ -65,14 +70,19 @@ type Service struct {
 	currency string
 	log      *slog.Logger
 	now      func() time.Time
-	slot     chan struct{}
+	own      *lane
+	admins   *lane
+	maxFile  int
 }
 
 // New returns a service on pool, which holds the journal, the sessions, the budget tables and the
 // alerts, the keys of gateways and the budgets of those that control them. currency is the ISO 4217
 // code of every amount.
 func New(pool *pgxpool.Pool, gateways []Gateway, b []BudgetGateway, currency string, log *slog.Logger) *Service {
-	return &Service{pool: pool, gateways: gateways, budgets: b, currency: currency, log: log, now: time.Now, slot: make(chan struct{}, 1)}
+	return &Service{
+		pool: pool, gateways: gateways, budgets: b, currency: currency, log: log, now: time.Now, own: newLane(), admins: newLane(),
+		maxFile: MaxFileBytes,
+	}
 }
 
 type document struct {
@@ -104,61 +114,72 @@ type amountJSON struct {
 }
 
 // Export writes everything the portal holds about p as one JSON document to the writer that begin
-// returns. It calls begin only once every gateway has been read and the database has answered, so an
-// error returned before that leaves the caller free to answer otherwise; an error after it means the
-// document is cut short. While another export runs, it returns ErrBusy at once; a gateway that
-// cannot be read returns an UnavailableError.
-func (s *Service) Export(ctx context.Context, p Person, begin func() io.Writer) error {
-	return s.exclusive(func() error {
-		clusters, err := s.readClusters(ctx)
-		if err != nil {
-			return err
-		}
-
-		return s.write(ctx, p, clusters, begin)
-	})
-}
-
-// ExportFor exports p as Export does on behalf of the admin by, for reason. It records who, when and
-// why in the table person_request before it calls begin with the id of that record, and never the
-// ids of p.
-func (s *Service) ExportFor(ctx context.Context, p Person, by identity.Actor, reason string, begin func(id int64) io.Writer) error {
-	return s.exclusive(func() error {
-		clusters, err := s.readClusters(ctx)
-		if err != nil {
-			return err
-		}
-
-		id, err := s.record(ctx, by, reason)
-		if err != nil {
-			return err
-		}
-
-		err = s.write(ctx, p, clusters, func() io.Writer { return begin(id) })
-		s.finish(ctx, id, err)
-
+// returns, compressed with gzip when compressed is set. It builds the whole document in memory first
+// and calls begin only then, without a database connection or the slot of its kind, so an error
+// returned before that leaves the caller free to answer otherwise; an error after it means the
+// document is cut short. It returns ErrBusy at once while another export of a person for themselves
+// is built, ErrTooLarge for a document beyond MaxFileBytes, and an UnavailableError for a gateway
+// that cannot be read.
+func (s *Service) Export(ctx context.Context, p Person, compressed bool, begin func() io.Writer) error {
+	f, err := s.build(ctx, s.own, p)
+	if err != nil {
 		return err
-	})
+	}
+	defer s.own.release(f)
+
+	return send(f, compressed, begin())
 }
 
-func (s *Service) exclusive(export func() error) error {
-	select {
-	case s.slot <- struct{}{}:
-		defer func() { <-s.slot }()
-	default:
-		return ErrBusy
+// ExportFor exports p as Export does on behalf of the admin by, for reason, beside the exports of
+// people for themselves. It records who, when and why in the table person_request before it calls
+// begin with the id of that record, and never the ids of p.
+func (s *Service) ExportFor(ctx context.Context, p Person, by identity.Actor, reason string, compressed bool, begin func(id int64) io.Writer) error {
+	f, err := s.build(ctx, s.admins, p)
+	if err != nil {
+		return err
+	}
+	defer s.admins.release(f)
+
+	id, err := s.record(ctx, by, reason)
+	if err != nil {
+		return err
 	}
 
-	return export()
+	err = send(f, compressed, begin(id))
+	s.finish(ctx, id, err)
+
+	return err
 }
 
-func (s *Service) write(ctx context.Context, p Person, clusters []cluster, begin func() io.Writer) error {
+func send(f *file, compressed bool, w io.Writer) error {
+	if err := f.send(w, compressed); err != nil {
+		return fmt.Errorf("people: send export: %w", err)
+	}
+
+	return nil
+}
+
+func (s *Service) build(ctx context.Context, l *lane, p Person) (*file, error) {
+	return l.build(s.maxFile, func(w io.Writer) error {
+		clusters, err := s.readClusters(ctx)
+		if err != nil {
+			return err
+		}
+
+		return s.write(ctx, p, clusters, w)
+	})
+}
+
+func (s *Service) write(ctx context.Context, p Person, clusters []cluster, w io.Writer) error {
 	d := &document{person: p, budgets: s.budgets, created: s.now().UTC().Truncate(time.Second), currency: s.currency, incomplete: []string{}}
 	d.words.isOwn(p.terms()...)
 
 	if err := s.readBudgets(ctx, d); err != nil {
 		return err
 	}
+
+	ctx, cancel := context.WithTimeout(ctx, ReadWithin)
+	defer cancel()
 
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
@@ -182,7 +203,7 @@ func (s *Service) write(ctx context.Context, p Person, clusters []cluster, begin
 		return err
 	}
 
-	if err := d.stream(ctx, tx, begin()); err != nil {
+	if err := d.stream(ctx, tx, w); err != nil {
 		return fmt.Errorf("people: write export: %w", err)
 	}
 
@@ -308,7 +329,9 @@ func (d *document) stream(ctx context.Context, tx pgx.Tx, w io.Writer) error {
 		return err
 	}
 
-	return errors.Join(enc.WriteToken(jsontext.EndObject), buffered.Flush())
+	return errors.Join(
+		enc.WriteToken(jsontext.String("complete")), enc.WriteToken(jsontext.True), enc.WriteToken(jsontext.EndObject), buffered.Flush(),
+	)
 }
 
 func streamRows[T any](ctx context.Context, tx pgx.Tx, enc *jsontext.Encoder, name, sql string, args ...any) error {

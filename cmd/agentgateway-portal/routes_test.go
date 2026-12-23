@@ -142,13 +142,13 @@ func (noPeople) Search(context.Context, string) (people.Found, error) {
 	return people.Found{}, errors.New("not used")
 }
 
-func (noPeople) Export(_ context.Context, _ people.Person, begin func() io.Writer) error {
+func (noPeople) Export(_ context.Context, _ people.Person, _ bool, begin func() io.Writer) error {
 	_, err := io.WriteString(begin(), "{}")
 
 	return err
 }
 
-func (noPeople) ExportFor(context.Context, people.Person, identity.Actor, string, func(int64) io.Writer) error {
+func (noPeople) ExportFor(context.Context, people.Person, identity.Actor, string, bool, func(int64) io.Writer) error {
 	return errors.New("not used")
 }
 
