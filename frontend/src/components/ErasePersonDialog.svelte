@@ -14,6 +14,7 @@
     leaveOut,
     leftLines,
     namesById,
+    quoted,
     refsOf,
   } from "../lib/people";
   import { Resource } from "../lib/resource.svelte";
@@ -54,7 +55,7 @@
   const unknown = $derived(data ? refsOf({ ...data.unknown, names: [] }) : []);
   const changes = $derived(changeLines(data?.counts ?? {}));
   const left = $derived(leftLines(data?.left ?? {}));
-  const different = $derived(differentNames(data?.names ?? []));
+  const different = $derived(differentNames(data?.names.flatMap((n) => n.names) ?? []));
   const settled = $derived(!preview.error && data?.blocked.length === 0 && unknown.length === 0);
   const ready = $derived(settled && !preview.loading);
   const confirmed = $derived(confirm.trim().toLowerCase() === CONFIRM_WORD);
@@ -67,7 +68,7 @@
 
   async function submit(event: SubmitEvent, close: () => void) {
     event.preventDefault();
-    reasonError = checkReason(reason, ids);
+    reasonError = checkReason(reason, ids, data?.names);
     failure = "";
     if (reasonError || !confirmed || !ready || busy) return;
     busy = true;
@@ -90,8 +91,11 @@
     <form class="stack" novalidate onsubmit={(e) => submit(e, close)}>
       {#if different.length}
         <div class="card alert" role="alert">
-          <strong>These ids carry different names: {different.join(" and ")}.</strong>
-          <span>Are they the same person? A wrong id erases someone else. Cancel and take it out if you are not sure.</span>
+          <strong>Different names stand with these ids: {quoted(different)}.</strong>
+          <span
+            >Are they the same person? One id may be a colleague's, or the e-mail address was given on. Cancel and take it out
+            if you are not sure.</span
+          >
         </div>
       {/if}
       <PersonIdList {ids} names={data ? namesById(data.names) : undefined} />
@@ -156,7 +160,8 @@
           <section aria-labelledby="address-{uid}">
             <h3 id="address-{uid}">Look at these keys</h3>
             <p>
-              Only the e-mail address leads to them. If one belongs to someone else, cancel and take the address out.
+              Only the e-mail address, or a spelling you confirmed, leads to them. If one belongs to someone else, cancel and
+              take the address or the spelling out.
             </p>
             <ul class="lines">
               {#each data.by_address as k (`${k.gateway}/${k.key}`)}

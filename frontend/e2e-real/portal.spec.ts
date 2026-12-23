@@ -672,6 +672,8 @@ test("an admin erases a person and every sum stays", async ({ page }) => {
     complete: true,
   });
 
+  await expect(page.getByText("Nothing confirmed yet.")).toBeVisible();
+  await page.getByRole("checkbox", { name: /Journal id employee-sub/ }).check();
   await page.getByRole("button", { name: "Erase…" }).click();
   const dialog = page.getByRole("dialog", { name: "Erase a person" });
   await expect(dialog.getByRole("listitem").first()).toContainText("known as “Employee One”");

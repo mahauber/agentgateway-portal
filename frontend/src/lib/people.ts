@@ -147,7 +147,7 @@ export function groupFound(found: PeopleFound): Group[] {
 }
 
 export function sharesName(group: Group, groups: Group[]): boolean {
-  return groups.some((g) => g !== group && g.names.some((n) => group.names.some((m) => same(n, m))));
+  return groups.some((g) => g !== group && g.names.some((n) => group.names.some((m) => nameKey(n) === nameKey(m))));
 }
 
 export function noIds(): PersonIds {
@@ -210,15 +210,29 @@ export function namesById(list: NamedId[]): Map<string, string[]> {
   return new Map(list.map((n) => [candidateKey({ kind: n.kind, value: n.id, issuer: n.issuer ?? "" }), n.names]));
 }
 
-export function differentNames(list: NamedId[]): string[] {
-  let people: string[][] = [];
-  for (const { names } of list) {
-    if (!names.length) continue;
-    const shares = (known: string[]) => known.some((k) => names.some((n) => same(k, n)));
-    const merged = distinctNames([...people.filter(shares).flat(), ...names]);
-    people = [...people.filter((known) => !shares(known)), merged];
-  }
-  return people.length > 1 ? people.map(quoted) : [];
+function wordsOf(text: string): string[] {
+  return text
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}\-_.'’@]+/u)
+    .map((w) => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ""))
+    .filter(Boolean);
+}
+
+const sortedWords = (words: string[]) => [...words].sort().join(" ");
+
+const nameKey = (name: string) => sortedWords(wordsOf(name)) || name;
+
+export function differentNames(names: string[]): string[] {
+  const people = new Map<string, string>();
+  for (const name of names) if (!people.has(nameKey(name))) people.set(nameKey(name), name);
+  return people.size > 1 ? [...people.values()] : [];
+}
+
+function holdsName(text: string, name: string): boolean {
+  const words = wordsOf(text);
+  const wanted = wordsOf(name);
+  const key = sortedWords(wanted);
+  return wanted.length > 0 && words.some((_, i) => key === sortedWords(words.slice(i, i + wanted.length)));
 }
 
 export function quoted(names: string[]): string {
@@ -238,11 +252,15 @@ export function checkId(ref: IdRef): string {
   return "";
 }
 
-export function checkReason(reason: string, ids: PersonIds): string {
+export function checkReason(reason: string, ids: PersonIds, recorded: NamedId[] = []): string {
   const text = reason.trim().toLowerCase();
   if (!text) return "A reason is required.";
-  const named = [...refsOf(ids).map((r) => r.value), ...ids.names].some((s) => text.includes(s.toLowerCase()));
-  return named ? "The reason stays and must not name the person. Name your case instead." : "";
+  const names = [...ids.names, ...recorded.flatMap((n) => n.names)];
+  const named =
+    refsOf(ids).some((r) => text.includes(r.value.toLowerCase())) || names.some((name) => holdsName(text, name));
+  return named
+    ? "The reason is kept and must not name the person. Name your case instead, for example its number."
+    : "";
 }
 
 type Words = { one: string; many: string };

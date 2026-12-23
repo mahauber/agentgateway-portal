@@ -25,6 +25,7 @@ import type {
   NewBudgetRequest,
   NewKey,
   NewRaise,
+  PeopleFound,
   PersonIds,
   RaiseTarget,
   Revision,
@@ -130,6 +131,7 @@ export class MockApi {
   requests: BudgetRequest[] = [];
   budgetPage: BudgetPage;
   alerts: AlertList = structuredClone(ALERTS);
+  people: PeopleFound = PEOPLE;
   erasures: Erasure[] = erasures();
   erasurePreview: Partial<ErasurePreview> = {};
   exportsRunning = 0;
@@ -420,7 +422,8 @@ export class MockApi {
     }
     if (path === "/people/search" && method === "POST") {
       const text = (body as { text: string }).text.toLowerCase();
-      return route.fulfill({ json: JSON.stringify(PEOPLE).toLowerCase().includes(text) ? PEOPLE : NOTHING_FOUND });
+      const known = JSON.stringify(this.people).toLowerCase().includes(text);
+      return route.fulfill({ json: known ? this.people : NOTHING_FOUND });
     }
     if (path === "/people/export" && method === "POST") {
       return route.fulfill({

@@ -15,6 +15,7 @@
     type Candidate,
     candidateKey,
     checkId,
+    differentNames,
     groupFound,
     hasName,
     holds,
@@ -45,6 +46,7 @@
   let searched = $state(false);
   let searchError = $state("");
   let ids: PersonIds = $state.raw(noIds());
+  let carried = $state(false);
   let open: "export" | "erase" | "" = $state("");
   let notice = $state("");
   let randomId = $state("");
@@ -54,6 +56,7 @@
   let issuer = $state("");
   let addError = $state("");
 
+  const nothing = $derived(isEmpty(ids) && ids.names.length === 0);
   const groups = $derived(found.data ? groupFound(found.data) : []);
   const issuers = $derived([...new Set(found.data?.sign_ins.map((s) => s.issuer) ?? [])]);
 
@@ -69,6 +72,7 @@
     searchError = wanted.length < MIN_SEARCH ? `Enter at least ${MIN_SEARCH} characters.` : "";
     if (searchError) return;
     searched = true;
+    carried = !nothing;
     found.data = null;
     found.load(() => api.searchPeople(wanted));
   }
@@ -96,8 +100,18 @@
     randomId = id;
   }
 
-  function started(erasure: Erasure) {
+  function empty() {
     ids = noIds();
+    carried = false;
+  }
+
+  function downloaded(file: string) {
+    empty();
+    show(`${file} was downloaded. Read it before you hand it over. The confirmed ids are emptied for the next person.`);
+  }
+
+  function started(erasure: Erasure) {
+    empty();
     text = "";
     searched = false;
     found.data = null;
@@ -150,6 +164,15 @@
         <span id="search-hint" class="error-text">{searchError}</span>
       </form>
 
+      {#if carried && !nothing}
+        <div class="card notice carried" role="status">
+          <span
+            ><strong>Ids or names from before this search are still confirmed.</strong> What you tick now is added to them. Is it
+            another person?</span
+          >
+          <button type="button" class="btn" onclick={empty}>Empty the confirmed ids</button>
+        </div>
+      {/if}
       {#if searched}
         <Status loading={found.loading} error={found.error} hasData={found.data !== null} what="The search" />
         {#if found.data}
@@ -166,6 +189,7 @@
                 <legend>
                   {group.names[0] ?? "Without a name"}
                   {#if sharesName(group, groups)}<span class="chip tone-warn">Same name as another group</span>{/if}
+                  {#if differentNames(group.names).length}<span class="chip tone-warn">Different names: one person?</span>{/if}
                 </legend>
                 {#each group.candidates as c (candidateKey(c))}
                   <label class="candidate">
@@ -206,7 +230,7 @@
   <section class="card titled" aria-labelledby="confirmed">
     <h2 id="confirmed" class="card-head">Confirmed ids</h2>
     <div class="card-body">
-      {#if isEmpty(ids) && ids.names.length === 0}
+      {#if nothing}
         <p class="none">Nothing confirmed yet. Tick what the search found, or add an id by hand.</p>
       {:else}
         <PersonIdList {ids} onchange={(next) => (ids = next)} />
@@ -286,7 +310,7 @@
   <ExportPersonDialog
     {ids}
     onclose={() => (open = "")}
-    ondone={(file) => show(`${file} was downloaded. Read it before you hand it over.`)}
+    ondone={downloaded}
   />
 {:else if open === "erase"}
   <ErasePersonDialog {ids} onclose={() => (open = "")} onids={(next) => (ids = next)} onstarted={started} />
@@ -295,6 +319,18 @@
 <style>
   .none {
     margin: 0;
+  }
+
+  .carried {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 16px;
+  }
+
+  .carried span {
+    flex: 1 1 280px;
   }
 
   .card-head h2 {

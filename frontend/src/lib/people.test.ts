@@ -125,15 +125,29 @@ describe("the confirmed ids", () => {
     expect(checkReason("Case 2026-114", ids)).toBe("");
   });
 
-  it("warns of ids with different names", () => {
-    const named = (id: string, ...names: string[]) => ({ kind: "journal_id" as const, id, names });
-    expect(differentNames([named("a", "Anna Berg"), named("b"), named("c", "anna berg", "A. Berg")])).toEqual([]);
-    expect(differentNames([named("a", "Anna"), named("b", "Bob"), named("c", "Anna", "bob")])).toEqual([]);
-    expect(differentNames([named("a", "Anna Berg", "A. Berg"), named("b", "Bob Kern")])).toEqual([
-      "“Anna Berg”, “A. Berg”",
-      "“Bob Kern”",
+  it("finds a recorded name in the reason, whole words in any order", () => {
+    const ids = { ...noIds(), journal_ids: ["J-1"] };
+    const recorded = [{ kind: "email" as const, id: "a@example.org", names: ["Olga Alt", "O'Brien", "Al", "-"] }];
+    const refused = (reason: string) => checkReason(reason, ids, recorded) !== "";
+    expect(["Olga Alt left the company", "for Alt, Olga.", "asked by o'brien", "Al asked"].map(refused)).toEqual([
+      true,
+      true,
+      true,
+      true,
     ]);
-    expect(namesById([named("a", "Anna")]).get('["journal_id","a",""]')).toEqual(["Anna"]);
+    expect(["Olgas case", "Olga asked, Alt wrote", "All of it - case 7"].map(refused)).toEqual([false, false, false]);
+  });
+
+  it("warns of different names, also with one id, but not of another order or case", () => {
+    expect(differentNames([])).toEqual([]);
+    expect(differentNames(["Mara Linden", "Linden, Mara", "MARA  LINDEN"])).toEqual([]);
+    expect(differentNames(["Olga Alt", "alt, olga", "Oskar Alt"])).toEqual(["Olga Alt", "Oskar Alt"]);
+    const [group] = groupFound(
+      found({ owners: [{ kind: "person", email: "a@x.org", names: ["Olga", "Oskar"], keys: [] }] }),
+    );
+    expect(differentNames(group.names)).toEqual(["Olga", "Oskar"]);
+    const named = { kind: "journal_id" as const, id: "a", names: ["Anna"] };
+    expect(namesById([named]).get('["journal_id","a",""]')).toEqual(["Anna"]);
   });
 });
 

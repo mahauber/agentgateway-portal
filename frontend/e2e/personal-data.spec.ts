@@ -111,7 +111,48 @@ test("an admin downloads the confirmed person's data with a reason", async ({ pa
     names: ["Linden, Mara"],
     reason: "Case 2026-114",
   });
+  await expect(page.getByText("Nothing confirmed yet.")).toBeVisible();
+  await expect(groups(page).first().getByRole("checkbox", { checked: true })).toHaveCount(0);
   await nowhereElse(page);
+});
+
+test("a new search says that ids are still confirmed and empties them on a click", async ({ page }) => {
+  await search(page);
+  const carried = page.getByText("Ids or names from before this search are still confirmed.");
+  await expect(groups(page)).toHaveCount(2);
+  await expect(carried).toHaveCount(0);
+  await groups(page)
+    .nth(1)
+    .getByRole("checkbox", { name: /Journal id/ })
+    .check();
+  await expect(carried).toHaveCount(0);
+  await page.getByLabel("Name, e-mail address or id").fill("mara");
+  await page.getByRole("button", { name: "Search" }).click();
+  await expect(carried).toBeVisible();
+  await expect(confirmed(page)).toContainText(NAMESAKE);
+  await page.getByRole("button", { name: "Empty the confirmed ids" }).click();
+  await expect(carried).toHaveCount(0);
+  await expect(page.getByText("Nothing confirmed yet.")).toBeVisible();
+});
+
+test("one address with two names gets a warning in the search and before an erasure", async ({ page, api }) => {
+  api.people = {
+    journal_ids: [],
+    sign_ins: [],
+    owners: [{ kind: "person", email: EMAIL, name: "Olga Alt", names: ["Olga Alt", "Oskar Alt"], keys: ["default/a"] }],
+    truncated: false,
+  };
+  api.erasurePreview = { names: [{ kind: "email", id: EMAIL, names: ["Olga Alt", "Oskar Alt"] }] };
+  await search(page);
+  await expect(groups(page).first()).toContainText("Different names: one person?");
+  await groups(page)
+    .first()
+    .getByRole("checkbox", { name: /E-mail address/ })
+    .check();
+  await page.getByRole("button", { name: "Erase…" }).click();
+  await expect(page.getByRole("dialog").getByRole("alert")).toContainText(
+    "Different names stand with these ids: “Olga Alt”, “Oskar Alt”.",
+  );
 });
 
 test("an erasure shows its preview and starts only after the typed word", async ({ page, api }) => {
@@ -149,7 +190,10 @@ test("an erasure shows its preview and starts only after the typed word", async 
   await expect(start).toBeDisabled();
   await dialog.getByLabel("Type “erase” to confirm").fill("erase");
   await start.click();
-  await expect(dialog.getByText("must not name the person. Name your case instead.")).toBeVisible();
+  await expect(dialog.getByText("must not name the person. Name your case instead,")).toBeVisible();
+  await dialog.getByLabel("Reason").fill("Mara Linden left the company");
+  await start.click();
+  await expect(dialog.getByText("must not name the person. Name your case instead,")).toBeVisible();
   expect(api.writes().some((w) => (w.body as { reason?: string }).reason)).toBe(false);
 
   await dialog.getByLabel("Reason").fill("Case 2026-115");
@@ -184,7 +228,7 @@ test("ids with different names get a warning, unknown ones are left out", async 
   await page.getByRole("button", { name: "Erase…" }).click();
   const dialog = page.getByRole("dialog", { name: "Erase a person" });
   await expect(dialog.getByRole("alert").first()).toContainText(
-    "These ids carry different names: “Bo Winter” and “Mara Linden”, “Linden, Mara”. Are they the same person?",
+    "Different names stand with these ids: “Bo Winter”, “Mara Linden”. Are they the same person?",
   );
   await expect(dialog.getByRole("alert").nth(1)).toContainText("These ids match nothing the portal holds.");
   await expect(dialog.getByLabel("Reason")).toHaveCount(0);
