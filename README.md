@@ -50,6 +50,8 @@ and chart are named `agentgateway-portal`. The documentation is also published a
   gateway logs (`preferred_username` by default), else by subject.
 - **FOCUS export.** The daily sums of the journal export as FOCUS 1.5 (the default) or FOCUS 1.4,
   as CSV or Parquet, in the UI with a preview of the first rows, or for tools with a bearer token.
+  An example CronJob uploads each month's file to S3, Google Cloud Storage or Azure Blob every night
+  ([docs/focus-export.md](docs/focus-export.md)).
   BI tools read the FOCUS views through a read-only role; a cost dashboard for Apache Superset
   comes as code ([docs/superset.md](docs/superset.md)).
 - **Alerts.** A key can name a channel, a signed webhook, Slack or Microsoft Teams, that hears
@@ -235,6 +237,8 @@ The site <https://mahauber.github.io/agentgateway-portal/> shows these pages, bu
 - [docs/compatibility.md](docs/compatibility.md): what stays stable between releases
 - [docs/supported-versions.md](docs/supported-versions.md): agentgateway, Kubernetes and
   PostgreSQL versions
+- [docs/focus-export.md](docs/focus-export.md): the FOCUS export to object storage every night:
+  setup per identity provider and store, first fill and repair, personal data
 - [docs/superset.md](docs/superset.md): the FOCUS views in Apache Superset: role, dashboard,
   import
 - [docs/decisions/](docs/decisions/): architecture decisions

@@ -38,7 +38,8 @@ database from before the upgrade, also where no role is configured.
   "as owner" beside the name. An admin who acts on My usage is recorded as owner. Revisions from
   before and those of the background loop have no role.
 - An example CronJob that uploads the FOCUS export to Amazon S3, other S3 storage, Google Cloud
-  Storage or Azure Blob Storage every night (#98, RFC #239), in the folder
+  Storage or Azure Blob Storage every night (#98, RFC #239, ADR-025,
+  [docs/focus-export.md](docs/focus-export.md)), in the folder
   [`focus-export/`](https://github.com/mahauber/agentgateway-portal/tree/main/focus-export): one
   Parquet or CSV file per month with a manifest, the running and the previous month replaced by each
   run. It runs beside the portal with a token of the cost reader; the portal and the chart stay as

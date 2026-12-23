@@ -463,6 +463,8 @@ variable is set and names the new one, so an installation without the chart does
 
 - The look and the wording of the UI, log messages and error message texts.
 - Go packages: everything is under `internal/`; there is no Go API.
+- The example CronJob in `focus-export/`, its scripts and its files' layout
+  ([focus-export.md](focus-export.md)). `CHANGELOG.md` names its changes.
 - Behaviour that is a bug. A fix may change it; `CHANGELOG.md` says when a fix changes something
   an installation could rely on.
 - Versions of dependencies outside [supported-versions.md](supported-versions.md).

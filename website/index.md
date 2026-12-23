@@ -108,7 +108,8 @@ in the path of a model call.
 
     ---
 
-    FOCUS 1.5 or 1.4 as CSV or Parquet, and a cost dashboard for Apache Superset as code.
+    FOCUS 1.5 or 1.4 as CSV or Parquet, [every night to object storage](docs/focus-export.md), and a
+    cost dashboard for Apache Superset as code.
 
 - :lucide-layers: **[Several gateways](docs/remote-gateways.md)**
 

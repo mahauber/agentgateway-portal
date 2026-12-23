@@ -191,7 +191,8 @@ data protection who gets them.
   the claim `groups` the value is the group's object ID, and a person in more than 200 groups gets
   no `groups` claim and so no role.
 - **Tools**: a bearer token (`oidc.bearerAudience`) needs the value in the same claim of the access
-  token. Give a job that fetches the FOCUS export the cost reader's value rather than the admin's.
+  token. Give a job that fetches the FOCUS export the cost reader's value rather than the admin's;
+  [focus-export.md](focus-export.md) has such a job, which uploads the files to object storage.
 - **Tools with Entra ID**: the app role belongs to the app registration that is the token's audience,
   which must not be the portal's own client. Set `requestedAccessTokenVersion` to `2` in its manifest,
   because the default gives v1.0 tokens, whose issuer is not the portal's, and set
