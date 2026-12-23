@@ -171,19 +171,19 @@ func TestRequests_Trim_currentMonth(t *testing.T) {
 
 	pool := retentionPool(t, `
 INSERT INTO budget_audit (at, gateway, kind, actor, descriptor, budget_values, month, units, reason, target_kind) VALUES
-    ('2027-02-28 23:59:59', 'default', 'raise', 'a', '{k}', '{key-a}', '2027-02', 5, 'last month', 'key'),
+    ('2027-02-28 23:59:58', 'default', 'raise', 'a', '{k}', '{key-a}', '2027-02', 5, 'last month', 'key'),
     ('2027-03-01 00:00:00', 'default', 'raise', 'a', '{k}', '{key-a}', '2027-03', 5, 'this month', 'key');
 INSERT INTO budget_request (created_at, gateway, month, requester, requester_subject, target_kind, descriptor, budget_values, units, reason) VALUES
-    ('2027-02-28 23:59:59', 'default', '2027-02', 'p', 's', 'key', '{k}', '{key-a}', 5, 'last month'),
-    ('2027-02-28 23:59:59', 'default', '2027-03', 'p', 's', 'key', '{k}', '{key-a}', 5, 'this month by the portal clock'),
+    ('2027-02-28 23:59:58', 'default', '2027-02', 'p', 's', 'key', '{k}', '{key-a}', 5, 'last month'),
+    ('2027-02-28 23:59:58', 'default', '2027-03', 'p', 's', 'key', '{k}', '{key-a}', 5, 'this month by the portal clock'),
     ('2027-03-01 00:00:00', 'default', '2027-03', 'p', 's', 'key', '{k}', '{key-b}', 5, 'this month');
 INSERT INTO budget_raise (created_at, gateway, month, actor, target_kind, descriptor, budget_values, requested_units, units, counter_units, reason, state, done_at) VALUES
     ('2027-02-28 23:00:00', 'default', '2027-02', 'a', 'key', '{k}', '{key-a}', 5, 5, 9, 'last month', 'applied', '2027-02-28 23:00:00'),
-    ('2027-02-28 23:59:59', 'default', '2027-03', 'a', 'key', '{k}', '{key-a}', 7, 7, 9, 'this month by the portal clock', 'applied', '2027-02-28 23:59:59'),
+    ('2027-02-28 23:59:58', 'default', '2027-03', 'a', 'key', '{k}', '{key-a}', 7, 7, 9, 'this month by the portal clock', 'applied', '2027-02-28 23:59:58'),
     ('2027-03-01 00:00:00', 'default', '2027-03', 'a', 'key', '{k}', '{key-a}', 5, 5, 9, 'this month', 'applied', '2027-03-01 00:00:00')`)
 	s := NewRequests(pool)
 
-	if _, err := s.Trim(t.Context(), time.Date(2027, 3, 31, 12, 0, 0, 0, time.UTC), 1); err != nil {
+	if _, err := s.Trim(t.Context(), time.Date(2027, 3, 31, 23, 59, 59, 0, time.UTC), 1); err != nil {
 		t.Fatal(err)
 	}
 

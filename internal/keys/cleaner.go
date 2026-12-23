@@ -16,6 +16,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 
 	"github.com/mahauber/agentgateway-portal/internal/identity"
+	"github.com/mahauber/agentgateway-portal/internal/retention"
 )
 
 // Cleaner is the background loop: it records the expiry of keys and the rotations that fall due,
@@ -311,7 +312,7 @@ func (c *Cleaner) drop(ctx context.Context, r *Revision) error {
 }
 
 func (c *Cleaner) trim(ctx context.Context, revs []Revision, withSecret map[string]bool, now time.Time) error {
-	cutoff := now.AddDate(0, -c.s.opts.AuditRetentionMonths, 0)
+	cutoff := retention.Cutoff(now, c.s.opts.AuditRetentionMonths)
 	keep := map[string]int{}
 	keepDone := map[string]int{}
 

@@ -14,6 +14,7 @@ import (
 
 	"github.com/mahauber/agentgateway-portal/internal/budgets"
 	"github.com/mahauber/agentgateway-portal/internal/keys"
+	"github.com/mahauber/agentgateway-portal/internal/retention"
 	"github.com/mahauber/agentgateway-portal/internal/usage"
 )
 
@@ -205,7 +206,7 @@ func (n *Notifier) RunOnce(ctx context.Context) error {
 		errs []error
 	)
 
-	if pruned, err := n.ledger.Prune(ctx, now.AddDate(0, -n.opts.RetentionMonths, 0)); err != nil {
+	if pruned, err := n.ledger.Prune(ctx, retention.Cutoff(now, n.opts.RetentionMonths)); err != nil {
 		errs = append(errs, err)
 	} else if pruned > 0 {
 		n.log.InfoContext(ctx, "alert history trimmed", "deleted", pruned)

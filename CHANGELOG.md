@@ -67,12 +67,20 @@ downgrade to 0.4.1 needs the database from before the upgrade, also where no rol
   "name removed", the API and the CSV an empty `actor`. A key that still has a Secret keeps its
   names. This cannot be undone, and it applies to old revisions at the first run after the upgrade
   ([docs/compatibility.md](docs/compatibility.md#revision-configmaps)).
+- The documentation says that the costs, `BilledCost` of the FOCUS export included, are estimates from
+  the gateway's price catalog and not the provider's invoice, and that a report with both counts the
+  same calls twice (#253, [docs/gateway.md](docs/gateway.md#estimates-not-the-invoice)).
 
 ### Fixed
 
 - The key list fits a window 1440 pixels wide again (#238): the line that says when an owner was bound to a
   sign-in, and long owner names, wrap instead of widening the table beyond its card. A long owner
   name now shows in full instead of being cut off.
+- A retention in months no longer deletes up to three days too early on the last days of some months
+  (#252). On 31 March 2027 the default of 13 months reached back to 3 March 2026 only, now to
+  28 February 2026. This concerns the daily sums (`journal.dailyRetentionMonths`), and with them the
+  cost data and the FOCUS export, key revisions, budget rows (`keys.auditRetentionMonths`) and the
+  alert history (`alerts.retentionMonths`).
 
 ## [0.4.1] - 2026-12-23
 

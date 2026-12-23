@@ -321,6 +321,9 @@ columns before them keep their positions, and a consumer that reads the CSV by c
 takes the three new columns at the end into account or reads columns by their header. `focus_v1_4`
 is unchanged.
 
+Known deviation from FOCUS: `BilledCost` is an estimate from the gateway's price catalog, while FOCUS
+defines it as the invoiced cost ([gateway.md](gateway.md#estimates-not-the-invoice)).
+
 Known deviation from FOCUS: `SubAccountName` is the display name in the portal's configuration at
 the time of the export, as `BillingAccountName` and the provider names are. A changed display name
 therefore shows in the rows of past months too, while FOCUS StringHandling asks that records of a

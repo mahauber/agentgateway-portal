@@ -53,7 +53,8 @@ and chart are named `agentgateway-portal`. The documentation is also published a
   An example CronJob uploads each month's file to S3, Google Cloud Storage or Azure Blob every night
   ([docs/focus-export.md](docs/focus-export.md)).
   BI tools read the FOCUS views through a read-only role; a cost dashboard for Apache Superset
-  comes as code ([docs/superset.md](docs/superset.md)).
+  comes as code ([docs/superset.md](docs/superset.md)). The costs are
+  [estimates from the gateway's price catalog, not the provider's invoice](docs/gateway.md#estimates-not-the-invoice).
 - **Alerts.** A key can name a channel, a signed webhook, Slack or Microsoft Teams, that hears
   once a month when its spend crosses a share of its budget, when it is about to expire, when its
   rotation falls due, and when the previous value of a rotation stops working; a model that lost its price goes to an admin
