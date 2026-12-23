@@ -11,12 +11,50 @@ without it.
 
 ## [Unreleased]
 
+Back up the database before the upgrade ([docs/scale.md](docs/scale.md#backup)): session migration
+006 is new, and a binary refuses a schema newer than its own, so a downgrade to 0.4.1 needs the
+database from before the upgrade, also where no role is configured.
+
+### Added
+
+- The roles reader and cost reader, which only read (#225, step 2 of RFC #221, ADR-024,
+  [docs/install.md](docs/install.md#roles)). `oidc.roles.reader` and `oidc.roles.costReader` name the
+  `value`, and optionally the `claim`, that gives the role. A reader reads every route an admin
+  reads: keys with their owners, single calls, usage by name, budgets and requests, the audit log,
+  alerts and costs. A cost reader reads `/gateways`, `/costs/summary`, `/focus`, `/focus/preview` and
+  `/budgets`. Both hold for sessions and for the bearer tokens of tools, so a job that fetches the
+  FOCUS export no longer needs the admin role. Neither writes anything. Without a value, the default,
+  nobody holds a role and every route answers as before. People get a role at their next sign-in.
+- The UI for these roles (#227, step 3 of RFC #221). A reader sees every page, a cost reader Budgets
+  without the requests, Cost data and My usage; neither sees a button that changes something, but on
+  My usage for their own keys and budgets. For a cost reader Cost data offers no cost centres to
+  choose from and no filters by key metadata, because both come from the key list. The header names
+  every role a person holds.
+- `GET /api/v1/me` answers `roles`, the roles the person holds, and the log line `signed in` names
+  them.
+- The audit log records whether a person changed a key as admin or as its owner on My usage (#228,
+  step 4 of RFC #221): `actor_role` (`admin` or `owner`) in a key's revisions, in `GET /audit` and
+  `GET /keys/{name}`, and as the last column of `/audit.csv`. The audit log and the key page show
+  "as owner" beside the name. An admin who acts on My usage is recorded as owner. Revisions from
+  before and those of the background loop have no role.
+
 ### Changed
 
+- A page a person may not open is titled "No access" instead of "Admins only", and Cost data says that
+  a tool's token needs the cost reader, reader or admin role (#227).
+- The sidebar's link "Documentation" opens the
+  [documentation site](https://mahauber.github.io/agentgateway-portal/) instead of the README on
+  GitHub (#238).
 - The Parquet FOCUS export is compressed with Snappy (#236): a sample of 200,000 rows takes 20 MiB
   instead of 152 MiB, in about the same time and memory ([docs/scale.md](docs/scale.md)). Columns,
-  types and values stay the same, and the CSV export is unchanged; a tool that reads Parquet needs Snappy
-  support.
+  types and values stay the same, and the CSV export is unchanged; a tool that reads Parquet needs
+  Snappy support.
+
+### Fixed
+
+- The key list fits a window 1440 pixels wide again (#238): the line that says when an owner was bound to a
+  sign-in, and long owner names, wrap instead of widening the table beyond its card. A long owner
+  name now shows in full instead of being cut off.
 
 ## [0.4.1] - 2026-12-23
 

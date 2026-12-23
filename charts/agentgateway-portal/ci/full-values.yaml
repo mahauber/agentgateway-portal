@@ -7,6 +7,12 @@ oidc:
   issuer: https://id.example.org/realms/example
   clientId: agentgateway-portal
   existingSecret: agentgateway-portal-oidc
+  roles:
+    reader:
+      value: portal-reader
+    costReader:
+      claim: groups
+      value: portal-cost-reader
   bearerAudience: agentgateway-portal-api
 keys:
   namespace: ai-gateway

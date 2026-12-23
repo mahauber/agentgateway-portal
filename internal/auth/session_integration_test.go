@@ -94,8 +94,8 @@ func TestMigrate(t *testing.T) {
 	auth := count(t, pool, "SELECT count(*) FROM schema_migration WHERE app = 'auth'")
 	jrnl := count(t, pool, "SELECT count(*) FROM schema_migration WHERE app = 'journal'")
 
-	if auth != 5 || jrnl != before {
-		t.Errorf("schema_migration holds %d auth and %d journal rows, want 5 and %d", auth, jrnl, before)
+	if auth != 6 || jrnl != before {
+		t.Errorf("schema_migration holds %d auth and %d journal rows, want 6 and %d", auth, jrnl, before)
 	}
 
 	if err := journal.Migrate(t.Context(), pool, slog.New(slog.DiscardHandler), focus.Migrations()); err != nil {
@@ -150,7 +150,7 @@ func TestSessions(t *testing.T) {
 
 	want := Session{
 		Subject: "sub-1", Issuer: "https://id.example", Name: "admin1", Email: "admin1@example.org", Groups: []string{"platform-admin", "team@example.org"},
-		Admin: true, IDToken: "a.b.c", Person: "oid-1",
+		Admin: true, Roles: []identity.Role{identity.Reader, identity.CostReader}, IDToken: "a.b.c", Person: "oid-1",
 	}
 	token := mustCreate(t, s, want, now.Add(time.Hour))
 	short := mustCreate(t, s, Session{Subject: "sub-2", Name: "employee1"}, now.Add(time.Minute))
@@ -198,6 +198,77 @@ func TestSessions(t *testing.T) {
 
 	if _, ok := found(t, s, "unknown"); ok {
 		t.Error("Lookup found an unknown token")
+	}
+}
+
+func TestSessions_roles(t *testing.T) {
+	t.Parallel()
+
+	pool := freshPool(t)
+	if err := Migrate(t.Context(), pool, slog.New(slog.DiscardHandler)); err != nil {
+		t.Fatal(err)
+	}
+
+	ends := time.Now().Add(time.Hour)
+	s := NewSessions(pool, nil)
+
+	if _, err := pool.Exec(t.Context(), `INSERT INTO auth_session (token_hash, subject, issuer, name, email, groups, admin, id_token, person_id, expires_at)
+		VALUES ($1, 'sub-old', 'https://id.example', 'written by a pod of 0.4.0', '', '{portal-reader}', false, '', '', $2)`, hash("old"), ends); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := pool.Exec(t.Context(), `INSERT INTO auth_session (token_hash, subject, name, admin, roles, id_token, expires_at)
+		VALUES ($1, 'sub-new', 'written by a later release', false, '{admin,viewer,cost_reader}', '', $2)`, hash("new"), ends); err != nil {
+		t.Fatal(err)
+	}
+
+	none := mustCreate(t, s, Session{Subject: "sub-1", Name: "employee1"}, ends)
+	a := &Auth{sessions: s, log: slog.New(slog.DiscardHandler), opts: Options{Roles: testRoles}}
+
+	for token, expected := range map[string][]string{"old": {}, "new": {"cost_reader"}, none: {}} {
+		sess, ok := found(t, s, token)
+		if !ok {
+			t.Fatalf("no session %q", token)
+		}
+
+		if actor := a.actorOfSession(sess); actor.Admin || !reflect.DeepEqual(actor.RoleNames(), expected) {
+			t.Errorf("session of %s: admin %v, roles %q; want %q", sess.Name, actor.Admin, actor.RoleNames(), expected)
+		}
+	}
+}
+
+func TestSessions_rolesOfOpenSessions(t *testing.T) {
+	t.Parallel()
+
+	pool := freshPool(t)
+	before := []string{"001_session.sql", "002_session_email.sql", "003_session_groups.sql", "004_session_issuer.sql", "005_session_person.sql"}
+
+	for i, name := range before {
+		body, err := migrationFiles.ReadFile("migrations/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := pool.Exec(t.Context(), string(body)); err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := pool.Exec(t.Context(), "INSERT INTO schema_migration (app, version) VALUES ($1, $2)", migrationApp, i+1); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if _, err := pool.Exec(t.Context(), `INSERT INTO auth_session (token_hash, subject, name, admin, id_token, expires_at)
+		VALUES ($1, 'sub-admin', 'admin1', true, '', $2)`, hash("open"), time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := Migrate(t.Context(), pool, slog.New(slog.DiscardHandler)); err != nil {
+		t.Fatal(err)
+	}
+
+	if sess, ok := found(t, NewSessions(pool, nil), "open"); !ok || !sess.Admin || len(sess.Roles) != 0 {
+		t.Errorf("Lookup of a session open at the upgrade = %+v %v, want the admin kept and no roles", sess, ok)
 	}
 }
 

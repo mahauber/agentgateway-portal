@@ -8,6 +8,7 @@
   import DeclineDialog from "../components/DeclineDialog.svelte";
   import Status from "../components/Status.svelte";
   import Tone from "../components/Tone.svelte";
+  import type { Access } from "../lib/access";
   import { api } from "../lib/api";
   import { alertsLine, amountsOf, dimensionLabel, stateHint, stateLabel, stateTone, valuesLabel } from "../lib/budgets";
   import { formatRecent } from "../lib/format";
@@ -16,6 +17,8 @@
   import { Resource } from "../lib/resource.svelte";
   import { decidable, requestStateLabel, requestStateTone, targetLabel } from "../lib/requests";
   import type { BudgetAmount, BudgetDimension, BudgetPage, BudgetRequest, BudgetRequestList } from "../lib/types";
+
+  let { access }: { access: Access } = $props();
 
   const now = new Date();
   const page = new Resource<BudgetPage>();
@@ -35,9 +38,11 @@
   }
 
   $effect(load);
-  $effect(loadRequests);
+  $effect(() => {
+    if (access.budgetRequests) loadRequests();
+  });
 
-  const editable = $derived(page.data !== null && page.data.portal_managed && page.data.writable);
+  const editable = $derived(access.write && page.data !== null && page.data.portal_managed && page.data.writable);
   const off = $derived(page.code === "budgets_off");
 </script>
 
@@ -84,7 +89,7 @@
               <th class="num">Amount</th>
               <th>Reason</th>
               <th>State</th>
-              <th><span class="sr-only">Actions</span></th>
+              {#if access.write}<th><span class="sr-only">Actions</span></th>{/if}
             </tr>
           </thead>
           <tbody>
@@ -100,15 +105,17 @@
                   {#if r.granted}<div class="small">{formatAmount(r.granted)} credited</div>{/if}
                   {#if r.decision}<div class="small muted">“{r.decision}”{#if r.decided_by}{" "}· {r.decided_by.name}{/if}</div>{/if}
                 </td>
-                <td class="actions-cell">
-                  {#if decidable(r)}
-                    <button type="button" class="btn" aria-label="Grant request {r.id}" onclick={() => (deciding = { request: r, grant: true })}>Grant</button>
-                    <button type="button" class="btn" aria-label="Decline request {r.id}" onclick={() => (deciding = { request: r, grant: false })}>Decline</button>
-                  {/if}
-                </td>
+                {#if access.write}
+                  <td class="actions-cell">
+                    {#if decidable(r)}
+                      <button type="button" class="btn" aria-label="Grant request {r.id}" onclick={() => (deciding = { request: r, grant: true })}>Grant</button>
+                      <button type="button" class="btn" aria-label="Decline request {r.id}" onclick={() => (deciding = { request: r, grant: false })}>Decline</button>
+                    {/if}
+                  </td>
+                {/if}
               </tr>
             {:else}
-              <tr><td colspan="7" class="empty-cell">Nobody asked for more budget this month.</td></tr>
+              <tr><td colspan={access.write ? 7 : 6} class="empty-cell">Nobody asked for more budget this month.</td></tr>
             {/each}
           </tbody>
         </table>

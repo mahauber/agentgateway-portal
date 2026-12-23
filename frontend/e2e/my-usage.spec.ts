@@ -151,10 +151,10 @@ test.describe("for a person without the admin role", () => {
     expect(write.body).toEqual({ alerts: { channel: "search-team" }, reason: "Alerts to our channel" });
   });
 
-  test("an address of an admin page outside the navigation keeps the admin page closed", async ({ page, api }) => {
-    for (const path of ["/costs", "/calls", "/audit", "/alerts"]) {
+  test("the address of a page outside the navigation keeps the page closed", async ({ page, api }) => {
+    for (const path of ["/costs", "/calls", "/audit", "/alerts", "/usage", "/budgets"]) {
       await page.goto(path);
-      await expect(page.getByRole("heading", { level: 1, name: "Admins only" })).toBeVisible();
+      await expect(page.getByRole("heading", { level: 1, name: "No access" })).toBeVisible();
     }
     expect(api.calls.filter((c) => !["/me", "/me/usage", "/me/keys"].includes(c.path))).toEqual([]);
   });

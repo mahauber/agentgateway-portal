@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { channelOptions, dayRows, gatewayOf, ownerActions, severalGateways } from "./mine";
-import { matchRoute, visiblePage } from "./routes";
 import type { MyKey, MyKeys } from "./types";
 
 describe("dayRows", () => {
@@ -89,23 +88,5 @@ describe("gatewayOf and channelOptions", () => {
     expect(channelOptions(["team"], "")).toEqual(["team"]);
     expect(channelOptions(["team"], "team")).toEqual(["team"]);
     expect(channelOptions(["team"], "old")).toEqual(["team", "old"]);
-  });
-});
-
-describe("visiblePage", () => {
-  it("shows a person who is not an admin the page My usage, and no admin page", () => {
-    expect(visiblePage(matchRoute("/"), false)).toBe("myUsage");
-    expect(visiblePage(matchRoute("/my-usage"), false)).toBe("myUsage");
-    for (const path of ["/calls", "/audit", "/costs", "/alerts", "/keys/opencode-team-alpha", "/mine", "/nope"]) {
-      expect(visiblePage(matchRoute(path), false)).toBe("notAllowed");
-    }
-  });
-
-  it("shows an admin every page, My usage included", () => {
-    expect(visiblePage(matchRoute("/"), true)).toBe("keys");
-    expect(visiblePage(matchRoute("/my-usage"), true)).toBe("myUsage");
-    expect(visiblePage(matchRoute("/costs"), true)).toBe("costs");
-    expect(visiblePage(matchRoute("/mine"), true)).toBe("notFound");
-    expect(visiblePage(matchRoute("/nope"), true)).toBe("notFound");
   });
 });

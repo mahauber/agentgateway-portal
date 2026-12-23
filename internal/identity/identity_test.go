@@ -22,6 +22,45 @@ func TestActorFrom(t *testing.T) {
 	}
 }
 
+func TestActor_roles(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name                       string
+		actor                      Actor
+		names                      []string
+		reader, costReader, either bool
+	}{
+		{name: "none", names: []string{}},
+		{name: "admin holds no other role", actor: Actor{Admin: true}, names: []string{"admin"}},
+		{name: "reader", actor: Actor{Roles: []Role{Reader}}, names: []string{"reader"}, reader: true, either: true},
+		{name: "cost reader", actor: Actor{Roles: []Role{CostReader}}, names: []string{"cost_reader"}, costReader: true, either: true},
+		{
+			name: "admin with both", actor: Actor{Admin: true, Roles: []Role{Reader, CostReader}},
+			names: []string{"admin", "reader", "cost_reader"}, reader: true, costReader: true, either: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := tt.actor.RoleNames(); !reflect.DeepEqual(got, tt.names) {
+				t.Errorf("RoleNames() = %#v, want %#v", got, tt.names)
+			}
+
+			for _, c := range []struct {
+				roles    []Role
+				expected bool
+			}{{nil, false}, {[]Role{Reader}, tt.reader}, {[]Role{CostReader}, tt.costReader}, {[]Role{Reader, CostReader}, tt.either}} {
+				if got := tt.actor.HoldsAny(c.roles); got != c.expected {
+					t.Errorf("HoldsAny(%q) = %v, want %v", c.roles, got, c.expected)
+				}
+			}
+		})
+	}
+}
+
 func TestActor_Contact(t *testing.T) {
 	t.Parallel()
 

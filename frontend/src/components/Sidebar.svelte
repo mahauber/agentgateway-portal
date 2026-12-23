@@ -15,15 +15,16 @@
   import UserRound from "@lucide/svelte/icons/user-round";
   import Wallet from "@lucide/svelte/icons/wallet";
   import { type Component, untrack } from "svelte";
+  import type { Access } from "../lib/access";
   import { switchTarget } from "../lib/gateways";
   import { gateways } from "../lib/gateways.svelte";
   import { type NavKey, visibleNav } from "../lib/nav";
   import { router } from "../lib/router.svelte";
   import type { Theme } from "../lib/theme";
 
-  let { section, page, theme, admin }: { section: string; page: string; theme: Theme; admin: boolean } = $props();
+  let { section, page, theme, access }: { section: string; page: string; theme: Theme; access: Access } = $props();
 
-  const DOCS_URL = "https://github.com/mahauber/agentgateway-portal#readme";
+  const DOCS_URL = "https://mahauber.github.io/agentgateway-portal/";
 
   const icons: Record<NavKey, Component<{ size?: number }>> = {
     keys: KeyRound,
@@ -35,7 +36,7 @@
     audit: ScrollText,
     myUsage: UserRound,
   };
-  const groups = $derived(visibleNav(admin));
+  const groups = $derived(visibleNav(access));
 
   const narrow = matchMedia("(max-width: 991.98px)");
   let collapsed = $state(narrow.matches);
@@ -96,7 +97,7 @@
               {@const Icon = icons[link.key]}
               <li>
                 <a
-                  href={link.everyone ? link.href : gateways.href(link.href)}
+                  href={link.key === "myUsage" ? link.href : gateways.href(link.href)}
                   aria-current={section === link.key ? "page" : undefined}
                   title={collapsed ? link.label : undefined}
                 >

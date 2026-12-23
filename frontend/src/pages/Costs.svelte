@@ -3,6 +3,7 @@
   import PriceLosses from "../components/PriceLosses.svelte";
   import Segmented from "../components/Segmented.svelte";
   import Status from "../components/Status.svelte";
+  import type { Access } from "../lib/access";
   import { api } from "../lib/api";
   import {
     CALLER_KINDS,
@@ -24,6 +25,8 @@
   import { router } from "../lib/router.svelte";
   import type { CallerKind, CostSummary, KeyList } from "../lib/types";
 
+  let { access }: { access: Access } = $props();
+
   const PREVIEW_ROWS = 4;
   const range = previousMonthRange(new Date());
 
@@ -42,6 +45,7 @@
   const several = $derived(gateways.several);
 
   $effect(() => {
+    if (!access.keyList) return;
     const names = gateway ? [gateway] : several ? gateways.list.map((g) => g.name) : [""];
     keys.load(() => Promise.all(names.map((name) => api.keys(name))));
   });
@@ -270,7 +274,7 @@
   <h2 id="fetch" class="card-head">Fetch it from a tool</h2>
   <div class="card-body">
     <pre class="pre">{curl}</pre>
-    <div class="small">Needs a token with the admin role.</div>
+    <div class="small">Needs a token with the cost reader, reader or admin role.</div>
   </div>
 </section>
 

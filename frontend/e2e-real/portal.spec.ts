@@ -12,11 +12,12 @@ test("a person without the admin role sees My usage only and can sign out", asyn
   expect(await usage.json()).toMatchObject({ month, calls: 0, by_day: [] });
   expect((await page.request.get("/api/v1/me/keys")).status()).toBe(200);
   await page.goto("/costs");
-  await expect(page.getByRole("heading", { level: 1, name: "Admins only" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "No access" })).toBeVisible();
   const me = await page.request.get("/api/v1/me");
   expect(await me.json()).toEqual({
     name: "employee1",
     admin: false,
+    roles: [],
     contact: { kind: "person", email: "employee1@example.org", name: "employee1" },
     currency: "USD",
   });
@@ -24,6 +25,58 @@ test("a person without the admin role sees My usage only and can sign out", asyn
   await signOut(page);
   expect((await page.request.get("/api/v1/me")).status()).toBe(401);
 });
+
+const days = `from=${lastMonth().from}&to=${lastMonth().to}`;
+
+for (const { user, role, start, token, allowed, refused } of [
+  {
+    user: "reader1",
+    role: "reader",
+    start: "Virtual keys",
+    token: "E2E_READER_TOKEN",
+    allowed: ["/keys", "/audit", "/usage", "/calls", `/costs/summary?${days}`, `/focus?${days}`],
+    refused: [],
+  },
+  {
+    user: "costreader1",
+    role: "cost_reader",
+    start: "My usage",
+    token: "E2E_COST_READER_TOKEN",
+    allowed: ["/gateways", `/costs/summary?${days}`, `/focus?${days}`, `/focus/preview?${days}`],
+    refused: ["/keys", "/audit", "/usage", "/calls"],
+  },
+]) {
+  test(`${user} reads what the role ${role} allows and writes nothing`, async ({ page, playwright }) => {
+    await signIn(page, user);
+    await expect(page.getByRole("heading", { level: 1, name: start })).toBeAttached();
+    expect(await (await page.request.get("/api/v1/me")).json()).toMatchObject({
+      name: user,
+      admin: false,
+      roles: [role],
+    });
+
+    const tool = await playwright.request.newContext({
+      baseURL: process.env.PORTAL_URL,
+      extraHTTPHeaders: { Authorization: `Bearer ${process.env[token]}` },
+    });
+    for (const request of [page.request, tool]) {
+      for (const [routes, status] of [
+        [allowed, 200],
+        [refused, 403],
+      ] as const) {
+        for (const route of routes) {
+          expect((await request.get(`/api/v1${route}`)).status(), route).toBe(status);
+        }
+      }
+    }
+    await tool.dispose();
+
+    const write = { "X-Portal-Request": "1", Origin: new URL(page.url()).origin };
+    expect((await page.request.post("/api/v1/keys", { headers: write, data: {} })).status()).toBe(403);
+    expect((await page.request.put("/api/v1/budgets/amounts", { headers: write, data: {} })).status()).toBe(403);
+    await signOut(page);
+  });
+}
 
 test("an admin issues, rotates and revokes a key and finds it in the audit log", async ({ page }) => {
   await signIn(page, "admin1");
@@ -184,7 +237,7 @@ test("the cost data page sums the seeded journal and downloads FOCUS", async ({ 
   expect(text).not.toContain(",EUR,");
 });
 
-test("the call log lists the seeded calls with their trace links, for admins only", async ({ page, playwright }) => {
+test("the call log lists the seeded calls with their trace links, not without a role", async ({ page, playwright }) => {
   await signIn(page, "admin1");
   await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Calls" }).click();
   const rows = page.getByRole("region", { name: "Calls" }).locator("tbody tr");
@@ -250,7 +303,9 @@ test("an admin ranks the previous month's usage with the names from the access l
   await request.dispose();
 });
 
-test("a tool reads the FOCUS export and its preview with a bearer token of an admin only", async ({ playwright }) => {
+test("a tool reads the FOCUS export and its preview with a bearer token, not without a role", async ({
+  playwright,
+}) => {
   const { from, to } = lastMonth();
   const request = await playwright.request.newContext({ baseURL: process.env.PORTAL_URL });
   const path = `/api/v1/focus?from=${from}&to=${to}&format=parquet`;
@@ -408,11 +463,13 @@ test("a member of the owning group rotates and revokes the group's key on My usa
 
   await signIn(page, "admin1");
   const audit = await (await page.request.get("/api/v1/audit?key=e2e-team")).json();
-  expect(audit.map((r: { action: string; actor: string }) => `${r.action} ${r.actor}`)).toEqual([
-    "revoked employee1",
-    "previous_revoked employee1",
-    "rotated employee1",
-    "created admin1",
+  expect(
+    audit.map((r: { action: string; actor: string; actor_role: string }) => `${r.action} ${r.actor} ${r.actor_role}`),
+  ).toEqual([
+    "revoked employee1 owner",
+    "previous_revoked employee1 owner",
+    "rotated employee1 owner",
+    "created admin1 admin",
   ]);
   expect(audit[0]).toMatchObject({ actor_subject: "9c4e1f20-employee1", reason: "Project ended" });
   const cleanup = await page.request.post("/api/v1/keys/e2e-admins/revoke", {
@@ -420,4 +477,91 @@ test("a member of the owning group rotates and revokes the group's key on My usa
     data: { reason: "End of the test", confirm_name: "e2e-admins" },
   });
   expect(cleanup.status()).toBe(200);
+});
+
+test("reader1 and costreader1 open the pages of their roles, without an action or a refused request", async ({
+  page,
+}) => {
+  const forbidden: string[] = [];
+  page.on("response", (response) => {
+    if (response.status() === 403) forbidden.push(response.url());
+  });
+  const main = page.getByRole("main");
+  const links = page.getByRole("navigation", { name: "Main navigation" }).getByRole("link");
+  const open = async (path: string, title: string) => {
+    await page.goto(path);
+    await expect(page.getByRole("heading", { level: 1, name: title, exact: true })).toBeAttached();
+    await page.waitForLoadState("networkidle");
+    await expect(page.getByText("Loading…")).toHaveCount(0);
+  };
+  const openBudgets = async () => {
+    await links.filter({ hasText: "Budgets" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Budgets" })).toBeVisible();
+    await page.waitForLoadState("networkidle");
+  };
+
+  await signIn(page, "admin1");
+  const write = { "X-Portal-Request": "1", Origin: new URL(page.url()).origin };
+  const created = await page.request.post("/api/v1/keys", {
+    headers: write,
+    data: {
+      name: "e2e-read",
+      purpose: "Read by the roles that only read",
+      cost_center: "CC-1",
+      models: ["low"],
+      monthly_budget: "1",
+      expires: new Date(Date.now() + 90 * 86_400_000).toISOString().slice(0, 10),
+    },
+  });
+  expect(created.status()).toBe(201);
+  await signOut(page);
+
+  await signIn(page, "reader1");
+  await expect(page.getByText("reader1 · reader", { exact: true })).toBeVisible();
+  await expect(links).toHaveText(["Keys", "Budgets", "Usage", "Calls", "Cost data", "Alerts", "Audit log", "My usage"]);
+  await open("/", "Virtual keys");
+  await expect(page.getByRole("region", { name: "Keys" }).getByRole("row", { name: /e2e-read/ })).toContainText(
+    "Active",
+  );
+  await expect(main.getByRole("button", { name: "New key" })).toHaveCount(0);
+  await open("/keys/e2e-read", "e2e-read");
+  await expect(page.getByRole("region", { name: "Revisions" })).toContainText("Created");
+  await expect(main.getByRole("button", { name: /^(Edit|Rotate|Revoke|Unbind owner|Credit)/ })).toHaveCount(0);
+  const month = lastMonth().from.slice(0, 7);
+  await open(`/usage?to=${month}`, "Usage");
+  await expect(page.getByRole("region", { name: "Usage by person" })).toContainText("Employee One");
+  await open("/calls?range=90d", "Calls");
+  await expect(page.getByRole("region", { name: "Calls" }).locator("tbody tr")).toHaveCount(4);
+  await open("/costs", "Cost data");
+  await expect(page.getByRole("region", { name: "Total" })).toContainText("$4.50 3 calls");
+  await expect(page.locator("#c-cc-list option").first()).toBeAttached();
+  await open("/alerts", "Alerts");
+  await expect(page.getByRole("region", { name: "Sent alerts" })).toBeVisible();
+  await open("/audit?key=e2e-read", "Audit log");
+  await expect(page.getByRole("region", { name: "Audit log" }).getByRole("row").nth(1)).toContainText("Created");
+  await openBudgets();
+  await signOut(page);
+
+  await signIn(page, "costreader1");
+  await expect(page.getByText("costreader1 · cost reader", { exact: true })).toBeVisible();
+  await expect(links).toHaveText(["Budgets", "Cost data", "My usage"]);
+  await open("/", "My usage");
+  await open("/costs", "Cost data");
+  await expect(page.getByRole("region", { name: "Total" })).toContainText("$4.50 3 calls");
+  await expect(page.locator("#c-cc-list option")).toHaveCount(0);
+  await page.getByLabel("Cost centre").fill("CC-1002");
+  await expect(page.getByRole("region", { name: "Preview" }).getByRole("row").nth(1)).toContainText(
+    "CC-1002 · person · employee-sub",
+  );
+  await openBudgets();
+  for (const path of ["/keys/e2e-read", "/usage", "/calls", "/alerts", "/audit"]) await open(path, "No access");
+  expect(forbidden).toEqual([]);
+  await signOut(page);
+
+  await signIn(page, "admin1");
+  const revoked = await page.request.post("/api/v1/keys/e2e-read/revoke", {
+    headers: write,
+    data: { reason: "End of the test", confirm_name: "e2e-read" },
+  });
+  expect(revoked.status()).toBe(200);
 });

@@ -40,6 +40,26 @@ test("the audit log lists the writes of the month and filters them", async ({ pa
   await expect(rows).toHaveCount(3);
 });
 
+test("the audit log and the key page say when a person acted as owner", async ({ page, api }) => {
+  const name = "opencode-team-alpha";
+  const rotated = { name, time: "2026-12-10T08:00:00Z", action: "rotated", result: "done", reason: "r" } as const;
+  api.revisions.push(
+    { ...rotated, revision: 6, actor: "admin1", actor_role: "owner" },
+    { ...rotated, revision: 7, actor: "admin1", actor_role: "admin" },
+    { ...rotated, revision: 8, actor: "admin1" },
+  );
+
+  await page.goto(`/audit?key=${name}&action=rotated`);
+  const by = page.getByRole("region", { name: "Audit log" }).locator("tbody td:nth-child(4)");
+  await expect(by).toHaveText(["admin1 as owner", "admin1", "admin1"]);
+  await expect(page.getByLabel("By").locator("option")).toHaveText(["Everyone", "admin1"]);
+
+  await page.goto(`/keys/${name}`);
+  const revisions = page.getByRole("region", { name: "Revisions" }).getByRole("listitem");
+  await expect(revisions.filter({ hasText: "as owner" })).toHaveCount(1);
+  await expect(revisions.filter({ hasText: "v6" })).toContainText("· admin1 as owner · 10 Dec 2026");
+});
+
 test("the audit log sorts by key and keeps the filters", async ({ page, api }) => {
   await page.goto("/audit?action=created");
   const table = page.getByRole("region", { name: "Audit log" }).getByRole("table");
@@ -190,10 +210,10 @@ test("the preview shows rows while the filters change quickly and every export s
 test.describe("for a person without the admin role", () => {
   test.use({ scenario: { me: EMPLOYEE } });
 
-  test("an admin page says it is for admins only and points to My usage", async ({ page, api }) => {
+  test("a closed page says it is not open to them and points to My usage", async ({ page, api }) => {
     await page.goto("/keys/demo");
-    await expect(page.getByRole("heading", { level: 1, name: "Admins only" })).toBeVisible();
-    await expect(page.getByText("You are signed in as employee1, but this page is open to admins only.")).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "No access" })).toBeVisible();
+    await expect(page.getByText("You are signed in as employee1, but this page is not open to you.")).toBeVisible();
     await expect(nav(page).getByRole("link")).toHaveText(["My usage"]);
     await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
     expect(api.calls.map((c) => c.path)).toEqual(["/me"]);

@@ -24,6 +24,9 @@ const (
 	ClientID     = "agentgateway-portal"
 	ClientSecret = "test-client-secret"
 	AdminRole    = "platform-admin"
+
+	ReaderRole     = "portal-reader"
+	CostReaderRole = "portal-cost-reader"
 )
 
 // Client holds the URIs registered for the client ClientID. The issuer sends the browser back only
@@ -45,14 +48,17 @@ type User struct {
 	Roles    []string
 }
 
-// Users returns the people of the tests: admin1 and admin2 hold AdminRole, employee1 does not. Their
-// tokens carry the roles twice, in realm_access.roles and in groups, and an oid that differs from the
-// subject; admin1's and employee1's carry an e-mail address, admin2's none.
+// Users returns the people of the tests: admin1 and admin2 hold AdminRole, reader1 ReaderRole,
+// costreader1 CostReaderRole and employee1 none of them. Their tokens carry the roles twice, in
+// realm_access.roles and in groups, and an oid that differs from the subject; all but admin2's carry
+// an e-mail address.
 func Users() []User {
 	return []User{
 		{Subject: "0b6f3c1e-admin1", ObjectID: "oid-7a41c2e8-admin1", Username: "admin1", Email: "admin1@example.org", Roles: []string{AdminRole}},
 		{Subject: "5d2a9e47-admin2", ObjectID: "oid-2f93d6b0-admin2", Username: "admin2", Roles: []string{AdminRole, "employee"}},
 		{Subject: "9c4e1f20-employee1", ObjectID: "oid-c5e8170a-employee1", Username: "employee1", Email: "employee1@example.org", Roles: []string{"employee"}},
+		{Subject: "3e8b7d52-reader1", ObjectID: "oid-91d4b6f3-reader1", Username: "reader1", Email: "reader1@example.org", Roles: []string{ReaderRole}},
+		{Subject: "7f1a4c96-costreader1", ObjectID: "oid-e02c58a7-costreader1", Username: "costreader1", Email: "costreader1@example.org", Roles: []string{CostReaderRole}},
 	}
 }
 

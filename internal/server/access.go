@@ -10,27 +10,23 @@ import (
 
 const unknownRoute = "/api/"
 
-type audience func(identity.Actor) bool
-
-func admins(a identity.Actor) bool { return a.Admin }
-
-var readRoutes = map[string]audience{
-	"GET /api/v1/alerts":          admins,
-	"GET /api/v1/audit":           admins,
-	"GET /api/v1/audit.csv":       admins,
-	"GET /api/v1/budget-requests": admins,
-	"GET /api/v1/budgets":         admins,
-	"GET /api/v1/calls":           admins,
-	"GET /api/v1/costs/summary":   admins,
-	"GET /api/v1/focus":           admins,
-	"GET /api/v1/focus/preview":   admins,
-	"GET /api/v1/gateway":         admins,
-	"GET /api/v1/gateways":        admins,
-	"GET /api/v1/keys":            admins,
-	"GET /api/v1/keys/{name}":     admins,
-	"GET /api/v1/models":          admins,
-	"GET /api/v1/usage":           admins,
-	"GET /api/v1/usage.csv":       admins,
+var readRoutes = map[string][]identity.Role{
+	"GET /api/v1/alerts":          {identity.Reader},
+	"GET /api/v1/audit":           {identity.Reader},
+	"GET /api/v1/audit.csv":       {identity.Reader},
+	"GET /api/v1/budget-requests": {identity.Reader},
+	"GET /api/v1/budgets":         {identity.Reader, identity.CostReader},
+	"GET /api/v1/calls":           {identity.Reader},
+	"GET /api/v1/costs/summary":   {identity.Reader, identity.CostReader},
+	"GET /api/v1/focus":           {identity.Reader, identity.CostReader},
+	"GET /api/v1/focus/preview":   {identity.Reader, identity.CostReader},
+	"GET /api/v1/gateway":         {identity.Reader},
+	"GET /api/v1/gateways":        {identity.Reader, identity.CostReader},
+	"GET /api/v1/keys":            {identity.Reader},
+	"GET /api/v1/keys/{name}":     {identity.Reader},
+	"GET /api/v1/models":          {identity.Reader},
+	"GET /api/v1/usage":           {identity.Reader},
+	"GET /api/v1/usage.csv":       {identity.Reader},
 }
 
 var personalRoutes = []string{
@@ -46,20 +42,14 @@ var personalRoutes = []string{
 }
 
 // ListedRoutes returns the patterns of the routes under /api/v1 that Handler's access table names,
-// each list sorted: read holds the routes with an audience of their own, personal those open to
-// every signed-in person. Any other route is for admins only.
+// each list sorted: read holds the routes open to roles beside admin, personal those open to every
+// signed-in person. Any other route is for admins only.
 func ListedRoutes() (read, personal []string) {
 	return slices.Sorted(maps.Keys(readRoutes)), slices.Sorted(slices.Values(personalRoutes))
 }
 
 func mayCall(a identity.Actor, route string) bool {
-	if a.Admin || slices.Contains(personalRoutes, route) {
-		return true
-	}
-
-	included, ok := readRoutes[route]
-
-	return ok && included(a)
+	return a.Admin || slices.Contains(personalRoutes, route) || a.HoldsAny(readRoutes[route])
 }
 
 func access(api *http.ServeMux) http.Handler {
@@ -74,7 +64,7 @@ func access(api *http.ServeMux) http.Handler {
 		case !ok || actor.Name == "":
 			writeError(w, http.StatusUnauthorized, "unauthenticated", "Sign in first.")
 		case !mayCall(actor, route):
-			writeError(w, http.StatusForbidden, "forbidden", "Only admins may do this.")
+			writeError(w, http.StatusForbidden, "forbidden", "Your roles do not allow this.")
 		default:
 			api.ServeHTTP(w, r)
 		}

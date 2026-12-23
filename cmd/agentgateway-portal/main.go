@@ -248,7 +248,7 @@ func start(ctx context.Context, cfg config.Config, log *slog.Logger, p probes) e
 	signIn, err := auth.New(discoverCtx, auth.Options{
 		Issuer: cfg.OIDC.Issuer, ClientID: cfg.OIDC.ClientID, ClientSecret: cfg.OIDC.ClientSecret,
 		RedirectURL: cfg.OIDC.RedirectURL, Scopes: cfg.OIDC.Scopes, AdminClaim: cfg.OIDC.AdminClaim,
-		AdminValue: cfg.OIDC.AdminValue, NameClaim: cfg.OIDC.NameClaim, GroupsClaim: cfg.OIDC.GroupsClaim, PersonClaim: cfg.OIDC.PersonClaim,
+		AdminValue: cfg.OIDC.AdminValue, Roles: cfg.OIDC.Roles, NameClaim: cfg.OIDC.NameClaim, GroupsClaim: cfg.OIDC.GroupsClaim, PersonClaim: cfg.OIDC.PersonClaim,
 		EmailVerifiedClaim: cfg.OIDC.EmailVerifiedClaim, TrustUnverifiedEmail: cfg.OIDC.TrustUnverifiedEmail,
 		BearerAudience: cfg.OIDC.BearerAudience, PublicURL: cfg.PublicURL, SessionMaxAge: cfg.SessionMaxAge,
 		CookieSecure: cfg.CookieSecure, HTTP: client,

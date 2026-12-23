@@ -445,6 +445,45 @@ func expectAlerts(t *testing.T, e *ownerEnv, rv, channel, reason string, want *k
 	return strings.Trim(w.Header().Get("ETag"), `"`)
 }
 
+func TestOwner_adminActsAsOwner(t *testing.T) {
+	t.Parallel()
+
+	e := newOwnerEnv(t)
+	path := "/api/v1/me/keys/admin-key"
+
+	w := send(t, e.mux, request{method: http.MethodPost, path: path + "/revoke", body: `{"reason":"r","confirm_name":"x"}`, actor: &admin1})
+	expectCode(t, "revoke with another name", w, http.StatusBadRequest, "invalid")
+
+	for _, act := range []ownerAction{
+		{http.MethodPost, "/rotate", `{"overlap_days":1,"reason":"r"}`},
+		{http.MethodPost, "/revoke-previous", `{"reason":"r"}`},
+		{http.MethodPatch, "", `{"alerts":{"channel":"billing"},"reason":"r"}`},
+		{http.MethodPost, "/revoke", `{"reason":"r","confirm_name":"admin-key"}`},
+	} {
+		rv := e.current(t, "default", "admin-key").ResourceVersion
+		w = send(t, e.mux, request{method: act.method, path: path + act.suffix, body: act.body, actor: &admin1, headers: ifMatchOf(rv)})
+		expectCode(t, act.method+act.suffix, w, http.StatusOK, "")
+	}
+
+	revs, err := e.svc["default"].Audit(t.Context(), keys.AuditFilter{Key: "admin-key"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := make([]string, 0, len(revs))
+	for _, r := range slices.Backward(revs) {
+		got = append(got, fmt.Sprintf("%s %s %s as %s", r.Action, r.Result, r.Actor, r.ActorRole))
+	}
+
+	want := []string{
+		"created done admin1 as admin", "revoked refused admin1 as owner", "rotated done admin1 as owner",
+		"previous_revoked done admin1 as owner", "updated done admin1 as owner", "revoked done admin1 as owner",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("audit =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
 func TestOwner_person(t *testing.T) {
 	t.Parallel()
 

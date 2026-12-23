@@ -78,7 +78,9 @@ and chart are named `agentgateway-portal`. The documentation is also published a
   [ADR-003](docs/decisions/ADR-003-one-portal-for-several-gateways-and-clusters.md)).
 
 Sign-in is OpenID Connect; people with the configured admin claim manage keys and read every cost,
-everyone else who signs in sees the page My usage only and does the upkeep of the keys they own there. The design is in [docs/design.md](docs/design.md).
+people without a role see the page My usage only and do the upkeep of the keys they own there.
+Two roles that only read, reader and cost reader, open pages and the API's reads to people and tools
+that need no more ([docs/install.md](docs/install.md#roles)). The design is in [docs/design.md](docs/design.md).
 
 ## How it fits next to agentgateway
 

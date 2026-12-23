@@ -52,6 +52,7 @@ the chart's [README](../charts/agentgateway-portal/README.md#tls-certificates-in
    The admin claim (`oidc.adminClaim`, default `realm_access.roles`, with the value
    `oidc.adminValue`, default `platform-admin`) is read from the ID token at sign-in. Keycloak
    puts realm roles into the access token only; add a mapper that puts them into the ID token.
+   People who only need to read get a role of their own instead ([Roles](#roles)).
 
    The e-mail address of a sign-in names the person for key owners of the kind `person`
    and becomes a new key's default owner only when the token says it is verified:
@@ -119,7 +120,7 @@ the chart's [README](../charts/agentgateway-portal/README.md#tls-certificates-in
    example allows the identity provider on any public address; narrow it where its addresses are
    known.
    `oidc.bearerAudience` lets tools read the API, such as the FOCUS export, with a bearer token
-   of that audience; leave it empty to refuse bearer tokens.
+   of that audience and a [role](#roles); leave it empty to refuse bearer tokens.
    `currency` is the currency of every gateway's price catalog, `USD` for agentgateway's built-in
    catalog; choose it once, since a later change relabels past months without converting them
    ([Currency](gateway.md#currency)).
@@ -138,6 +139,75 @@ the chart's [README](../charts/agentgateway-portal/README.md#tls-certificates-in
    The chart has no Ingress or HTTPRoute; publish the Service `agentgateway-portal` (the
    release name, port 8080) under `publicURL` with your own route. The portal refuses writes
    whose `Origin` is not exactly `publicURL`.
+
+## Roles
+
+Everyone who signs in has My usage: their own calls, budgets and keys. Beside it the portal knows
+three roles, each given by a value in a claim of the token
+([ADR-024](decisions/ADR-024-read-only-roles-beside-admin.md)):
+
+| Role | May |
+|---|---|
+| admin | everything |
+| reader | read everything an admin reads: keys with their owners, single calls, spend per person by name, budgets and requests, the audit log, alerts, costs; change nothing |
+| cost reader | read the cost summary, the FOCUS export and the budgets; the export names people by the id of `people.idClaim`, not by name |
+
+```yaml
+oidc:
+  adminClaim: realm_access.roles
+  adminValue: platform-admin
+  roles:
+    reader:
+      value: portal-reader
+    costReader:
+      claim: groups
+      value: portal-cost-reader
+```
+
+A role without a `value` is held by nobody, which is the default. `claim` is a dotted path and
+defaults to `oidc.adminClaim`. The value matches exactly, case and every `/` included, a claim that is
+a string or an entry of one that is a list. A person with several matching values holds all those
+roles, so the same value for two roles gives both.
+
+The browser shows a reader every page and a cost reader Budgets (the amounts, not the requests), Cost
+data and My usage, in both cases without the buttons that change something. My usage keeps its
+actions for the person's own keys and budgets. For a cost reader Cost data has no filters by key
+metadata and suggests no cost centres, because both come from the key list. The same roles hold for the
+API and for tools with a bearer token.
+
+Both roles show personal data to more people than the admins. Clear with whoever is responsible for
+data protection who gets them.
+
+- **Keycloak**: create the realm roles `portal-reader` and `portal-cost-reader` and assign them to
+  people or groups; the mapper that puts the realm roles into the ID token for admins carries them
+  too. To use groups instead, add a Group Membership mapper to the ID token and set the role's
+  `claim: groups`. Keep `Full group path` on, so that the value is the path, such as `/finance`:
+  without it a group `finance` anywhere below another group gives the role as well.
+- **Entra ID**: define app roles with the values `portal-reader` and `portal-cost-reader`, for
+  members of the type Users/Groups, on the portal's app registration, and assign people or groups to
+  them under Enterprise applications (assigning a group needs Entra ID P1; members of a group nested in
+  it do not get the role). The ID token then carries them in the claim `roles`: set
+  `oidc.adminClaim: roles`, with an app role for admins as well, or the `claim: roles` of each role. With
+  the claim `groups` the value is the group's object ID, and a person in more than 200 groups gets
+  no `groups` claim and so no role.
+- **Tools**: a bearer token (`oidc.bearerAudience`) needs the value in the same claim of the access
+  token. Give a job that fetches the FOCUS export the cost reader's value rather than the admin's.
+- **Tools with Entra ID**: the app role belongs to the app registration that is the token's audience,
+  which must not be the portal's own client. Set `requestedAccessTokenVersion` to `2` in its manifest,
+  because the default gives v1.0 tokens, whose issuer is not the portal's, and set
+  `oidc.bearerAudience` to its client ID. A job that signs in as itself needs an app role for members
+  of the type Applications, added to the job's own registration under API permissions with admin
+  consent; membership of a group that has the role does not give it one.
+
+Choose a claim that only administrators can change, never one that people edit in their own profile.
+
+Roles are read at sign-in and kept with the session. One given counts from the next sign-in; one taken
+away at the provider lasts until the session ends, at most `sessionMaxAge` (default 10h). To end a
+role at once for everyone, remove its `value` and let the pods restart. A changed `value` or `claim`
+counts for new sign-ins only: whoever signed in before keeps the role until their session ends. After
+correcting a `value` that gave the role to the wrong people, end all sessions with
+`DELETE FROM auth_session` in the portal's database; everyone then signs in again. The log line
+`signed in` names the roles of each sign-in, and `GET /api/v1/me` answers one's own as `roles`.
 
 ## Gateway policy
 

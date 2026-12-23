@@ -64,9 +64,12 @@ export interface AlertList {
   alerts: AlertEntry[];
 }
 
+export type Role = "admin" | "reader" | "cost_reader";
+
 export interface Me {
   name: string;
   admin: boolean;
+  roles: Role[];
   contact?: Contact;
   currency: string;
 }
@@ -297,6 +300,8 @@ export interface Change {
   after?: KeyFields | null;
 }
 
+export type ActorRole = "admin" | "owner";
+
 export interface Revision {
   kind?: "key";
   name: string;
@@ -310,6 +315,7 @@ export interface Revision {
   message?: string | null;
   actor_subject?: string | null;
   actor_issuer?: string | null;
+  actor_role?: ActorRole | null;
   count?: number | null;
   last_time?: string | null;
 }

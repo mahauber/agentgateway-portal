@@ -40,7 +40,7 @@ func (s *Service) Create(ctx context.Context, actor identity.Actor, in CreateInp
 
 	in.Owner = ownerWithIssuer(in.Owner, actor)
 
-	rev := s.newRevision(actor, in.Name, ActionCreated, "")
+	rev := s.newRevision(actor, RoleAdmin, in.Name, ActionCreated, "")
 	rev.Change.After = stateOf(in.Settings)
 
 	problems := append(s.checkSettings(in.Settings), s.checkOffered(in.BudgetMode)...)
@@ -268,7 +268,7 @@ func (s *Service) Edit(ctx context.Context, actor identity.Actor, name, resource
 		return Key{}, err
 	}
 
-	rev := s.newRevision(actor, name, ActionUpdated, in.Reason)
+	rev := s.newRevision(actor, roleOf(in.AsOwner), name, ActionUpdated, in.Reason)
 	rev.Change.Before, rev.Change.After = stateOf(cur.Settings), stateOf(next)
 
 	err = expiredFor(in.AsOwner, cur, s.now())
@@ -418,7 +418,7 @@ func (s *Service) Rotate(ctx context.Context, actor identity.Actor, name string,
 		return Key{}, Value{}, err
 	}
 
-	rev := s.newRevision(actor, name, ActionRotated, in.Reason)
+	rev := s.newRevision(actor, roleOf(in.AsOwner), name, ActionRotated, in.Reason)
 	rev.Change.Before = &State{Generation: cur.Newest().Number}
 
 	if err := expiredFor(in.AsOwner, cur, now); err != nil {
@@ -635,7 +635,7 @@ func (s *Service) Revoke(ctx context.Context, actor identity.Actor, name string,
 		return err
 	}
 
-	rev := s.newRevision(actor, name, ActionRevoked, in.Reason)
+	rev := s.newRevision(actor, roleOf(in.AsOwner), name, ActionRevoked, in.Reason)
 	rev.Change.Before = &State{Generation: gens[len(gens)-1].number}
 
 	if err := expiredFor(in.AsOwner, cur, s.now()); err != nil {
@@ -695,7 +695,7 @@ func (s *Service) RevokePrevious(ctx context.Context, actor identity.Actor, name
 
 	now := s.now()
 	newest := gens[len(gens)-1]
-	rev := s.newRevision(actor, name, ActionPreviousRevoked, in.Reason)
+	rev := s.newRevision(actor, roleOf(in.AsOwner), name, ActionPreviousRevoked, in.Reason)
 	rev.Change.Before = &State{Generation: newest.number, OldKeyExpires: previousExpiry(gens, now)}
 	rev.Change.After = &State{Generation: newest.number, OldKeyExpires: now}
 

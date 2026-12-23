@@ -15,7 +15,10 @@ portal is at <https://mahauber.github.io/agentgateway-portal/>.
 - An OpenID Connect client of the portal with the redirect URL `<publicURL>/auth/callback` and a
   Secret with its client secret (`oidc.existingSecret`, key `client-secret`). The admin claim
   (`oidc.adminClaim`, default `realm_access.roles`) is read from the ID token: with Keycloak, add a
-  mapper that puts the realm roles into the ID token. For the page My usage, the portal and the gateway
+  mapper that puts the realm roles into the ID token. `oidc.roles` gives people and tools that only
+  read a role of their own, reader or cost reader
+  ([docs/install.md](https://github.com/mahauber/agentgateway-portal/blob/main/docs/install.md#roles)).
+  For the page My usage, the portal and the gateway
   must trust the same issuer and the provider must give a person the same subject in the portal's
   ID token and in the token the gateway checks (Keycloak's default; not with pairwise subjects). A
   key owned by a group shows for a person whose groups claim (`oidc.groupsClaim`, default `groups`)

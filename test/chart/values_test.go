@@ -386,6 +386,80 @@ func TestValues_personClaim(t *testing.T) {
 	}
 }
 
+func TestValues_roles(t *testing.T) {
+	t.Parallel()
+
+	helm, err := exec.LookPath("helm")
+	if err != nil {
+		t.Skip("helm missing: run the tests through mise, for example with `mise run test`")
+	}
+
+	tests := []struct {
+		name     string
+		set      []string
+		expected []string
+		absent   []string
+		refused  bool
+	}{
+		{name: "default", absent: []string{"OIDC_READER_", "OIDC_COST_READER_"}},
+		{name: "no roles, as with the values of 0.4.0", set: []string{"oidc.roles=null"}, absent: []string{"OIDC_READER_", "OIDC_COST_READER_"}},
+		{
+			name:     "a value",
+			set:      []string{"oidc.roles.reader.value=portal-reader"},
+			expected: []string{`OIDC_READER_VALUE: "portal-reader"`},
+			absent:   []string{"OIDC_READER_CLAIM", "OIDC_COST_READER_"},
+		},
+		{
+			name:     "a value and a claim",
+			set:      []string{"oidc.roles.costReader.value=finance", "oidc.roles.costReader.claim=ext.groups"},
+			expected: []string{`OIDC_COST_READER_CLAIM: "ext.groups"`, `OIDC_COST_READER_VALUE: "finance"`},
+			absent:   []string{"OIDC_READER_"},
+		},
+		{name: "a reader's claim alone", set: []string{"oidc.roles.reader.claim=groups"}, expected: []string{"at '/oidc/roles/reader/value'"}, refused: true},
+		{name: "a cost reader's claim alone", set: []string{"oidc.roles.costReader.claim=groups"}, expected: []string{"at '/oidc/roles/costReader/value'"}, refused: true},
+		{
+			name:     "a claim that is no dotted path",
+			set:      []string{"oidc.roles.reader.claim=realm_access..roles", "oidc.roles.reader.value=x"},
+			expected: []string{"at '/oidc/roles/reader/claim'"},
+			refused:  true,
+		},
+		{name: "an unknown role", set: []string{"oidc.roles.auditor.value=x"}, expected: []string{"at '/oidc/roles'"}, refused: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			args := []string{"template", release, chartDir, "-f", chartDir + "/ci/minimal-values.yaml"}
+			for _, s := range tt.set {
+				args = append(args, "--set", s)
+			}
+
+			var out bytes.Buffer
+
+			cmd := exec.CommandContext(t.Context(), helm, args...)
+			cmd.Stdout, cmd.Stderr = &out, &out
+			err := cmd.Run()
+
+			if (err != nil) != tt.refused {
+				t.Fatalf("helm template: %v, want refused %v: %s", err, tt.refused, out.String())
+			}
+
+			for _, e := range tt.expected {
+				if !strings.Contains(out.String(), e) {
+					t.Errorf("helm template = %s, want %q", out.String(), e)
+				}
+			}
+
+			for _, a := range tt.absent {
+				if strings.Contains(out.String(), a) {
+					t.Errorf("helm template = %s, want no %q", out.String(), a)
+				}
+			}
+		})
+	}
+}
+
 func TestValues_accessLogAttributes(t *testing.T) {
 	t.Parallel()
 
