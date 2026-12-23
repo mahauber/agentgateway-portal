@@ -11,6 +11,14 @@ without it.
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-23
+
+The page Budgets now opens by its address: in 0.4.0 a reload, a bookmark or the link of a budget
+alert got 404. There is no migration and no change of the values, so an upgrade from 0.4.0 and a
+downgrade to it need no further step. The image is `ghcr.io/mahauber/agentgateway-portal:0.4.1`, the
+chart `oci://ghcr.io/mahauber/charts/agentgateway-portal` version 0.4.1. From 0.3.0 read
+"Upgrading from 0.3.0" below first.
+
 ### Changed
 
 - One table in the server decides who may call a route under `/api/v1`, and a route it does not name
@@ -21,6 +29,10 @@ without it.
 
 ### Fixed
 
+- The page Budgets answers its address `/budgets`. In 0.4.0 a reload, a bookmark, a link in a budget
+  alert and a sign-in that returns there got 404; only the sidebar opened it.
+- The page Budgets says that budgets are not set up for a gateway without budget policies, instead
+  of two errors.
 - `HEAD` on `/api/v1/alerts`, `/api/v1/budgets` and `/api/v1/budget-requests` answers an admin as
   `GET` does, instead of 403 `csrf` without the header `X-Portal-Request`.
 - `http_requests_total` and `http_request_duration_seconds` count a signed-in API request whose

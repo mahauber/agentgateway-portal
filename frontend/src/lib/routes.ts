@@ -36,6 +36,8 @@ const SIMPLE: Record<string, Route> = {
   "/my-usage": { page: "myUsage" },
 };
 
+export const PATHS = Object.keys(SIMPLE);
+
 export function matchRoute(path: string): Route {
   const trimmed = path.length > 1 ? path.replace(/\/+$/, "") : path;
   const simple = SIMPLE[trimmed];

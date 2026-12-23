@@ -1,6 +1,19 @@
 import { describe, expect, it } from "vitest";
+import signIn from "../../../internal/auth/auth.go?raw";
+import spa from "../../../internal/server/spa.go?raw";
 import { keyPath, loginPath, shouldIntercept, withQuery } from "./links";
-import { documentTitle, matchRoute, navSection } from "./routes";
+import { documentTitle, matchRoute, navSection, PATHS } from "./routes";
+
+describe("the server's lists of pages", () => {
+  const served = /case (.*"index\.html".*):/.exec(spa)?.[1] ?? "";
+  const returned = /returnPathPattern\s*=.*`\^\/\(\?:([^`]*)\)\?\$`/.exec(signIn)?.[1] ?? "";
+
+  it.each(PATHS)("%s loads directly and after a sign-in", (path) => {
+    const name = path.slice(1);
+    expect(served.split(", ")).toContain(`"${name}"`);
+    if (name) expect(returned.split("|")).toContain(name);
+  });
+});
 
 describe("matchRoute", () => {
   it("knows the five screens", () => {

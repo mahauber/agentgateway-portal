@@ -23,7 +23,7 @@ GitHub Actions as the issuer, so a signature that verifies against both came fro
 this repository. Images and charts carry the version without the `v`.
 
 ```bash
-VERSION=0.4.0
+VERSION=0.4.1
 IDENTITY=https://github.com/mahauber/agentgateway-portal/.github/workflows/release.yml@refs/heads/main
 ISSUER=https://token.actions.githubusercontent.com
 ```

@@ -103,6 +103,18 @@ test("Usage shows an opened person's budgets and My usage the own ones of the cu
   await expect(mine).toContainText("can differ by cents from the sum of your calls");
 });
 
+test.describe("on a gateway without budget policies", () => {
+  test.use({ scenario: { budgetsOff: true } });
+
+  test("the page Budgets says that budgets are not set up, without an error", async ({ page }) => {
+    await openBudgets(page);
+    await expect(page.getByText("Budgets are not set up for this gateway.")).toBeVisible();
+    await expect(page.getByRole("link", { name: "How to set them up" })).toHaveAttribute("href", /budgets/);
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Requests" })).toHaveCount(0);
+  });
+});
+
 test.describe("with the rate limit service down", () => {
   test.use({ scenario: { budgetsDown: true } });
 
