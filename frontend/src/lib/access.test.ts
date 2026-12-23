@@ -86,6 +86,7 @@ describe("accessOf", () => {
     expect(holding("admin").roles).toBe("admin");
     expect(holding("reader", "cost_reader").roles).toBe("reader, cost reader");
     expect(holding().roles).toBe("");
+    expect(holding("reader", "auditor" as Role).roles).toBe("reader");
   });
 
   it("falls back to admin when a pod of the release before answers /me without roles", () => {

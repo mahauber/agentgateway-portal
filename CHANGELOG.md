@@ -33,6 +33,11 @@ database from before the upgrade, also where no role is configured.
 - `GET /api/v1/me` answers `roles`, the roles the person holds, and the log line `signed in` names
   them.
 
+### Changed
+
+- A page a person may not open is titled "No access" instead of "Admins only", and Cost data says that
+  a tool's token needs the cost reader, reader or admin role (#227).
+
 ## [0.4.1] - 2026-12-23
 
 The page Budgets now opens by its address: in 0.4.0 a reload, a bookmark or the link of a budget
@@ -48,8 +53,6 @@ chart `oci://ghcr.io/mahauber/charts/agentgateway-portal` version 0.4.1. From 0.
   case: a bearer token with neither `sub` nor the claim of `oidc.nameClaim` gets 401 on `/focus`,
   `/costs/summary`, `/calls` and `/usage` too, as it did on every other route. The `message` of most
   401 and 403 answers is worded alike now, their `code` is unchanged.
-- A page a person may not open is titled "No access" instead of "Admins only", and Cost data says that
-  a tool's token needs the cost reader, reader or admin role (#227).
 
 ### Fixed
 

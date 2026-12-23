@@ -31,7 +31,10 @@ export function accessOf(me: Pick<Me, "admin" | "roles">): Access {
   const roles: Role[] = me.roles ?? (me.admin ? ["admin"] : []);
   const holds = (...allowed: Role[]) => roles.some((role) => role === "admin" || allowed.includes(role));
   return {
-    roles: roles.map((role) => LABELS[role]).join(", "),
+    roles: roles
+      .map((role) => LABELS[role])
+      .filter(Boolean)
+      .join(", "),
     write: holds(),
     gateways: holds("reader", "cost_reader"),
     keyList: holds("reader"),
