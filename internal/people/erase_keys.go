@@ -29,20 +29,29 @@ func (e *erasure) text(s string) string {
 	d := e.doc
 
 	s = emailPattern.ReplaceAllStringFunc(s, func(email string) string {
-		if d.person.hasEmail(email) && !containsFold(d.contested, email) {
+		if d.person.hasEmail(email) && !containsFold(d.contested, email) && !e.unknown.hasEmail(email) {
 			return removed
 		}
 
 		return email
 	})
 
-	for _, id := range slices.Concat(d.person.JournalIDs, d.person.subjects()) {
-		if len([]rune(id)) >= minIDInText {
-			s = replaceWhole(s, id)
-		}
+	for _, id := range e.idsInText() {
+		s = replaceWhole(s, id)
 	}
 
 	return s
+}
+
+func (e *erasure) idsInText() []string {
+	return slices.Concat(
+		without(e.person().JournalIDs, func(id string) bool {
+			return len([]rune(id)) < minIDInText || slices.Contains(e.unknown.JournalIDs, id)
+		}),
+		without(e.person().subjects(), func(id string) bool {
+			return len([]rune(id)) < minIDInText || slices.Contains(e.unknown.subjects(), id)
+		}),
+	)
 }
 
 func replaceWhole(s, id string) string {
@@ -90,7 +99,7 @@ func (e *erasure) isShared(c identity.Contact) bool {
 func (e *erasure) contact(c identity.Contact) identity.Contact {
 	switch {
 	case e.doc.owned(c):
-		return identity.Contact{Kind: identity.ContactSubject, Subject: e.id()}
+		return identity.Contact{Kind: identity.ContactSubject, Subject: ErasedPerson}
 	case e.doc.reachesGroup(c):
 		c.Email = ""
 	}
@@ -115,7 +124,7 @@ func (e *erasure) state(st *keys.State) *keys.State {
 
 		for i, in := range out.SignIns {
 			if e.person().signedIn(in.Subject, in.Issuer) {
-				out.SignIns[i].Subject, out.SignIns[i].Name = e.id(), ""
+				out.SignIns[i].Subject, out.SignIns[i].Name = ErasedPerson, ""
 			}
 		}
 	}
@@ -128,7 +137,7 @@ func (e *erasure) revision(r keys.Revision) keys.Revision {
 	r.Change = keys.Change{Before: e.state(r.Change.Before), After: e.state(r.Change.After)}
 
 	if e.actions == ReplaceActions && e.person().signedIn(r.ActorSubject, r.ActorIssuer) {
-		r.Actor, r.ActorSubject = e.id(), e.id()
+		r.Actor, r.ActorSubject = ErasedPerson, ErasedPerson
 	}
 
 	return r
@@ -138,7 +147,7 @@ func (e *erasure) issued(revs []keys.Revision) map[string]map[int]bool {
 	out := map[string]map[int]bool{}
 
 	for _, r := range revs {
-		if r.Result != keys.ResultDone || !e.person().signedIn(r.ActorSubject, r.ActorIssuer) && r.ActorSubject != e.id() {
+		if r.Result != keys.ResultDone || !e.person().signedIn(r.ActorSubject, r.ActorIssuer) && r.ActorSubject != ErasedPerson {
 			continue
 		}
 
@@ -212,7 +221,7 @@ func (e *erasure) secret(h keys.HeldSecret, working, issued bool) keys.HeldSecre
 	h.People.Reason, h.People.Purpose = e.text(h.People.Reason), e.text(h.People.Purpose)
 
 	if issued && e.actions == ReplaceActions {
-		h.People.CreatedBy = e.id()
+		h.People.CreatedBy = ErasedPerson
 	}
 
 	return h

@@ -39,7 +39,7 @@ type People interface {
 	Search(ctx context.Context, text string) (people.Found, error)
 	Export(ctx context.Context, p people.Person, compressed bool, begin func() io.Writer) error
 	ExportFor(ctx context.Context, p people.Person, by identity.Actor, reason string, compressed bool, begin func(id int64) io.Writer) error
-	PreviewErasure(ctx context.Context, p people.Person, actions people.Actions, reason string) (people.Preview, error)
+	PreviewErasure(ctx context.Context, p people.Person, actions people.Actions, reason string, by identity.Actor) (people.Preview, error)
 	StartErasure(ctx context.Context, p people.Person, actions people.Actions, reason string, by identity.Actor) (people.Erasure, error)
 	Erasures(ctx context.Context) ([]people.Erasure, error)
 }

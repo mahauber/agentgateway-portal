@@ -323,7 +323,7 @@ func fillDatabase(t *testing.T, pool *pgxpool.Pool) {
 		})
 		add(me, "person_request", with(actedBy("actor", me), values{
 			"kind": "export", "state": "done", "done_at": now, "reason": about("person_request.reason"),
-			"erased_id": nil, "actions": nil, "ids": nil, "counts": struct{}{}, "remaining": struct{}{}, "error": "",
+			"erased_id": nil, "actions": nil, "ids": nil, "counts": struct{}{}, "remaining": struct{}{}, "errors": struct{}{},
 		}))
 	}
 

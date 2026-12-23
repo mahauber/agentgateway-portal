@@ -2,7 +2,6 @@ package people
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -12,9 +11,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/prometheus/client_golang/prometheus"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
-)
 
-const maxErasureError = 500
+	"github.com/mahauber/agentgateway-portal/internal/keys"
+)
 
 const dueSQL = `
 SELECT id, erased_id, actions, ids, first_pass_at FROM person_request
@@ -31,19 +30,20 @@ type dueErasure struct {
 const (
 	beginErasureSQL = `UPDATE person_request SET first_pass_at = coalesce(first_pass_at, $2) WHERE id = $1 AND state = 'open'`
 
-	contestedSQL = `UPDATE person_request SET ids = $2 WHERE id = $1 AND state = 'open'`
+	evidenceSQL = `UPDATE person_request SET ids = $2 WHERE id = $1 AND state = 'open'`
+
+	closed = `ids = NULL, erased_id = CASE WHEN own THEN NULL ELSE erased_id END, next_pass_at = NULL, last_pass_at = $2, done_at = now()`
 
 	failErasureSQL = `
-UPDATE person_request SET state = 'failed', ids = NULL, next_pass_at = NULL, last_pass_at = $2, done_at = now(), error = $3
+UPDATE person_request SET state = 'failed', ` + closed + `, errors = $3
 WHERE id = $1 AND state = 'open' AND first_pass_at IS NULL`
 
 	notePassSQL = `
-UPDATE person_request SET passes = passes + 1, last_pass_at = $2, next_pass_at = $3, error = $4, remaining = coalesce($5, remaining)
+UPDATE person_request SET passes = passes + 1, last_pass_at = $2, next_pass_at = $3, errors = $4, remaining = coalesce($5, remaining)
 WHERE id = $1 AND state = 'open'`
 
 	finishErasureSQL = `
-UPDATE person_request SET state = 'done', ids = NULL, next_pass_at = NULL, passes = passes + 1, last_pass_at = $2, done_at = now(),
-    error = '', remaining = $3
+UPDATE person_request SET state = 'done', ` + closed + `, passes = passes + 1, errors = '{}', remaining = $3
 WHERE id = $1 AND state = 'open'`
 )
 
@@ -74,7 +74,7 @@ func (s *Service) Erase(ctx context.Context) error {
 func (s *Service) pass(ctx context.Context, d dueErasure) error {
 	began := s.now()
 	e := s.newErasure(d.IDs.Person, d.ErasedID, d.Actions)
-	e.row, e.doc.contested = d.ID, d.IDs.Contested
+	e.row, e.names, e.gateways, e.doc.contested, e.doc.resumed = d.ID, d.IDs.Names, d.IDs.Gateways, d.IDs.Contested, d.First != nil
 
 	blocked, err := e.work(ctx, d.First, began)
 
@@ -113,6 +113,8 @@ func (e *erasure) work(ctx context.Context, first *time.Time, began time.Time) (
 		return nil, errors.Join(unreachable, e.run(ctx, nil))
 	}
 
+	e.countMissing(clusters)
+
 	if err := e.readAmounts(ctx); err != nil {
 		return nil, err
 	}
@@ -138,8 +140,19 @@ func (e *erasure) work(ctx context.Context, first *time.Time, began time.Time) (
 	return nil, e.run(ctx, clusters)
 }
 
+func (e *erasure) countMissing(clusters []cluster) {
+	for _, name := range e.gateways {
+		if !slices.ContainsFunc(clusters, func(c cluster) bool { return c.gateway == name }) {
+			e.left.add(leftGateways, 1)
+		}
+	}
+}
+
 func (e *erasure) collectEvidence(ctx context.Context, clusters []cluster) error {
-	known := len(e.doc.contested)
+	before, err := e.stored()
+	if err != nil {
+		return err
+	}
 
 	if err := e.readEvidence(ctx, clusters); err != nil {
 		return err
@@ -148,17 +161,13 @@ func (e *erasure) collectEvidence(ctx context.Context, clusters []cluster) error
 	slices.Sort(e.doc.contested)
 	e.doc.contested = slices.Compact(e.doc.contested)
 
-	if len(e.doc.contested) == known {
-		return nil
+	ids, err := e.stored()
+	if err != nil || ids == before {
+		return err
 	}
 
-	ids, err := json.Marshal(storedIDs{Person: e.person(), Contested: e.doc.contested})
-	if err != nil {
-		return fmt.Errorf("people: encode ids: %w", err)
-	}
-
-	if _, err := e.s.pool.Exec(ctx, contestedSQL, e.row, string(ids)); err != nil {
-		return fmt.Errorf("people: keep contested addresses: %w", err)
+	if _, err := e.s.pool.Exec(ctx, evidenceSQL, e.row, ids); err != nil {
+		return fmt.Errorf("people: keep names and contested addresses: %w", err)
 	}
 
 	return nil
@@ -173,38 +182,69 @@ func (e *erasure) finish(ctx context.Context, began time.Time) error {
 		return fmt.Errorf("people: finish erasure: %w", err)
 	}
 
-	e.s.log.InfoContext(ctx, "person erased", "id", e.row, "erased_id", e.id())
+	e.s.log.InfoContext(ctx, "person erased", "id", e.row)
 
 	return nil
 }
 
 func (e *erasure) note(ctx context.Context, began, next time.Time, cause error) error {
-	message, left := "", &e.left
-
+	left := &e.left
 	if cause != nil {
 		left = nil
-
-		message = e.text(cause.Error())
-		if r := []rune(message); len(r) > maxErasureError {
-			message = string(r[:maxErasureError])
-		}
 	}
 
-	if _, err := e.s.pool.Exec(ctx, notePassSQL, e.row, began, next, message, left); err != nil {
+	if _, err := e.s.pool.Exec(ctx, notePassSQL, e.row, began, next, errorsOf(cause), left); err != nil {
 		return fmt.Errorf("people: note pass: %w", err)
 	}
 
 	return nil
 }
 
-func (s *Service) fail(ctx context.Context, id int64, at time.Time, cause error) error {
-	if _, err := s.pool.Exec(ctx, failErasureSQL, id, at, cause.Error()); err != nil {
+func (s *Service) fail(ctx context.Context, id int64, at time.Time, cause *BlockedError) error {
+	found := errorsOf(cause)
+
+	if _, err := s.pool.Exec(ctx, failErasureSQL, id, at, found); err != nil {
 		return fmt.Errorf("people: fail erasure: %w", err)
 	}
 
-	s.log.WarnContext(ctx, "erasure refused", "id", id, "error", cause)
+	s.log.WarnContext(ctx, "erasure refused", "id", id, "blocked", found)
 
 	return nil
+}
+
+func errorsOf(err error) Counts {
+	out := Counts{}
+	countErrors(out, err)
+
+	return out
+}
+
+func countErrors(out Counts, err error) {
+	switch e := err.(type) { //nolint:errorlint // walks the tree of joined errors itself
+	case nil:
+	case *BlockedError:
+		for _, b := range e.Blockers {
+			out.add(b.Code, 1)
+		}
+	case *UnavailableError:
+		if errors.Is(e.Err, keys.ErrConflict) {
+			out.add(failedChanged, 1)
+		} else {
+			out.add(failedGateway, 1)
+		}
+	case interface{ Unwrap() []error }:
+		for _, one := range e.Unwrap() {
+			countErrors(out, one)
+		}
+	case interface{ Unwrap() error }:
+		if next := e.Unwrap(); next != nil {
+			countErrors(out, next)
+		} else {
+			out.add(failedInternal, 1)
+		}
+	default:
+		out.add(failedInternal, 1)
+	}
 }
 
 // Eraser runs on the leader and, every Interval, runs the passes of the erasures that are due

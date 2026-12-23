@@ -17,14 +17,21 @@ import (
 	"github.com/mahauber/agentgateway-portal/internal/identity"
 )
 
-// ErasedPrefix starts the random id that stands for an erased person.
-const ErasedPrefix = "erased-"
+// ErasedPrefix starts the random id that stands for an erased person in the journal. ErasedPerson
+// stands for every erased person elsewhere: it is the same for all, so that nothing links a name that
+// stays beside it to the random id.
+const (
+	ErasedPrefix = "erased-"
+	ErasedPerson = "erased"
+)
+
+func isErased(id string) bool { return id == ErasedPerson || strings.HasPrefix(id, ErasedPrefix) }
 
 // Actions says what an erasure does with what the person did as an admin or as the owner of a key.
 type Actions string
 
 // KeepActions leaves the person's own actions in the audit log until its retention ends,
-// ReplaceActions puts the random id in their place.
+// ReplaceActions puts ErasedPerson in their place.
 const (
 	KeepActions    Actions = "keep"
 	ReplaceActions Actions = "replace"
@@ -67,6 +74,14 @@ const (
 	leftUnknownEntry  = "unknown_budget_entries"
 	leftSessions      = "other_sign_ins"
 	leftMonthlySums   = "monthly_sums"
+	leftGateways      = "missing_gateways"
+)
+
+// What an erasure counts as gone wrong, beside the codes of a Blocker.
+const (
+	failedGateway  = "gateway_unavailable"
+	failedChanged  = "changed_meanwhile"
+	failedInternal = "internal"
 )
 
 // Blocker is what must be settled before a person can be erased: a key of theirs that still works,
@@ -106,20 +121,27 @@ func (e *BlockedError) Error() string {
 var (
 	ErrErasureOpen    = errors.New("people: an erasure of one of these ids is still open")
 	ErrReasonNames    = errors.New("the reason names one of the ids; it stays after the erasure, so it must not name the person")
-	ErrErasedID       = errors.New("an id that starts with " + ErasedPrefix + " stands for a person who was erased")
+	ErrErasedID       = errors.New("the id " + ErasedPerson + " and those that start with " + ErasedPrefix + " stand for people who were erased")
 	ErrUnknownActions = errors.New("actions must be keep or replace")
+	ErrOwnActions     = errors.New("nobody removes their own name from the audit log: another admin must start an erasure of you with replace")
 	errErasureClosed  = errors.New("people: the erasure is no longer open")
 )
 
-// Preview is what an erasure would change now, what it would leave, and what stands in its way.
+// Preview is what an erasure would change now, what it would leave, and what stands in its way:
+// the blockers, and the ids that match nothing and would refuse the start. ByAddress are the keys it
+// would change because of an e-mail address alone.
 type Preview struct {
-	Counts  Counts    `json:"counts"`
-	Left    Counts    `json:"left"`
-	Blocked []Blocker `json:"blocked"`
+	Counts    Counts       `json:"counts"`
+	Left      Counts       `json:"left"`
+	Blocked   []Blocker    `json:"blocked"`
+	Unknown   Person       `json:"unknown"`
+	ByAddress []AddressKey `json:"by_address"`
 }
 
 // Erasure is one erasure as the portal keeps it, without the ids of the person. State is open, done, or
-// failed for one the leader refused before it changed anything.
+// failed for one the leader refused before it changed anything. ErasedID is empty when the admin who
+// asked erased themselves, because it would stand beside their name. Errors counts what went wrong in
+// the last pass, by code.
 type Erasure struct {
 	ID        int64
 	Created   time.Time
@@ -136,40 +158,53 @@ type Erasure struct {
 	LastPass  *time.Time
 	NextPass  *time.Time
 	Done      *time.Time
-	Error     string
+	Errors    Counts
 }
 
-const erasureColumns = `id, created_at, actor, actor_subject, reason, state, actions, erased_id, counts, remaining, passes,
-    first_pass_at, last_pass_at, next_pass_at, done_at, error`
+const erasureColumns = `id, created_at, actor, actor_subject, reason, state, actions, CASE WHEN own THEN '' ELSE erased_id END,
+    counts, remaining, passes, first_pass_at, last_pass_at, next_pass_at, done_at, errors`
 
 type storedIDs struct {
 	Person
 
+	Names     []string `json:"names"`
 	Contested []string `json:"contested"`
+	Gateways  []string `json:"gateways"`
 }
 
 type erasure struct {
-	s       *Service
-	row     int64
-	doc     *document
-	actions Actions
-	dry     bool
-	counts  Counts
-	left    Counts
+	s        *Service
+	row      int64
+	randomID string
+	doc      *document
+	actions  Actions
+	names    []string
+	gateways []string
+	unknown  Person
+	dry      bool
+	counts   Counts
+	left     Counts
 }
 
-func (s *Service) newErasure(p Person, erasedID string, actions Actions) *erasure {
+func (s *Service) newErasure(p Person, randomID string, actions Actions) *erasure {
 	return &erasure{
-		s: s, actions: actions, counts: Counts{}, left: Counts{},
-		doc: &document{person: p, budgets: s.budgets, erased: erasedID},
+		s: s, randomID: randomID, actions: actions, counts: Counts{}, left: Counts{},
+		doc: &document{person: p, budgets: s.budgets},
 	}
 }
 
-func (e *erasure) id() string { return e.doc.erased }
-
 func (e *erasure) person() Person { return e.doc.person }
 
-func checkErasure(p Person, actions Actions, reason string) error {
+func (e *erasure) stored() (string, error) {
+	ids, err := json.Marshal(storedIDs{Person: e.person(), Names: e.names, Contested: e.doc.contested, Gateways: e.gateways})
+	if err != nil {
+		return "", fmt.Errorf("people: encode ids: %w", err)
+	}
+
+	return string(ids), nil
+}
+
+func checkErasure(p Person, actions Actions, reason string, by identity.Actor) error {
 	if err := p.Check(); err != nil {
 		return err
 	}
@@ -178,9 +213,13 @@ func checkErasure(p Person, actions Actions, reason string) error {
 		return ErrUnknownActions
 	}
 
+	if actions == ReplaceActions && p.isActor(by) {
+		return ErrOwnActions
+	}
+
 	ids := slices.Concat(p.JournalIDs, p.subjects(), p.Emails)
 
-	if slices.ContainsFunc(ids, func(id string) bool { return strings.HasPrefix(id, ErasedPrefix) }) {
+	if slices.ContainsFunc(ids, isErased) {
 		return ErrErasedID
 	}
 
@@ -200,44 +239,49 @@ func (e *InvalidError) Error() string { return e.Err.Error() }
 // Unwrap returns the cause.
 func (e *InvalidError) Unwrap() error { return e.Err }
 
-// PreviewErasure counts what an erasure of p would change and leave at this moment, and changes
-// nothing.
-func (s *Service) PreviewErasure(ctx context.Context, p Person, actions Actions, reason string) (Preview, error) {
-	e, blocked, err := s.prepare(ctx, p, actions, reason)
-	if err != nil {
-		return Preview{}, err
-	}
+// PreviewErasure counts what an erasure of p that the admin by asks for would change and leave at this
+// moment, and changes nothing.
+func (s *Service) PreviewErasure(ctx context.Context, p Person, actions Actions, reason string, by identity.Actor) (Preview, error) {
+	_, out, err := s.prepare(ctx, p, actions, reason, by)
 
-	return Preview{Counts: e.counts, Left: e.left, Blocked: blocked}, nil
+	return out, err
 }
 
-func (s *Service) prepare(ctx context.Context, p Person, actions Actions, reason string) (*erasure, []Blocker, error) {
-	if err := checkErasure(p, actions, reason); err != nil {
-		return nil, nil, &InvalidError{Err: err}
+func (s *Service) prepare(ctx context.Context, p Person, actions Actions, reason string, by identity.Actor) (*erasure, Preview, error) {
+	if err := checkErasure(p, actions, reason, by); err != nil {
+		return nil, Preview{}, &InvalidError{Err: err}
 	}
 
 	clusters, err := s.readClusters(ctx)
 	if err != nil {
-		return nil, nil, err
+		return nil, Preview{}, err
 	}
 
 	e := s.newErasure(p, ErasedPrefix+newErasedID(), actions)
 	e.dry = true
 
+	for _, c := range clusters {
+		e.gateways = append(e.gateways, c.gateway)
+	}
+
 	if err := e.readAmounts(ctx); err != nil {
-		return nil, nil, err
+		return nil, Preview{}, err
 	}
 
 	if err := e.readEvidence(ctx, clusters); err != nil {
-		return nil, nil, databaseError(err)
+		return nil, Preview{}, databaseError(err)
 	}
 
 	blocked, err := e.blockers(ctx, clusters)
 	if err != nil {
-		return nil, nil, err
+		return nil, Preview{}, err
 	}
 
-	return e, blocked, databaseError(e.run(ctx, clusters))
+	if err := e.run(ctx, clusters); err != nil {
+		return nil, Preview{}, databaseError(err)
+	}
+
+	return e, Preview{Counts: e.counts, Left: e.left, Blocked: blocked, Unknown: e.unknown, ByAddress: e.byAddress(clusters)}, nil
 }
 
 func newErasedID() string {
@@ -249,7 +293,21 @@ func newErasedID() string {
 
 func (e *erasure) readEvidence(ctx context.Context, clusters []cluster) error {
 	return pgx.BeginTxFunc(ctx, e.s.pool, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
-		return e.doc.readEvidence(ctx, tx, clusters)
+		if err := e.doc.readEvidence(ctx, tx, clusters); err != nil {
+			return err
+		}
+
+		if err := e.readNames(ctx, tx, clusters); err != nil {
+			return err
+		}
+
+		e.contestNames(clusters)
+
+		if !e.dry {
+			return nil
+		}
+
+		return e.findUnknown(ctx, tx, clusters)
 	})
 }
 
@@ -304,28 +362,25 @@ const (
 	openIDsSQL = `SELECT ids FROM person_request WHERE kind = 'erasure' AND state = 'open'`
 
 	startErasureSQL = `
-INSERT INTO person_request (kind, actor, actor_subject, actor_issuer, reason, actions, erased_id, ids, next_pass_at)
-VALUES ('erasure', $1, $2, $3, $4, $5, $6, $7, $8)
+INSERT INTO person_request (kind, actor, actor_subject, actor_issuer, reason, actions, erased_id, ids, next_pass_at, own)
+VALUES ('erasure', $1, $2, $3, $4, $5, $6, $7, $8, $9)
 RETURNING ` + erasureColumns
 )
 
 // StartErasure records the erasure of p on behalf of the admin by, for reason, and returns it. The
 // leader does the work (Eraser). It fails with a BlockedError while something stands in the way, with
-// ErrErasureOpen while an erasure of one of the ids is open, and with an InvalidError for a request
-// that names no one, an erased person, or the person in the reason.
+// ErrErasureOpen while an erasure of one of the ids is open, with an UnknownError for ids that match
+// nothing, and with an InvalidError for a request that names no one, an erased person, or the person in
+// the reason, or by which an admin would replace their own actions.
 func (s *Service) StartErasure(ctx context.Context, p Person, actions Actions, reason string, by identity.Actor) (Erasure, error) {
-	e, blocked, err := s.prepare(ctx, p, actions, reason)
+	e, preview, err := s.prepare(ctx, p, actions, reason, by)
 	if err != nil {
 		return Erasure{}, err
 	}
 
-	if len(blocked) > 0 {
-		return Erasure{}, &BlockedError{Blockers: blocked}
-	}
-
-	ids, err := json.Marshal(storedIDs{Person: p, Contested: e.doc.contested})
+	ids, err := e.stored()
 	if err != nil {
-		return Erasure{}, fmt.Errorf("people: encode ids: %w", err)
+		return Erasure{}, err
 	}
 
 	var started Erasure
@@ -344,7 +399,15 @@ func (s *Service) StartErasure(ctx context.Context, p Person, actions Actions, r
 			return ErrErasureOpen
 		}
 
-		found, err := collect[Erasure](ctx, tx, "started erasure", startErasureSQL, by.Name, by.Subject, by.Issuer, reason, string(actions), e.id(), string(ids), s.now())
+		if !preview.Unknown.isNobody() {
+			return &UnknownError{IDs: preview.Unknown}
+		}
+
+		if len(preview.Blocked) > 0 {
+			return &BlockedError{Blockers: preview.Blocked}
+		}
+
+		found, err := collect[Erasure](ctx, tx, "started erasure", startErasureSQL, by.Name, by.Subject, by.Issuer, reason, string(actions), e.randomID, ids, s.now(), p.isActor(by))
 		if err != nil {
 			return err
 		}

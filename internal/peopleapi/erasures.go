@@ -38,14 +38,14 @@ type erasureJSON struct {
 	LastPass  *time.Time     `json:"last_pass_at"`
 	NextPass  *time.Time     `json:"next_pass_at"`
 	Done      *time.Time     `json:"done_at"`
-	Error     string         `json:"error"`
+	Errors    people.Counts  `json:"errors"`
 }
 
 func erasureOf(e people.Erasure) erasureJSON {
 	return erasureJSON{
 		ID: e.ID, Created: e.Created.UTC(), By: byJSON{Name: e.Actor, Subject: e.Subject}, Reason: e.Reason, State: e.State,
 		Actions: e.Actions, ErasedID: e.ErasedID, Counts: e.Counts, Left: e.Left, Passes: e.Passes, FirstPass: utc(e.FirstPass),
-		LastPass: utc(e.LastPass), NextPass: utc(e.NextPass), Done: utc(e.Done), Error: e.Error,
+		LastPass: utc(e.LastPass), NextPass: utc(e.NextPass), Done: utc(e.Done), Errors: e.Errors,
 	}
 }
 
@@ -92,7 +92,7 @@ func (a *API) erase(w http.ResponseWriter, r *http.Request, actor identity.Actor
 	p := people.Person{JournalIDs: in.JournalIDs, SignIns: in.SignIns, Emails: in.Emails}
 
 	if in.Preview {
-		preview, err := a.people.PreviewErasure(r.Context(), p, in.Actions, in.Reason)
+		preview, err := a.people.PreviewErasure(r.Context(), p, in.Actions, in.Reason, actor)
 		if err != nil {
 			a.refuse(w, r, err)
 
@@ -111,7 +111,7 @@ func (a *API) erase(w http.ResponseWriter, r *http.Request, actor identity.Actor
 		return
 	}
 
-	a.log.InfoContext(r.Context(), "erasure started", "actor", actor.Name, "subject", actor.Subject, "id", e.ID, "erased_id", e.ErasedID)
+	a.log.InfoContext(r.Context(), "erasure started", "actor", actor.Name, "subject", actor.Subject, "id", e.ID)
 	writeJSON(w, http.StatusAccepted, map[string]erasureJSON{"erasure": erasureOf(e)})
 }
 
@@ -127,6 +127,21 @@ func (a *API) refuse(w http.ResponseWriter, r *http.Request, err error) {
 		out.Error.Message = "The person owns a key that still works or has an open budget request of this month. Settle that first."
 		out.Blocked = blocked.Blockers
 		writeJSON(w, http.StatusConflict, out)
+
+		return
+	}
+
+	if unknown, ok := errors.AsType[*people.UnknownError](err); ok {
+		var out struct {
+			errorJSON
+
+			Unknown people.Person `json:"unknown"`
+		}
+
+		out.Error.Code = "unknown_ids"
+		out.Error.Message = "These ids match no call, sign-in, owner or budget. Correct them or leave them out."
+		out.Unknown = unknown.IDs
+		writeJSON(w, http.StatusBadRequest, out)
 
 		return
 	}

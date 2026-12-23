@@ -260,7 +260,7 @@ func statesOf(r keys.Revision) []keys.State {
 
 func (d *document) contest(holders []holder) {
 	for _, h := range holders {
-		if d.person.hasEmail(h.email) && !d.person.signedIn(h.Subject, h.Issuer) && (d.erased == "" || h.Subject != d.erased) {
+		if d.person.hasEmail(h.email) && !d.person.signedIn(h.Subject, h.Issuer) && (!d.resumed || h.Subject != ErasedPerson) {
 			d.contested = append(d.contested, h.email)
 		}
 	}
@@ -444,14 +444,16 @@ func contactsIn(clusters []cluster) []contactFound {
 		}
 	}
 
-	return slices.DeleteFunc(out, func(c contactFound) bool { return c.IsZero() || c.Kind == identity.ContactGroup && c.Email == "" })
+	return slices.DeleteFunc(out, func(c contactFound) bool {
+		return c.IsZero() || c.Kind == identity.ContactGroup && c.Email == "" || c.Subject == ErasedPerson
+	})
 }
 
 func signInsIn(clusters []cluster) []FoundSignIn {
 	var out []FoundSignIn
 
 	add := func(subject, issuer, name, email string) {
-		if subject != "" && issuer != "" {
+		if subject != "" && issuer != "" && subject != ErasedPerson {
 			out = append(out, FoundSignIn{Subject: subject, Issuer: issuer, Name: name, Email: email})
 		}
 	}

@@ -50,7 +50,7 @@ func (t *texts) isOwn(terms ...string) {
 }
 
 func (t *texts) isOther(terms ...string) {
-	t.others = append(t.others, terms...)
+	t.others = append(t.others, without(terms, isErased)...)
 }
 
 func (t *texts) joined() string {

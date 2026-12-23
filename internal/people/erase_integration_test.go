@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"maps"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -242,6 +243,28 @@ func staysOnPurpose() map[string]string {
 	return stays
 }
 
+func checkApart(t *testing.T, c *clocked, m marked) {
+	t.Helper()
+
+	randomID := regexp.MustCompile(ErasedPrefix + "[0-9a-f]{32}")
+
+	for line := range strings.SplitSeq(c.stored(t), "\n") {
+		if !randomID.MatchString(line) || strings.Contains(line, `"kind": "erasure"`) && strings.Contains(line, `"state": "open"`) {
+			continue
+		}
+
+		if !strings.Contains(line, `"caller_kind": "person"`) && !strings.Contains(line, `"kind": "erasure"`) {
+			t.Errorf("the random id stands outside the journal: %s", line)
+		}
+
+		for _, id := range []string{m.name, m.subject(), m.journalID(), m.email()} {
+			if strings.Contains(line, id) {
+				t.Errorf("the random id stands beside %s: %s", id, line)
+			}
+		}
+	}
+}
+
 func checkErased(t *testing.T, c *clocked, m marked, actions Actions) {
 	t.Helper()
 
@@ -250,6 +273,9 @@ func checkErased(t *testing.T, c *clocked, m marked, actions Actions) {
 	})
 	stored := strings.Join(lines, "\n")
 	stays := staysOnPurpose()
+
+	checkApart(t, c, m)
+
 	open := number1(t, c.pool, `SELECT count(*) FROM person_request WHERE kind = 'erasure' AND state = 'open'`) > 0
 
 	for _, mark := range marksOf(m, stored) {
@@ -298,13 +324,23 @@ func TestErasure_complete(t *testing.T) {
 			before, began := totals(t, c.pool, false), c.at
 			other := fixedExport(t, c, bob)
 
-			preview, err := c.PreviewErasure(t.Context(), anna.confirmed(), actions, "")
+			preview, err := c.PreviewErasure(t.Context(), anna.confirmed(), actions, "", carla.actor())
 			if err != nil {
 				t.Fatal(err)
 			}
 
-			if again := fixedExport(t, c, bob); again != other || len(preview.Blocked) != 0 {
-				t.Fatalf("the preview changed something, or is blocked by %v", preview.Blocked)
+			if again := fixedExport(t, c, bob); again != other || len(preview.Blocked) != 0 || !preview.Unknown.isNobody() {
+				t.Fatalf("the preview changed something, or is refused: %+v", preview)
+			}
+
+			contacts := []AddressKey{
+				{Gateway: "default", Key: "laptop-group"},
+				{Gateway: "default", Key: "desktop-legacy"},
+				{Gateway: "remote", Key: "laptop-group"},
+				{Gateway: "remote", Key: "desktop-legacy"},
+			}
+			if !reflect.DeepEqual(preview.ByAddress, contacts) {
+				t.Errorf("keys only the address leads to = %v, want %v", preview.ByAddress, contacts)
 			}
 
 			e := c.start(t, anna.confirmed(), actions)
@@ -326,7 +362,7 @@ func TestErasure_complete(t *testing.T) {
 			}
 
 			done := c.toTheEnd(t, e.ID)
-			if done.State != "done" || done.Error != "" || done.Passes != 25 || done.Counts["calls_deleted"] != 1 || done.NextPass != nil || done.Done == nil {
+			if done.State != "done" || len(done.Errors) != 0 || done.Passes != 25 || done.Counts["calls_deleted"] != 1 || done.NextPass != nil || done.Done == nil {
 				t.Errorf("at the end %+v", done)
 			}
 
@@ -496,7 +532,7 @@ func TestErasure_unreachableCluster(t *testing.T) {
 	}
 
 	got := c.byID(t, e.ID)
-	if got.State != "open" || got.FirstPass != nil || len(got.Counts) != 0 || !strings.Contains(got.Error, "gateway remote") || strings.Contains(got.Error, "anna") {
+	if got.State != "open" || got.FirstPass != nil || len(got.Counts) != 0 || !reflect.DeepEqual(got.Errors, Counts{"gateway_unavailable": 1}) {
 		t.Errorf("before the first check with a cluster down %+v", got)
 	}
 
@@ -511,6 +547,10 @@ func TestErasure_unreachableCluster(t *testing.T) {
 
 	if err := c.Erase(t.Context()); err == nil {
 		t.Error("a pass with a conflict succeeded")
+	}
+
+	if got := c.byID(t, e.ID); !reflect.DeepEqual(got.Errors, Counts{"changed_meanwhile": 1}) {
+		t.Errorf("after a conflict %v", got.Errors)
 	}
 
 	remote.down.Store(true)
@@ -556,7 +596,7 @@ func TestErasure_refused(t *testing.T) {
 		t.Fatalf("StartErasure() with working keys = %v", err)
 	}
 
-	preview, err := c.PreviewErasure(t.Context(), anna.confirmed(), KeepActions, "")
+	preview, err := c.PreviewErasure(t.Context(), anna.confirmed(), KeepActions, "", bob.actor())
 	if err != nil || !reflect.DeepEqual(preview.Blocked, blocked.Blockers) || preview.Counts["daily_sums"] != 2 {
 		t.Errorf("PreviewErasure() = %+v, %v", preview, err)
 	}
@@ -581,13 +621,20 @@ func TestErasure_refused(t *testing.T) {
 
 	ask("open")
 
+	given := settings(identity.Contact{Kind: identity.ContactPerson, Email: anna.email(), Name: anna.name}, "p")
+	given.Expires = c.at.Add(100 * 24 * time.Hour)
+
+	if _, _, err := keyService(t, c.objects[0]).Create(t.Context(), bob.actor(), keys.CreateInput{Name: "anna-eins-tablet", Settings: given}); err != nil {
+		t.Fatal(err)
+	}
+
 	stored := withoutRecords(c.stored(t))
 
 	if err := c.Erase(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 
-	if got := c.byID(t, e.ID); got.State != "failed" || got.Done == nil || !strings.Contains(got.Error, "budget request") || len(got.Counts) != 0 {
+	if got := c.byID(t, e.ID); got.State != "failed" || got.Done == nil || !reflect.DeepEqual(got.Errors, Counts{"working_key": 1, "open_request": 1}) || len(got.Counts) != 0 {
 		t.Errorf("refused by the leader = %+v", got)
 	}
 
@@ -611,7 +658,11 @@ func TestErasure_invalid(t *testing.T) {
 		"nobody":             {Person{}, KeepActions, "r"},
 		"unknown actions":    {anna.confirmed(), "drop", "r"},
 		"an erased person":   {Person{JournalIDs: []string{ErasedPrefix + "1"}}, KeepActions, "r"},
+		"every erased one":   {Person{SignIns: []SignIn{{Subject: ErasedPerson, Issuer: issuer}}}, KeepActions, "r"},
 		"the reason has ids": {anna.confirmed(), KeepActions, "for ANNA@example.org"},
+		"own sign-in":        {Person{SignIns: bob.confirmed().SignIns}, ReplaceActions, "r"},
+		"own journal id":     {Person{JournalIDs: []string{bob.journalID()}}, ReplaceActions, "r"},
+		"own address":        {Person{Emails: []string{"BOB@example.org"}}, ReplaceActions, "r"},
 	} {
 		if _, err := c.StartErasure(t.Context(), tt.p, tt.actions, tt.reason, bob.actor()); err == nil {
 			t.Errorf("StartErasure(%s) succeeded", name)
@@ -711,7 +762,7 @@ func TestErasure_leaves(t *testing.T) {
 		t.Errorf("a revision by the same subject at another issuer changed: %s", difference(revision, after))
 	}
 
-	if n := number1(t, c.pool, `SELECT count(DISTINCT budget_values[2]) FROM budget_request WHERE month = '2026-02' AND budget_values[2] LIKE 'erased-%'`); n != 2 {
+	if n := number1(t, c.pool, `SELECT count(DISTINCT budget_values[2]) FROM budget_request WHERE month = '2026-02' AND budget_values[2] ~ '^erased(-[0-9]+)?$'`); n != 2 {
 		t.Errorf("%d values of two open requests of one past month, want both replaced and apart", n)
 	}
 
@@ -745,7 +796,10 @@ func TestErasure_records(t *testing.T) {
 		t.Errorf("%d gauges, want 2", n)
 	}
 
-	if _, err := s.StartErasure(t.Context(), anna.confirmed(), KeepActions, "r", bob.actor()); err != nil {
+	execAll(t, pool, `INSERT INTO auth_session (token_hash, subject, issuer, name, admin, id_token, expires_at)
+		VALUES (sha256('x'), 'anna-subject', '`+issuer+`', 'Anna', false, 'x', now())`)
+
+	if _, err := s.StartErasure(t.Context(), Person{SignIns: anna.confirmed().SignIns}, KeepActions, "r", bob.actor()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -941,10 +995,22 @@ GROUP BY day, cost_center, model, client, gateway, tags ORDER BY 1`
 
 	sameTotals(t, pool, before, true)
 
-	second := c.start(t, p, KeepActions)
-	if done := c.toTheEnd(t, second.ID); done.State != "done" || len(done.Counts) != 0 || second.ErasedID == e.ErasedID {
-		t.Errorf("a second erasure of the same ids %+v, want it to find nothing", done)
+	_, err := c.StartErasure(t.Context(), p, KeepActions, "again", carla.actor())
+
+	if unknown, ok := errors.AsType[*UnknownError](err); !ok || !slices.Equal(unknown.IDs.JournalIDs, p.JournalIDs) {
+		t.Errorf("a second erasure of the same ids = %v, want both unknown", err)
 	}
+
+	write(t, store, calls(map[string]usage.CallerKind{"old-id-1": usage.Person}, false)...)
+
+	before = totals(t, pool, true)
+	second := c.start(t, Person{JournalIDs: []string{"old-id-1"}}, KeepActions)
+
+	if done := c.toTheEnd(t, second.ID); done.State != "done" || done.Counts["calls"] != 32 || second.ErasedID == e.ErasedID {
+		t.Errorf("an erasure of calls after the end %+v", done)
+	}
+
+	sameTotals(t, pool, before, true)
 }
 
 func TestErasure_besideWriters(t *testing.T) {
@@ -1050,49 +1116,59 @@ func TestErasure_besideWriters(t *testing.T) {
 func TestErasure_ofOneself(t *testing.T) {
 	t.Parallel()
 
-	for _, actions := range []Actions{KeepActions, ReplaceActions} {
-		t.Run(string(actions), func(t *testing.T) {
-			t.Parallel()
+	c := fillToErase(t)
 
-			c := fillToErase(t)
-
-			e, err := c.StartErasure(t.Context(), anna.confirmed(), actions, "My own case", anna.actor())
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			reading := make(chan struct{})
-			slow := stopped{reached: make(chan struct{}), leave: reading}
-			exported := make(chan error, 1)
-
-			go func() { exported <- c.Export(t.Context(), Of(anna.actor()), false, func() io.Writer { return slow }) }()
-
-			<-slow.reached
-
-			done := c.toTheEnd(t, e.ID)
-
-			close(reading)
-
-			if err := <-exported; err != nil {
-				t.Errorf("an export beside the erasure = %v", err)
-			}
-
-			expected := anna.name
-			if actions == ReplaceActions {
-				expected = e.ErasedID
-			}
-
-			if done.State != "done" || done.Actor != expected {
-				t.Errorf("an admin erased themselves: %+v, want it asked for by %s", done, expected)
-			}
-
-			if n := number1(t, c.pool, `SELECT count(*) FROM auth_session WHERE subject = 'anna-subject'`); n != 0 {
-				t.Errorf("%d sessions are left", n)
-			}
-
-			checkErased(t, c, anna, actions)
-		})
+	e, err := c.StartErasure(t.Context(), anna.confirmed(), KeepActions, "My own case", anna.actor())
+	if err != nil {
+		t.Fatal(err)
 	}
+
+	reading := make(chan struct{})
+	slow := stopped{reached: make(chan struct{}), leave: reading}
+	exported := make(chan error, 1)
+
+	go func() { exported <- c.Export(t.Context(), Of(anna.actor()), false, func() io.Writer { return slow }) }()
+
+	<-slow.reached
+
+	if err := c.Erase(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	if first := c.byID(t, e.ID); e.ErasedID != "" || first.ErasedID != "" || first.Actor != anna.name {
+		t.Errorf("the random id stands beside the name in the answers: %+v, then %+v", e, first)
+	}
+
+	done := c.toTheEnd(t, e.ID)
+
+	close(reading)
+
+	if err := <-exported; err != nil {
+		t.Errorf("an export beside the erasure = %v", err)
+	}
+
+	if done.State != "done" || done.Actor != anna.name || done.ErasedID != "" {
+		t.Errorf("an admin erased themselves: %+v", done)
+	}
+
+	if n := number1(t, c.pool, `SELECT (SELECT count(*) FROM auth_session WHERE subject = 'anna-subject')
+		+ (SELECT count(*) FROM person_request WHERE own AND erased_id IS NOT NULL)`); n != 0 {
+		t.Errorf("%d sessions, or the random id in the row, are left", n)
+	}
+
+	if n := number1(t, c.pool, `SELECT count(DISTINCT caller_id) FROM journal_daily WHERE caller_id LIKE 'erased-%'`); n != 1 {
+		t.Errorf("%d random ids in the daily sums, want 1", n)
+	}
+
+	checkErased(t, c, anna, KeepActions)
+
+	again, err := c.StartErasure(t.Context(), Person{SignIns: anna.confirmed().SignIns}, ReplaceActions, "Case 2", carla.actor())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	c.toTheEnd(t, again.ID)
+	checkErased(t, c, anna, ReplaceActions)
 }
 
 func TestErasure_sharedAddress(t *testing.T) {
@@ -1116,7 +1192,7 @@ func TestErasure_sharedAddress(t *testing.T) {
 	execAll(t, pool, `INSERT INTO auth_session (token_hash, subject, issuer, name, admin, id_token, expires_at, email)
 		VALUES (sha256('x'), 'predecessor', '`+issuer+`', 'Dora', false, 'x', now(), 'Anna@Example.org')`)
 
-	e := c.start(t, anna.confirmed(), ReplaceActions)
+	e := c.start(t, Person{Emails: anna.confirmed().Emails}, ReplaceActions)
 	stored := c.objectsStored(t)
 
 	if err := c.Erase(t.Context()); err != nil {

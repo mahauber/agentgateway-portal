@@ -78,7 +78,7 @@ func (e *erasure) changeOnce(ctx context.Context, what string, write func(contex
 			return errErasureClosed
 		}
 
-		if _, err := tx.Exec(ctx, admitSQL, e.id()); err != nil {
+		if _, err := tx.Exec(ctx, admitSQL, ErasedPerson); err != nil {
 			return err
 		}
 
@@ -161,11 +161,11 @@ DELETE FROM journal_event e USING picked p WHERE e.occurred_at = p.occurred_at A
 func (e *erasure) calls(ctx context.Context) error {
 	ids := e.person().JournalIDs
 
-	return e.inBatches(ctx, countCalls, countCallsSQL, []any{ids}, execute(callsBatch, renameCallsSQL, ids, e.id(), callsBatch))
+	return e.inBatches(ctx, countCalls, countCallsSQL, []any{ids}, execute(callsBatch, renameCallsSQL, ids, e.randomID, callsBatch))
 }
 
 func (e *erasure) deleteCalls(ctx context.Context) error {
-	return e.inBatches(ctx, countCallsDeleted, "", nil, execute(callsBatch, deleteCallsSQL, e.id(), callsBatch))
+	return e.inBatches(ctx, countCallsDeleted, "", nil, execute(callsBatch, deleteCallsSQL, e.randomID, callsBatch))
 }
 
 const (
@@ -257,7 +257,7 @@ func (e *erasure) moveDays(ctx context.Context, tx pgx.Tx) (moved int64, picks i
 		rows = append(rows, l.Row)
 	}
 
-	err = tx.QueryRow(ctx, moveDaysSQL, rows, e.id()).Scan(&moved)
+	err = tx.QueryRow(ctx, moveDaysSQL, rows, e.randomID).Scan(&moved)
 
 	return moved, len(picked), err
 }
@@ -314,11 +314,13 @@ var requesters = []personUpdate{
 	{what: countBudgetActions, table: auditTable, column: actorColumn, set: ", reason = '" + removed + "'", where: " AND kind = 'request'"},
 }
 
-var actors = []personUpdate{
-	{what: countBudgetRequests, table: requestTable, column: "decider"},
-	{what: countRaises, table: raiseTable, column: actorColumn},
-	{what: countBudgetActions, table: auditTable, column: actorColumn, where: " AND kind <> 'request'"},
-	{what: countPersonRequests, table: "person_request", column: actorColumn},
+func (e *erasure) actors() []personUpdate {
+	return []personUpdate{
+		{what: countBudgetRequests, table: requestTable, column: "decider"},
+		{what: countRaises, table: raiseTable, column: actorColumn},
+		{what: countBudgetActions, table: auditTable, column: actorColumn, where: " AND kind <> 'request'"},
+		{what: countPersonRequests, table: "person_request", column: actorColumn, where: fmt.Sprintf(" AND id <> %d", e.row)},
+	}
 }
 
 func (e *erasure) update(ctx context.Context, list []personUpdate) error {
@@ -326,7 +328,7 @@ func (e *erasure) update(ctx context.Context, list []personUpdate) error {
 
 	for _, u := range list {
 		if err := e.inBatches(ctx, u.what, `SELECT count(*) FROM `+u.table+u.from(), []any{subjects, issuers},
-			execute(rowsBatch, u.sql(), subjects, issuers, e.id(), rowsBatch)); err != nil {
+			execute(rowsBatch, u.sql(), subjects, issuers, ErasedPerson, rowsBatch)); err != nil {
 			return err
 		}
 	}
@@ -338,10 +340,10 @@ func (e *erasure) budgetRequests(ctx context.Context) error { return e.update(ct
 
 func (e *erasure) ownActions(ctx context.Context) error {
 	if e.actions == ReplaceActions {
-		return e.update(ctx, actors)
+		return e.update(ctx, e.actors())
 	}
 
-	for _, u := range actors {
+	for _, u := range e.actors() {
 		if err := e.countLeft(ctx, leftOwnActions, `SELECT count(*) FROM `+u.table+u.from(), e.person().subjects(), e.person().issuers()); err != nil {
 			return err
 		}
@@ -356,7 +358,7 @@ WHERE rule = $1 AND message <> $2 AND subject IN (
         SELECT * FROM unnest($4::text[], $5::text[])))`
 
 func (e *erasure) alertMessages(ctx context.Context) error {
-	args := []any{alerts.RuleBudgetRequest, erasedMessage, e.id(), e.person().subjects(), e.person().issuers()}
+	args := []any{alerts.RuleBudgetRequest, erasedMessage, ErasedPerson, e.person().subjects(), e.person().issuers()}
 
 	return e.inBatches(ctx, countAlerts, `SELECT count(*) FROM alert `+alertsOfRequests, args,
 		execute(math.MaxInt64, `UPDATE alert SET message = $2 `+alertsOfRequests, args...))
@@ -436,9 +438,9 @@ func (e *erasure) replaceValues(ctx context.Context, tx pgx.Tx, table string, ro
 	var n int64
 
 	for _, r := range rows {
-		written, err := e.replaceValue(ctx, tx, table, r, e.id())
+		written, err := e.replaceValue(ctx, tx, table, r, ErasedPerson)
 		if pg, ok := errors.AsType[*pgconn.PgError](err); ok && pg.Code == "23505" {
-			written, err = e.replaceValue(ctx, tx, table, r, fmt.Sprintf("%s-%d", e.id(), r.ID))
+			written, err = e.replaceValue(ctx, tx, table, r, fmt.Sprintf("%s-%d", ErasedPerson, r.ID))
 		}
 
 		if err != nil {
@@ -478,13 +480,7 @@ type textRow struct {
 }
 
 func (e *erasure) texts(ctx context.Context) error {
-	var terms []string
-
-	for _, id := range slices.Concat(e.person().JournalIDs, e.person().subjects()) {
-		if len([]rune(id)) >= minIDInText {
-			terms = append(terms, id)
-		}
-	}
+	terms := e.idsInText()
 
 	for _, email := range e.person().Emails {
 		if !containsFold(e.doc.contested, email) {

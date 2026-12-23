@@ -89,7 +89,7 @@ FROM (
     UNION ALL SELECT actor_subject, actor_issuer, actor, at FROM budget_audit
     UNION ALL SELECT actor_subject, actor_issuer, actor, created_at FROM person_request
 ) AS acted (subject, issuer, name, at)
-WHERE subject <> '' AND issuer <> '' AND (` + contains + `subject` + anywhere + ` OR ` + contains + `name` + anywhere + `)
+WHERE subject NOT IN ('', '` + ErasedPerson + `') AND issuer <> '' AND (` + contains + `subject` + anywhere + ` OR ` + contains + `name` + anywhere + `)
 ORDER BY subject, issuer, at DESC`
 
 const searchJournalSQL = `

@@ -14,8 +14,8 @@ import (
 	"github.com/mahauber/agentgateway-portal/internal/people"
 )
 
-func (f *fakePeople) PreviewErasure(_ context.Context, p people.Person, actions people.Actions, reason string) (people.Preview, error) {
-	f.person, f.actions, f.reason = p, actions, reason
+func (f *fakePeople) PreviewErasure(_ context.Context, p people.Person, actions people.Actions, reason string, by identity.Actor) (people.Preview, error) {
+	f.person, f.actions, f.reason, f.by = p, actions, reason, by
 
 	return f.preview, f.err
 }
@@ -38,22 +38,26 @@ func TestErasures_answers(t *testing.T) {
 
 	at := time.Date(2026, 12, 23, 11, 0, 0, 0, time.FixedZone("", 3600))
 	f := &fakePeople{
-		preview: people.Preview{Counts: people.Counts{"calls": 3}, Left: people.Counts{}, Blocked: []people.Blocker{{Code: people.BlockedByKey, Gateway: "default", Key: "k"}}},
+		preview: people.Preview{
+			Counts: people.Counts{"calls": 3}, Left: people.Counts{}, Blocked: []people.Blocker{{Code: people.BlockedByKey, Gateway: "default", Key: "k"}},
+			Unknown: people.Person{JournalIDs: []string{"oid-2"}}, ByAddress: []people.AddressKey{{Gateway: "default", Key: "k"}},
+		},
 		erasure: people.Erasure{
 			ID: 4, Created: at, Actor: "admin1", Subject: "sub-admin1", Reason: "Case 1", State: "open", Actions: people.KeepActions,
-			ErasedID: "erased-1", Counts: people.Counts{}, Left: people.Counts{}, NextPass: &at,
+			ErasedID: "erased-1", Counts: people.Counts{}, Left: people.Counts{}, NextPass: &at, Errors: people.Counts{"gateway_unavailable": 1},
 		},
 	}
 	expected := people.Person{JournalIDs: []string{"oid-2"}, SignIns: []people.SignIn{{Subject: "sub-2", Issuer: "https://id.example"}}, Emails: []string{"e@example.org"}}
 
 	w := send(t, f, &admin, http.MethodPost, "/api/v1/erasures", erasureBody+`,"preview":true}`, nil)
-	if w.Code != http.StatusOK || w.Body.String() != `{"counts":{"calls":3},"left":{},"blocked":[{"code":"working_key","gateway":"default","key":"k"}]}` ||
-		f.exports != 0 || f.actions != people.KeepActions || !reflect.DeepEqual(f.person, expected) {
+	if w.Code != http.StatusOK || w.Body.String() != `{"counts":{"calls":3},"left":{},"blocked":[{"code":"working_key","gateway":"default","key":"k"}],`+
+		`"unknown":{"journal_ids":["oid-2"],"sign_ins":[],"emails":[]},"by_address":[{"gateway":"default","key":"k"}]}` ||
+		f.exports != 0 || f.by.Subject != admin.Subject || f.actions != people.KeepActions || !reflect.DeepEqual(f.person, expected) {
 		t.Errorf("preview = %d %s with %+v", w.Code, w.Body.String(), f)
 	}
 
 	entry := `{"id":4,"created":"2026-12-23T10:00:00Z","by":{"name":"admin1","subject":"sub-admin1"},"reason":"Case 1","state":"open","actions":"keep",` +
-		`"erased_id":"erased-1","counts":{},"left":{},"passes":0,"first_pass_at":null,"last_pass_at":null,"next_pass_at":"2026-12-23T10:00:00Z","done_at":null,"error":""}`
+		`"erased_id":"erased-1","counts":{},"left":{},"passes":0,"first_pass_at":null,"last_pass_at":null,"next_pass_at":"2026-12-23T10:00:00Z","done_at":null,"errors":{"gateway_unavailable":1}}`
 
 	w = send(t, f, &admin, http.MethodPost, "/api/v1/erasures", erasureBody+`,"actions":"replace"}`, nil)
 	if w.Code != http.StatusAccepted || w.Body.String() != `{"erasure":`+entry+`}` {
@@ -88,6 +92,10 @@ func TestErasures_refusals(t *testing.T) {
 		{"no reason", `{"journal_ids":["a"]}`, nil, http.StatusBadRequest, "reason is required"},
 		{"an unknown member", erasureBody + `,"force":true}`, nil, http.StatusBadRequest, "not the expected JSON object"},
 		{"invalid", erasureBody + `}`, &people.InvalidError{Err: people.ErrReasonNames}, http.StatusBadRequest, "must not name the person"},
+		{
+			"unknown ids", erasureBody + `}`, &people.UnknownError{IDs: people.Person{JournalIDs: []string{"marketing"}}},
+			http.StatusBadRequest, `"unknown":{"journal_ids":["marketing"],"sign_ins":[],"emails":[]}`,
+		},
 		{"open", erasureBody + `}`, people.ErrErasureOpen, http.StatusConflict, `"conflict"`},
 		{
 			"blocked", erasureBody + `}`, &people.BlockedError{Blockers: []people.Blocker{{Code: people.BlockedByRequest, Gateway: "default", Request: 7}}},

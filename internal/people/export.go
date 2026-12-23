@@ -113,7 +113,7 @@ type document struct {
 	currency   string
 	incomplete []string
 	contested  []string
-	erased     string
+	resumed    bool
 	shared     bool
 	words      texts
 
