@@ -53,13 +53,14 @@ type FoundSignIn struct {
 }
 
 // FoundOwner is a contact that is or was the owner of keys, each as <gateway>/<name>, or for the
-// kind group the contact address of one.
+// kind group the contact address of one. Names are the spellings recorded for a person.
 type FoundOwner struct {
 	Kind    identity.ContactKind `json:"kind"`
 	Email   string               `json:"email,omitzero"`
 	Subject string               `json:"subject,omitzero"`
 	Issuer  string               `json:"issuer,omitzero"`
 	Name    string               `json:"name,omitzero"`
+	Names   []string             `json:"names,omitzero"`
 	Keys    []string             `json:"keys"`
 }
 
@@ -228,8 +229,13 @@ func (h *hunt) addOwners() {
 			h.owners = append(h.owners, FoundOwner{Kind: c.Kind, Email: c.Email, Subject: c.Subject, Issuer: c.Issuer, Name: c.Name, Keys: []string{}})
 		}
 
-		if o := &h.owners[i]; !slices.Contains(o.Keys, c.key) {
+		o := &h.owners[i]
+		if !slices.Contains(o.Keys, c.key) {
 			o.Keys = append(o.Keys, c.key)
+		}
+
+		if c.Name != "" && !containsFold(o.Names, c.Name) {
+			o.Names = append(o.Names, c.Name)
 		}
 	}
 

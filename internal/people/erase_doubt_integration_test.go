@@ -15,8 +15,8 @@ import (
 
 const sharedDesk = "desk@example.org"
 
-func olga() Person {
-	return Person{SignIns: []SignIn{{Subject: "olga-subject", Issuer: issuer}}, Emails: []string{sharedDesk}}
+func olga(names ...string) Person {
+	return Person{SignIns: []SignIn{{Subject: "olga-subject", Issuer: issuer}}, Emails: []string{sharedDesk}, Names: names}
 }
 
 type oneGateway struct {
@@ -57,13 +57,16 @@ func TestErasure_reusedAddress(t *testing.T) {
 
 	for name, tt := range map[string]struct {
 		owner     string
+		person    Person
 		changed   bool
 		byAddress []AddressKey
 	}{
-		"the name of someone else": {"Oskar Alt", false, []AddressKey{}},
-		"no name":                  {"", true, []AddressKey{{Gateway: "default", Key: "first"}}},
-		"the person's name":        {"olga neu", true, []AddressKey{}},
-		"the address as its name":  {"Desk@example.org", true, []AddressKey{{Gateway: "default", Key: "first"}}},
+		"the name of someone else": {"Oskar Alt", olga("Neu, Olga"), false, []AddressKey{}},
+		"no name":                  {"", olga(), true, []AddressKey{{Gateway: "default", Key: "first"}}},
+		"the person's name":        {"olga neu", olga(), true, []AddressKey{}},
+		"a spelling not confirmed": {"Neu, Olga", olga(), false, []AddressKey{}},
+		"a confirmed spelling":     {"Neu, Olga", olga("O. Neu", " neu, OLGA"), true, []AddressKey{}},
+		"the address as its name":  {"Desk@example.org", olga(), true, []AddressKey{{Gateway: "default", Key: "first"}}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -73,12 +76,12 @@ func TestErasure_reusedAddress(t *testing.T) {
 
 			stored := g.objectsStored(t)
 
-			preview, err := g.PreviewErasure(t.Context(), olga(), KeepActions, "", bob.actor())
+			preview, err := g.PreviewErasure(t.Context(), tt.person, KeepActions, "", bob.actor())
 			if err != nil || !reflect.DeepEqual(preview.ByAddress, tt.byAddress) || (preview.Left["shared_address"] == 0) != tt.changed || (preview.Counts["key_actions"] > 0) != tt.changed {
 				t.Errorf("PreviewErasure() = %+v, %v", preview, err)
 			}
 
-			e := g.start(t, olga(), KeepActions)
+			e := g.start(t, tt.person, KeepActions)
 
 			if err := g.Erase(t.Context()); err != nil {
 				t.Fatal(err)
@@ -93,6 +96,10 @@ func TestErasure_reusedAddress(t *testing.T) {
 			later := g.objectsStored(t)
 			done := g.toTheEnd(t, e.ID)
 			after := g.objectsStored(t)
+
+			if row := listOf[string](t, g.pool, `SELECT to_jsonb(p)::text FROM person_request p`)[0]; strings.Contains(strings.ToLower(row), "neu") {
+				t.Errorf("the record holds a name at the end: %s", row)
+			}
 
 			if !tt.changed {
 				if after != later || done.Left["shared_address"] == 0 {

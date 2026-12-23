@@ -33,7 +33,7 @@ const (
 )
 
 var (
-	returnPathPattern  = regexp.MustCompile(`^/(?:alerts|audit|budgets|calls|costs|models|my-usage|usage|keys/[a-z0-9-]{1,63})?$`)
+	returnPathPattern  = regexp.MustCompile(`^/(?:alerts|audit|budgets|calls|costs|models|my-usage|personal-data|usage|keys/[a-z0-9-]{1,63})?$`)
 	returnQueryPattern = regexp.MustCompile(`^[A-Za-z0-9._~%!$&'()*+,=:@/?-]*$`)
 )
 

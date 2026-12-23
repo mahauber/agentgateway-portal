@@ -113,6 +113,7 @@ type document struct {
 	currency   string
 	incomplete []string
 	contested  []string
+	spellings  []string
 	resumed    bool
 	shared     bool
 	words      texts
@@ -296,7 +297,7 @@ func (d *document) notes() []string {
 	}
 
 	if d.shared {
-		out = append(out, "An e-mail address this file names was also found with a sign-in that is not among its ids. Keys and past actions that name only the address are left out.")
+		out = append(out, "An e-mail address this file names was also found with a sign-in that is not among its ids, or with another name. Past actions that name only the address are left out, and keys too unless My usage shows them.")
 	}
 
 	return out

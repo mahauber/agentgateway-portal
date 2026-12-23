@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/mahauber/agentgateway-portal/internal/identity"
 )
@@ -20,13 +22,15 @@ type SignIn struct {
 
 // Person is the set of ids an export covers: the ids under which the journal records the person's
 // calls, the sign-ins to the portal, and the e-mail addresses that name the person as a key's owner.
+// Names are no ids: they are spellings of the person's name, beside those of the ids, with which such an
+// owner is the person and not someone who was given the address.
 type Person struct {
 	JournalIDs []string `json:"journal_ids"`
 	SignIns    []SignIn `json:"sign_ins"`
 	Emails     []string `json:"emails"`
+	Names      []string `json:"names,omitzero"`
 
-	names []string
-	own   bool
+	own bool
 }
 
 // Of returns the person signed in as a: the person id of the sign-in, its subject with its issuer
@@ -47,16 +51,18 @@ func Of(a identity.Actor) Person {
 	}
 
 	if a.Name != "" {
-		p.names = append(p.names, a.Name)
+		p.Names = append(p.Names, a.Name)
 	}
 
 	return p
 }
 
-// The limits of a Person: the most ids of each kind and the most bytes of one.
+// The limits of a Person: the most ids of each kind and the most names, the most bytes of one, and the
+// fewest characters of a name.
 const (
 	MaxIDs     = 20
 	MaxIDBytes = 512
+	MinName    = 2
 )
 
 // ErrNobody is returned by Check for a person without any id.
@@ -81,6 +87,12 @@ func (p Person) Check() error {
 		return strings.TrimSpace(id) == "" || len(id) > MaxIDBytes || strings.ContainsRune(id, 0)
 	}) {
 		return fmt.Errorf("an id must have 1 to %d bytes and no NUL, and a sign-in needs its subject and its issuer", MaxIDBytes)
+	}
+
+	if len(p.Names) > MaxIDs || slices.ContainsFunc(p.Names, func(name string) bool {
+		return utf8.RuneCountInString(strings.TrimSpace(name)) < MinName || len(name) > MaxIDBytes || strings.ContainsFunc(name, unicode.IsControl)
+	}) {
+		return fmt.Errorf("at most %d names, each of %d characters to %d bytes without control characters", MaxIDs, MinName, MaxIDBytes)
 	}
 
 	return nil
@@ -109,7 +121,11 @@ func (p Person) reachesGroup(c identity.Contact) bool {
 }
 
 func (p Person) terms() []string {
-	out := slices.Concat(p.names, p.JournalIDs, p.Emails)
+	out := slices.Concat(p.JournalIDs, p.Emails)
+	for _, name := range p.Names {
+		out = append(out, strings.TrimSpace(name))
+	}
+
 	for _, in := range p.SignIns {
 		out = append(out, in.Subject)
 	}

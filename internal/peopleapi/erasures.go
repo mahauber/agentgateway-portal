@@ -13,6 +13,7 @@ type erasureRequest struct {
 	JournalIDs []string        `json:"journal_ids"`
 	SignIns    []people.SignIn `json:"sign_ins"`
 	Emails     []string        `json:"emails"`
+	Names      []string        `json:"names"`
 	Actions    people.Actions  `json:"actions"`
 	Reason     string          `json:"reason"`
 	Preview    bool            `json:"preview"`
@@ -89,7 +90,7 @@ func (a *API) erase(w http.ResponseWriter, r *http.Request, actor identity.Actor
 		return
 	}
 
-	p := people.Person{JournalIDs: in.JournalIDs, SignIns: in.SignIns, Emails: in.Emails}
+	p := people.Person{JournalIDs: in.JournalIDs, SignIns: in.SignIns, Emails: in.Emails, Names: in.Names}
 
 	if in.Preview {
 		preview, err := a.people.PreviewErasure(r.Context(), p, in.Actions, in.Reason, actor)

@@ -318,6 +318,12 @@ func (d *document) readEvidence(ctx context.Context, tx pgx.Tx, clusters []clust
 
 	d.contest(holdersIn(clusters))
 
+	if err := d.readNames(ctx, tx, clusters); err != nil {
+		return err
+	}
+
+	d.contestNames(clusters)
+
 	return d.readKeyRequests(ctx, tx, clusters)
 }
 

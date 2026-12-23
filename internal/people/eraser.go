@@ -74,7 +74,8 @@ func (s *Service) Erase(ctx context.Context) error {
 func (s *Service) pass(ctx context.Context, d dueErasure) error {
 	began := s.now()
 	e := s.newErasure(d.IDs.Person, d.ErasedID, d.Actions)
-	e.row, e.names, e.gateways, e.doc.contested, e.doc.resumed = d.ID, d.IDs.Names, d.IDs.Gateways, d.IDs.Contested, d.First != nil
+	e.row, e.gateways = d.ID, d.IDs.Gateways
+	e.doc.spellings, e.doc.contested, e.doc.resumed = d.IDs.Spellings, d.IDs.Contested, d.First != nil
 
 	blocked, err := e.work(ctx, d.First, began)
 

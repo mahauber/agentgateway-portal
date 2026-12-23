@@ -128,7 +128,7 @@ func TestMine_takesThePersonFromTheActorOnly(t *testing.T) {
 func TestExport_answers(t *testing.T) {
 	t.Parallel()
 
-	const valid = `{"journal_ids":["oid-2"],"sign_ins":[{"subject":"sub-2","issuer":"https://id.example"}],"emails":["e@example.org"],"reason":"Case 2026-114"}`
+	const valid = `{"journal_ids":["oid-2"],"sign_ins":[{"subject":"sub-2","issuer":"https://id.example"}],"emails":["e@example.org"],"names":["Two, E"],"reason":"Case 2026-114"}`
 
 	f := &fakePeople{}
 	if w := send(t, f, &admin, http.MethodPost, "/api/v1/people/export", valid, nil); w.Code != http.StatusOK ||
@@ -136,7 +136,10 @@ func TestExport_answers(t *testing.T) {
 		t.Fatalf("export = %d %v %s", w.Code, w.Header(), w.Body.String())
 	}
 
-	expected := people.Person{JournalIDs: []string{"oid-2"}, SignIns: []people.SignIn{{Subject: "sub-2", Issuer: "https://id.example"}}, Emails: []string{"e@example.org"}}
+	expected := people.Person{
+		JournalIDs: []string{"oid-2"}, SignIns: []people.SignIn{{Subject: "sub-2", Issuer: "https://id.example"}}, Emails: []string{"e@example.org"},
+		Names: []string{"Two, E"},
+	}
 	if !reflect.DeepEqual(f.person, expected) || f.by.Subject != admin.Subject || f.reason != "Case 2026-114" {
 		t.Errorf("exported %+v by %+v for %q", f.person, f.by, f.reason)
 	}

@@ -130,53 +130,6 @@ func (p Person) lowerEmails() []string {
 	return out
 }
 
-const personNamesSQL = `
-SELECT name FROM auth_session WHERE (subject, issuer) ` + isPerson + `
-UNION SELECT caller_name FROM journal_monthly WHERE caller_kind = 'person' AND caller_id = ANY($3) AND caller_name IS NOT NULL
-UNION SELECT requester FROM budget_request WHERE (requester_subject, requester_issuer) ` + isPerson + `
-UNION SELECT decider FROM budget_request WHERE (decider_subject, decider_issuer) ` + isPerson + `
-UNION SELECT actor FROM budget_raise WHERE (actor_subject, actor_issuer) ` + isPerson + `
-UNION SELECT actor FROM budget_audit WHERE (actor_subject, actor_issuer) ` + isPerson + `
-UNION SELECT actor FROM person_request WHERE (actor_subject, actor_issuer) ` + isPerson
-
-func (e *erasure) readNames(ctx context.Context, tx pgx.Tx, clusters []cluster) error {
-	p := e.person()
-
-	found, err := collect[struct{ Name string }](ctx, tx, "names", personNamesSQL, p.subjects(), p.issuers(), p.JournalIDs)
-	if err != nil {
-		return err
-	}
-
-	add := func(name string) {
-		if name = strings.TrimSpace(name); name != "" && !containsFold(e.names, name) {
-			e.names = append(e.names, name)
-		}
-	}
-
-	for _, f := range found {
-		add(f.Name)
-	}
-
-	for _, in := range signInsIn(clusters) {
-		if p.signedIn(in.Subject, in.Issuer) {
-			add(in.Name)
-		}
-	}
-
-	return nil
-}
-
-func isAddressOnly(c identity.Contact) bool { return c.Kind == identity.ContactPerson && !c.Bound() }
-
-func (e *erasure) contestNames(clusters []cluster) {
-	for _, c := range contactsIn(clusters) {
-		name := strings.TrimSpace(c.Name)
-		if isAddressOnly(c.Contact) && e.person().hasEmail(c.Email) && name != "" && !containsFold(e.names, name) && !e.person().hasEmail(name) {
-			e.doc.contested = append(e.doc.contested, c.Email)
-		}
-	}
-}
-
 // AddressKey is a key that only an e-mail address ties to the person: its owner, now or in a
 // revision, has no name or an address in its place, or the address is the contact of a group.
 type AddressKey struct {

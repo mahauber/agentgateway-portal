@@ -664,9 +664,12 @@ func TestErasure_invalid(t *testing.T) {
 		"an erased person":   {Person{JournalIDs: []string{ErasedPrefix + "1"}}, KeepActions, "r"},
 		"every erased one":   {Person{SignIns: []SignIn{{Subject: ErasedPerson, Issuer: issuer}}}, KeepActions, "r"},
 		"the reason has ids": {anna.confirmed(), KeepActions, "for ANNA@example.org"},
-		"own sign-in":        {Person{SignIns: bob.confirmed().SignIns}, ReplaceActions, "r"},
-		"own journal id":     {Person{JournalIDs: []string{bob.journalID()}}, ReplaceActions, "r"},
-		"own address":        {Person{Emails: []string{"BOB@example.org"}}, ReplaceActions, "r"},
+		"the reason has a name": {
+			Person{JournalIDs: []string{anna.journalID()}, Names: []string{"Berg, Anna"}}, KeepActions, "asked by berg, anna",
+		},
+		"own sign-in":    {Person{SignIns: bob.confirmed().SignIns}, ReplaceActions, "r"},
+		"own journal id": {Person{JournalIDs: []string{bob.journalID()}}, ReplaceActions, "r"},
+		"own address":    {Person{Emails: []string{"BOB@example.org"}}, ReplaceActions, "r"},
 	} {
 		if _, err := c.StartErasure(t.Context(), tt.p, tt.actions, tt.reason, bob.actor()); err == nil {
 			t.Errorf("StartErasure(%s) succeeded", name)

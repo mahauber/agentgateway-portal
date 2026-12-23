@@ -31,7 +31,7 @@ func (f *fakePeople) Erasures(context.Context) ([]people.Erasure, error) {
 	return []people.Erasure{f.erasure}, f.err
 }
 
-const erasureBody = `{"journal_ids":["oid-2"],"sign_ins":[{"subject":"sub-2","issuer":"https://id.example"}],"emails":["e@example.org"],"reason":"Case 1"`
+const erasureBody = `{"journal_ids":["oid-2"],"sign_ins":[{"subject":"sub-2","issuer":"https://id.example"}],"emails":["e@example.org"],"names":["Two, E"],"reason":"Case 1"`
 
 func TestErasures_answers(t *testing.T) {
 	t.Parallel()
@@ -47,7 +47,10 @@ func TestErasures_answers(t *testing.T) {
 			ErasedID: "erased-1", Counts: people.Counts{}, Left: people.Counts{}, NextPass: &at, Errors: people.Counts{"gateway_unavailable": 1},
 		},
 	}
-	expected := people.Person{JournalIDs: []string{"oid-2"}, SignIns: []people.SignIn{{Subject: "sub-2", Issuer: "https://id.example"}}, Emails: []string{"e@example.org"}}
+	expected := people.Person{
+		JournalIDs: []string{"oid-2"}, SignIns: []people.SignIn{{Subject: "sub-2", Issuer: "https://id.example"}}, Emails: []string{"e@example.org"},
+		Names: []string{"Two, E"},
+	}
 
 	w := send(t, f, &admin, http.MethodPost, "/api/v1/erasures", erasureBody+`,"preview":true}`, nil)
 	if w.Code != http.StatusOK || w.Body.String() != `{"counts":{"calls":3},"left":{},"blocked":[{"code":"working_key","gateway":"default","key":"k"}],`+

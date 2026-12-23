@@ -120,7 +120,7 @@ func (e *BlockedError) Error() string {
 // The errors of StartErasure beside BlockedError.
 var (
 	ErrErasureOpen    = errors.New("people: an erasure of one of these ids is still open")
-	ErrReasonNames    = errors.New("the reason names one of the ids; it stays after the erasure, so it must not name the person")
+	ErrReasonNames    = errors.New("the reason holds one of the ids or names; it stays after the erasure, so it must not name the person")
 	ErrErasedID       = errors.New("the id " + ErasedPerson + " and those that start with " + ErasedPrefix + " stand for people who were erased")
 	ErrUnknownActions = errors.New("actions must be keep or replace")
 	ErrOwnActions     = errors.New("nobody removes their own name from the audit log: another admin must start an erasure of you with replace")
@@ -169,7 +169,7 @@ const erasureColumns = `id, created_at, actor, actor_subject, reason, state, act
 type storedIDs struct {
 	Person
 
-	Names     []string `json:"names"`
+	Spellings []string `json:"spellings"`
 	Contested []string `json:"contested"`
 	Gateways  []string `json:"gateways"`
 }
@@ -180,7 +180,6 @@ type erasure struct {
 	randomID string
 	doc      *document
 	actions  Actions
-	names    []string
 	gateways []string
 	unknown  Person
 	dry      bool
@@ -198,7 +197,7 @@ func (s *Service) newErasure(p Person, randomID string, actions Actions) *erasur
 func (e *erasure) person() Person { return e.doc.person }
 
 func (e *erasure) stored() (string, error) {
-	ids, err := json.Marshal(storedIDs{Person: e.person(), Names: e.names, Contested: e.doc.contested, Gateways: e.gateways})
+	ids, err := json.Marshal(storedIDs{Person: e.person(), Spellings: e.doc.spellings, Contested: e.doc.contested, Gateways: e.gateways})
 	if err != nil {
 		return "", fmt.Errorf("people: encode ids: %w", err)
 	}
@@ -225,7 +224,9 @@ func checkErasure(p Person, actions Actions, reason string, by identity.Actor) e
 		return ErrErasedID
 	}
 
-	if slices.ContainsFunc(ids, func(id string) bool { return strings.Contains(strings.ToLower(reason), strings.ToLower(id)) }) {
+	if slices.ContainsFunc(slices.Concat(ids, p.Names), func(s string) bool {
+		return strings.Contains(strings.ToLower(reason), strings.ToLower(strings.TrimSpace(s)))
+	}) {
 		return ErrReasonNames
 	}
 
@@ -298,12 +299,6 @@ func (e *erasure) readEvidence(ctx context.Context, clusters []cluster) error {
 		if err := e.doc.readEvidence(ctx, tx, clusters); err != nil {
 			return err
 		}
-
-		if err := e.readNames(ctx, tx, clusters); err != nil {
-			return err
-		}
-
-		e.contestNames(clusters)
 
 		if !e.dry {
 			return nil
