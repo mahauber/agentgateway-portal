@@ -72,7 +72,14 @@ downgrade to 0.4.1 needs the database from before the upgrade, also where no rol
   working key or has an open budget request, and for ids that match nothing. What the person did as an
   admin stays in the audit log unless `actions` is `replace`, which nobody can ask for themselves. This cannot
   be undone, and a restored backup brings the person back. `GET /api/v1/erasures`, also for readers, and the gauges `person_erasures_open` and
-  `person_erasures_oldest_seconds` show the progress. There is no page for it yet.
+  `person_erasures_oldest_seconds` show the progress.
+- The page Personal data under Governance (#261, RFC #242, step 4,
+  [ADR-026](docs/decisions/ADR-026-export-and-erasure-of-a-person.md)). An admin finds a person, ticks the ids that are
+  theirs, downloads the data or erases the person after a preview that shows each id with the names recorded
+  for it, what changes, what stays and why. Readers see the list of erasures only. An admin can confirm other
+  spellings of the name (`names` in the export and the erasure), so that an owner recorded as "Berg, Anna" counts as
+  the person. An export now treats an e-mail address that stands with another owner's name as doubtful and
+  leaves out what only that address leads to, as an erasure does. An erased person shows as "Erased person".
 
 ### Changed
 

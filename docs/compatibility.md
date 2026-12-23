@@ -257,7 +257,9 @@ unreleased), are new ([personal-data.md](personal-data.md#erase-a-person)). `sta
 `daily_sums`, `sessions`, `budget_requests`, `raises`, `budget_actions`, `alerts`, `person_requests`, `keys`,
 `key_actions`, `calls_deleted`) and `left`
 ([what stays](personal-data.md#what-stays)) and `errors` (the codes of `blocked`, `gateway_unavailable`,
-`changed_meanwhile`, `internal`) are documented enumerations. A minor release may erase more places, refuse in
+`changed_meanwhile`, `internal`) and the `kind` of the preview's `names` (`journal_id`, `sign_in`, `email`) are
+documented enumerations. The optional `names` of `POST /people/export` and `POST /erasures` (#261, unreleased) are
+spellings, no ids: a request without them works. A minor release may erase more places, refuse in
 more cases, and change how often the leader passes.
 
 An erasure changes data that is already there: `erased-` and 32 hex digits take the place of the person's id

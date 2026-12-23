@@ -535,9 +535,9 @@ name of a gateway; without it the default gateway answers, and an unknown name a
 | `POST /raises` | `{target?, amount?, reason, request_id?}`, `gateway`, optional header `Idempotency-Key` (1 to 128 of `A-Za-z0-9_-`) | 201 `{raise}`: `{id, gateway, month, created, actor, target, requested, amount, counter, capped, reason, request_id, state, error, remaining, used_up, done_at}`, `amount` the credit, at most `counter` (the counter before it less credits still pending or unknown), `capped` when that is less than `requested`, `state` `applied`; with `request_id` the request's target and amount (`amount` less needs a reason, more answers 400) and the request is granted; 200 with the first raise for a repeated `Idempotency-Key`, crediting nothing; 502 `credit_failed` with `raise` in state `failed` when nothing was credited (an answer without a limit, or the month ended before the credit was sent); 502 `credit_unknown` with `raise` in state `unknown` when the call failed after the credit may have been sent; 409 `nothing_to_credit` when the counter is at zero, `no_counter` when the service has no monthly limit for the descriptor, `key_policy` when the key policy names no key budget the portal can send, `conflict` or `expired` as for decline; 404 for an unknown key or request; 503 when the service does not answer |
 | `GET /me/budget-requests` | | `{requests: [request], truncated}`: the person's requests of the current month and the 12 before it, the newest 500, in the shape of `GET /budget-requests` but with the deciding admin's name only, without the subject, and without the `error` of a raise, on the gateways whose budgets the portal controls |
 | `POST /me/budget-requests` | `{target, amount, reason}`, `gateway` | 201 `{request}` and a row of the audit log; `target` one of the person's own budgets of the current month as `GET /me/usage` lists them (with the person's entry) or `{kind: "key", key}` of a key the person owns with a monthly budget that has not expired; 404 `not_found` for anything else, 404 `budgets_off` for a gateway whose budgets the portal does not control, 409 `conflict` while an open request of the month names the same counter, 400 for a missing reason or an amount not above 0 or above the largest counter |
-| `POST /people/search` | `{text}`, 2 to 254 characters | `{journal_ids: [{id, name, first_month, last_month, calls}], sign_ins: [{subject, issuer, name, email, journal_id}], owners: [{kind, email, subject, issuer, name, keys}], truncated}`, at most 50 of each; 503 `unavailable` naming a gateway that cannot be read |
-| `POST /people/export` | `{journal_ids, sign_ins: [{subject, issuer}], emails, reason}`, at least one id and at most 20 of each kind | the document of "Export of a person" below as a download, and a row of `person_request`; 400 without an id or a reason; 429 `busy` with `Retry-After` while another admin's export is built on the pod or an own one is still sent; 501 `unsupported_database`, as for the search; 503 `unavailable` naming a gateway that cannot be read; 507 `too_large` |
-| `POST /erasures` | `{journal_ids, sign_ins, emails, actions, reason, preview}`: the ids as for the export, `actions` `keep` (default) or `replace` | 202 `{erasure}` in state `open`; with `preview: true` 200 `{counts, left, blocked: [{code, gateway, key, request}], unknown: {journal_ids, sign_ins, emails}, by_address: [{gateway, key}]}`, nothing changed and `reason` optional; 400 `unknown_ids` with `unknown` for ids that match no call, sign-in, owner or budget; 409 `blocked` with the same list while the person owns a working key (`working_key`) or has an open request of the month (`open_request`); 409 `conflict` while an erasure of one of the ids is open; 400 `invalid` also for a reason that names an id, for the id `erased` or one that starts with `erased-`, and for `replace` with an id of the admin who asks; 501 and 503 as for the search |
+| `POST /people/search` | `{text}`, 2 to 254 characters | `{journal_ids: [{id, name, first_month, last_month, calls}], sign_ins: [{subject, issuer, name, email, journal_id}], owners: [{kind, email, subject, issuer, name, names, keys}], truncated}`, `names` every spelling recorded for that owner, at most 50 of each; 503 `unavailable` naming a gateway that cannot be read |
+| `POST /people/export` | `{journal_ids, sign_ins: [{subject, issuer}], emails, names, reason}`, at least one id and at most 20 of each kind; `names` optional, further spellings of the person's name, at most 20 of 2 characters to 512 bytes | the document of "Export of a person" below as a download, and a row of `person_request`; 400 without an id or a reason; 429 `busy` with `Retry-After` while another admin's export is built on the pod or an own one is still sent; 501 `unsupported_database`, as for the search; 503 `unavailable` naming a gateway that cannot be read; 507 `too_large` |
+| `POST /erasures` | `{journal_ids, sign_ins, emails, names, actions, reason, preview}`: the ids and names as for the export, `actions` `keep` (default) or `replace` | 202 `{erasure}` in state `open`; with `preview: true` 200 `{counts, left, blocked: [{code, gateway, key, request}], unknown: {journal_ids, sign_ins, emails}, by_address: [{gateway, key}], names: [{kind, id, issuer, names}]}`, `names` every id of the request (`kind` `journal_id`, `sign_in` or `email`) with the names recorded for it, nothing changed and `reason` optional; 400 `unknown_ids` with `unknown` for ids that match no call, sign-in, owner or budget, and for e-mail addresses that no stored text holds either; 409 `blocked` with the same list while the person owns a working key (`working_key`) or has an open request of the month (`open_request`); 409 `conflict` while an erasure of one of the ids is open; 400 `invalid` also for a reason that names an id, for the id `erased` or one that starts with `erased-`, and for `replace` with an id of the admin who asks; 501 and 503 as for the search |
 | `GET /erasures` | | `{erasures: [{id, created, by: {name, subject}, reason, state, actions, counts, left, passes, first_pass_at, last_pass_at, next_pass_at, done_at, errors}]}`, the newest 200, `state` `open`, `done` or `failed`; never the ids, nor the random id `erased_id`, which only the answer to the start carries, and not when `by` is the erased person, whose `counts` also lack `calls`, `calls_deleted` and `daily_sums`: whoever compares the list with Usage could tell whose id it is; `errors` numbers by code, never a text, because readers see it; open to readers |
 | `GET /me/export` | | the same document for the ids of the sign-in, without a row; 429 while another person's own export is built on the pod or one's own is still sent; 501, 503 and 507 as above |
 | `GET /me/usage?month=` | `month` (`YYYY-MM`, the current month in UTC or one of the 12 before it, 13 in all, as the admin view of #138; default the current month, anything else 400 `invalid_request`) | the calls whose journal caller is the person's id (caller kind `person`), the claim of `people.idClaim` at sign-in (the subject by default), through every gateway in that month: `{month, months, spend, calls, unpriced_calls, tokens_in, tokens_out, cache_read, cache_write, by_model[{model, calls, tokens, cost, unpriced_calls}], by_day[{day, calls, tokens, cost, unpriced_calls, by_model[]}]}`; `months` lists the months that may be asked for, newest first; `by_model` the most expensive first, `by_day` the days with calls, oldest first; `model` as the caller named it; costs the journal's exact sums rounded to 0.00001; 503 `unavailable` when the journal cannot be read. `budgets`: the person's budgets of the current month on every gateway whose budgets the portal controls, as the rate limit service counts them, `[{gateway, dimension, entries: [{name, label, field, value}], amount, used, remaining, percent, used_up}]`, a tier budget only for a tier with use this month, empty for another month; `budgets_unavailable` true, with `budgets` empty, when the service does not answer; `person_id_missing` true, with a month without calls and `budgets` empty, when the sign-in carried no person id |
@@ -595,7 +595,9 @@ withheld unless My usage shows it to the person, and in the texts shown the name
 of other people the portal knows read `[removed]`. An owner that is only an e-mail address counts in past
 revisions while nothing shows another sign-in with it: a session, a binding, a key someone created for
 themselves, an action as the key's owner (before roles were recorded, any action an owner may take), a
-request for more budget on the key, or an action by someone with the owner's recorded name.
+request for more budget on the key, or an action by someone with the owner's recorded name; and while no key or
+revision names an owner with it whose name is none of the person's or of the confirmed `names` (#261). In an
+admin's export the same holds for keys that name only the address; `/me/export` shows what My usage shows.
 Every gateway is read and the whole document, from one snapshot of the database, is built in memory,
 compressed with gzip, before the first byte. The transaction ends before that, after a minute at the
 latest, so that no slow client keeps its locks: they would hold up the monthly maintenance of the
@@ -613,8 +615,7 @@ writes one row of `person_request` with the ids, the person's names, the address
 the gateways and a random id, `erased-` and 32 hex digits. The leader does the work: a pass at once, one every
 hour, or 10 minutes after one that failed, and a last one that begins 24 hours or more after the first. The ids
 are matched by the rules of the export; where the export withholds because of doubt, the erasure changes
-nothing and counts it in `left`. It is stricter in one point: an owner that is only an e-mail address, recorded
-with a name that is none of the person's names, contests the address.
+nothing and counts it in `left`.
 
 The random id replaces the person in the journal only. Everywhere else the fixed word `erased` stands, the
 same for everyone, so that no key, revision or budget row links a name that stays to the sums. For the same
@@ -760,7 +761,7 @@ first, and is never extended.
 the UI sends the browser there with the page it was on (path and query, URL-encoded, left out on
 `/`). The login keeps the target with state, nonce and PKCE verifier in the flow cookie (ten
 minutes), and a successful `/auth/callback` answers 302 to it. A target passes only with at most
-1024 characters, the path `/`, `/alerts`, `/audit`, `/calls`, `/costs`, `/my-usage`, `/usage` or `/keys/<name>` (`a-z`, `0-9` and `-`, 1 to
+1024 characters, the path `/`, `/alerts`, `/audit`, `/calls`, `/costs`, `/my-usage`, `/personal-data`, `/usage` or `/keys/<name>` (`a-z`, `0-9` and `-`, 1 to
 63 characters), and an optional query of URL characters that parses as one: no fragment, scheme
 or host. Anything else, a missing `return` included, returns to `/`. A failed callback answers
 with an error and sends the browser nowhere. A new route of the UI returns to `/` until that
@@ -825,6 +826,7 @@ server refuses regardless:
 | Calls, Audit log | as an admin | – | – |
 | Cost data | as an admin | without suggested cost centres and without metadata filters, which come from the key list | – |
 | Alerts | without Send test | – | – |
+| Personal data | the list of erasures only | – | – |
 | My usage | with its actions | with its actions | with its actions |
 
 An admin sees every page with every action, and a person with both roles what a reader sees. The
@@ -892,6 +894,18 @@ the table that the use is the gateway's counter and can differ by cents from the
 and "Budget not available right now" when the rate limit service does not answer. The audit
 log filters by kind (keys, budget amounts, budget requests, declined requests or raises) and says that amounts from Git are in Git's history.
 
+The page Personal data (#261, ADR-026), last under Governance, has three cards. "Find the person" searches on
+Enter and shows one frame per group of ids that the portal ties together (a session's person id and address, an
+owner's address and sign-in, never a name alone), with a checkbox per id and per spelling of the name; a
+frame whose name another frame has too says so. "Confirmed ids" lists what is ticked, takes ids and names by hand
+and offers Download data and Erase…. "Erasures" lists them with state, passes, what changed, what stays and why,
+and errors in sentences, and reminds of the bucket's files once one is done. Both dialogs ask for a reason and
+refuse one that holds an id or a confirmed name. The erase dialog shows the preview first, each id with the names
+recorded for it and a warning when they differ, and enables its button only once the word "erase" is typed. The
+random id shows once, in the message after the start. The search text, ids and names live in the page's state only:
+never in the address, the history, the browser's storage or its form history (`autocomplete="off"`). An erased
+person shows as "Erased person" as the owner of a key, in the audit log, in budget requests and on Usage.
+
 The UI carries the display name "Portal for agentgateway" and its own logo, and a footer line that
 it is not affiliated with or endorsed by the agentgateway or kagent projects. Look and layout follow
 the kagent UI at v1.0.2 (`ui/src/theme/theme.ts`, `ui/src/components/Structure/`): its purple
@@ -902,7 +916,7 @@ system prefers until the person picks one with the theme toggle (the choice alon
 name, the person and sign-out; below it a sticky sidebar on the left with the pages and their icons
 (240 px, the current page highlighted, its background down to the end of the page) in sections
 with a heading each, as `frontend/src/lib/nav.ts` lists them: Access (Keys, Budgets, Models), Usage and costs
-(Usage, Calls, Cost data), Governance (Alerts, Audit log) and Personal (My usage), and in its
+(Usage, Calls, Cost data), Governance (Alerts, Audit log, Personal data) and Personal (My usage), and in its
 footer a link to the documentation in a new tab, the theme toggle and the Collapse button; it
 collapses to a 68 px rail of icons below 992 px and by that button, the headings hidden there and
 a line between the sections; the content uses the full width with 24 px padding. Every page starts with

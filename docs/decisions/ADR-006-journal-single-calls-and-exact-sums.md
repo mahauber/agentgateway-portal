@@ -4,6 +4,10 @@
 
 Accepted
 
+Amended by [ADR-026](ADR-026-export-and-erasure-of-a-person.md) on 2026-12-23: the erasure of a person
+moves their daily sums to a random id, and with the triggers the monthly ones, and deletes their single calls. The
+sums stay equal; the single calls of an erased person no longer add up to them.
+
 ## Date
 
 2026-12-16

@@ -15,6 +15,9 @@ person acted as `admin` or as `owner`, by the route that took the action, so an 
 usage is recorded as owner. The consequence below that a revision does not say so holds only for
 revisions from before.
 
+Amended by [ADR-026](ADR-026-export-and-erasure-of-a-person.md) on 2026-12-23: the audit log names the
+owner as actor until its retention ends, or until an erasure puts `erased` in their place.
+
 ## Date
 
 2026-12-16

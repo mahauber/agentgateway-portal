@@ -5,10 +5,15 @@ be removed (RFC [#242](https://github.com/mahauber/agentgateway-portal/issues/24
 a law is for the operator to decide.
 
 - A signed-in person downloads their own data on My usage with **Download my data**.
-- An admin [exports the data of anyone](#answer-a-request), after a search for the person's ids.
-- An admin [erases a person](#erase-a-person): a random id takes the place of theirs, and the sums stay, with
+- On the page **Personal data** an admin [exports the data of anyone](#answer-a-request), after a search for the
+  person's ids,
+- and [erases a person](#erase-a-person): a random id takes the place of theirs, and the sums stay, with
   [two exceptions](#sums-and-late-records).
 - Without either, the [retention](#what-the-portal-holds) ends most data on its own.
+
+[ADR-026](decisions/ADR-026-export-and-erasure-of-a-person.md) records why it works this way.
+
+![The page Personal data: a search for "linden" with two people of the same name, the journal id, sign-in, e-mail address and a second spelling of one of them ticked, the confirmed ids with the buttons Download data and Erase, and the list of erasures with one running, one refused and one done](images/personal-data.webp)
 
 ## What the portal holds
 
@@ -59,12 +64,14 @@ as a rule. The last member is `"complete": true`: a file without it was cut shor
   finds that key by name, with `who` `group`.
 - **Never in it**: the ID token, hashes of sessions and keys, metadata of keys (`metadata_withheld`), and the
   addresses of alert channels.
-- An owner who is only an e-mail address counts as the person unless the key's owner is
-  [ambiguous](design.md#key-storage). Past revisions that name only the address are left out when the portal
-  has seen the address with a sign-in that is not among the ids: in a session, a binding, a key someone
+- **An owner who is only an e-mail address** counts as the person unless the key's owner is
+  [ambiguous](design.md#key-storage) or the address is in doubt. It is in doubt when the portal
+  has seen it with a sign-in that is not among the ids: in a session, a binding, a key someone
   created for themselves, an action or a budget request as the key's owner, or an action by someone with the
-  name recorded for the owner. `notes` says when something was left out for that reason. The name recorded for
-  an own key reads `[removed]` unless it is a name of the person's sign-ins, calls or actions. Revisions without `actor_role` do not say whether an
+  name recorded for the owner. It is in doubt too when a key or revision names an owner with the address and a
+  name that is none of the person's [names](#names). Keys and past revisions that name only such an address are left
+  out, and `notes` says so. A person's own download still shows the keys that My usage shows them, with the
+  other name as `[removed]`. Revisions without `actor_role` do not say whether an
   admin or the owner acted, so there every rotation or revocation by someone else counts. An address that was
   given to a new person without any such trace is not noticed: check `key_actions` when addresses are reused.
 
@@ -99,46 +106,23 @@ another they answer 501 `unsupported_database`.
 
 ## Answer a request
 
-There is no page for this yet. The routes are for admins only and need a session, so call them from the
-browser's console on a page of the portal, signed in as an admin.
+On the page Personal data, under Governance, as an admin:
 
-1. **Find the ids.** The search takes 2 to 254 characters of an id, a name or an e-mail address. It is a
-   `POST`, so that the address reaches no access log.
+1. **Find the person** by 2 to 254 characters of an id, a name or an e-mail address. A frame holds what the
+   portal ties together: the calls of a sign-in, its address, the keys of that address. What you type goes into no
+   address, no browser history and no log.
 
-   ```js
-   const post = (path, body) =>
-     fetch(`/api/v1/people/${path}`, {
-       method: "POST",
-       headers: { "Content-Type": "application/json", "X-Portal-Request": "1" },
-       body: JSON.stringify(body),
-     });
-   await (await post("search", { text: "anna.berg@example.org" })).json();
-   ```
-
-2. **Confirm them.** The search only proposes. Two people can share a name, calls from before 0.4.0 carry no
-   name, and with separate app registrations in Entra ID and the default `people.idClaim` nothing in the
-   portal links the journal id to the sign-in. Compare with your directory, and add ids from it by hand:
+2. **Tick what is this person's.** The search only proposes. Two people can share a name, calls from before
+   0.4.0 carry no name, and with separate app registrations in Entra ID and the default `people.idClaim` nothing
+   in the portal links the journal id to the sign-in. Compare with your directory, and add ids from it by hand:
    after a change of `people.idClaim` the older months are under the old id. A wrong id hands someone else's
    data to the person; a missing one leaves data out.
 
-3. **Export the ids you confirmed.** Leave out what the person does not have. The reason is stored: name your
-   case, not the person.
+3. **Tick other spellings of the name** ([names](#names)).
 
-   ```js
-   const res = await post("export", {
-     journal_ids: ["9b1d…"],
-     sign_ins: [{ subject: "Xk3…", issuer: "https://id.example.org" }],
-     emails: ["anna.berg@example.org"],
-     reason: "Case 2026-114",
-   });
-   if (!res.ok) throw new Error(await res.text());
-   const link = document.createElement("a");
-   link.href = URL.createObjectURL(await res.blob());
-   link.download = "person-export.json";
-   link.click();
-   ```
+4. **Download data**, with a reason. It is stored: name your case, not the person.
 
-4. **Read `notes` and `incomplete`**, and the texts, before you hand the file over. Collect what is
+5. **Read `notes` and `incomplete`**, and the texts, before you hand the file over. Collect what is
    [outside the portal](#what-the-portal-holds) yourself.
 
 Every export by an admin is recorded with the admin, the time and the reason, without the ids:
@@ -150,7 +134,34 @@ SELECT id, created_at, actor, reason, state FROM person_request WHERE kind = 'ex
 `state` is `done`, `failed` for an export that ended midway, or `open` while it runs and after a pod stopped
 in the middle. A person's own download is only in the log, as `own data exported`.
 
-Not found by an export:
+### Names
+
+An owner that is only an e-mail address counts as the person when no name stands with it, or one of the
+person's names. The portal knows the names of their sign-ins, calls and actions. An owner written in another way
+("Berg, Anna") counts as someone else, and so does every named owner when the portal knows no name of the
+person. Confirm such spellings on the page, up to 20. They are names, not ids: nothing is searched for them. In an
+export they show in `ids`; an erasure keeps them with the ids and deletes them at the end.
+
+### With the API
+
+Bearer tokens only read, so a tool cannot do this with one. The routes need an admin's session, the
+header `X-Portal-Request: 1` and JSON: `POST /api/v1/people/search` with `{"text"}`, and
+`POST /api/v1/people/export` with
+
+```json
+{
+  "journal_ids": ["9b1d…"],
+  "sign_ins": [{ "subject": "Xk3…", "issuer": "https://id.example.org" }],
+  "emails": ["anna.berg@example.org"],
+  "names": ["Berg, Anna"],
+  "reason": "Case 2026-114"
+}
+```
+
+`POST /api/v1/erasures` takes the same ids and names with `actions` and, for the preview, `"preview": true`. The
+answers are in [design.md](design.md#api).
+
+### What an export does not find
 
 - revisions and Secrets that hold only a name and no subject, from before subjects were recorded;
 - the alert of a budget request that was deleted before it, when `alerts.retentionMonths` is longer than
@@ -166,62 +177,43 @@ recognised in it.
 
 1. **Remove the person's access at the identity provider**, or their calls start again under the real id. The
    erasure ends their sessions in the portal, but it blocks nobody.
-2. **Settle what is open.** The portal refuses with 409 `blocked` and a list while the person owns a key that
-   still works (`working_key`: give it another owner or revoke it) or has an open budget request of this
-   month (`open_request`: decline it). The portal does not decide which application stops.
+2. **Settle what is open.** The portal refuses, and links to it, while the person owns a key that
+   still works (give it another owner or revoke it) or has an open budget request of this
+   month (decline it). The portal does not decide which application stops.
 3. **Export first** if the person also wants their data. Afterwards it cannot be found.
 4. **Find and confirm all ids**, as [for an export](#answer-a-request). A wrong id erases someone else. An id
    that is missing here stays, and needs an erasure of its own under another random id. An id that matches no
-   call, sign-in, owner or budget is refused with 400 `unknown_ids`: it may be a typing error, or an ordinary
-   word that would be removed from other people's texts.
+   call, sign-in, owner or budget is refused: it may be a typing error, or an ordinary
+   word that would be removed from other people's texts. An e-mail address that stands only in a stored text is
+   accepted.
 5. **Has the e-mail address been given to someone else?** Then leave it out. The portal notices it only when
    the other person signed in, acted on a key, or stands in a key as its owner with another name.
 
 ### Preview and start
 
-There is no page for this yet. With `post` of the section above, without `people/` in its path:
+**Erase…** opens a preview that changes nothing:
 
-```js
-const erase = (body) =>
-  fetch("/api/v1/erasures", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-Portal-Request": "1" },
-    body: JSON.stringify(body),
-  });
-const person = {
-  journal_ids: ["9b1d…"],
-  sign_ins: [{ subject: "Xk3…", issuer: "https://id.example.org" }],
-  emails: ["anna.berg@example.org"],
-  actions: "keep",
-};
-await (await erase({ ...person, preview: true })).json();
-```
+![The dialog Erase a person: each confirmed id with the names recorded for it, the choice for what the person did as an admin, what changes, the keys only the e-mail address leads to, and what stays](images/erase-person.webp)
 
-The preview changes nothing. It answers:
+- **Each id with the names recorded for it.** Ids with different names get a warning: one of them may be
+  a colleague's.
+- What changes, and what [stays](#what-stays) and why.
+- What refuses the start: working keys, open requests, unknown ids.
+- **Look at these keys**: keys that would be changed although only the e-mail address leads to them, because
+  their owner has no name, or only the address in its place, or the address is the contact of a group. Look at
+  each of them. If one belongs to someone else, take the address out.
 
-- `counts`: what would be changed, and `left`: what [stays](#what-stays);
-- `blocked` and `unknown`: the open points and the ids that would refuse the start;
-- `by_address`: keys that would be changed although only the e-mail address leads to them, because their owner
-  has no name, or only the address in its place, or the address is the contact of a group. **Look at each of them.** If one belongs to someone else, leave
-  the address out.
+Then choose, give a reason and type "erase":
 
-Then start it:
-
-```js
-await (await erase({ ...person, reason: "Case 2026-114" })).json();
-await (await fetch("/api/v1/erasures")).json();
-```
-
-- **`actions`** says what happens to what the person did as an admin or as a key's owner: issued a key, set a
-  budget, exported someone's data. `keep`, the default, leaves the name there until
-  `keys.auditRetentionMonths` ends, so that the audit log still says who did it. `replace` puts `erased`
-  there too. In both, the person is replaced where they are only mentioned: as owner, requester or in a
-  budget's values.
-- **Nobody removes their own trail.** `replace` is refused with 400 when one of the ids is of the admin who
+- **What the person did as an admin or a key's owner**, such as a key they issued or a budget they set. Kept, the
+  default, the name stays there until `keys.auditRetentionMonths` ends, so that the audit log still says who
+  did it. Replaced, it reads `erased` there too. In both, the person is replaced where they are only mentioned:
+  as owner, requester or in a budget's values.
+- **Nobody removes their own trail.** Replacing is refused when one of the ids is of the admin who
   asks, their subject at an earlier issuer included. Another admin has to start it.
-- **`reason`** stays after the erasure. Name your case, not the person; a reason with one of the ids is
-  refused.
-- **Note the random id** in your case if you may need it: `erased_id` of the answer to the start is the only
+- **The reason** stays after the erasure. Name your case, not the person; a reason with one of the ids or
+  confirmed names is refused.
+- **Note the random id** in your case if you may need it: the message after the start is the only
   place that shows it. The list of erasures never does, and the portal forgets which person it stood for. An
   admin who erases themselves does not get it, and the list leaves out how many calls and daily sums were
   theirs, because it carries their name.
@@ -230,8 +222,9 @@ await (await fetch("/api/v1/erasures")).json();
 
 The leader makes a first pass within a minute, then one every hour, because calls can still arrive. The
 first pass that begins 24 hours after the first one is the last: it deletes the person's single calls and
-the ids in `person_request`, and the state turns to `done`. `GET /api/v1/erasures` shows the progress, for
-readers too.
+the ids and names in `person_request`, and the state turns to `done`. The list on the page, and
+`GET /api/v1/erasures`, show the progress, to readers too. The words in code below are those of the API; the page
+says them in sentences.
 
 | Place | Change |
 |---|---|
@@ -277,12 +270,10 @@ an erasure never fails for good.
 | `other_sign_ins` | sign-ins with the same journal id that were not among the ids |
 | `monthly_sums` | monthly sums without daily ones, which no release of the portal leaves behind |
 
-The person's names are those of their sign-ins, calls and actions. An owner written in another way ("Berg, Anna")
-counts as someone else, and so does every named owner when the portal knows no name of the person. What stays
-for that reason ends with `keys.auditRetentionMonths`.
+What stays because of a name that nobody confirmed ([names](#names)) ends with `keys.auditRetentionMonths`.
 
-An e-mail address or a subject that stands only in a text, such as the purpose of someone else's key, matches
-nothing the portal knows. The start refuses it as `unknown_ids`, and it stays in that text: edit the text.
+A subject or journal id that stands only in a text, such as the purpose of someone else's key, matches
+nothing the portal knows. The start refuses it, and it stays in that text: edit the text.
 
 Not counted, because the portal cannot see it:
 
