@@ -1,13 +1,13 @@
 # Personal data
 
-What the portal stores about a person, for how long, and how to answer someone who asks for it (RFC
-[#242](https://github.com/mahauber/agentgateway-portal/issues/242)). Whether an answer satisfies a law
-is for the operator to decide.
+What the portal stores about a person, for how long, and how to answer someone who asks for it or wants to
+be removed (RFC [#242](https://github.com/mahauber/agentgateway-portal/issues/242)). Whether that satisfies
+a law is for the operator to decide.
 
 - A signed-in person downloads their own data on My usage with **Download my data**.
 - An admin [exports the data of anyone](#answer-a-request), after a search for the person's ids.
-- The portal cannot remove a person yet; the [retention](#what-the-portal-holds) ends most data on its
-  own.
+- An admin [erases a person](#erase-a-person): a random id takes the place of theirs, and every sum stays.
+- Without either, the [retention](#what-the-portal-holds) ends most data on its own.
 
 ## What the portal holds
 
@@ -29,7 +29,7 @@ e-mail address names a person only as the owner of a key.
 | ConfigMaps `budget-amounts-<gateway>`, `budget-defaults-<gateway>` | an amount for one person, if someone wrote one by hand; the portal applies none | until it is removed there | `budget_amounts` |
 | Counters of the rate limit service | the journal id in the counter's key | the month | `budget_counters`, this month's use |
 | Table `alert` | for a request for more budget: the requester's name and reason in the message | `alerts.retentionMonths` (default 13) | `alerts` |
-| Table `person_request` | the admin who exported someone's data, when and why, never whose | `keys.auditRetentionMonths` | `person_requests`, those the person made as an admin |
+| Table `person_request` | the admin who exported someone's data or erased someone, when and why, never whose; an erasure holds the person's ids until it ends | `keys.auditRetentionMonths`, for an erasure from its end | `person_requests`, those the person made as an admin |
 | The portal's log | subject and name at sign-in and at writes | your log system | not in it |
 
 **Outside the portal**, and in no export: the gateway's own access log and the Collector, traces, messages
@@ -143,7 +143,7 @@ browser's console on a page of the portal, signed in as an admin.
 Every export by an admin is recorded with the admin, the time and the reason, without the ids:
 
 ```sql
-SELECT id, created_at, actor, reason, state FROM person_request ORDER BY id;
+SELECT id, created_at, actor, reason, state FROM person_request WHERE kind = 'export' ORDER BY id;
 ```
 
 `state` is `done`, `failed` for an export that ended midway, or `open` while it runs and after a pod stopped
@@ -154,3 +154,128 @@ Not found by an export:
 - revisions and Secrets that hold only a name and no subject, from before subjects were recorded;
 - the alert of a budget request that was deleted before it, when `alerts.retentionMonths` is longer than
   `keys.auditRetentionMonths`.
+
+## Erase a person
+
+**This is final.** Nothing in the portal brings the person back. What is left is still one person's history
+under a random id such as `erased-6f1c…`: someone who is alone in a cost centre can be recognised in it.
+
+### Before
+
+1. **Remove the person's access at the identity provider**, or their calls start again under the real id. The
+   erasure ends their sessions in the portal, but it blocks nobody.
+2. **Settle what is open.** The portal refuses with 409 `blocked` and a list while the person owns a key that
+   still works (`working_key`: give it another owner or revoke it) or has an open budget request of this
+   month (`open_request`: decline it). The portal does not decide which application stops.
+3. **Export first** if the person also wants their data. Afterwards it cannot be found.
+4. **Find and confirm all ids**, as [for an export](#answer-a-request). A wrong id erases someone else. An id
+   that is missing here stays, and needs an erasure of its own under another random id.
+
+### Preview and start
+
+There is no page for this yet. With `post` of the section above, without `people/` in its path:
+
+```js
+const erase = (body) =>
+  fetch("/api/v1/erasures", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Portal-Request": "1" },
+    body: JSON.stringify(body),
+  });
+const person = {
+  journal_ids: ["9b1d…"],
+  sign_ins: [{ subject: "Xk3…", issuer: "https://id.example.org" }],
+  emails: ["anna.berg@example.org"],
+  actions: "keep",
+};
+await (await erase({ ...person, preview: true })).json();
+```
+
+The preview changes nothing. It answers `counts` (what would be changed), `left` (what
+[stays](#what-stays)) and `blocked`. Then start it:
+
+```js
+await (await erase({ ...person, reason: "Case 2026-114" })).json();
+await (await fetch("/api/v1/erasures")).json();
+```
+
+- **`actions`** says what happens to what the person did as an admin or as a key's owner: issued a key, set a
+  budget, exported someone's data. `keep`, the default, leaves the name there until
+  `keys.auditRetentionMonths` ends, so that the audit log still says who did it. `replace` puts the random id
+  there too. In both, the person is replaced where they are only mentioned: as owner, requester or in a
+  budget's values.
+- **`reason`** stays after the erasure. Name your case, not the person; a reason with one of the ids is
+  refused.
+- **Note the random id** in your case if you may need it. The portal forgets which person it stood for.
+
+### What happens then
+
+The leader makes a first pass within a minute, then one every hour, because calls can still arrive. The
+first pass that begins 24 hours after the first one is the last: it deletes the person's single calls and
+the ids in `person_request`, and the state turns to `done`. `GET /api/v1/erasures` shows the progress, for
+readers too.
+
+| Place | Change |
+|---|---|
+| Single calls | the random id, no name; deleted by the last pass |
+| Daily and monthly sums, FOCUS | the random id, no name; every sum stays |
+| Sessions | deleted by every pass |
+| Budget requests, raises, budget audit | the random id as requester and in the budget's values; the person's own reasons read `[removed]` |
+| Alerts of the person's requests | a neutral message |
+| Keys and revisions | a former owner becomes the random id; a group's contact address is removed |
+| Texts, such as reasons and purposes | the ids (from 8 characters) and e-mail addresses read `[removed]`, whoever wrote the text |
+| The person's own actions | with `replace` only: the random id |
+
+If a gateway's cluster cannot be read before the first pass, nothing changes. If it fails later, the database
+part goes on, and the erasure stays open with its `error` and tries again every 10 minutes. It keeps the ids
+until every cluster has answered in the last pass, without a time limit. The gauges `person_erasures_open` and
+`person_erasures_oldest_seconds` show an erasure that is stuck: alert on an age over 26 hours.
+
+The leader checks for working keys and open requests again before its first change. If it finds one, the
+erasure ends as `failed`, the ids are deleted and nothing was changed: settle it and start again. After the
+first change an erasure never fails for good.
+
+### What stays
+
+`left` counts what the portal found and did not change:
+
+| Code | What it is |
+|---|---|
+| `own_actions` | what the person did, with `actions` `keep` |
+| `shared_address` | keys and revisions with an e-mail address that someone else has used too (the rule of [the export](#what-an-export-shows)), or with an ambiguous owner. The portal does not guess whose they are |
+| `working_keys` | a key the person got after the start. Its owner stays until the key ends or gets another one |
+| `foreign_keys` | keys the portal does not manage |
+| `unreadable` | Secrets, revisions or budget amounts that are damaged |
+| `budget_amounts` | an amount for this person, written by hand: remove it where it was written |
+| `unknown_budget_entries` | an id in a budget entry that `budgets.entries` does not map to a person |
+| `other_sign_ins` | sign-ins with the same journal id that were not among the ids |
+| `monthly_sums` | monthly sums without daily ones, which no release of the portal leaves behind |
+
+Not counted, because the portal cannot see it:
+
+- names in free text, key names, key metadata and cost centres, and ids shorter than 8 characters in texts;
+- revisions and Secrets that hold only a name and no subject;
+- the counters of the rate limit service, which end with the month;
+- everything [outside the portal](#what-the-portal-holds), and the portal's own log.
+
+Also good to know:
+
+- **FOCUS consumers.** `PrincipalId` and the tag `agentgateway/caller` change in months that are closed. A
+  tool must replace those months, not add to them. Files in a bucket keep the old id until
+  [an export with `MONTHS_BACK=12`](focus-export.md#first-fill-and-repair) replaces them after the erasure is
+  done; older files and object versions you delete yourself.
+- **Several ids become one.** Two rows of one day can then meet in one. All amounts and token counts stay
+  equal. The tag `agentgateway/unpriced` and the `ChargeDescription` then speak for the merged row, and if one
+  of the two had more cache tokens than input tokens, so does its `ConsumedQuantity` of uncached input, which
+  never falls below 0.
+- **Late records.** A call that reaches the portal after the last pass, or a record the gateway sends again
+  then, appears under the real id and needs a second erasure.
+- **Someone else's export** can show the erased person's name in a text afterwards: the portal removes names
+  it knows, and it no longer knows this one.
+
+### Backups
+
+A restore brings the person back, and the portal cannot know it: keep your own list of the erasures since
+your oldest backup, and repeat them after a restore. Deleted rows also stay in Postgres' files until `VACUUM`
+and in the WAL archive until it expires. Revisions and Secrets are in the backup of the cluster, not of the
+database.

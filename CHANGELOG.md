@@ -12,7 +12,7 @@ without it.
 ## [Unreleased]
 
 Back up the database before the upgrade ([docs/scale.md](docs/scale.md#backup)): session migration
-006 and journal migrations 023 and 024 are new, and a binary refuses a schema newer than its own, so a
+006 and journal migrations 023 to 025 are new, and a binary refuses a schema newer than its own, so a
 downgrade to 0.4.1 needs the database from before the upgrade, also where no role is configured.
 
 ### Added
@@ -60,6 +60,16 @@ downgrade to 0.4.1 needs the database from before the upgrade, also where no rol
   models and prices stay in Git, and the prices are read from the last 28 days of the journal
   ([docs/gateway.md](docs/gateway.md#prices-on-the-page-models)). The new route is
   `GET /api/v1/models/overview`; there is no migration and no new permission in the cluster.
+- An admin erases a person (#256, RFC #242, step 3,
+  [docs/personal-data.md](docs/personal-data.md#erase-a-person)): `POST /api/v1/erasures` with the ids they
+  confirmed, first with `preview` to see what would change and what stays. The leader puts a random id
+  (`erased-…`) in the person's place in the calls, sums, budgets, keys and revisions of every gateway,
+  repeats that every hour for 24 hours, and at the end deletes the single calls and the ids. Every sum
+  stays, but `PrincipalId` and the tag `agentgateway/caller` of the FOCUS export change in closed months too.
+  It is refused while the person owns a working key or has an open budget request. What the person did as an
+  admin stays in the audit log unless `actions` is `replace`. This cannot be undone, and a restored backup
+  brings the person back. `GET /api/v1/erasures`, also for readers, and the gauges `person_erasures_open` and
+  `person_erasures_oldest_seconds` show the progress. There is no page for it yet.
 
 ### Changed
 
@@ -97,6 +107,8 @@ downgrade to 0.4.1 needs the database from before the upgrade, also where no rol
   28 February 2026. This concerns the daily sums (`journal.dailyRetentionMonths`), and with them the
   cost data and the FOCUS export, key revisions, budget rows (`keys.auditRetentionMonths`) and the
   alert history (`alerts.retentionMonths`).
+- Two journal writes with calls of several days could end in a deadlock, and one of them answered 503 (#256).
+  The portal now repeats such a write itself.
 
 ## [0.4.1] - 2026-12-23
 

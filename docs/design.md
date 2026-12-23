@@ -23,7 +23,8 @@ Two jobs:
 Beside them, every signed-in person reads their own usage, budgets and keys on the page **My usage** (RFC #48,
 [ADR-014](decisions/ADR-014-mine-a-read-only-page-for-every-signed-in-person.md)); besides the
 owner's actions on their keys it changes nothing. There they also download everything the portal holds
-about them; an admin exports that for anyone (RFC #242, [personal-data.md](personal-data.md)).
+about them; an admin exports that for anyone, and erases a person while every sum stays
+(RFC #242, [personal-data.md](personal-data.md)).
 
 Admins also set the monthly amounts of budgets beyond keys, of people per tier or cost centre, of
 cost centres, models and the organisation, which the gateway's policies name as rate limit
@@ -322,7 +323,8 @@ or model, rule, threshold and month, recording sent and failed alerts in the tab
 (default 13); see [alerts.md](alerts.md). Every hour it deletes the rows of the budget audit log, the
 budget requests and the raises older than `keys.auditRetentionMonths`, but for those of the current
 month and the newest row of each amount in force; see [budgets.md](budgets.md#retention). The records
-of person exports end after the same time.
+of person exports, and of erasures counted from their end, are deleted after the same time. Every 15 seconds
+it runs the passes of erasures that are due ("Erasure of a person").
 
 Limits configured in the values: `keys.maxLifetime` (default 8760h), `keys.maxMonthlyBudget`
 (in `currency`; empty, the default, sets no upper limit), `keys.defaultMonthlyBudget` (in `currency`, default 500,
@@ -534,6 +536,8 @@ name of a gateway; without it the default gateway answers, and an unknown name a
 | `POST /me/budget-requests` | `{target, amount, reason}`, `gateway` | 201 `{request}` and a row of the audit log; `target` one of the person's own budgets of the current month as `GET /me/usage` lists them (with the person's entry) or `{kind: "key", key}` of a key the person owns with a monthly budget that has not expired; 404 `not_found` for anything else, 404 `budgets_off` for a gateway whose budgets the portal does not control, 409 `conflict` while an open request of the month names the same counter, 400 for a missing reason or an amount not above 0 or above the largest counter |
 | `POST /people/search` | `{text}`, 2 to 254 characters | `{journal_ids: [{id, name, first_month, last_month, calls}], sign_ins: [{subject, issuer, name, email, journal_id}], owners: [{kind, email, subject, issuer, name, keys}], truncated}`, at most 50 of each; 503 `unavailable` naming a gateway that cannot be read |
 | `POST /people/export` | `{journal_ids, sign_ins: [{subject, issuer}], emails, reason}`, at least one id and at most 20 of each kind | the document of "Export of a person" below as a download, and a row of `person_request`; 400 without an id or a reason; 429 `busy` with `Retry-After` while another admin's export is built on the pod or an own one is still sent; 501 `unsupported_database`, as for the search; 503 `unavailable` naming a gateway that cannot be read; 507 `too_large` |
+| `POST /erasures` | `{journal_ids, sign_ins, emails, actions, reason, preview}`: the ids as for the export, `actions` `keep` (default) or `replace` | 202 `{erasure}` in state `open`; with `preview: true` 200 `{counts, left, blocked: [{code, gateway, key, request}]}`, nothing changed and `reason` optional; 409 `blocked` with the same list while the person owns a working key (`working_key`) or has an open request of the month (`open_request`); 409 `conflict` while an erasure of one of the ids is open; 400 `invalid` also for a reason that names an id and for an id that starts with `erased-`; 501 and 503 as for the search |
+| `GET /erasures` | | `{erasures: [{id, created, by: {name, subject}, reason, state, actions, erased_id, counts, left, passes, first_pass_at, last_pass_at, next_pass_at, done_at, error}]}`, the newest 200, `state` `open`, `done` or `failed`; never the ids; open to readers |
 | `GET /me/export` | | the same document for the ids of the sign-in, without a row; 429 while another person's own export is built on the pod or one's own is still sent; 501, 503 and 507 as above |
 | `GET /me/usage?month=` | `month` (`YYYY-MM`, the current month in UTC or one of the 12 before it, 13 in all, as the admin view of #138; default the current month, anything else 400 `invalid_request`) | the calls whose journal caller is the person's id (caller kind `person`), the claim of `people.idClaim` at sign-in (the subject by default), through every gateway in that month: `{month, months, spend, calls, unpriced_calls, tokens_in, tokens_out, cache_read, cache_write, by_model[{model, calls, tokens, cost, unpriced_calls}], by_day[{day, calls, tokens, cost, unpriced_calls, by_model[]}]}`; `months` lists the months that may be asked for, newest first; `by_model` the most expensive first, `by_day` the days with calls, oldest first; `model` as the caller named it; costs the journal's exact sums rounded to 0.00001; 503 `unavailable` when the journal cannot be read. `budgets`: the person's budgets of the current month on every gateway whose budgets the portal controls, as the rate limit service counts them, `[{gateway, dimension, entries: [{name, label, field, value}], amount, used, remaining, percent, used_up}]`, a tier budget only for a tier with use this month, empty for another month; `budgets_unavailable` true, with `budgets` empty, when the service does not answer; `person_id_missing` true, with a month without calls and `budgets` empty, when the sign-in carried no person id |
 | `GET /me/keys` | | `{keys: [{gateway, name, owner, status, purpose, cost_center, models, monthly_budget, budget_mode, spend_month, credited_month, calls_month, used_percent, last_call, expires, rotation_due, rotation_due_at, managed, alerts, previous_expires, resource_version}], gateways: [{name, base_url, rotation_overlaps, alert_channels, budgets}]}`: the keys with a Secret on every gateway, the default first, that the person owns (see Key Secret, Owner), in the meaning of `GET /keys`; `spend_month`, `calls_month`, `used_percent` and `last_call` null when the journal cannot be read; `alerts` as in `GET /keys`; `previous_expires` the latest expiry of an older generation that still works, null without one; `resource_version` empty for a key not from the portal; `gateways` lists every gateway with its OpenAI base URL (absent without one), the overlaps a rotation may choose and the alert channels a key may choose; 503 `unavailable` when the keys of a gateway cannot be read |
@@ -602,6 +606,27 @@ is built at a time, each person has one built or sent, and there are at most 32 
 The client has the 15 minutes of the FOCUS export, and is cut off when it takes nothing for 45 seconds. An admin's export is
 recorded in `person_request` before its first byte with who, when, the reason and its outcome, never with
 the ids, and the leader deletes the record after `keys.auditRetentionMonths`.
+
+**Erasure of a person.** (RFC #242, #256, [personal-data.md](personal-data.md#erase-a-person)) `POST /erasures`
+writes one row of `person_request` with the ids, the addresses found contested and a random id, `erased-` and
+32 hex digits. The leader does the work: a pass at once, one every hour, or 10 minutes after one that failed,
+and a last one that begins 24 hours or more after the first. The ids are matched by the rules of the export;
+where the export withholds because of doubt, the erasure changes nothing and counts it in `left`.
+
+A pass takes the places one after the other, in transactions of at most 5,000 calls, 31 days of daily sums or
+500 other rows, each with its count in the same transaction. Nothing records how far it got: what was replaced
+no longer matches, so the next pass goes on after a stop anywhere, and two leaders at once do no harm. Daily
+sums are locked in key order, deleted and added to the rows of the random id, so the triggers move the
+monthly sums in the same transaction. The transactions on the journal take the lock of the hourly
+maintenance, and none is open while an API server is asked. The trigger of `budget_audit` admits an update of
+`actor`, `actor_subject`, `budget_values` and `reason` alone, in a transaction with the setting
+`agentgateway_portal.erasure`.
+
+Before its first change the leader reads every gateway and checks for working keys and open requests again;
+one found ends the erasure as `failed`. After it an erasure stays open until a last pass has reached every
+gateway. That pass deletes the single calls of the random id, and the state `done` or `failed` deletes the ids
+from the row, which a constraint of the table enforces. The gauges `person_erasures_open` and
+`person_erasures_oldest_seconds` come from every replica with the same values.
 
 **Owner actions.** The routes under `/me/keys/{name}` take the same path as an admin's action
 through the key service, with one more check: the service takes the action only when the owner of
