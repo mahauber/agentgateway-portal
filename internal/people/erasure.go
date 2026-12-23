@@ -139,9 +139,10 @@ type Preview struct {
 }
 
 // Erasure is one erasure as the portal keeps it, without the ids of the person. State is open, done, or
-// failed for one the leader refused before it changed anything. ErasedID is empty when the admin who
-// asked erased themselves, because it would stand beside their name. Errors counts what went wrong in
-// the last pass, by code.
+// failed for one the leader refused before it changed anything. ErasedID is set by StartErasure only,
+// and not when the admin who asked erased themselves: the one id missing in a list of the others would
+// be theirs. The numbers of their calls and sums are left out of Counts and Left for the same reason.
+// Errors counts what went wrong in the last pass, by code.
 type Erasure struct {
 	ID        int64
 	Created   time.Time
@@ -150,7 +151,7 @@ type Erasure struct {
 	Reason    string
 	State     string
 	Actions   Actions
-	ErasedID  string
+	ErasedID  string `db:"-"`
 	Counts    Counts
 	Left      Counts
 	Passes    int
@@ -161,8 +162,9 @@ type Erasure struct {
 	Errors    Counts
 }
 
-const erasureColumns = `id, created_at, actor, actor_subject, reason, state, actions, CASE WHEN own THEN '' ELSE erased_id END,
-    counts, remaining, passes, first_pass_at, last_pass_at, next_pass_at, done_at, errors`
+const erasureColumns = `id, created_at, actor, actor_subject, reason, state, actions,
+    CASE WHEN own THEN counts - ARRAY['` + countCalls + `', '` + countCallsDeleted + `', '` + countDailySums + `'] ELSE counts END,
+    CASE WHEN own THEN remaining - '` + leftMonthlySums + `' ELSE remaining END, passes, first_pass_at, last_pass_at, next_pass_at, done_at, errors`
 
 type storedIDs struct {
 	Person
@@ -413,6 +415,9 @@ func (s *Service) StartErasure(ctx context.Context, p Person, actions Actions, r
 		}
 
 		started = found[0]
+		if !p.isActor(by) {
+			started.ErasedID = e.randomID
+		}
 
 		return nil
 	})

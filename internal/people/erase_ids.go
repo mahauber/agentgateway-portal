@@ -23,7 +23,7 @@ func (e *UnknownError) Error() string {
 func (p Person) isNobody() bool { return len(p.JournalIDs)+len(p.SignIns)+len(p.Emails) == 0 }
 
 func (p Person) isActor(a identity.Actor) bool {
-	return p.signedIn(a.Subject, a.Issuer) || a.Person != "" && slices.Contains(p.JournalIDs, a.Person) || p.hasEmail(a.Email)
+	return a.Subject != "" && slices.Contains(p.subjects(), a.Subject) || a.Person != "" && slices.Contains(p.JournalIDs, a.Person) || p.hasEmail(a.Email)
 }
 
 const callersSQL = `
@@ -178,7 +178,7 @@ func (e *erasure) contestNames(clusters []cluster) {
 }
 
 // AddressKey is a key that only an e-mail address ties to the person: its owner, now or in a
-// revision, has no name, or the address is the contact of a group.
+// revision, has no name or an address in its place, or the address is the contact of a group.
 type AddressKey struct {
 	Gateway string `json:"gateway"`
 	Key     string `json:"key"`
@@ -189,7 +189,8 @@ func (e *erasure) byAddress(clusters []cluster) []AddressKey {
 
 	for _, c := range clusters {
 		for _, f := range contactsIn([]cluster{c}) {
-			nameless := isAddressOnly(f.Contact) && strings.TrimSpace(f.Name) == "" && e.doc.owned(f.Contact)
+			name := strings.TrimSpace(f.Name)
+			nameless := isAddressOnly(f.Contact) && (name == "" || e.person().hasEmail(name)) && e.doc.owned(f.Contact)
 			key := AddressKey{Gateway: c.gateway, Key: strings.TrimPrefix(f.key, c.gateway+"/")}
 
 			if (nameless || e.doc.reachesGroup(f.Contact)) && !slices.Contains(out, key) {

@@ -65,7 +65,9 @@ func TestPerson_isActor(t *testing.T) {
 		expected bool
 	}{
 		{Person{SignIns: []SignIn{{Subject: "s", Issuer: testIssuer}}}, identity.Actor{Subject: "s", Issuer: testIssuer}, true},
-		{Person{SignIns: []SignIn{{Subject: "s", Issuer: "https://other"}}}, identity.Actor{Subject: "s", Issuer: testIssuer}, false},
+		{Person{SignIns: []SignIn{{Subject: "s", Issuer: "https://other"}}}, identity.Actor{Subject: "s", Issuer: testIssuer}, true},
+		{Person{SignIns: []SignIn{{Subject: "t", Issuer: testIssuer}}}, identity.Actor{Subject: "s", Issuer: testIssuer}, false},
+		{Person{SignIns: []SignIn{{Subject: "", Issuer: testIssuer}}}, identity.Actor{Issuer: testIssuer}, false},
 		{Person{JournalIDs: []string{"p"}}, identity.Actor{Subject: "s", Issuer: testIssuer, Person: "p"}, true},
 		{Person{JournalIDs: []string{""}}, identity.Actor{Subject: "s", Issuer: testIssuer}, false},
 		{Person{Emails: []string{"A@example.org"}}, identity.Actor{Email: "a@example.org"}, true},

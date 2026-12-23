@@ -202,7 +202,7 @@ The preview changes nothing. It answers:
 - `counts`: what would be changed, and `left`: what [stays](#what-stays);
 - `blocked` and `unknown`: the open points and the ids that would refuse the start;
 - `by_address`: keys that would be changed although only the e-mail address leads to them, because their owner
-  has no name or the address is the contact of a group. **Look at each of them.** If one belongs to someone else, leave
+  has no name, or only the address in its place, or the address is the contact of a group. **Look at each of them.** If one belongs to someone else, leave
   the address out.
 
 Then start it:
@@ -218,12 +218,13 @@ await (await fetch("/api/v1/erasures")).json();
   there too. In both, the person is replaced where they are only mentioned: as owner, requester or in a
   budget's values.
 - **Nobody removes their own trail.** `replace` is refused with 400 when one of the ids is of the admin who
-  asks. Another admin has to start it.
+  asks, their subject at an earlier issuer included. Another admin has to start it.
 - **`reason`** stays after the erasure. Name your case, not the person; a reason with one of the ids is
   refused.
-- **Note the random id** in your case if you may need it. The portal forgets which person it stood for. For
-  an admin who erases themselves the answers leave it out, and the record loses it at the end, because the
-  record carries their name.
+- **Note the random id** in your case if you may need it: `erased_id` of the answer to the start is the only
+  place that shows it. The list of erasures never does, and the portal forgets which person it stood for. An
+  admin who erases themselves does not get it, and the list leaves out how many calls and daily sums were
+  theirs, because it carries their name.
 
 ### What happens then
 
@@ -279,6 +280,9 @@ an erasure never fails for good.
 The person's names are those of their sign-ins, calls and actions. An owner written in another way ("Berg, Anna")
 counts as someone else, and so does every named owner when the portal knows no name of the person. What stays
 for that reason ends with `keys.auditRetentionMonths`.
+
+An e-mail address or a subject that stands only in a text, such as the purpose of someone else's key, matches
+nothing the portal knows. The start refuses it as `unknown_ids`, and it stays in that text: edit the text.
 
 Not counted, because the portal cannot see it:
 

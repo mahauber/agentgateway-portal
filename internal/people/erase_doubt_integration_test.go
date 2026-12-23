@@ -63,7 +63,7 @@ func TestErasure_reusedAddress(t *testing.T) {
 		"the name of someone else": {"Oskar Alt", false, []AddressKey{}},
 		"no name":                  {"", true, []AddressKey{{Gateway: "default", Key: "first"}}},
 		"the person's name":        {"olga neu", true, []AddressKey{}},
-		"the address as its name":  {"Desk@example.org", true, []AddressKey{}},
+		"the address as its name":  {"Desk@example.org", true, []AddressKey{{Gateway: "default", Key: "first"}}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

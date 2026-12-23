@@ -635,7 +635,7 @@ test("reader1 and costreader1 open the pages of their roles, without an action o
 test("an admin erases a person and every sum stays", async ({ page }) => {
   interface Erasure {
     state: string;
-    erased_id: string;
+    erased_id?: string;
     passes: number;
     counts: Record<string, number>;
   }
@@ -667,7 +667,8 @@ test("an admin erases a person and every sum stays", async ({ page }) => {
 
   const newest = async () => ((await read("/erasures")) as { erasures: Erasure[] }).erasures[0];
   await expect.poll(async () => (await newest()).passes, { timeout: 40_000 }).toBe(1);
-  expect(await newest()).toMatchObject({ state: "open", erased_id: erasure.erased_id, counts: { calls: 1 } });
+  expect(await newest()).toMatchObject({ state: "open", counts: { calls: 1 } });
+  expect(await newest()).not.toHaveProperty("erased_id");
 
   expect(await read(`/costs/summary?${days}`)).toEqual(summary);
   const month = lastMonth().from.slice(0, 7);

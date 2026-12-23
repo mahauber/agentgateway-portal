@@ -95,6 +95,10 @@ func (c *clocked) byID(t *testing.T, id int64) Erasure {
 		t.Fatalf("erasure %d is not in the list", id)
 	}
 
+	if list[i].ErasedID != "" {
+		t.Errorf("the list shows the random id of erasure %d", id)
+	}
+
 	return list[i]
 }
 
@@ -1149,6 +1153,16 @@ func TestErasure_ofOneself(t *testing.T) {
 
 	if done.State != "done" || done.Actor != anna.name || done.ErasedID != "" {
 		t.Errorf("an admin erased themselves: %+v", done)
+	}
+
+	for _, count := range []string{"calls", "calls_deleted", "daily_sums"} {
+		if n, ok := done.Counts[count]; ok {
+			t.Errorf("the list shows %d %s beside the name of who erased themselves", n, count)
+		}
+	}
+
+	if n := number1(t, c.pool, `SELECT count(*) FROM person_request WHERE own AND counts ? 'calls' AND counts ? 'daily_sums'`); n != 1 {
+		t.Errorf("%d rows of the erasure hold what the list leaves out, want 1", n)
 	}
 
 	if n := number1(t, c.pool, `SELECT (SELECT count(*) FROM auth_session WHERE subject = 'anna-subject')

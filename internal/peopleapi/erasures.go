@@ -30,7 +30,7 @@ type erasureJSON struct {
 	Reason    string         `json:"reason"`
 	State     string         `json:"state"`
 	Actions   people.Actions `json:"actions"`
-	ErasedID  string         `json:"erased_id"`
+	ErasedID  string         `json:"erased_id,omitzero"`
 	Counts    people.Counts  `json:"counts"`
 	Left      people.Counts  `json:"left"`
 	Passes    int            `json:"passes"`
