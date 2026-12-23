@@ -237,7 +237,7 @@ says them in sentences.
 | Single calls | the random id, no name; deleted by the last pass |
 | Daily and monthly sums, FOCUS | the random id, no name; [the sums stay](#sums-and-late-records) |
 | Budget tiers of the month | deleted by every pass |
-| Carry-overs between tiers | `erased` in place of the journal id; tier and units stay |
+| Carry-overs between tiers | `erased` in place of the journal id; the tiers and units stay |
 | Sessions | deleted by every pass |
 | Budget requests, raises, budget audit | `erased` as requester and in the budget's values; the person's own reasons read `[removed]` |
 | Alerts of the person's requests | a neutral message |
