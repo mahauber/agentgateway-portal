@@ -52,6 +52,25 @@ test("the key list shows every key with its budget, the attention box and the ga
   );
 });
 
+test.describe("at 1440 pixels", () => {
+  test.use({ viewport: { width: 1440, height: 900 }, scenario: { ambiguousOwner: true } });
+
+  test("the key table fits its card with every kind of owner line", async ({ page, api }) => {
+    const longOwner = "customer-analytics-leads@example.org";
+    const legacy = api.keys.find((k) => k.name === "legacy-batch");
+    if (legacy) legacy.owner = { kind: "person", email: longOwner };
+    await openKeys(page);
+    const table = page.getByRole("region", { name: "Keys" }).getByRole("table");
+    await expect(table).toContainText("bound to a sign-in on 2 Dec 2026");
+    await expect(table).toContainText("not yet bound");
+    await expect(table).toContainText("owner ambiguous");
+
+    const overflow = (el: HTMLElement) => el.scrollWidth - el.clientWidth;
+    expect(await table.locator("..").evaluate(overflow)).toBe(0);
+    expect(await table.getByText(longOwner).evaluate(overflow)).toBe(0);
+  });
+});
+
 test("the filters narrow the list and stay in the address", async ({ page }) => {
   await openKeys(page);
   const rows = page.getByRole("region", { name: "Keys" }).getByRole("row");
@@ -563,7 +582,7 @@ test.describe("with a dark system theme", () => {
 test("the sidebar links to the documentation in a new tab", async ({ page }) => {
   await openKeys(page);
   const docs = page.getByRole("complementary").getByRole("link", { name: "Documentation" });
-  await expect(docs).toHaveAttribute("href", "https://github.com/mahauber/agentgateway-portal#readme");
+  await expect(docs).toHaveAttribute("href", "https://mahauber.github.io/agentgateway-portal/");
   await expect(docs).toHaveAttribute("target", "_blank");
   await expect(docs).toHaveAttribute("rel", "noopener noreferrer");
   await expect(docs).not.toHaveAttribute("title");

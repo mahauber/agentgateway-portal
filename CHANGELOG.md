@@ -42,6 +42,15 @@ database from before the upgrade, also where no role is configured.
 
 - A page a person may not open is titled "No access" instead of "Admins only", and Cost data says that
   a tool's token needs the cost reader, reader or admin role (#227).
+- The sidebar's link "Documentation" opens the
+  [documentation site](https://mahauber.github.io/agentgateway-portal/) instead of the README on
+  GitHub (#238).
+
+### Fixed
+
+- The key list fits a window 1440 pixels wide again (#238): the line that says when an owner was bound to a
+  sign-in, and long owner names, wrap instead of widening the table beyond its card. A long owner
+  name now shows in full instead of being cut off.
 
 ## [0.4.1] - 2026-12-23
 
