@@ -293,6 +293,7 @@ test("an admin finds My usage in the navigation, with links to the own keys", as
     "Cost data",
     "Alerts",
     "Audit log",
+    "Personal data",
     "My usage",
   ]);
   await expect(nav(page).getByRole("list", { name: "Personal" }).getByRole("link")).toHaveAttribute(

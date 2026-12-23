@@ -113,6 +113,8 @@ type document struct {
 	currency   string
 	incomplete []string
 	contested  []string
+	recorded   []string
+	spellings  []string
 	resumed    bool
 	shared     bool
 	words      texts
@@ -145,16 +147,17 @@ type amountJSON struct {
 // beyond MaxFileBytes, ErrDatabase for a database that cannot compare names, and an UnavailableError
 // for a gateway that cannot be read.
 func (s *Service) Export(ctx context.Context, p Person, compressed bool, begin func() io.Writer) error {
-	return s.own.run(strings.Join(slices.Concat(p.subjects(), p.issuers()), "\n"), s.maxFile, s.builder(ctx, p), func(f *file) error {
+	return s.own.run(strings.Join(slices.Concat(p.subjects(), p.issuers()), "\n"), s.maxFile, s.builder(ctx, p, ""), func(f *file) error {
 		return send(f, compressed, begin())
 	})
 }
 
 // ExportFor exports p as Export does on behalf of the admin by, for reason, beside the exports of
 // people for themselves and one at a time per admin. It records who, when and why in the table
-// person_request before it calls begin with the id of that record, and never the ids of p.
+// person_request before it calls begin with the id of that record, and never the ids of p. A reason that
+// holds an id or a name of p returns an InvalidError.
 func (s *Service) ExportFor(ctx context.Context, p Person, by identity.Actor, reason string, compressed bool, begin func(id int64) io.Writer) error {
-	return s.admins.run(by.Subject+"\n"+by.Issuer, s.maxFile, s.builder(ctx, p), func(f *file) error {
+	return s.admins.run(by.Subject+"\n"+by.Issuer, s.maxFile, s.builder(ctx, p, reason), func(f *file) error {
 		id, err := s.record(ctx, by, reason)
 		if err != nil {
 			return err
@@ -175,18 +178,18 @@ func send(f *file, compressed bool, w io.Writer) error {
 	return nil
 }
 
-func (s *Service) builder(ctx context.Context, p Person) func(io.Writer) error {
+func (s *Service) builder(ctx context.Context, p Person, reason string) func(io.Writer) error {
 	return func(w io.Writer) error {
 		clusters, err := s.readClusters(ctx)
 		if err != nil {
 			return err
 		}
 
-		return databaseError(s.write(ctx, p, clusters, w))
+		return databaseError(s.write(ctx, p, reason, clusters, w))
 	}
 }
 
-func (s *Service) write(ctx context.Context, p Person, clusters []cluster, w io.Writer) error {
+func (s *Service) write(ctx context.Context, p Person, reason string, clusters []cluster, w io.Writer) error {
 	d := &document{person: p, budgets: s.budgets, created: s.now().UTC().Truncate(time.Second), currency: s.currency, incomplete: []string{}}
 	d.words.isOwn(p.terms()...)
 
@@ -210,6 +213,13 @@ func (s *Service) write(ctx context.Context, p Person, clusters []cluster, w io.
 
 	if err := d.readEvidence(ctx, tx, clusters); err != nil {
 		return err
+	}
+
+	if reason != "" {
+		named, err := d.namesByID(ctx, tx, clusters)
+		if err = errors.Join(err, d.checkReason(reason, named)); err != nil {
+			return err
+		}
 	}
 
 	d.readKeys(clusters)
@@ -296,7 +306,7 @@ func (d *document) notes() []string {
 	}
 
 	if d.shared {
-		out = append(out, "An e-mail address this file names was also found with a sign-in that is not among its ids. Keys and past actions that name only the address are left out.")
+		out = append(out, "An e-mail address this file names was also found with a sign-in that is not among its ids, or with another name. Past actions that name only the address are left out, and keys too unless My usage shows them.")
 	}
 
 	return out

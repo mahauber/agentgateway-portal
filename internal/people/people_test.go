@@ -51,7 +51,7 @@ func TestPerson_ofASignIn(t *testing.T) {
 	t.Parallel()
 
 	p := Of(identity.Actor{Name: "Anna", Subject: "s1", Issuer: testIssuer, Groups: []string{"team"}, Admin: true})
-	if b, err := json.Marshal(p); err != nil || string(b) != `{"journal_ids":[],"sign_ins":[{"subject":"s1","issuer":"https://id.example"}],"emails":[]}` {
+	if b, err := json.Marshal(p); err != nil || string(b) != `{"journal_ids":[],"sign_ins":[{"subject":"s1","issuer":"https://id.example"}],"emails":[],"names":["Anna"]}` {
 		t.Errorf("Of() without a person id and an address = %s, %v", b, err)
 	}
 
@@ -80,6 +80,12 @@ func TestPerson_Check(t *testing.T) {
 		"a NUL":            {Person{JournalIDs: []string{"a\x00"}}, false},
 		"a long id":        {Person{JournalIDs: []string{strings.Repeat("a", MaxIDBytes+1)}}, false},
 		"too many":         {Person{JournalIDs: many}, false},
+		"a name":           {Person{JournalIDs: []string{"a"}, Names: []string{"Berg, Anna"}}, true},
+		"only a name":      {Person{Names: []string{"Berg, Anna"}}, false},
+		"a letter as name": {Person{JournalIDs: []string{"a"}, Names: []string{" B "}}, false},
+		"a line break":     {Person{JournalIDs: []string{"a"}, Names: []string{"Berg\nAnna"}}, false},
+		"a long name":      {Person{JournalIDs: []string{"a"}, Names: []string{strings.Repeat("a", MaxIDBytes+1)}}, false},
+		"too many names":   {Person{JournalIDs: []string{"a"}, Names: slices.Repeat([]string{"Anna"}, MaxIDs+1)}, false},
 	} {
 		if err := tt.p.Check(); (err == nil) != tt.ok {
 			t.Errorf("Check(%s) = %v", name, err)

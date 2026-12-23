@@ -12,6 +12,7 @@
   import { AUDIT_ACTIONS, actionLabel, actorName, describe, distinct, repeats, resultLabel, resultTone } from "../lib/keys";
   import { gateways } from "../lib/gateways.svelte";
   import { keyPath } from "../lib/links";
+  import { personName } from "../lib/people";
   import { Resource } from "../lib/resource.svelte";
   import { router } from "../lib/router.svelte";
   import { nextSort, parseSort, type SortKeys, sortParams, sortRows } from "../lib/sort";
@@ -122,7 +123,7 @@
     onchange={(e) => set("actor", e.currentTarget.value)}
   >
     <option value="">Everyone</option>
-    {#each actors as a (a)}<option value={a}>{a}</option>{/each}
+    {#each actors as a (a)}<option value={a}>{personName(a)}</option>{/each}
   </select>
   {#if rows.data}
     <span class="summary">{rows.data.length} {rows.data.length === 1 ? "write" : "writes"}</span>
@@ -157,7 +158,7 @@
                   >
                 </td>
                 <td>{actionLabel(rev.action)}</td>
-                <td>{rev.actor}</td>
+                <td>{actorName(rev)}</td>
                 <td>{amountChange(rev)}{#if rev.reason}{" · "}“{rev.reason}”{/if}</td>
                 <td>
                   <Tone tone={resultTone(rev.result)} label={resultLabel(rev.result)} />

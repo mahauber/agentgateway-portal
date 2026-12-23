@@ -12,7 +12,8 @@ import (
 	"github.com/mahauber/agentgateway-portal/internal/identity"
 )
 
-// UnknownError refuses an erasure because of ids that match no call, sign-in, owner or budget.
+// UnknownError refuses an erasure because of ids that match no call, sign-in, owner or budget, and of
+// e-mail addresses that no stored text holds either.
 type UnknownError struct{ IDs Person }
 
 // Error counts the ids.
@@ -76,6 +77,17 @@ func (e *erasure) findUnknown(ctx context.Context, tx pgx.Tx, clusters []cluster
 		emails = append(emails, c.Email)
 	}
 
+	inTexts, err := e.addressesInTexts(ctx, tx, clusters)
+	if err != nil {
+		return err
+	}
+
+	emails = append(emails, inTexts...)
+
+	if e.named, err = e.doc.namesByID(ctx, tx, clusters); err != nil {
+		return err
+	}
+
 	e.unknown = Person{
 		JournalIDs: without(p.JournalIDs, func(id string) bool { return slices.Contains(callers, id) }),
 		SignIns:    without(p.SignIns, func(in SignIn) bool { return slices.Contains(signIns, in) }),
@@ -83,6 +95,40 @@ func (e *erasure) findUnknown(ctx context.Context, tx pgx.Tx, clusters []cluster
 	}
 
 	return nil
+}
+
+func (e *erasure) addressesInTexts(ctx context.Context, tx pgx.Tx, clusters []cluster) ([]string, error) {
+	if len(e.person().Emails) == 0 {
+		return nil, nil
+	}
+
+	var texts []string
+
+	for _, t := range textColumns {
+		found, err := collect[struct{ Text string }](ctx, tx, "texts of "+t.table, `SELECT `+t.joined()+` FROM `+t.table+t.holding(), e.person().Emails)
+		if err != nil {
+			return nil, err
+		}
+
+		for _, f := range found {
+			texts = append(texts, f.Text)
+		}
+	}
+
+	for _, c := range clusters {
+		for _, h := range c.Secrets {
+			texts = append(texts, h.People.Reason, h.People.Purpose)
+		}
+
+		for _, r := range c.Revisions {
+			texts = append(texts, r.Reason, r.Message)
+			for _, st := range statesOf(r) {
+				texts = append(texts, st.Purpose)
+			}
+		}
+	}
+
+	return identity.EmailPattern.FindAllString(strings.Join(texts, "\n"), -1), nil
 }
 
 func (e *erasure) callers(ctx context.Context, tx pgx.Tx) ([]string, error) {
@@ -130,55 +176,9 @@ func (p Person) lowerEmails() []string {
 	return out
 }
 
-const personNamesSQL = `
-SELECT name FROM auth_session WHERE (subject, issuer) ` + isPerson + `
-UNION SELECT caller_name FROM journal_monthly WHERE caller_kind = 'person' AND caller_id = ANY($3) AND caller_name IS NOT NULL
-UNION SELECT requester FROM budget_request WHERE (requester_subject, requester_issuer) ` + isPerson + `
-UNION SELECT decider FROM budget_request WHERE (decider_subject, decider_issuer) ` + isPerson + `
-UNION SELECT actor FROM budget_raise WHERE (actor_subject, actor_issuer) ` + isPerson + `
-UNION SELECT actor FROM budget_audit WHERE (actor_subject, actor_issuer) ` + isPerson + `
-UNION SELECT actor FROM person_request WHERE (actor_subject, actor_issuer) ` + isPerson
-
-func (e *erasure) readNames(ctx context.Context, tx pgx.Tx, clusters []cluster) error {
-	p := e.person()
-
-	found, err := collect[struct{ Name string }](ctx, tx, "names", personNamesSQL, p.subjects(), p.issuers(), p.JournalIDs)
-	if err != nil {
-		return err
-	}
-
-	add := func(name string) {
-		if name = strings.TrimSpace(name); name != "" && !containsFold(e.names, name) {
-			e.names = append(e.names, name)
-		}
-	}
-
-	for _, f := range found {
-		add(f.Name)
-	}
-
-	for _, in := range signInsIn(clusters) {
-		if p.signedIn(in.Subject, in.Issuer) {
-			add(in.Name)
-		}
-	}
-
-	return nil
-}
-
-func isAddressOnly(c identity.Contact) bool { return c.Kind == identity.ContactPerson && !c.Bound() }
-
-func (e *erasure) contestNames(clusters []cluster) {
-	for _, c := range contactsIn(clusters) {
-		name := strings.TrimSpace(c.Name)
-		if isAddressOnly(c.Contact) && e.person().hasEmail(c.Email) && name != "" && !containsFold(e.names, name) && !e.person().hasEmail(name) {
-			e.doc.contested = append(e.doc.contested, c.Email)
-		}
-	}
-}
-
 // AddressKey is a key that only an e-mail address ties to the person: its owner, now or in a
-// revision, has no name or an address in its place, or the address is the contact of a group.
+// revision, has no name, an address in its place, or a name that is not recorded with the person's
+// journal ids and sign-ins and that only the admin confirmed; or the address is the contact of a group.
 type AddressKey struct {
 	Gateway string `json:"gateway"`
 	Key     string `json:"key"`
@@ -190,10 +190,10 @@ func (e *erasure) byAddress(clusters []cluster) []AddressKey {
 	for _, c := range clusters {
 		for _, f := range contactsIn([]cluster{c}) {
 			name := strings.TrimSpace(f.Name)
-			nameless := isAddressOnly(f.Contact) && (name == "" || e.person().hasEmail(name)) && e.doc.owned(f.Contact)
+			unproven := !containsFold(e.doc.recorded, name) || e.person().hasEmail(name)
 			key := AddressKey{Gateway: c.gateway, Key: strings.TrimPrefix(f.key, c.gateway+"/")}
 
-			if (nameless || e.doc.reachesGroup(f.Contact)) && !slices.Contains(out, key) {
+			if (isAddressOnly(f.Contact) && unproven && e.doc.owned(f.Contact) || e.doc.reachesGroup(f.Contact)) && !slices.Contains(out, key) {
 				out = append(out, key)
 			}
 		}

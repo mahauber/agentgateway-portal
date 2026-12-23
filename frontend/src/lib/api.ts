@@ -12,6 +12,9 @@ import type {
   BudgetRequestList,
   CallList,
   CostSummary,
+  Erasure,
+  ErasureActions,
+  ErasurePreview,
   FocusPreview,
   Gateway,
   GatewayList,
@@ -31,6 +34,8 @@ import type {
   NewBudgetRequest,
   NewKey,
   NewRaise,
+  PeopleFound,
+  PersonIds,
   Revoked,
   Updated,
   UsageTable,
@@ -85,6 +90,11 @@ async function call<T>(method: string, path: string, body?: unknown, headers?: R
   return (text ? JSON.parse(text) : null) as T;
 }
 
+async function download(res: Response, fallback: string): Promise<{ file: Blob; name: string }> {
+  const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1];
+  return { file: await res.blob(), name: name ?? fallback };
+}
+
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -104,11 +114,7 @@ export interface AuditFilter extends Params {
 export const api = {
   me: () => call<Me>("GET", "/me"),
   myUsage: (month?: string) => call<MyUsage>("GET", withQuery("/me/usage", { month })),
-  myData: async (): Promise<{ file: Blob; name: string }> => {
-    const res = await send("GET", "/me/export");
-    const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1];
-    return { file: await res.blob(), name: name ?? "my-data.json" };
-  },
+  myData: async () => download(await send("GET", "/me/export"), "my-data.json"),
   myKeys: () => call<MyKeys>("GET", "/me/keys"),
   rotateMyKey: (gateway: string, name: string, overlapDays: number, reason: string) =>
     call<MyIssued>("POST", at(`/me${keyUrl(name)}/rotate`, gateway), { overlap_days: overlapDays, reason }),
@@ -162,4 +168,12 @@ export const api = {
   alerts: () => call<AlertList>("GET", "/alerts"),
   testChannel: (name: string) =>
     call<{ alert: AlertEntry }>("POST", `/alerts/channels/${encodeURIComponent(name)}/test`),
+  searchPeople: (text: string) => call<PeopleFound>("POST", "/people/search", { text }),
+  exportPerson: async (ids: PersonIds, reason: string) =>
+    download(await send("POST", "/people/export", { ...ids, reason }), "person-export.json"),
+  previewErasure: (ids: PersonIds, actions: ErasureActions) =>
+    call<ErasurePreview>("POST", "/erasures", { ...ids, actions, preview: true }),
+  startErasure: (ids: PersonIds, actions: ErasureActions, reason: string) =>
+    call<{ erasure: Erasure }>("POST", "/erasures", { ...ids, actions, reason }),
+  erasures: () => call<{ erasures: Erasure[] }>("GET", "/erasures"),
 };

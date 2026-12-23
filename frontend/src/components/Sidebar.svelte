@@ -14,6 +14,7 @@
   import Server from "@lucide/svelte/icons/server";
   import Sun from "@lucide/svelte/icons/sun";
   import UserRound from "@lucide/svelte/icons/user-round";
+  import UserRoundSearch from "@lucide/svelte/icons/user-round-search";
   import Wallet from "@lucide/svelte/icons/wallet";
   import { type Component, untrack } from "svelte";
   import type { Access } from "../lib/access";
@@ -36,6 +37,7 @@
     costs: Coins,
     alerts: Bell,
     audit: ScrollText,
+    personalData: UserRoundSearch,
     myUsage: UserRound,
   };
   const groups = $derived(visibleNav(access));

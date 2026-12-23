@@ -13,6 +13,7 @@ type erasureRequest struct {
 	JournalIDs []string        `json:"journal_ids"`
 	SignIns    []people.SignIn `json:"sign_ins"`
 	Emails     []string        `json:"emails"`
+	Names      []string        `json:"names"`
 	Actions    people.Actions  `json:"actions"`
 	Reason     string          `json:"reason"`
 	Preview    bool            `json:"preview"`
@@ -89,7 +90,7 @@ func (a *API) erase(w http.ResponseWriter, r *http.Request, actor identity.Actor
 		return
 	}
 
-	p := people.Person{JournalIDs: in.JournalIDs, SignIns: in.SignIns, Emails: in.Emails}
+	p := people.Person{JournalIDs: in.JournalIDs, SignIns: in.SignIns, Emails: in.Emails, Names: in.Names}
 
 	if in.Preview {
 		preview, err := a.people.PreviewErasure(r.Context(), p, in.Actions, in.Reason, actor)
@@ -142,12 +143,6 @@ func (a *API) refuse(w http.ResponseWriter, r *http.Request, err error) {
 		out.Error.Message = "These ids match no call, sign-in, owner or budget. Correct them or leave them out."
 		out.Unknown = unknown.IDs
 		writeJSON(w, http.StatusBadRequest, out)
-
-		return
-	}
-
-	if invalid, ok := errors.AsType[*people.InvalidError](err); ok {
-		writeError(w, http.StatusBadRequest, "invalid", invalid.Error())
 
 		return
 	}

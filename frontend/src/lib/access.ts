@@ -13,6 +13,7 @@ const OPEN_TO: Record<Page, Role[] | "everyone"> = {
   costs: ["reader", "cost_reader"],
   alerts: ["reader"],
   audit: ["reader"],
+  personalData: ["reader"],
   myUsage: "everyone",
   notFound: ["reader"],
 };

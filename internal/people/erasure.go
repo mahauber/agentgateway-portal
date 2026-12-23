@@ -120,7 +120,7 @@ func (e *BlockedError) Error() string {
 // The errors of StartErasure beside BlockedError.
 var (
 	ErrErasureOpen    = errors.New("people: an erasure of one of these ids is still open")
-	ErrReasonNames    = errors.New("the reason names one of the ids; it stays after the erasure, so it must not name the person")
+	ErrReasonNames    = errors.New("the reason holds an id or a name recorded for one of them; it is kept, so it must not name the person. Name your case instead, for example its number")
 	ErrErasedID       = errors.New("the id " + ErasedPerson + " and those that start with " + ErasedPrefix + " stand for people who were erased")
 	ErrUnknownActions = errors.New("actions must be keep or replace")
 	ErrOwnActions     = errors.New("nobody removes their own name from the audit log: another admin must start an erasure of you with replace")
@@ -129,13 +129,15 @@ var (
 
 // Preview is what an erasure would change now, what it would leave, and what stands in its way:
 // the blockers, and the ids that match nothing and would refuse the start. ByAddress are the keys it
-// would change because of an e-mail address alone.
+// would change because of an e-mail address alone. Names are all ids with the names recorded for each, so
+// that an id of someone else stands out.
 type Preview struct {
 	Counts    Counts       `json:"counts"`
 	Left      Counts       `json:"left"`
 	Blocked   []Blocker    `json:"blocked"`
 	Unknown   Person       `json:"unknown"`
 	ByAddress []AddressKey `json:"by_address"`
+	Names     []NamedID    `json:"names"`
 }
 
 // Erasure is one erasure as the portal keeps it, without the ids of the person. State is open, done, or
@@ -169,7 +171,7 @@ const erasureColumns = `id, created_at, actor, actor_subject, reason, state, act
 type storedIDs struct {
 	Person
 
-	Names     []string `json:"names"`
+	Spellings []string `json:"spellings"`
 	Contested []string `json:"contested"`
 	Gateways  []string `json:"gateways"`
 }
@@ -180,9 +182,9 @@ type erasure struct {
 	randomID string
 	doc      *document
 	actions  Actions
-	names    []string
 	gateways []string
 	unknown  Person
+	named    []NamedID
 	dry      bool
 	counts   Counts
 	left     Counts
@@ -198,7 +200,7 @@ func (s *Service) newErasure(p Person, randomID string, actions Actions) *erasur
 func (e *erasure) person() Person { return e.doc.person }
 
 func (e *erasure) stored() (string, error) {
-	ids, err := json.Marshal(storedIDs{Person: e.person(), Names: e.names, Contested: e.doc.contested, Gateways: e.gateways})
+	ids, err := json.Marshal(storedIDs{Person: e.person(), Spellings: e.doc.spellings, Contested: e.doc.contested, Gateways: e.gateways})
 	if err != nil {
 		return "", fmt.Errorf("people: encode ids: %w", err)
 	}
@@ -225,7 +227,7 @@ func checkErasure(p Person, actions Actions, reason string, by identity.Actor) e
 		return ErrErasedID
 	}
 
-	if slices.ContainsFunc(ids, func(id string) bool { return strings.Contains(strings.ToLower(reason), strings.ToLower(id)) }) {
+	if p.isIn(reason) {
 		return ErrReasonNames
 	}
 
@@ -274,6 +276,10 @@ func (s *Service) prepare(ctx context.Context, p Person, actions Actions, reason
 		return nil, Preview{}, databaseError(err)
 	}
 
+	if err := e.doc.checkReason(reason, e.named); err != nil {
+		return nil, Preview{}, err
+	}
+
 	blocked, err := e.blockers(ctx, clusters)
 	if err != nil {
 		return nil, Preview{}, err
@@ -283,7 +289,9 @@ func (s *Service) prepare(ctx context.Context, p Person, actions Actions, reason
 		return nil, Preview{}, databaseError(err)
 	}
 
-	return e, Preview{Counts: e.counts, Left: e.left, Blocked: blocked, Unknown: e.unknown, ByAddress: e.byAddress(clusters)}, nil
+	return e, Preview{
+		Counts: e.counts, Left: e.left, Blocked: blocked, Unknown: e.unknown, ByAddress: e.byAddress(clusters), Names: e.named,
+	}, nil
 }
 
 func newErasedID() string {
@@ -298,12 +306,6 @@ func (e *erasure) readEvidence(ctx context.Context, clusters []cluster) error {
 		if err := e.doc.readEvidence(ctx, tx, clusters); err != nil {
 			return err
 		}
-
-		if err := e.readNames(ctx, tx, clusters); err != nil {
-			return err
-		}
-
-		e.contestNames(clusters)
 
 		if !e.dry {
 			return nil

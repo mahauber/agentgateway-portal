@@ -308,12 +308,13 @@ func (d *document) addKey(gateway string, k keys.Key) {
 
 	d.shared = d.shared || k.Owner.Ambiguous() && d.person.hasEmail(k.Owner.Email)
 
-	if !d.person.owns(k.Owner) {
+	owned := d.owned(k.Owner) || d.person.own && d.person.owns(k.Owner)
+	if !owned {
 		d.words.isOther(k.Owner.Name, k.Owner.Subject, k.Owner.Email)
 	}
 
 	switch {
-	case d.person.owns(k.Owner):
+	case owned:
 		out := keyJSON{
 			Gateway: gateway, Name: k.Name, Owner: d.contact(partySelf, k.Owner), Purpose: d.words.keep(k.Purpose),
 			CostCenter: k.CostCenter, Models: k.Models, BudgetMode: k.BudgetMode, Issued: k.Issued.UTC(), Expires: k.Expires.UTC(),

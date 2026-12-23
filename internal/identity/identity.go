@@ -3,6 +3,7 @@ package identity
 
 import (
 	"context"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -119,6 +120,17 @@ func (c Contact) Unbound() Contact {
 
 	return c
 }
+
+const (
+	inAddress = `[^\s@<>()\[\]{}"',;:]`
+	inWord    = `[\p{L}\p{N}]`
+)
+
+// EmailPattern finds the e-mail addresses in a text, without the quotes or brackets around one. An
+// apostrophe belongs to the local part between two letters or digits only, as in o'brien@example.org.
+var EmailPattern = regexp.MustCompile(
+	`(?:` + inAddress + `*` + inWord + `'(?:` + inWord + `(?:` + inAddress + `*` + inWord + `)?')*` + inWord + inAddress + `*|` +
+		inAddress + `+)@` + inAddress + `*` + inWord)
 
 // Contact returns how the actor is reached: by the e-mail address of the sign-in, else by subject
 // and issuer, and nobody for an actor with neither.

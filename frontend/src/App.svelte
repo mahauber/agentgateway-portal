@@ -23,6 +23,7 @@
   import MyUsage from "./pages/MyUsage.svelte";
   import NotAllowed from "./pages/NotAllowed.svelte";
   import NotFound from "./pages/NotFound.svelte";
+  import PersonalData from "./pages/PersonalData.svelte";
   import Usage from "./pages/Usage.svelte";
 
   let { theme }: { theme: Theme } = $props();
@@ -39,7 +40,12 @@
   const access = $derived(accessOf(me.data ?? { admin: false, roles: [] }));
   const page = $derived(visiblePage(route, access));
   const view = $derived(
-    page === "costs" || page === "calls" || page === "alerts" || page === "myUsage" || page === "usage"
+    page === "costs" ||
+      page === "calls" ||
+      page === "alerts" ||
+      page === "personalData" ||
+      page === "myUsage" ||
+      page === "usage"
       ? router.path
       : `${router.path}?${gateways.selected}`,
   );
@@ -102,6 +108,8 @@
             <Costs {access} />
           {:else if route.page === "alerts"}
             <Alerts {access} />
+          {:else if route.page === "personalData"}
+            <PersonalData {access} />
           {:else if route.page === "usage"}
             <Usage {access} />
           {:else}

@@ -4,6 +4,7 @@ package people
 
 import (
 	"errors"
+	"io"
 	"reflect"
 	"strings"
 	"testing"
@@ -15,8 +16,8 @@ import (
 
 const sharedDesk = "desk@example.org"
 
-func olga() Person {
-	return Person{SignIns: []SignIn{{Subject: "olga-subject", Issuer: issuer}}, Emails: []string{sharedDesk}}
+func olga(names ...string) Person {
+	return Person{SignIns: []SignIn{{Subject: "olga-subject", Issuer: issuer}}, Emails: []string{sharedDesk}, Names: names}
 }
 
 type oneGateway struct {
@@ -57,13 +58,18 @@ func TestErasure_reusedAddress(t *testing.T) {
 
 	for name, tt := range map[string]struct {
 		owner     string
+		person    Person
 		changed   bool
 		byAddress []AddressKey
 	}{
-		"the name of someone else": {"Oskar Alt", false, []AddressKey{}},
-		"no name":                  {"", true, []AddressKey{{Gateway: "default", Key: "first"}}},
-		"the person's name":        {"olga neu", true, []AddressKey{}},
-		"the address as its name":  {"Desk@example.org", true, []AddressKey{{Gateway: "default", Key: "first"}}},
+		"the name of someone else": {"Oskar Alt", olga("Neu, Olga"), false, []AddressKey{}},
+		"no name":                  {"", olga(), true, []AddressKey{{Gateway: "default", Key: "first"}}},
+		"the person's name":        {"olga neu", olga(), true, []AddressKey{}},
+		"a spelling not confirmed": {"Neu, Olga", olga(), false, []AddressKey{}},
+		"a confirmed spelling":     {"Neu, Olga", olga("O. Neu", " neu, OLGA"), true, []AddressKey{{Gateway: "default", Key: "first"}}},
+		"someone else's confirmed": {"Oskar Alt", olga("Oskar Alt"), true, []AddressKey{{Gateway: "default", Key: "first"}}},
+		"a recorded one confirmed": {"Olga Neu", olga("Olga Neu"), true, []AddressKey{}},
+		"the address as its name":  {"Desk@example.org", olga(), true, []AddressKey{{Gateway: "default", Key: "first"}}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -73,12 +79,12 @@ func TestErasure_reusedAddress(t *testing.T) {
 
 			stored := g.objectsStored(t)
 
-			preview, err := g.PreviewErasure(t.Context(), olga(), KeepActions, "", bob.actor())
+			preview, err := g.PreviewErasure(t.Context(), tt.person, KeepActions, "", bob.actor())
 			if err != nil || !reflect.DeepEqual(preview.ByAddress, tt.byAddress) || (preview.Left["shared_address"] == 0) != tt.changed || (preview.Counts["key_actions"] > 0) != tt.changed {
 				t.Errorf("PreviewErasure() = %+v, %v", preview, err)
 			}
 
-			e := g.start(t, olga(), KeepActions)
+			e := g.start(t, tt.person, KeepActions)
 
 			if err := g.Erase(t.Context()); err != nil {
 				t.Fatal(err)
@@ -94,6 +100,10 @@ func TestErasure_reusedAddress(t *testing.T) {
 			done := g.toTheEnd(t, e.ID)
 			after := g.objectsStored(t)
 
+			if row := listOf[string](t, g.pool, `SELECT to_jsonb(p)::text FROM person_request p`)[0]; strings.Contains(strings.ToLower(row), "neu") {
+				t.Errorf("the record holds a name at the end: %s", row)
+			}
+
 			if !tt.changed {
 				if after != later || done.Left["shared_address"] == 0 {
 					t.Errorf("the keys of the address's new owner changed, left %v:\n%s", done.Left, after)
@@ -106,6 +116,37 @@ func TestErasure_reusedAddress(t *testing.T) {
 				t.Errorf("the address of the person stays, left %v:\n%s", done.Left, after)
 			}
 		})
+	}
+}
+
+func TestReason_holdsARecordedName(t *testing.T) {
+	t.Parallel()
+
+	g := withOlga(t)
+	g.endedKey(t, "first", "Oskar Alt")
+
+	stored := g.stored(t)
+	export := func(reason string) error {
+		return g.ExportFor(t.Context(), olga(), bob.actor(), reason, false, func(int64) io.Writer { return io.Discard })
+	}
+
+	for _, reason := range []string{"Olga Neu left the company", "for neu, OLGA.", "desk of Oskar Alt", "from " + sharedDesk} {
+		_, previewed := g.PreviewErasure(t.Context(), olga(), KeepActions, reason, bob.actor())
+		_, started := g.StartErasure(t.Context(), olga(), KeepActions, reason, bob.actor())
+
+		for what, err := range map[string]error{"a preview": previewed, "a start": started, "an export": export(reason)} {
+			if _, ok := errors.AsType[*InvalidError](err); !ok || !errors.Is(err, ErrReasonNames) {
+				t.Errorf("%s for %q = %v, want it refused", what, reason, err)
+			}
+		}
+	}
+
+	if g.stored(t) != stored {
+		t.Error("a refused reason was stored")
+	}
+
+	if err := export("Case Neu 7, Olgas desk"); err != nil {
+		t.Errorf("an export for a reason with other words = %v", err)
 	}
 }
 
@@ -162,7 +203,7 @@ func TestErasure_unknownIDs(t *testing.T) {
 	c := fillToErase(t)
 
 	execAll(t, c.pool, `INSERT INTO person_request (kind, actor, actor_subject, actor_issuer, reason, state, done_at)
-			VALUES ('export', 'Bob', 'bob-subject', 'i', 'Asked by marketing, info@example.org and the salesteam', 'done', now())`,
+			VALUES ('export', 'Bob', 'bob-subject', 'i', 'Asked by marketing, helpinfo@example.org and the salesteam', 'done', now())`,
 		`INSERT INTO budget_audit (gateway, kind, actor, actor_subject, descriptor, budget_values, month, reason)
 			VALUES ('default', 'amount', 'Bob', 'bob-subject', '{tier,user}', '{salesteam,only-budget}', '2026-01', '')`)
 
@@ -193,6 +234,46 @@ func TestErasure_unknownIDs(t *testing.T) {
 
 	if c.stored(t) != stored {
 		t.Error("a refused start changed something")
+	}
+
+	execAll(t, c.pool, `INSERT INTO person_request (kind, actor, actor_subject, actor_issuer, reason, state, done_at)
+			VALUES ('export', 'Bob', 'bob-subject', 'i', 'Asked by Anna.Alt@example.org.', 'done', now())`)
+
+	c.start(t, Person{Emails: []string{"anna.alt@example.org"}}, KeepActions)
+
+	if err := c.Erase(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	if n := number1(t, c.pool, `SELECT count(*) FROM person_request WHERE reason = 'Asked by [removed].'`); n != 1 {
+		t.Errorf("%d texts without the address that only a text held, want 1", n)
+	}
+}
+
+func TestPreviewErasure_names(t *testing.T) {
+	t.Parallel()
+
+	c := fillToErase(t)
+	p := anna.confirmed()
+	p.JournalIDs = append(p.JournalIDs, bob.journalID(), "typed-wrong")
+
+	execAll(t, c.pool, `INSERT INTO auth_session (token_hash, subject, issuer, name, admin, id_token, expires_at, email, person_id)
+		VALUES (sha256('x'), 'other', '`+issuer+`', 'Dora Vier', false, 'x', now(), 'ANNA@example.org', 'anna-journal')`)
+
+	preview, err := c.PreviewErasure(t.Context(), p, KeepActions, "", carla.actor())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	expected := []NamedID{
+		{Kind: KindJournalID, ID: anna.journalID(), Names: []string{anna.name, "Dora Vier"}},
+		{Kind: KindJournalID, ID: bob.journalID(), Names: []string{bob.name}},
+		{Kind: KindJournalID, ID: "typed-wrong", Names: []string{}},
+		{Kind: KindSignIn, ID: anna.subject(), Issuer: issuer, Names: []string{anna.name}},
+		{Kind: KindEmail, ID: anna.email(), Names: []string{anna.name, "Dora Vier"}},
+	}
+	if !reflect.DeepEqual(preview.Names, expected) {
+		t.Errorf("names\n%+v\nwant\n%+v", preview.Names, expected)
 	}
 }
 

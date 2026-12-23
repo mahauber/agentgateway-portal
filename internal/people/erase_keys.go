@@ -28,7 +28,7 @@ func works(k keys.Key, now time.Time) bool {
 func (e *erasure) text(s string) string {
 	d := e.doc
 
-	s = emailPattern.ReplaceAllStringFunc(s, func(email string) string {
+	s = identity.EmailPattern.ReplaceAllStringFunc(s, func(email string) string {
 		if d.person.hasEmail(email) && !containsFold(d.contested, email) && !e.unknown.hasEmail(email) {
 			return removed
 		}

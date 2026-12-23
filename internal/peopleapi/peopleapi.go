@@ -126,6 +126,7 @@ type exportRequest struct {
 	JournalIDs []string        `json:"journal_ids"`
 	SignIns    []people.SignIn `json:"sign_ins"`
 	Emails     []string        `json:"emails"`
+	Names      []string        `json:"names"`
 	Reason     string          `json:"reason"`
 }
 
@@ -135,7 +136,7 @@ func (a *API) export(w http.ResponseWriter, r *http.Request, actor identity.Acto
 		return
 	}
 
-	p := people.Person{JournalIDs: in.JournalIDs, SignIns: in.SignIns, Emails: in.Emails}
+	p := people.Person{JournalIDs: in.JournalIDs, SignIns: in.SignIns, Emails: in.Emails, Names: in.Names}
 
 	if err := p.Check(); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid", err.Error())
@@ -260,6 +261,12 @@ func (a *API) done(w http.ResponseWriter, r *http.Request, what string, err erro
 }
 
 func (a *API) fail(w http.ResponseWriter, r *http.Request, what string, err error) {
+	if invalid, ok := errors.AsType[*people.InvalidError](err); ok {
+		writeError(w, http.StatusBadRequest, "invalid", invalid.Error())
+
+		return
+	}
+
 	a.log.ErrorContext(r.Context(), what+" unavailable", "error", err)
 
 	if u, ok := errors.AsType[*people.UnavailableError](err); ok {

@@ -1,6 +1,7 @@
 import { monthLabel, monthOf, recentMonths } from "./format";
 import type { Params } from "./links";
 import { amountOrder } from "./money";
+import { personName } from "./people";
 import type { CallerKind, UsageBy, UsageMeasure, UsageRow } from "./types";
 
 export const MONTHS_BACK = 13;
@@ -119,7 +120,7 @@ export function sortTo(f: UsageFilter, column: UsageMeasure): { sort: UsageMeasu
 
 export function rowLabel(by: UsageBy, row: UsageRow): string {
   if (by === "cost_center" && row.id === "") return WITHOUT_COST_CENTER;
-  return row.name || row.id;
+  return row.name || (by === "person" ? personName(row.id) : row.id);
 }
 
 const CALLER_OF: Partial<Record<UsageBy, CallerKind>> = {

@@ -62,6 +62,10 @@ and chart are named `agentgateway-portal`. The documentation is also published a
   what was sent and tests each channel ([docs/alerts.md](docs/alerts.md)).
 - **Audit log.** Every write to a key, refused and failed ones included, leaves a revision; the
   audit log lists them by month and downloads as CSV. It is kept 13 months by default.
+- **Personal data, handed over or erased.** Everyone downloads what the portal holds about them. An admin
+  finds a person, exports their data and erases them: a random id takes their place, and the costs stay
+  ([docs/personal-data.md](docs/personal-data.md),
+  [ADR-026](docs/decisions/ADR-026-export-and-erasure-of-a-person.md)).
 - **Models at a glance.** A read-only page lists the models of the gateway's listener, what each
   virtual model fails over to or how it chooses, and the price per 1 million tokens that calls were
   charged at last ([docs/gateway.md](docs/gateway.md#prices-on-the-page-models)).

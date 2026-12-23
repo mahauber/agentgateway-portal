@@ -328,7 +328,7 @@
                 {:else}
                   <span class="mono">{rowLabel(filter.by, row)}</span>
                 {/if}
-                {#if named(filter.by) && row.name}
+                {#if named(filter.by) && rowLabel(filter.by, row) !== row.id}
                   <div class="small muted mono id" title={row.id}>{row.id}</div>
                 {:else if filter.by === "key"}
                   <div class="small muted">

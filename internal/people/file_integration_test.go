@@ -205,7 +205,7 @@ func TestExport_requestForAKey(t *testing.T) {
 
 	pool := freshPool(t)
 	service := keyService(t, newClient(t))
-	owner := identity.Contact{Kind: identity.ContactPerson, Email: anna.email(), Name: "Olga Alt"}
+	owner := identity.Contact{Kind: identity.ContactPerson, Email: anna.email(), Name: anna.name}
 	_, _, err := service.Create(t.Context(), bob.actor(), keys.CreateInput{Name: "former", Settings: settings(owner, "p")})
 
 	if err = errors.Join(err, service.Revoke(t.Context(), bob.actor(), "former", keys.RevokeInput{Reason: "left", ConfirmName: "former"})); err != nil {
@@ -233,15 +233,51 @@ func TestExport_requestForAKey(t *testing.T) {
 		t.Errorf("a key of the address is missing while nobody else asked for it: %s", export)
 	}
 
-	if strings.Contains(export, "Olga") || !strings.Contains(export, `"name":"[removed]"`) {
-		t.Errorf("the name recorded for the owner is not the person's, but in the export: %s", export)
-	}
-
 	ask("default", "former", "olga")
 
 	for _, p := range []Person{Of(anna.actor()), anna.confirmed()} {
 		if export := exportOf(t, s, p); strings.Contains(export, `"key":"former","revision"`) || !strings.Contains(export, note) {
 			t.Errorf("a key someone else asked more budget for as its owner is in the export, or it does not say so: %s", export)
+		}
+	}
+}
+
+func TestExport_addressWithAnotherName(t *testing.T) {
+	t.Parallel()
+
+	pool := freshPool(t)
+	service := keyService(t, newClient(t))
+	owner := identity.Contact{Kind: identity.ContactPerson, Email: anna.email(), Name: "Eins, Anna"}
+
+	if _, _, err := service.Create(t.Context(), bob.actor(), keys.CreateInput{Name: "tablet", Settings: settings(owner, "p")}); err != nil {
+		t.Fatal(err)
+	}
+
+	s := New(pool, []Gateway{{Name: "default", Keys: service}}, nil, "EUR", slog.New(slog.DiscardHandler))
+	confirmed := anna.confirmed()
+	confirmed.Names = []string{" eins, ANNA "}
+
+	for name, tt := range map[string]struct {
+		person        Person
+		keys, actions int
+		doubt, named  bool
+	}{
+		"an admin's export":             {anna.confirmed(), 0, 0, true, false},
+		"with the spelling confirmed":   {confirmed, 1, 1, false, true},
+		"the export of the key's owner": {Of(anna.actor()), 1, 0, true, false},
+	} {
+		export := exportOf(t, s, tt.person)
+
+		if got := len(partOf(t, export, "keys")); got != tt.keys {
+			t.Errorf("%s: %d keys, want %d", name, got, tt.keys)
+		}
+
+		if got := len(partOf(t, export, "key_actions")); got != tt.actions {
+			t.Errorf("%s: %d actions, want %d", name, got, tt.actions)
+		}
+
+		if doubt := strings.Contains(export, "or with another name"); doubt != tt.doubt || strings.Contains(export, `"name":"Eins, Anna"`) != tt.named {
+			t.Errorf("%s: says that something is left out: %t, want %t: %s", name, doubt, tt.doubt, export)
 		}
 	}
 }

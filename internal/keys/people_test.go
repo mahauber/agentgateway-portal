@@ -70,7 +70,7 @@ func TestRevision_withoutPeople(t *testing.T) {
 			"e-mail addresses and the revision's subjects in its texts",
 			Revision{
 				Actor: SystemActor, Change: Change{After: &State{Purpose: "ask Anna.Berg@example.org.", SignIns: signIns}},
-				Reason: "sub-twin left, see <ben@example.org>, Anna knows", Message: "CC-1 @ 12:00",
+				Reason: "sub-twin left, see <ben.o'brien@example.org>, Anna knows", Message: "CC-1 @ 12:00",
 			},
 			Revision{
 				Actor: SystemActor, Change: Change{After: &State{Purpose: "ask [removed]."}},

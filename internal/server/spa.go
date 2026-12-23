@@ -9,8 +9,8 @@ import (
 
 // SPA serves the built frontend in files: the files themselves, those under assets/ with a year
 // of caching since their names carry a hash, and index.html for the routes of the frontend, /,
-// /keys/<name>, /models, /budgets, /calls, /usage, /audit, /costs, /alerts and /my-usage, without caching.
-// Anything else is 404.
+// /keys/<name>, /models, /budgets, /calls, /usage, /audit, /costs, /alerts, /personal-data and /my-usage, without
+// caching. Anything else is 404.
 func SPA(files fs.FS) http.Handler {
 	fileServer := http.FileServerFS(files)
 
@@ -57,7 +57,7 @@ func SPA(files fs.FS) http.Handler {
 
 func frontendRoute(name string) bool {
 	switch name {
-	case "", "index.html", "models", "budgets", "calls", "usage", "audit", "costs", "alerts", "my-usage":
+	case "", "index.html", "models", "budgets", "calls", "usage", "audit", "costs", "alerts", "personal-data", "my-usage":
 		return true
 	}
 

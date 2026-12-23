@@ -14,6 +14,7 @@
   import { formatRecent } from "../lib/format";
   import { gateways } from "../lib/gateways.svelte";
   import { formatAmount } from "../lib/money";
+  import { personName } from "../lib/people";
   import { Resource } from "../lib/resource.svelte";
   import { decidable, requestStateLabel, requestStateTone, targetLabel } from "../lib/requests";
   import type { BudgetAmount, BudgetDimension, BudgetPage, BudgetRequest, BudgetRequestList } from "../lib/types";
@@ -96,7 +97,7 @@
             {#each requests.data.requests as r (r.id)}
               <tr>
                 <td class="nowrap">{formatRecent(r.created, now)}</td>
-                <td>{r.requester.name}</td>
+                <td>{personName(r.requester.name)}</td>
                 <td>{targetLabel(r.target)}</td>
                 <td class="num">{formatAmount(r.amount)}</td>
                 <td>{r.reason}</td>

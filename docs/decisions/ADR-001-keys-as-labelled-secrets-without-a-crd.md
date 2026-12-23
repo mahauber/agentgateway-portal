@@ -7,6 +7,10 @@ Accepted
 Note of 2026-12-16: Postgres also holds the audit log of budget amounts, whose amounts are
 ConfigMaps ([ADR-016](ADR-016-budget-amounts-in-configmaps-rendered-for-the-rate-limit-service.md)).
 
+Amended by [ADR-026](ADR-026-export-and-erasure-of-a-person.md) on 2026-12-23: the retention and the
+erasure of a person rewrite the people in revisions, and an erasure those in the key Secrets. What was done and when
+stays.
+
 Note of 2026-12-22 (issue [#223](https://github.com/mahauber/agentgateway-portal/issues/223), RFC
 [#221](https://github.com/mahauber/agentgateway-portal/issues/221)): the threat model below says
 that every `/api/v1` route refuses without the admin claim. That no longer holds for the routes

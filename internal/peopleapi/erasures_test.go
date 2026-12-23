@@ -31,7 +31,7 @@ func (f *fakePeople) Erasures(context.Context) ([]people.Erasure, error) {
 	return []people.Erasure{f.erasure}, f.err
 }
 
-const erasureBody = `{"journal_ids":["oid-2"],"sign_ins":[{"subject":"sub-2","issuer":"https://id.example"}],"emails":["e@example.org"],"reason":"Case 1"`
+const erasureBody = `{"journal_ids":["oid-2"],"sign_ins":[{"subject":"sub-2","issuer":"https://id.example"}],"emails":["e@example.org"],"names":["Two, E"],"reason":"Case 1"`
 
 func TestErasures_answers(t *testing.T) {
 	t.Parallel()
@@ -41,17 +41,24 @@ func TestErasures_answers(t *testing.T) {
 		preview: people.Preview{
 			Counts: people.Counts{"calls": 3}, Left: people.Counts{}, Blocked: []people.Blocker{{Code: people.BlockedByKey, Gateway: "default", Key: "k"}},
 			Unknown: people.Person{JournalIDs: []string{"oid-2"}}, ByAddress: []people.AddressKey{{Gateway: "default", Key: "k"}},
+			Names: []people.NamedID{
+				{Kind: people.KindJournalID, ID: "oid-2", Names: []string{"E. Two"}}, {Kind: people.KindSignIn, ID: "sub-2", Issuer: "https://id.example"},
+			},
 		},
 		erasure: people.Erasure{
 			ID: 4, Created: at, Actor: "admin1", Subject: "sub-admin1", Reason: "Case 1", State: "open", Actions: people.KeepActions,
 			ErasedID: "erased-1", Counts: people.Counts{}, Left: people.Counts{}, NextPass: &at, Errors: people.Counts{"gateway_unavailable": 1},
 		},
 	}
-	expected := people.Person{JournalIDs: []string{"oid-2"}, SignIns: []people.SignIn{{Subject: "sub-2", Issuer: "https://id.example"}}, Emails: []string{"e@example.org"}}
+	expected := people.Person{
+		JournalIDs: []string{"oid-2"}, SignIns: []people.SignIn{{Subject: "sub-2", Issuer: "https://id.example"}}, Emails: []string{"e@example.org"},
+		Names: []string{"Two, E"},
+	}
 
 	w := send(t, f, &admin, http.MethodPost, "/api/v1/erasures", erasureBody+`,"preview":true}`, nil)
 	if w.Code != http.StatusOK || w.Body.String() != `{"counts":{"calls":3},"left":{},"blocked":[{"code":"working_key","gateway":"default","key":"k"}],`+
-		`"unknown":{"journal_ids":["oid-2"],"sign_ins":[],"emails":[]},"by_address":[{"gateway":"default","key":"k"}]}` ||
+		`"unknown":{"journal_ids":["oid-2"],"sign_ins":[],"emails":[]},"by_address":[{"gateway":"default","key":"k"}],`+
+		`"names":[{"kind":"journal_id","id":"oid-2","names":["E. Two"]},{"kind":"sign_in","id":"sub-2","issuer":"https://id.example","names":[]}]}` ||
 		f.exports != 0 || f.by.Subject != admin.Subject || f.actions != people.KeepActions || !reflect.DeepEqual(f.person, expected) {
 		t.Errorf("preview = %d %s with %+v", w.Code, w.Body.String(), f)
 	}

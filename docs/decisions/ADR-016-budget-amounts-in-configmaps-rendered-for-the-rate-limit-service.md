@@ -18,6 +18,9 @@ but for the retention, which deletes its old rows, and those of the requests and
 [ADR-022](ADR-022-budget-requests-and-raises-at-the-counter.md), after `keys.auditRetentionMonths`
 ([budgets.md](../budgets.md#retention)).
 
+Amended by [ADR-026](ADR-026-export-and-erasure-of-a-person.md) on 2026-12-23: the erasure of a person may
+also change who acted, the budget's values and the reason in a row of `budget_audit`, nothing else.
+
 ## Date
 
 2026-12-16

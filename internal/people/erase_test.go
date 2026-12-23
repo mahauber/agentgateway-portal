@@ -41,6 +41,46 @@ func TestErasure_text(t *testing.T) {
 	}
 }
 
+func TestErasure_textWithAnApostrophe(t *testing.T) {
+	t.Parallel()
+
+	for email, expected := range map[string]string{
+		"brien@x.org":   "ask o'brien@x.org or '[removed]'",
+		"o'brien@x.org": "ask [removed] or 'brien@x.org'",
+	} {
+		e := (&Service{}).newErasure(Person{Emails: []string{email}}, ErasedPrefix+"1", KeepActions)
+
+		if got := e.text("ask o'brien@x.org or 'brien@x.org'"); got != expected {
+			t.Errorf("without %s = %q, want %q", email, got, expected)
+		}
+	}
+}
+
+func TestHoldsName(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		text, name string
+		expected   bool
+	}{
+		{"Olga Alt left the company", "olga alt", true},
+		{"Olga Alt left the company", "Alt, Olga", true},
+		{"(olga-maria alt)", "Olga-Maria Alt", true},
+		{"asked by o'brien.", "O'Brien", true},
+		{"Olgas case", "Olga", false},
+		{"Alternative for Olga", "Olga Alt", false},
+		{"Olga asked, Alt wrote", "Olga Alt", false},
+		{"Case 7", "Al", false},
+		{"Al asked", "Al", true},
+		{"Case 7", "-", false},
+		{"", "Olga", false},
+	} {
+		if got := holdsName(tt.text, tt.name); got != tt.expected {
+			t.Errorf("holdsName(%q, %q) = %t", tt.text, tt.name, got)
+		}
+	}
+}
+
 func TestDocument_contestByAnErasedPerson(t *testing.T) {
 	t.Parallel()
 

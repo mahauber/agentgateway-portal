@@ -1,4 +1,5 @@
 import type { Params } from "./links";
+import { ERASED_PERSON, isErased } from "./people";
 import type { Contact, ContactKind, Metadata } from "./types";
 
 export const METADATA_PARAM = "metadata.";
@@ -58,6 +59,7 @@ export function metadataValueError(value: string): string {
 
 export function contactLabel(contact: Contact | null | undefined): string {
   if (!contact) return "–";
+  if (contact.kind === "subject" && isErased(contact.subject)) return ERASED_PERSON;
   return contact.name || contact.group || contact.email || contact.subject || "–";
 }
 
@@ -73,7 +75,7 @@ export function contactKindLabel(kind: ContactKind): string {
 }
 
 export function contactDetail(contact: Contact | null | undefined): string {
-  if (!contact) return "";
+  if (!contact || (contact.kind === "subject" && isErased(contact.subject))) return "";
   const parts = [contact.kind === "subject" ? contactKindLabel(contact.kind) : contact.kind];
   const address = contactAddress(contact);
   if (address && address !== contact.name) parts.push(address);

@@ -149,7 +149,7 @@ three roles, each given by a value in a claim of the token
 | Role | May |
 |---|---|
 | admin | everything |
-| reader | read everything an admin reads: keys with their owners, single calls, spend per person by name, budgets and requests, the audit log, alerts, costs; change nothing |
+| reader | read everything an admin reads: keys with their owners, single calls, spend per person by name, budgets and requests, the audit log, alerts, costs, the list of erasures; change nothing |
 | cost reader | read the cost summary, the FOCUS export and the budgets; the export names people by the id of `people.idClaim`, not by name |
 
 ```yaml
