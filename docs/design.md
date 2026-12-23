@@ -64,7 +64,8 @@ history, and signed commits.
 - **controller-runtime** for a cached client (restricted to the keys namespace) and the
   leader-only runnables, elected by a Lease in the default gateway's keys namespace: the key
   cleanup loop of each gateway, the journal maintenance (partitions and retention), the alerts
-  ([alerts.md](alerts.md)) and the render of each gateway's budgets ([budgets.md](budgets.md)). A gateway
+  ([alerts.md](alerts.md)), the render of each gateway's budgets and the retention of the budget
+  rows ([budgets.md](budgets.md)). A gateway
   in another cluster gets a `cluster.Cluster` of its own, reached through a kubeconfig.
 - Generic **OIDC** sign-in (authorization code flow with PKCE, state and nonce); admin from a
   configurable claim (dotted path and value) of the ID token, the read-only roles `reader` and
@@ -263,7 +264,8 @@ Name `vk-<name>.v<N>`; no selector label, no hash.
   revision shows its `actor` alone. `actor_role` is the role the person acted in: `owner` on the
   owner actions under `/me/keys/{name}`, also when the person is an admin, `admin` on every other
   route. It is missing in revisions of the background loop and in those from before it was
-  recorded. `count` and `last_time` are set on refused revisions only, see below.
+  recorded. `actor` is empty once the background loop removed the people from the revision, see
+  there. `count` and `last_time` are set on refused revisions only, see below.
   `previous_revoked` records a revoke of the previous key: `change.before` and `change.after` hold
   the newest `generation` and `old_key_expires`, the latest expiry of the older generations before
   and now after. `rotation_due` (actor `system`, result `done`) records that the rotation of a
@@ -302,7 +304,13 @@ Runs on the leader only:
   it (revisions `owner_bound` and `owner_ambiguous`, actor `portal`; see Key Secret, Owner
   binding); the sessions are read only while a key has a person owner that is not bound;
 - trim revisions older than `keys.auditRetentionMonths` (default 13 months), but keep the newest
-  revision and the newest `done` revision of each name, so that a revoked name stays taken.
+  revision and the newest `done` revision of each name, so that a revoked name stays taken;
+- remove the people from those kept revisions once they are older than that and the name has no
+  Secret (managed or not): the actor with subject and issuer unless it is `system` or `portal`, an
+  owner that is a person or a subject, the sign-ins, and e-mail addresses and the revision's subjects
+  inside `reason`, `message` and `purpose`, which then read `[removed]` (RFC #242). A group owner,
+  `actor_role` and what was done and when stay. Names in free text, in the key name, the cost centre
+  and the metadata stay too. A key that still has a Secret keeps its people.
 
 Each of these write sequences, once its first write is made, runs to the end within 30 seconds,
 also when the leader shuts down or loses its lease in between.
@@ -310,7 +318,9 @@ also when the leader shuts down or loses its lease in between.
 The leader also evaluates the alert rules once a minute and sends each alert at most once per key
 or model, rule, threshold and month, recording sent and failed alerts in the table `alert`
 (migration 017), and deletes the rows whose latest try is older than `alerts.retentionMonths`
-(default 13); see [alerts.md](alerts.md).
+(default 13); see [alerts.md](alerts.md). Every hour it deletes the rows of the budget audit log, the
+budget requests and the raises older than `keys.auditRetentionMonths`, but for those of the current
+month and the newest row of each amount in force; see [budgets.md](budgets.md#retention).
 
 Limits configured in the values: `keys.maxLifetime` (default 8760h), `keys.maxMonthlyBudget`
 (in `currency`; empty, the default, sets no upper limit), `keys.defaultMonthlyBudget` (in `currency`, default 500,

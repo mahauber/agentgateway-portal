@@ -60,7 +60,7 @@ and chart are named `agentgateway-portal`. The documentation is also published a
   channel. Channels come from the chart values with their URLs in Secrets; the alerts page lists
   what was sent and tests each channel ([docs/alerts.md](docs/alerts.md)).
 - **Audit log.** Every write to a key, refused and failed ones included, leaves a revision; the
-  audit log lists them by month and downloads as CSV.
+  audit log lists them by month and downloads as CSV. It is kept 13 months by default.
 - **Gateway check.** The UI shows whether the AgentgatewayPolicy that reads the keys is accepted
   and attached, which models the configured listener offers, and policies on the listener's
   HTTPRoutes that override the key check or the limits.

@@ -39,7 +39,7 @@ exits. The chart sets every variable from its values, each described in
 | `KEYS_ROTATION_OVERLAP_DAYS` | `keys.rotationOverlapDays` | `0,1,7,14` | days the old key keeps working after a rotation |
 | `KEYS_ROTATION_INTERVAL_DAYS` | `keys.rotationIntervalDays` | `30,90,180`, those within `KEYS_MAX_LIFETIME` | rotation intervals in days a key may choose, each at most `KEYS_MAX_LIFETIME`; once its current generation is that old, the key is marked "rotation due" |
 | `KEYS_REMOVE_AFTER` | `keys.removeAfter` | `720h` | how long after its expiry a key generation is deleted |
-| `AUDIT_RETENTION_MONTHS` | `keys.auditRetentionMonths` | `13` | months revisions are kept; the newest of each name stays |
+| `AUDIT_RETENTION_MONTHS` | `keys.auditRetentionMonths` | `13` | months the audit log is kept: key revisions, budget audit rows, budget requests and raises. The newest revision of each key name and its newest successful one stay, without the people in them once the key has no Secret; the current month and the newest row of each budget amount in force stay ([design](design.md#background-loop), [budgets](budgets.md#retention)) |
 | `BUDGET_UNITS_PER_CURRENCY_UNIT` | `keys.unitsPerCurrencyUnit` | `100000` | budget units per unit of `CURRENCY` in the key metadata and the rate limit cost; `BUDGET_UNITS_PER_EURO`, its name before, is refused |
 | `GATEWAY_POLICY_NAME` | `gateway.policyName` | required (chart: `agentgateway-portal-keys`) | AgentgatewayPolicy with `apiKeyAuthentication` in the keys namespace |
 | `GATEWAY_POLICY_NAMESPACE` | none | `KEYS_NAMESPACE` | must equal `KEYS_NAMESPACE` |

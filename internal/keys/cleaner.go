@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"reflect"
 	"slices"
 	"time"
 
@@ -18,8 +19,9 @@ import (
 )
 
 // Cleaner is the background loop: it records the expiry of keys and the rotations that fall due,
-// removes generations long expired, binds person owners to the sign-ins of their e-mail address
-// and trims old revisions. It runs on the elected leader only.
+// removes generations long expired, binds person owners to the sign-ins of their e-mail address,
+// trims old revisions and removes people from the old ones it keeps of names without a Secret. It
+// runs on the elected leader only.
 type Cleaner struct {
 	s       *Service
 	signIns SignIns
@@ -77,8 +79,11 @@ func (c *Cleaner) RunOnce(ctx context.Context) error {
 	}
 
 	byName := map[string][]generation{}
+	withSecret := map[string]bool{}
 
 	for i := range list.Items {
+		withSecret[list.Items[i].Labels[LabelName]] = true
+
 		if g, err := parseManaged(&list.Items[i]); err == nil {
 			byName[g.meta.Name] = append(byName[g.meta.Name], g)
 		}
@@ -101,7 +106,7 @@ func (c *Cleaner) RunOnce(ctx context.Context) error {
 		errs = append(errs, fmt.Errorf("keys: read sign-ins: %w", signIns.err))
 	}
 
-	errs = append(errs, c.trim(ctx, revs, now))
+	errs = append(errs, c.trim(ctx, revs, withSecret, now))
 
 	return errors.Join(errs...)
 }
@@ -305,7 +310,7 @@ func (c *Cleaner) drop(ctx context.Context, r *Revision) error {
 	return nil
 }
 
-func (c *Cleaner) trim(ctx context.Context, revs []Revision, now time.Time) error {
+func (c *Cleaner) trim(ctx context.Context, revs []Revision, withSecret map[string]bool, now time.Time) error {
 	cutoff := now.AddDate(0, -c.s.opts.AuditRetentionMonths, 0)
 	keep := map[string]int{}
 	keepDone := map[string]int{}
@@ -317,11 +322,22 @@ func (c *Cleaner) trim(ctx context.Context, revs []Revision, now time.Time) erro
 		}
 	}
 
-	var errs []error
+	var (
+		errs []error
+		kept []Revision
+	)
 
 	for i := range revs {
 		r := &revs[i]
-		if r.Number == keep[r.Key] || r.Number == keepDone[r.Key] || !r.Time.Before(cutoff) {
+		if !r.Time.Before(cutoff) {
+			continue
+		}
+
+		if r.Number == keep[r.Key] || r.Number == keepDone[r.Key] {
+			if !withSecret[r.Key] {
+				kept = append(kept, *r)
+			}
+
 			continue
 		}
 
@@ -330,7 +346,43 @@ func (c *Cleaner) trim(ctx context.Context, revs []Revision, now time.Time) erro
 		}
 	}
 
+	return errors.Join(append(errs, c.removePeople(ctx, kept))...)
+}
+
+func (c *Cleaner) removePeople(ctx context.Context, revs []Revision) error {
+	revs = slices.DeleteFunc(revs, func(r Revision) bool { return reflect.DeepEqual(r, r.withoutPeople()) })
+	if len(revs) == 0 {
+		return nil
+	}
+
+	live, err := c.s.List(ctx)
+	if err != nil {
+		return err
+	}
+
+	var errs []error
+
+	for _, r := range revs {
+		if slices.ContainsFunc(live, func(k Key) bool { return k.Name == r.Key }) {
+			continue
+		}
+
+		if err := c.removePeopleFrom(ctx, r); err != nil && !apierrors.IsConflict(err) && !apierrors.IsNotFound(err) {
+			errs = append(errs, err)
+		}
+	}
+
 	return errors.Join(errs...)
+}
+
+func (c *Cleaner) removePeopleFrom(ctx context.Context, r Revision) error {
+	ctx, cancel, err := c.s.detach(ctx)
+	if err != nil {
+		return err
+	}
+	defer cancel()
+
+	return c.s.rewrite(ctx, r.withoutPeople())
 }
 
 func (c *Cleaner) trimOne(ctx context.Context, r *Revision) error {

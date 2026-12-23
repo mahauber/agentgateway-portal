@@ -12,6 +12,12 @@ nor writes the rate limit service: it now asks the service which amount applies.
 [ADR-008](ADR-008-two-replicas-with-a-leader-for-background-work.md) where they list what
 Postgres holds: also the audit log of budget amounts.
 
+Note of 2026-12-23 (issue [#243](https://github.com/mahauber/agentgateway-portal/issues/243), RFC
+[#242](https://github.com/mahauber/agentgateway-portal/issues/242)): `budget_audit` stays append-only
+but for the retention, which deletes its old rows, and those of the requests and raises of
+[ADR-022](ADR-022-budget-requests-and-raises-at-the-counter.md), after `keys.auditRetentionMonths`
+([budgets.md](../budgets.md#retention)).
+
 ## Date
 
 2026-12-16
