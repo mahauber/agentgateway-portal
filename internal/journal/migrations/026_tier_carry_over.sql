@@ -23,6 +23,7 @@ CREATE TABLE budget_carry_over (
     units bigint NOT NULL,
     counter_units bigint NOT NULL CHECK (counter_units >= 0),
     total_units bigint NOT NULL,
+    tiers text[] NOT NULL DEFAULT '{}',
     state text NOT NULL DEFAULT 'pending' CHECK (state IN ('pending', 'applied', 'failed', 'unknown', 'lost')),
     error text NOT NULL DEFAULT '',
     done_at timestamptz,

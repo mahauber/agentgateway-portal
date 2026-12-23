@@ -51,9 +51,9 @@ func TestTierChanges(t *testing.T) {
 	}
 
 	want := []TierChange{
-		{Caller: "sub-ada", Tier: "large", Tiers: []string{"large", "small"}, LastCall: at(5)},
-		{Caller: "sub-cid", Tier: "small", Tiers: []string{"large", "small"}, LastCall: at(2)},
-		{Caller: "sub-dee", Tier: "a", Tiers: []string{"a", "b"}, LastCall: at(3)},
+		{Caller: "sub-ada", Tier: "large", Tiers: []string{"large", "small"}},
+		{Caller: "sub-cid", Tier: "small", Tiers: []string{"large", "small"}},
+		{Caller: "sub-dee", Tier: "a", Tiers: []string{"a", "b"}},
 	}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("TierChanges() = %v, want %v", got, want)

@@ -5,20 +5,24 @@ package budgets
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"slices"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/mahauber/agentgateway-portal/internal/identity"
 	"github.com/mahauber/agentgateway-portal/internal/journal"
+	"github.com/mahauber/agentgateway-portal/internal/ratelimit"
 	"github.com/mahauber/agentgateway-portal/internal/usage"
 )
 
-func adding(units, counter int64) func(context.Context, CarryState) (CarrySize, error) {
-	return func(context.Context, CarryState) (CarrySize, error) {
-		return CarrySize{Units: units, Counter: counter, Total: 1000 + units}, nil
+func adding(units, counter int64) CarrySizer {
+	return func(context.Context, CarryState, func(context.Context) ([]Raised, error)) (CarrySize, error) {
+		return CarrySize{Units: units, Counter: counter, Total: 1000 + units, Tiers: []string{"small"}}, nil
 	}
 }
 
@@ -119,14 +123,14 @@ func checkCarryState(t *testing.T, s *CarryOvers, x CarryOver) {
 	}
 
 	check := func(what string, st CarryState) {
-		if len(st.Carried) != 2 || st.Carried["large"] != 400 || st.Carried["small"] != -30 || st.Total != 970 || len(st.Times) != 2 {
+		if len(st.Carried) != 2 || st.Carried["large"] != 400 || st.Carried["small"] != -30 || st.Total != 970 || len(st.Times) != 2 || !slices.Equal(st.Tiers, []string{"small"}) {
 			t.Errorf("%s = %+v", what, st)
 		}
 	}
 
 	check("the state of the person", states[carryKey(tierUser, "sub-ada")])
 
-	if _, _, err := s.Begin(t.Context(), x, func(_ context.Context, st CarryState) (CarrySize, error) {
+	if _, _, err := s.Begin(t.Context(), x, func(_ context.Context, st CarryState, _ func(context.Context) ([]Raised, error)) (CarrySize, error) {
 		check("the state Begin gives", st)
 
 		return CarrySize{}, nil
@@ -140,7 +144,7 @@ func checkLost(t *testing.T, s *CarryOvers, log *AuditLog, x CarryOver) {
 
 	x.Values = []string{x.Tier, x.Person}
 
-	if _, ok, err := s.Begin(t.Context(), x, func(context.Context, CarryState) (CarrySize, error) {
+	if _, ok, err := s.Begin(t.Context(), x, func(context.Context, CarryState, func(context.Context) ([]Raised, error)) (CarrySize, error) {
 		return CarrySize{Units: -370, Counter: 3, Total: 3, Lost: true}, nil
 	}); err != nil || ok {
 		t.Fatalf("Begin() of a loss = %t, %v; want nothing to send", ok, err)
@@ -239,9 +243,106 @@ func TestCarryOvers_creditedSince(t *testing.T) {
 	raise("large", 10_000, RaiseFailed)
 	raise("small", 7, RaiseApplied)
 
-	if got, err := s.CreditedSince(ctx, x); err != nil || got != 1110 {
-		t.Errorf("CreditedSince() = %d, %v; want 1110 without the credit before it, the failed one and the other tier's", got, err)
+	if applied, possible, err := s.CreditedSince(ctx, x); err != nil || applied != 100 || possible != 1110 {
+		t.Errorf("CreditedSince() = %d, %d, %v; want 100, 1110 without the credit before it, the failed one and the other tier's", applied, possible, err)
 	}
+}
+
+func poolOf(t *testing.T, conns int32) *pgxpool.Pool {
+	t.Helper()
+
+	cfg := freshPool(t).Config()
+	cfg.MaxConns = conns
+
+	pool, err := pgxpool.NewWithConfig(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(pool.Close)
+
+	return pool
+}
+
+func TestCarrier_smallPool(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		conns    int32
+		gateways int
+	}{{1, 1}, {1, 4}, {4, 4}} {
+		t.Run(fmt.Sprintf("%d connections, %d gateways", tt.conns, tt.gateways), func(t *testing.T) {
+			t.Parallel()
+
+			const people = 40
+
+			pool := poolOf(t, tt.conns)
+			ledger, log := NewCarryOvers(pool), &tierLog{}
+
+			for i := range people {
+				log.call(fmt.Sprintf("sub-%d", i), "small")
+				log.call(fmt.Sprintf("sub-%d", i), "large")
+			}
+
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+			defer cancel()
+
+			var wg sync.WaitGroup
+
+			for g := range tt.gateways {
+				store := newCounterStore()
+				for i := range people {
+					store.add("small", fmt.Sprintf("sub-%d", i), 100)
+				}
+
+				u := usageService(t, &fakeService{}).WithCarryOvers(ledger, store)
+				u.settings.Gateway = fmt.Sprintf("gateway-%d", g)
+				c := &Carrier{Usage: u, Journal: log, Ledger: ledger, Timeout: time.Minute, After: time.Hour, Logger: slog.New(slog.DiscardHandler)}
+
+				wg.Go(func() {
+					if err := c.RunOnce(ctx); err != nil {
+						t.Error(err)
+					}
+				})
+			}
+
+			wg.Wait()
+
+			var applied int
+			if err := pool.QueryRow(t.Context(), "SELECT count(*) FROM budget_carry_over WHERE state = 'applied'").Scan(&applied); err != nil || applied != people*tt.gateways {
+				t.Errorf("%d carry-overs applied, %v; want %d", applied, err, people*tt.gateways)
+			}
+		})
+	}
+}
+
+func TestCredit_smallPool(t *testing.T) {
+	t.Parallel()
+
+	requests := NewRequests(poolOf(t, 1))
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+
+	var wg sync.WaitGroup
+
+	for i := range 8 {
+		target := BudgetTarget(tierUser, []string{"small", fmt.Sprintf("sub-%d", i%2)})
+		c := Counter{
+			Target: target, Domain: "budgets", Descriptor: ratelimit.Descriptor{Entries: personTier("small", target.Values[1])},
+			Service: &fakeCredit{addrs: []string{"10.0.0.1:8081"}, read: monthly(10000, 0, true), beyond: 35000, answer: monthly(10000, 5000, false)},
+		}
+
+		wg.Go(func() {
+			x, err := Credit(ctx, requests, c, RaiseInput{
+				Gateway: "default", Month: "2026-12", Actor: identity.Actor{Name: "admin1", Subject: "sub-admin1"}, Units: 100, Reason: "r", Now: inDecember,
+			}, 10*time.Second)
+			if err != nil || x.State != RaiseApplied {
+				t.Errorf("Credit() = %+v, %v", x, err)
+			}
+		})
+	}
+
+	wg.Wait()
 }
 
 func TestCarrier_onPostgres(t *testing.T) {

@@ -148,8 +148,9 @@ the tier sets only its size. A counter's key holds the tier, so a new tier start
   time per budget, person and month. Without an answer the portal reads the counter a minute later
   and settles the row as applied when the counter holds the units, else as failed. Where the person's own
   calls could explain the counter as well, it counts as applied: adding twice would refuse a person who
-  has budget left, leaving it out gives them at most the other tiers' use once more. A credit in doubt
-  is not given twice either.
+  has budget left, leaving it out gives them at most the other tiers' use once more. A credit is
+  settled as failed only when the counter stands exactly where it stood, the raises since then added; a
+  lower counter shows it, and a higher one leaves it in doubt, so it is not given twice.
 - **Refused calls count for the tier.** Someone who comes back to a used-up tier gets 429 there, and no
   call that the journal would record. It takes the tier from such a record, writes only when it is
   another one, and records no call. The operator's filter must export these records.

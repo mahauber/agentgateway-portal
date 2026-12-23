@@ -666,20 +666,27 @@ package cannot be made private again.
   stays right only while each change of a tier's counter that is not a call or a raise has its row
   there. Read counters through `counterReader`, which asks again with `ratelimit.Uncapped` where the plain
   answer ends at the limit, or the use beyond it is lost; do not send the override for every person, the
-  service keeps stats for each descriptor with one. `OVER_LIMIT` on such a read comes from the service's
-  local cache and is an error (`ErrCachedCounter`), not 4,294,967,295. The tier comes from `journal_tier`,
+  service keeps stats for each descriptor with one. `OVER_LIMIT` on such a second read comes from the
+  service's local cache and is an error (`ErrCachedCounter`), not 4,294,967,295; on a first read under the
+  largest limit, as for a soft or throttled key, it is true and the counter counts as that limit. The tier comes from `journal_tier`,
   never from the counters.
 - `budget_carry_over.total_units` is the person's use in all tiers before credits, which never falls: a lower
   sum of counters and raises means lost counters, recorded as `lost` and never sent. A raise that lands
   between reading the counters and the raises must not look like a loss, so `carry` reads the raises before
-  the counters for the total it stores and after them for the comparison.
+  the counters for the total it stores and after them for the comparison. `tiers` holds the tiers with use in
+  that total; they are read again even when their amount is gone, or its use would look lost.
 - A refused call moves `journal_tier` through `Decision.Seen` and `Store.SeeTiers`, which must not write or
   lock a row unless the tier changes: a client that repeats a refused call would write with every try.
 - A carry-over is `pending` in its own transaction before `Debit`; its deadline starts before that row, and
   `Carrier.After` is longer than `Carrier.Timeout` (`Start` refuses it otherwise), so nothing is sent once
-  another leader may settle it. `settle` reads the counter and takes a counter that holds the units as proof, raises since then
-  added (`CreditedSince`); keep the doubt on the side of not adding twice. Its audit log has a row per
-  outcome and none for `pending`; one with result `unknown` is followed by a second.
+  another leader may settle it. `settle` decides by the counter alone (`taken`): a use was taken when the
+  counter holds the units, all raises since then added; a credit was not when the counter stands exactly
+  where it stood, only the applied ones added (`CreditedSince`). Keep the doubt on the side of not adding twice. Its
+  audit log has a row per outcome and none for `pending`; one with result `unknown` is followed by a second.
+- Nothing may take a second connection of the pool while it holds one: a few at once lock up the pool for
+  good, journal writes and sign-ins with it. The callbacks of `CarryOvers.Begin` and `Requests.BeginRaise` run
+  while a transaction and its advisory lock are held, so they read Postgres through that transaction (`raised` of
+  `CarrySizer`) or not at all. `TestCarrier_smallPool` and `TestCredit_smallPool` run with a pool of one.
 - An erasure deletes the person's rows of `journal_tier` before it replaces them in `budget_carry_over`: the
   other way round the carrier would find a change of tier without what was carried, and carry it twice.
 - A key's `status`, `used_percent`, `budget_warning` and the gauge `keys_budget_warning` take the

@@ -118,30 +118,37 @@ type CarryState struct {
 	Carried map[string]int64
 	// Times are when they began, those that failed included.
 	Times []time.Time
-	// Total is CarrySize.Total of the newest.
+	// Total and Tiers are those of the newest (CarrySize).
 	Total int64
+	Tiers []string
 }
 
 // CarrySize is what is to be carried over: Units onto a counter that stands at Counter. Total is the
-// person's use of the month in all tiers before credits, which never falls unless counters are lost.
-// Lost reports that it did; Units are then only recorded, so that the sums start from the counters as
-// they stand, and never sent.
+// person's use of the month in all tiers before credits, which never falls unless counters are lost,
+// and Tiers are those with use in it. Lost reports that it fell; Units are then only recorded, so that
+// the sums start from the counters as they stand, and never sent.
 type CarrySize struct {
 	Units   int64
 	Counter int64
 	Total   int64
+	Tiers   []string
 	Lost    bool
 }
+
+// CarrySizer sizes a carry-over by what was carried over so far. raised reads what raises took off the
+// budgets of the gateway in the month, on the connection that Begin holds meanwhile; a CarrySizer must
+// not take another one of the pool.
+type CarrySizer func(ctx context.Context, st CarryState, raised func(context.Context) ([]Raised, error)) (CarrySize, error)
 
 // CarryLedger records carry-overs; *CarryOvers is one.
 type CarryLedger interface {
 	CarryReader
 	States(ctx context.Context, gateway, month string) (map[string]CarryState, error)
 	Raised(ctx context.Context, gateway, month string) ([]Raised, error)
-	Begin(ctx context.Context, x CarryOver, size func(context.Context, CarryState) (CarrySize, error)) (CarryOver, bool, error)
+	Begin(ctx context.Context, x CarryOver, size CarrySizer) (CarryOver, bool, error)
 	Finish(ctx context.Context, x CarryOver, state RaiseState, cause error) (bool, error)
 	Unsettled(ctx context.Context, gateway, month string, after time.Duration) ([]CarryOver, error)
-	CreditedSince(ctx context.Context, x CarryOver) (int64, error)
+	CreditedSince(ctx context.Context, x CarryOver) (applied, possible int64, err error)
 }
 
 // TierJournal tells whose calls of a month name more than one tier; *journal.Store is one.
@@ -377,8 +384,7 @@ func (c *Carrier) RunOnce(ctx context.Context) error {
 	var errs []error
 
 	for _, x := range unsettled {
-		i := slices.IndexFunc(changes, func(change journal.TierChange) bool { return change.Caller == x.Person })
-		errs = append(errs, r.settle(ctx, x, i < 0 || !changes[i].LastCall.Before(x.Created)))
+		errs = append(errs, r.settle(ctx, x))
 	}
 
 	due, err := r.due(ctx, changes)
@@ -441,6 +447,13 @@ func (w carryWork) size(st CarryState, counters map[string]int64, before, after 
 	_, possible := w.raised(after)
 
 	out := CarrySize{Units: CarryOf(w.tier, counters, st.Carried), Counter: counter, Total: whole + applied}
+
+	for _, tier := range w.tiers {
+		if counters[tier] > 0 {
+			out.Tiers = append(out.Tiers, tier)
+		}
+	}
+
 	if len(st.Carried) > 0 && whole+possible < st.Total {
 		out.Lost, out.Total = true, counter+applied
 
@@ -477,7 +490,7 @@ func (r carryRun) work(changes []journal.TierChange, states map[string]CarryStat
 
 			w := carryWork{
 				dim: dim, person: change.Caller, tier: change.Tier,
-				tiers: slices.Concat([]string{change.Tier}, change.Tiers, sized, slices.Collect(maps.Keys(st.Carried))),
+				tiers: slices.Concat([]string{change.Tier}, change.Tiers, sized, st.Tiers, slices.Collect(maps.Keys(st.Carried))),
 			}
 
 			slices.Sort(w.tiers)
@@ -519,7 +532,7 @@ func (r carryRun) due(ctx context.Context, changes []journal.TierChange) ([]carr
 		return nil, err
 	}
 
-	raised, err := r.raised(ctx)
+	raised, err := r.Ledger.Raised(ctx, r.Usage.settings.Gateway, r.month)
 	if err != nil {
 		return nil, err
 	}
@@ -536,10 +549,6 @@ func (r carryRun) due(ctx context.Context, changes []journal.TierChange) ([]carr
 	}
 
 	return due, nil
-}
-
-func (r carryRun) raised(ctx context.Context) ([]Raised, error) {
-	return r.Ledger.Raised(ctx, r.Usage.settings.Gateway, r.month)
 }
 
 // ErrCountersLost is the cause of a carry-over that was not sent because the person's counters stand
@@ -560,8 +569,8 @@ func (r carryRun) carry(ctx context.Context, w carryWork) error {
 		from []string
 	)
 
-	x, ok, err := r.Ledger.Begin(ctx, x, func(ctx context.Context, st CarryState) (CarrySize, error) {
-		before, err := r.raised(ctx)
+	x, ok, err := r.Ledger.Begin(ctx, x, func(ctx context.Context, st CarryState, raised func(context.Context) ([]Raised, error)) (CarrySize, error) {
+		before, err := raised(ctx)
 		if err != nil {
 			return CarrySize{}, err
 		}
@@ -574,7 +583,7 @@ func (r carryRun) carry(ctx context.Context, w carryWork) error {
 			return CarrySize{}, err
 		}
 
-		after, err := r.raised(ctx)
+		after, err := raised(ctx)
 		if err != nil {
 			return CarrySize{}, err
 		}
@@ -660,7 +669,7 @@ func (r carryRun) finish(ctx context.Context, x CarryOver, state RaiseState, cau
 // ErrNotTaken is the cause of a carry-over whose counter stands too low to hold it.
 var ErrNotTaken = errors.New("the counter shows that the rate limit service did not take it")
 
-func (r carryRun) settle(ctx context.Context, x CarryOver, called bool) error {
+func (r carryRun) settle(ctx context.Context, x CarryOver) error {
 	i := slices.IndexFunc(r.dims, func(d Dimension) bool { return slices.Equal(d.Names(), x.Descriptor) })
 	if i < 0 {
 		return nil
@@ -679,22 +688,22 @@ func (r carryRun) settle(ctx context.Context, x CarryOver, called bool) error {
 		return err
 	}
 
-	credited, err := r.Ledger.CreditedSince(ctx, x)
+	applied, possible, err := r.Ledger.CreditedSince(ctx, x)
 	if err != nil {
 		return err
 	}
 
-	if !taken(x, units[0]+credited, called) {
+	if !taken(x, units[0], applied, possible) {
 		return r.finish(ctx, x, RaiseFailed, ErrNotTaken)
 	}
 
 	return r.finish(ctx, x, RaiseApplied, nil)
 }
 
-func taken(x CarryOver, counter int64, called bool) bool {
+func taken(x CarryOver, counter, applied, possible int64) bool {
 	if x.Units > 0 {
-		return counter >= x.Counter+x.Units
+		return counter+possible >= x.Counter+x.Units
 	}
 
-	return called || counter < x.Counter
+	return counter+applied != x.Counter
 }

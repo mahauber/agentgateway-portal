@@ -199,7 +199,7 @@ func (l *memoryLedger) Carried(context.Context, string, string, []string) ([]Car
 	return nil, errors.New("not used")
 }
 
-func (l *memoryLedger) Begin(ctx context.Context, x CarryOver, size func(context.Context, CarryState) (CarrySize, error)) (CarryOver, bool, error) {
+func (l *memoryLedger) Begin(ctx context.Context, x CarryOver, size CarrySizer) (CarryOver, bool, error) {
 	x, ok, err := l.begin(ctx, x, size)
 	if ok && l.begun != nil {
 		l.begun()
@@ -208,7 +208,7 @@ func (l *memoryLedger) Begin(ctx context.Context, x CarryOver, size func(context
 	return x, ok, err
 }
 
-func (l *memoryLedger) begin(ctx context.Context, x CarryOver, size func(context.Context, CarryState) (CarrySize, error)) (CarryOver, bool, error) {
+func (l *memoryLedger) begin(ctx context.Context, x CarryOver, size CarrySizer) (CarryOver, bool, error) {
 	l.lock.Lock()
 	defer l.lock.Unlock()
 
@@ -221,7 +221,7 @@ func (l *memoryLedger) begin(ctx context.Context, x CarryOver, size func(context
 		return x, false, nil
 	}
 
-	z, err := size(ctx, st)
+	z, err := size(ctx, st, func(ctx context.Context) ([]Raised, error) { return l.Raised(ctx, x.Gateway, x.Month) })
 	if err != nil || z.Units == 0 && !z.Lost {
 		return x, false, err
 	}
@@ -230,7 +230,7 @@ func (l *memoryLedger) begin(ctx context.Context, x CarryOver, size func(context
 	defer l.mu.Unlock()
 
 	x.ID, x.State, x.Created = int64(len(l.rows)+1), RaisePending, l.clock()
-	x.Units, x.Counter, x.Total = z.Units, z.Counter, z.Total
+	x.Units, x.Counter, x.Total, x.Tiers = z.Units, z.Counter, z.Total, z.Tiers
 
 	if z.Lost {
 		x.State = CarryLost
@@ -286,29 +286,26 @@ func (l *memoryLedger) Unsettled(_ context.Context, _, month string, _ time.Dura
 	return out, nil
 }
 
-func (l *memoryLedger) CreditedSince(_ context.Context, x CarryOver) (int64, error) {
+func (l *memoryLedger) CreditedSince(_ context.Context, x CarryOver) (applied, possible int64, err error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-
-	var units int64
 
 	for _, r := range l.raises {
 		switch {
 		case !slices.Equal(r.Values, x.Values):
 		case r.rows >= int(x.ID):
-			units += r.Possible
+			applied, possible = applied+r.Applied, possible+r.Possible
 		default:
-			units += r.Possible - r.Applied
+			possible += r.Possible - r.Applied
 		}
 	}
 
-	return units, nil
+	return applied, possible, nil
 }
 
 type tierLog struct {
 	mu      sync.Mutex
 	changes map[string]*journal.TierChange
-	clock   func() time.Time
 	asked   int
 }
 
@@ -326,7 +323,7 @@ func (l *tierLog) call(person, tier string) {
 		l.changes[person] = c
 	}
 
-	c.Tier, c.LastCall = tier, l.clock()
+	c.Tier = tier
 	if !slices.Contains(c.Tiers, tier) {
 		c.Tiers = append(c.Tiers, tier)
 	}
@@ -365,7 +362,7 @@ func newCarryWorld(t *testing.T) carryWorld {
 	var ticks atomic.Int64
 
 	clock := func() time.Time { return december.Add(72 * time.Hour).Add(time.Duration(ticks.Add(1))) }
-	w := carryWorld{store: newCounterStore(), ledger: &memoryLedger{clock: clock}, log: &tierLog{clock: clock}}
+	w := carryWorld{store: newCounterStore(), ledger: &memoryLedger{clock: clock}, log: &tierLog{}}
 	u := usageService(t, &fakeService{}, amount(tierUser, []string{"huge"}, 100*unitsPerCurrencyUnit)).WithCarryOvers(w.ledger, w.store)
 	w.Carrier = &Carrier{Usage: u, Journal: w.log, Ledger: w.ledger, Timeout: time.Minute, Logger: slog.New(slog.DiscardHandler)}
 
@@ -553,6 +550,31 @@ func TestCarrier_tierWhoseAmountWasRemoved(t *testing.T) {
 
 	if got := w.store.at("large", "sub-ada"); got != 90 {
 		t.Errorf("counter of large = %d, want 90 with the use of a tier that has no amount any more", got)
+	}
+}
+
+func TestCarrier_amountRemovedAfterACarryOver(t *testing.T) {
+	t.Parallel()
+
+	w := newCarryWorld(t)
+	w.store.add("huge", "sub-ada", 300)
+	w.call("small", 100)
+	w.call("large", 20)
+	w.run(t)
+
+	w.Usage = usageService(t, &fakeService{}).WithCarryOvers(w.ledger, w.store)
+	delete(w.store.limits, "huge")
+	w.run(t)
+
+	w.call("small", 5)
+	w.run(t)
+
+	if got := w.store.at("small", "sub-ada"); got != 425 {
+		t.Errorf("counter of small = %d, want 425 with the 300 of a tier that has no amount any more", got)
+	}
+
+	if slices.ContainsFunc(w.ledger.rows, func(x CarryOver) bool { return x.State == CarryLost }) {
+		t.Errorf("carry-overs = %+v, want no loss", w.ledger.rows)
 	}
 }
 
@@ -893,16 +915,23 @@ func TestCarrier_creditWithoutAnAnswer(t *testing.T) {
 	t.Parallel()
 
 	for name, tt := range map[string]struct {
-		how   outcome
-		calls int64
-		want  int64
-		last  RaiseState
+		how               outcome
+		calls             int64
+		elsewhere         bool
+		credited, unknown int64
+		want              int64
+		states            []RaiseState
 	}{
-		"taken, calls hide it":       {lostAfterwards, 360, 410, RaiseApplied},
-		"taken, nothing since":       {lostAfterwards, 0, 50, RaiseApplied},
-		"not taken, nothing since":   {lostBefore, 0, 50, RaiseApplied},
-		"not taken, calls since":     {lostBefore, 360, 760, RaiseApplied},
-		"taken, fewer calls than it": {lostAfterwards, 100, 150, RaiseApplied},
+		"taken, calls hide it":                    {how: lostAfterwards, calls: 360, want: 410, states: []RaiseState{RaiseApplied}},
+		"taken, nothing since":                    {how: lostAfterwards, want: 50, states: []RaiseState{RaiseApplied}},
+		"taken, fewer calls than it":              {how: lostAfterwards, calls: 100, want: 150, states: []RaiseState{RaiseApplied}},
+		"taken, credited since":                   {how: lostAfterwards, credited: 50, want: 0, states: []RaiseState{RaiseApplied}},
+		"taken, beside a credit in doubt of it":   {how: lostAfterwards, unknown: 350, want: 50, states: []RaiseState{RaiseApplied}},
+		"not taken, nothing since":                {how: lostBefore, want: 50, states: []RaiseState{RaiseFailed, RaiseApplied}},
+		"not taken, a call in the other tier":     {how: lostBefore, elsewhere: true, want: 51, states: []RaiseState{RaiseFailed, RaiseApplied}},
+		"not taken, credited since":               {how: lostBefore, credited: 50, want: 0, states: []RaiseState{RaiseFailed, RaiseApplied}},
+		"not taken, beside a credit in doubt":     {how: lostBefore, unknown: 350, want: 50, states: []RaiseState{RaiseFailed, RaiseApplied}},
+		"not taken, calls since: the credit goes": {how: lostBefore, calls: 360, want: 760, states: []RaiseState{RaiseApplied}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -917,8 +946,19 @@ func TestCarrier_creditWithoutAnAnswer(t *testing.T) {
 			w.store.next = tt.how
 			_ = w.RunOnce(t.Context())
 
-			if tt.calls > 0 {
-				w.call("small", tt.calls)
+			w.store.add("small", "sub-ada", tt.calls)
+
+			if tt.elsewhere {
+				w.call("large", 1)
+				w.call("small", 0)
+			}
+
+			if tt.credited > 0 {
+				w.credit("small", tt.credited)
+			}
+
+			if tt.unknown > 0 {
+				w.ledger.raise("small", "sub-ada", 0, tt.unknown)
 			}
 
 			for range 4 {
@@ -929,8 +969,13 @@ func TestCarrier_creditWithoutAnAnswer(t *testing.T) {
 				t.Errorf("counter of small = %d, want %d", got, tt.want)
 			}
 
-			if last := w.ledger.outcomes[len(w.ledger.outcomes)-1]; last.State != tt.last {
-				t.Errorf("last outcome = %+v", last)
+			var states []RaiseState
+			for _, x := range w.ledger.outcomes[2:] {
+				states = append(states, x.State)
+			}
+
+			if !slices.Equal(states, tt.states) {
+				t.Errorf("outcomes after the unknown one = %v, want %v", states, tt.states)
 			}
 		})
 	}

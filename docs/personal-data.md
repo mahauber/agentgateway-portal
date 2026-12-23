@@ -33,7 +33,7 @@ e-mail address names a person only as the owner of a key.
 | Revision ConfigMaps of keys | who acted, the owner before and after, the sign-ins found for an owner, reason and message | `keys.auditRetentionMonths` (default 13); the last ones of a key name stay, [without people](compatibility.md#revision-configmaps) once the key has no Secret | `key_actions` |
 | Table `budget_audit` | who acted, the journal id in the budget's values, the reason | `keys.auditRetentionMonths` | `budget_actions` |
 | Tables `budget_request`, `budget_raise` | who asked and who decided, the journal id in the budget's values, reasons | `keys.auditRetentionMonths` | `budget_requests`, `raises` |
-| Table `budget_carry_over` | journal id, tier and units of what was [carried over](budgets.md#a-change-of-tier) when the tier changed | `keys.auditRetentionMonths` | `carry_overs` |
+| Table `budget_carry_over` | journal id, tier and units of what was [carried over](budgets.md#a-change-of-tier) when the tier changed, and the tiers with use then | `keys.auditRetentionMonths` | `carry_overs` |
 | ConfigMaps `budget-amounts-<gateway>`, `budget-defaults-<gateway>` | an amount for one person, if someone wrote one by hand; the portal applies none | until it is removed there | `budget_amounts` |
 | Counters of the rate limit service | the journal id in the counter's key | the month | `budget_counters`, this month's use |
 | Table `alert` | for a request for more budget: the requester's name and reason in the message | `alerts.retentionMonths` (default 13) | `alerts` |

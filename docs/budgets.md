@@ -377,9 +377,10 @@ tier of the newest call:
 - **Once**: every carry-over is recorded as pending before the rate limit service gets it, and a person
   has one per budget at a time that is not settled, so two leaders or a crash do not add it twice. Without
   an answer it is `unknown`. A minute later the portal reads the counter: if it holds the units, the
-  carry-over counts as done, else as failed, and what is missing is carried over anew. Calls since then can
-  hide what happened; it then counts as done. A use that got lost that way gives the person more, where
-  adding it twice would block them wrongly; a credit that got lost needs another raise.
+  carry-over counts as done, else as failed, and what is missing is carried over anew. A credit counts as
+  failed only when the counter stands exactly where it stood before. Calls in this tier since then can hide
+  what happened; it then counts as done. A use that got lost that way gives the person more, where adding
+  it twice would block them wrongly; a credit that got lost needs another raise.
 - **Audit**: the audit log has a row per outcome (`kind` `carry_over`, by `portal`), with the units added,
   negative for a credit, and the counter before.
 - **When counters are lost**: the store of the rate limit service (Redis or Valkey) must persist. Lost

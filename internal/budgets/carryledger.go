@@ -32,8 +32,9 @@ type CarryOver struct {
 	Tier    string
 	Units   int64
 	Counter int64
-	// Total is CarrySize.Total.
+	// Total and Tiers are those of its CarrySize.
 	Total int64
+	Tiers []string
 	// Reason says in the audit log why, and is not stored either.
 	Reason string
 	State  RaiseState
@@ -101,15 +102,15 @@ SELECT EXISTS (SELECT FROM budget_carry_over
     WHERE gateway = $1 AND month = $2 AND descriptor = $3 AND person = $4 AND state IN ('pending', 'unknown'))`
 
 	statesSQL = `
-SELECT descriptor, person, tier, CASE WHEN state = 'failed' THEN 0 ELSE units END, total_units, created_at
+SELECT descriptor, person, tier, CASE WHEN state = 'failed' THEN 0 ELSE units END, total_units, tiers, created_at
 FROM budget_carry_over
 WHERE gateway = $1 AND month = $2 AND state IN ('applied', 'lost', 'failed')
     AND ($3::text IS NULL OR person = $3 AND descriptor = $4)
 ORDER BY id`
 
 	beginCarrySQL = `
-INSERT INTO budget_carry_over (gateway, month, descriptor, person, tier, units, counter_units, total_units)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+INSERT INTO budget_carry_over (gateway, month, descriptor, person, tier, units, counter_units, total_units, tiers)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 RETURNING id, created_at`
 
 	lostCarrySQL = `UPDATE budget_carry_over SET state = 'lost', error = $2, done_at = now() WHERE id = $1`
@@ -133,7 +134,7 @@ func statesOf(ctx context.Context, q queryer, gateway, month string, person *str
 	list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (CarryOver, error) {
 		var x CarryOver
 
-		return x, row.Scan(&x.Descriptor, &x.Person, &x.Tier, &x.Units, &x.Total, &x.Created)
+		return x, row.Scan(&x.Descriptor, &x.Person, &x.Tier, &x.Units, &x.Total, &x.Tiers, &x.Created)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("budgets: states of carry-overs: %w", err)
@@ -154,7 +155,7 @@ func carryStates(list []CarryOver) map[string]CarryState {
 		}
 
 		st.Carried[x.Tier] += x.Units
-		st.Times, st.Total = append(st.Times, x.Created), x.Total
+		st.Times, st.Total, st.Tiers = append(st.Times, x.Created), x.Total, x.Tiers
 		out[key] = st
 	}
 
@@ -169,7 +170,11 @@ GROUP BY descriptor, budget_values`
 
 // Raised returns what raises took off the budgets of gateway in month, YYYY-MM.
 func (s *CarryOvers) Raised(ctx context.Context, gateway, month string) ([]Raised, error) {
-	rows, err := s.pool.Query(ctx, raisedSQL, gateway, month)
+	return raisedOf(ctx, s.pool, gateway, month)
+}
+
+func raisedOf(ctx context.Context, q queryer, gateway, month string) ([]Raised, error) {
+	rows, err := q.Query(ctx, raisedSQL, gateway, month)
 	if err != nil {
 		return nil, fmt.Errorf("budgets: raised: %w", err)
 	}
@@ -187,7 +192,7 @@ func (s *CarryOvers) Raised(ctx context.Context, gateway, month string) ([]Raise
 // reports false, and records nothing, for 0 units and while another carry-over of the budget, person
 // and month is pending or unknown. It also reports false for a size that is Lost, which it records as
 // CarryLost with a failed row of 0 units in the audit log.
-func (s *CarryOvers) Begin(ctx context.Context, x CarryOver, size func(context.Context, CarryState) (CarrySize, error)) (CarryOver, bool, error) {
+func (s *CarryOvers) Begin(ctx context.Context, x CarryOver, size CarrySizer) (CarryOver, bool, error) {
 	begun := false
 
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
@@ -206,14 +211,16 @@ func (s *CarryOvers) Begin(ctx context.Context, x CarryOver, size func(context.C
 			return err
 		}
 
-		z, err := size(ctx, states[carryKey(x.Descriptor, x.Person)])
+		z, err := size(ctx, states[carryKey(x.Descriptor, x.Person)], func(ctx context.Context) ([]Raised, error) {
+			return raisedOf(ctx, tx, x.Gateway, x.Month)
+		})
 		if err != nil || z.Units == 0 && !z.Lost {
 			return err
 		}
 
-		x.Units, x.Counter, x.Total, begun = z.Units, z.Counter, z.Total, !z.Lost
+		x.Units, x.Counter, x.Total, x.Tiers, begun = z.Units, z.Counter, z.Total, z.Tiers, !z.Lost
 
-		if err := tx.QueryRow(ctx, beginCarrySQL, x.Gateway, x.Month, x.Descriptor, x.Person, x.Tier, x.Units, x.Counter, x.Total).Scan(&x.ID, &x.Created); err != nil || begun {
+		if err := tx.QueryRow(ctx, beginCarrySQL, x.Gateway, x.Month, x.Descriptor, x.Person, x.Tier, x.Units, x.Counter, x.Total, nonNil(x.Tiers)).Scan(&x.ID, &x.Created); err != nil || begun {
 			return err
 		}
 
@@ -312,16 +319,16 @@ func (s *CarryOvers) Unsettled(ctx context.Context, gateway, month string, after
 }
 
 const raisedSinceSQL = `
-SELECT coalesce(sum(units), 0)::bigint FROM budget_raise
+SELECT coalesce(sum(units) FILTER (WHERE state = 'applied'), 0)::bigint, coalesce(sum(units), 0)::bigint FROM budget_raise
 WHERE gateway = $1 AND month = $2 AND target_kind = 'budget' AND descriptor = $3 AND budget_values = $4
     AND (state IN ('pending', 'unknown') OR state = 'applied' AND done_at >= $5)`
 
-// CreditedSince returns the units that raises may have taken off x's counter since x began.
-func (s *CarryOvers) CreditedSince(ctx context.Context, x CarryOver) (int64, error) {
-	var units int64
-	if err := s.pool.QueryRow(ctx, raisedSinceSQL, x.Gateway, x.Month, x.Descriptor, x.Values, x.Created).Scan(&units); err != nil {
-		return 0, fmt.Errorf("budgets: credits beside a carry-over: %w", err)
+// CreditedSince returns the units that raises took off x's counter since x began: applied for certain,
+// and possible with those that are pending or unknown.
+func (s *CarryOvers) CreditedSince(ctx context.Context, x CarryOver) (applied, possible int64, err error) {
+	if err := s.pool.QueryRow(ctx, raisedSinceSQL, x.Gateway, x.Month, x.Descriptor, x.Values, x.Created).Scan(&applied, &possible); err != nil {
+		return 0, 0, fmt.Errorf("budgets: credits beside a carry-over: %w", err)
 	}
 
-	return units, nil
+	return applied, possible, nil
 }

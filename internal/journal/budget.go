@@ -58,17 +58,16 @@ func (s *Store) CallerFacts(ctx context.Context, gateway string, month time.Time
 }
 
 const tierChangesSQL = `
-SELECT caller_id, tier, tiers, last_call_at FROM journal_tier
+SELECT caller_id, tier, tiers FROM journal_tier
 WHERE month = $1::date AND gateway = $2 AND cardinality(tiers) > 1
 ORDER BY caller_id`
 
 // TierChange is a person or application whose calls of a month name more than one budget tier: the
-// tier of the newest call, all of them, sorted, and the time of the newest call.
+// tier of the newest call, and all of them, sorted.
 type TierChange struct {
-	Caller   string
-	Tier     string
-	Tiers    []string
-	LastCall time.Time
+	Caller string
+	Tier   string
+	Tiers  []string
 }
 
 // TierChanges returns the callers through gateway whose calls of the month that starts at month

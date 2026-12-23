@@ -151,7 +151,7 @@ type raiseJSON struct {
 }
 
 const carryOversSQL = `
-SELECT id, created_at, gateway, month, person, descriptor, tier, units, state, done_at
+SELECT id, created_at, gateway, month, person, descriptor, tier, tiers, units, state, done_at
 FROM budget_carry_over WHERE person = ANY($1)
 ORDER BY id`
 
@@ -163,6 +163,7 @@ type carryOverRow struct {
 	Person     string
 	Descriptor []string
 	Tier       string
+	Tiers      []string
 	Units      int64
 	State      budgets.RaiseState
 	Done       *time.Time
@@ -176,6 +177,7 @@ type carryOverJSON struct {
 	JournalID string             `json:"journal_id"`
 	Dimension string             `json:"dimension"`
 	Tier      string             `json:"tier"`
+	Tiers     []string           `json:"tiers"`
 	Units     int64              `json:"units"`
 	Amount    *money.Units       `json:"amount,omitzero"`
 	State     budgets.RaiseState `json:"state"`
@@ -465,7 +467,7 @@ func (d *document) readCarryOvers(ctx context.Context, tx pgx.Tx) error {
 	for _, r := range rows {
 		d.carryOvers = append(d.carryOvers, carryOverJSON{
 			ID: r.ID, Gateway: r.Gateway, Month: r.Month, Created: r.Created.UTC(), JournalID: r.Person,
-			Dimension: budgets.DimensionID(r.Descriptor), Tier: r.Tier, Units: r.Units, Amount: d.amount(r.Gateway, r.Units),
+			Dimension: budgets.DimensionID(r.Descriptor), Tier: r.Tier, Tiers: r.Tiers, Units: r.Units, Amount: d.amount(r.Gateway, r.Units),
 			State: r.State, Done: utc(r.Done),
 		})
 	}
