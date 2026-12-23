@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/parquet-go/parquet-go"
+	"github.com/parquet-go/parquet-go/format"
 )
 
 func decimalText(b [costBytes]byte) string {
@@ -94,6 +95,43 @@ func TestWriteParquet_schema(t *testing.T) {
 			for i, field := range fields {
 				if field.Name() != cols[i] {
 					t.Errorf("column %d is %s, want %s", i, field.Name(), cols[i])
+				}
+			}
+		})
+	}
+}
+
+func TestWriteParquet_compression(t *testing.T) {
+	t.Parallel()
+
+	for _, v := range []Version{Version14, Version15} {
+		t.Run(string(v), func(t *testing.T) {
+			t.Parallel()
+
+			var b bytes.Buffer
+			if err := writeParquet(&b, v, seqOf(fixtureRows(), nil)); err != nil {
+				t.Fatal(err)
+			}
+
+			f, err := parquet.OpenFile(bytes.NewReader(b.Bytes()), int64(b.Len()))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			groups := f.Metadata().RowGroups
+			if len(groups) == 0 {
+				t.Fatal("no row group was written")
+			}
+
+			for _, g := range groups {
+				if len(g.Columns) != len(columnsOf(v)) {
+					t.Errorf("%d column chunks, want %d", len(g.Columns), len(columnsOf(v)))
+				}
+
+				for _, c := range g.Columns {
+					if c.MetaData.Codec != format.Snappy {
+						t.Errorf("column %v is written with %s, want %s", c.MetaData.PathInSchema, c.MetaData.Codec, format.Snappy)
+					}
 				}
 			}
 		})

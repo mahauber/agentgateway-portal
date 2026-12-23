@@ -11,6 +11,13 @@ without it.
 
 ## [Unreleased]
 
+### Changed
+
+- The Parquet FOCUS export is compressed with Snappy (#236): a sample of 200,000 rows takes 20 MiB
+  instead of 152 MiB, in about the same time and memory ([docs/scale.md](docs/scale.md)). Columns,
+  types and values stay the same, and the CSV export is unchanged; a tool that reads Parquet needs Snappy
+  support.
+
 ## [0.4.1] - 2026-12-23
 
 The page Budgets now opens by its address: in 0.4.0 a reload, a bookmark or the link of a budget
