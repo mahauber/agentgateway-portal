@@ -369,11 +369,19 @@ func TestOpenDatabase_migrationTimeout(t *testing.T) {
 	t.Parallel()
 
 	databaseURL := freshDatabase(t)
+	log := slog.New(slog.DiscardHandler)
+
+	migrated, err := openDatabase(t.Context(), testConfig(databaseURL, time.Minute), log, testStartTimeout, focus.Migrations())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	migrated.Close()
+
 	blocked, version := blockedMigration(t)
 	block(t, databaseURL)
 
-	_, err := openDatabase(t.Context(), testConfig(databaseURL, 2*time.Second), slog.New(slog.DiscardHandler),
-		testStartTimeout, focus.Migrations(), blocked)
+	_, err = openDatabase(t.Context(), testConfig(databaseURL, 2*time.Second), log, testStartTimeout, focus.Migrations(), blocked)
 	if err == nil || !strings.Contains(err.Error(), "DATABASE_MIGRATION_TIMEOUT") || !strings.Contains(err.Error(), fmt.Sprintf("%03d_blocked.sql", version)) {
 		t.Fatalf("openDatabase() = %v, want the migration timeout naming the blocked migration", err)
 	}

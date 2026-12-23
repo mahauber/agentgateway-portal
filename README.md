@@ -242,8 +242,8 @@ The site <https://mahauber.github.io/agentgateway-portal/> shows these pages, bu
 - [docs/remote-gateways.md](docs/remote-gateways.md): one portal for several gateways and clusters
 - [docs/alerts.md](docs/alerts.md): alert channels and rules, the signed webhook, Slack and Teams
 - [docs/budgets.md](docs/budgets.md): budgets beyond keys, their amounts and the rate limit service's setup
-- [docs/personal-data.md](docs/personal-data.md): what the portal holds about a person, and how to
-  answer a request for it
+- [docs/personal-data.md](docs/personal-data.md): what the portal holds about a person, how to
+  answer a request for it, and how to erase someone
 - [docs/compatibility.md](docs/compatibility.md): what stays stable between releases
 - [docs/supported-versions.md](docs/supported-versions.md): agentgateway, Kubernetes and
   PostgreSQL versions

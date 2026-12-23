@@ -16,6 +16,7 @@ func TestMetricsServeHTTP(t *testing.T) {
 	m.failed.Add(2)
 	m.unsplit.Add(4)
 	m.unpriced.Add(6)
+	m.repeated.Add(7)
 	m.ignoredOf(ReasonNoCost).Add(5)
 
 	w := httptest.NewRecorder()
@@ -34,6 +35,8 @@ func TestMetricsServeHTTP(t *testing.T) {
 		"journal_records_unsplit_total 4",
 		"# TYPE journal_records_unpriced_total counter",
 		"journal_records_unpriced_total 6",
+		"# TYPE journal_write_repeats_total counter",
+		"journal_write_repeats_total 7",
 		`journal_records_ignored_total{reason="no_cost"} 5`,
 		`journal_records_ignored_total{reason="no_caller"} 0`,
 		`journal_records_ignored_total{reason="invalid"} 0`,

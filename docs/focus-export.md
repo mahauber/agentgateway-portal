@@ -293,9 +293,9 @@ So the bucket holds **personal data** in a copy the portal does not control:
 
 - You decide who reads it and how long files and old object versions stay. The portal's retention does
   not apply there.
-- Deleting a person's data in the portal does not reach the bucket. A run with `MONTHS_BACK=12`
-  replaces the newest 13 months; older files, old versions and copies in a FinOps tool need handling
-  of their own.
+- [Erasing a person](personal-data.md#erase-a-person) in the portal does not reach the bucket. Once the
+  erasure is `done`, a [run with `MONTHS_BACK=12`](#first-fill-and-repair) replaces the newest 13 months;
+  older files, old versions and copies in a FinOps tool need handling of their own.
 - For a bucket without people, export `caller_kind=virtual_key`, `machine` and `agent` to a `DEST`
   each. The cost of people is then missing from the sums.
 

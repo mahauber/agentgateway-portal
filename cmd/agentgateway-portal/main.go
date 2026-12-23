@@ -240,7 +240,7 @@ func start(ctx context.Context, cfg config.Config, log *slog.Logger, p probes) e
 	}
 	defer pool.Close()
 
-	store := journal.New(pool, cfg.JournalRetention)
+	store := journal.New(pool, cfg.JournalRetention).WithMetrics(p.journal)
 	client := &http.Client{Timeout: outgoingTimeout}
 
 	discoverCtx, cancel := context.WithTimeout(ctx, startTimeout)
@@ -287,13 +287,15 @@ func start(ctx context.Context, cfg config.Config, log *slog.Logger, p probes) e
 		WithRequests(budgets.Feed{Requests: requests, Usages: usagesOf(budgetGateways)})
 	held := newPeople(cfg, pool, gateways, budgetGateways, log)
 
-	if err := addRunnables(mgr, maintenance(store, log), notifier, &people.Retention{
-		Service: held, Months: cfg.Keys.AuditRetentionMonths, Interval: time.Hour, Logger: log.With("component", "people"),
-	}); err != nil {
+	peopleLog := log.With("component", "people")
+
+	if err := addRunnables(mgr, maintenance(store, log), notifier,
+		&people.Retention{Service: held, Months: cfg.Keys.AuditRetentionMonths, Interval: time.Hour, Logger: peopleLog},
+		&people.Eraser{Service: held, Interval: erasureInterval, Logger: peopleLog}); err != nil {
 		return err
 	}
 
-	p.metrics.MustRegister(notifier.Metrics())
+	p.metrics.MustRegister(notifier.Metrics(), people.NewCollector(held))
 
 	keyDeps := keysapi.Deps{
 		Gateways: gateways, Usage: store, Log: log, DefaultMonthlyBudget: cfg.DefaultMonthlyBudget,
@@ -405,7 +407,10 @@ func newPeople(cfg config.Config, pool *pgxpool.Pool, gateways []keysapi.Gateway
 	return people.New(pool, keyGateways, amounts, cfg.Currency, log.With("component", "people"))
 }
 
-const budgetSyncInterval = 15 * time.Second
+const (
+	budgetSyncInterval = 15 * time.Second
+	erasureInterval    = 15 * time.Second
+)
 
 func newBudgets(mgr manager.Manager, cfg config.Config, gateways []keysapi.Gateway, j *journal.Store, audit *budgets.AuditLog,
 	requests *budgets.Requests, log *slog.Logger,

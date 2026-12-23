@@ -18,6 +18,7 @@ var readRoutes = map[string][]identity.Role{
 	"GET /api/v1/budgets":         {identity.Reader, identity.CostReader},
 	"GET /api/v1/calls":           {identity.Reader},
 	"GET /api/v1/costs/summary":   {identity.Reader, identity.CostReader},
+	"GET /api/v1/erasures":        {identity.Reader},
 	"GET /api/v1/focus":           {identity.Reader, identity.CostReader},
 	"GET /api/v1/focus/preview":   {identity.Reader, identity.CostReader},
 	"GET /api/v1/gateway":         {identity.Reader},

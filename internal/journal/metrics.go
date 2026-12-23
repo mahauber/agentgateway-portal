@@ -8,13 +8,14 @@ import (
 	"sync/atomic"
 )
 
-// Metrics counts the log records the journal received, by outcome. The zero value is ready to use.
+// Metrics counts the log records the journal received, by outcome, and the writes it repeated. The zero value is ready to use.
 type Metrics struct {
 	accepted  atomic.Uint64
 	duplicate atomic.Uint64
 	failed    atomic.Uint64
 	unsplit   atomic.Uint64
 	unpriced  atomic.Uint64
+	repeated  atomic.Uint64
 	ignored   [len(reasons)]atomic.Uint64
 
 	mismatchObserved atomic.Uint64
@@ -73,6 +74,8 @@ func (m *Metrics) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
 	fmt.Fprintf(&b, "journal_records_unpriced_total %d\n", m.unpriced.Load())
 	counter(&b, "journal_records_failed_total", "Model calls in export requests that could not be written; the sender retries them.")
 	fmt.Fprintf(&b, "journal_records_failed_total %d\n", m.failed.Load())
+	counter(&b, "journal_write_repeats_total", "Writes to the journal repeated after the database ended them because of a deadlock.")
+	fmt.Fprintf(&b, "journal_write_repeats_total %d\n", m.repeated.Load())
 
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
 	_, _ = w.Write([]byte(b.String()))

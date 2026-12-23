@@ -180,9 +180,11 @@ func giveOwners(list []Key, revs []Revision) {
 // Held is everything the key objects of a gateway hold: the keys that have a Secret, each with its
 // owner as WithOwners gives it, and every revision by key and number. UnreadableSecrets counts the
 // Secrets whose entry or owner cannot be read, the keys of which are not in Keys, and
-// UnreadableRevisions the revisions that cannot be.
+// UnreadableRevisions the revisions that cannot be. Secrets are the Secrets of the portal's keys in
+// Keys, one per generation.
 type Held struct {
 	Keys                []Key
+	Secrets             []HeldSecret
 	Revisions           []Revision
 	UnreadableSecrets   int
 	UnreadableRevisions int
@@ -210,9 +212,10 @@ func (s *Service) Held(ctx context.Context) (Held, error) {
 		}
 	}
 
-	h.Keys = s.keysOf(slices.DeleteFunc(secrets, func(obj corev1.Secret) bool {
+	secrets = slices.DeleteFunc(secrets, func(obj corev1.Secret) bool {
 		return !readable(&obj) || isManaged(&obj) && broken[obj.Labels[LabelName]]
-	}))
+	})
+	h.Keys, h.Secrets = s.keysOf(secrets), heldSecrets(secrets)
 	giveOwners(h.Keys, revs)
 
 	return h, nil
