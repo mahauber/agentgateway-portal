@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
+
 	"github.com/mahauber/agentgateway-portal/internal/money"
 )
 
@@ -71,6 +73,41 @@ func TestService_Ended(t *testing.T) {
 	}
 
 	expect(t, "spent before since", len(ended), 2)
+}
+
+func TestService_Held(t *testing.T) {
+	t.Parallel()
+
+	s, c, _ := envService(t)
+	createKey(t, s, "alpha")
+	createKey(t, s, "gone")
+
+	if err := s.Revoke(t.Context(), admin2, "gone", RevokeInput{Reason: "over", ConfirmName: "gone"}); err != nil {
+		t.Fatal(err)
+	}
+
+	secret := secretsOf(t, s, "alpha")[0]
+	delete(secret.Annotations, AnnotationOwner)
+
+	broken := &corev1.ConfigMap{Data: map[string]string{revisionData: "{"}}
+	broken.Name, broken.Namespace, broken.Labels = "vk-broken.v1", secret.Namespace, map[string]string{LabelRevision: "true", LabelName: "broken"}
+
+	if err := errors.Join(c.Update(t.Context(), &secret), c.Create(t.Context(), broken)); err != nil {
+		t.Fatal(err)
+	}
+
+	h, err := s.Held(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(h.Keys) != 1 || h.Keys[0].Name != "alpha" || h.Keys[0].Owner.Subject != admin1.Subject {
+		t.Errorf("Held() keys = %+v, want alpha owned by its creator", h.Keys)
+	}
+
+	if len(h.Revisions) != 3 || h.Unreadable != 1 {
+		t.Errorf("Held() = %d revisions and %d unreadable, want 3 and 1", len(h.Revisions), h.Unreadable)
+	}
 }
 
 func TestService_GetEnded(t *testing.T) {

@@ -32,6 +32,7 @@ var readRoutes = map[string][]identity.Role{
 var personalRoutes = []string{
 	"GET /api/v1/me",
 	"GET /api/v1/me/budget-requests",
+	"GET /api/v1/me/export",
 	"GET /api/v1/me/keys",
 	"GET /api/v1/me/usage",
 	"PATCH /api/v1/me/keys/{name}",

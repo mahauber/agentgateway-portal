@@ -157,6 +157,12 @@ func (s *Service) WithOwners(ctx context.Context, list []Key) error {
 		return err
 	}
 
+	giveOwners(list, revs)
+
+	return nil
+}
+
+func giveOwners(list []Key, revs []Revision) {
 	byName := map[string][]Revision{}
 	for _, r := range revs {
 		byName[r.Key] = append(byName[r.Key], r)
@@ -167,8 +173,32 @@ func (s *Service) WithOwners(ctx context.Context, list []Key) error {
 			list[i].Owner = creator(byName[list[i].Name])
 		}
 	}
+}
 
-	return nil
+// Held is everything the key objects of a gateway hold: the keys that have a Secret, each with its
+// owner as WithOwners gives it, every revision by key and number, and how many revisions could not
+// be read.
+type Held struct {
+	Keys       []Key
+	Revisions  []Revision
+	Unreadable int
+}
+
+// Held returns everything the key objects of the gateway hold.
+func (s *Service) Held(ctx context.Context) (Held, error) {
+	list, err := s.List(ctx)
+	if err != nil {
+		return Held{}, err
+	}
+
+	revs, unreadable, err := s.readRevisions(ctx, "")
+	if err != nil {
+		return Held{}, err
+	}
+
+	giveOwners(list, revs)
+
+	return Held{Keys: list, Revisions: revs, Unreadable: unreadable}, nil
 }
 
 func settingsOf(st State) Settings {

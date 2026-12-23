@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"log/slog"
 	"maps"
@@ -31,6 +32,8 @@ import (
 	"github.com/mahauber/agentgateway-portal/internal/keysapi"
 	"github.com/mahauber/agentgateway-portal/internal/meapi"
 	"github.com/mahauber/agentgateway-portal/internal/oidctest"
+	"github.com/mahauber/agentgateway-portal/internal/people"
+	"github.com/mahauber/agentgateway-portal/internal/peopleapi"
 	"github.com/mahauber/agentgateway-portal/internal/server"
 	"github.com/mahauber/agentgateway-portal/internal/usage"
 	"github.com/mahauber/agentgateway-portal/internal/usageapi"
@@ -95,10 +98,13 @@ var (
 		"POST /api/v1/keys/{name}/revoke":             {admin},
 		"POST /api/v1/keys/{name}/revoke-previous":    {admin},
 		"POST /api/v1/keys/{name}/rotate":             {admin},
+		"POST /api/v1/people/export":                  {admin},
+		"POST /api/v1/people/search":                  {admin},
 		"POST /api/v1/raises":                         {admin},
 		"PUT /api/v1/budgets/amounts":                 {admin},
 		"GET /api/v1/me":                              {person, reader, costReader, both, admin},
 		"GET /api/v1/me/budget-requests":              {person, reader, costReader, both, admin},
+		"GET /api/v1/me/export":                       {person, reader, costReader, both, admin},
 		"GET /api/v1/me/keys":                         {person, reader, costReader, both, admin},
 		"GET /api/v1/me/usage":                        {person, reader, costReader, both, admin},
 		"PATCH /api/v1/me/keys/{name}":                {person, reader, costReader, both, admin},
@@ -128,6 +134,22 @@ func (noRequests) List(context.Context, budgets.RequestFilter) ([]budgets.Reques
 
 func (noRequests) KeyCredits(context.Context, string, string) (map[string]int64, error) {
 	return map[string]int64{}, nil
+}
+
+type noPeople struct{}
+
+func (noPeople) Search(context.Context, string) (people.Found, error) {
+	return people.Found{}, errors.New("not used")
+}
+
+func (noPeople) Export(_ context.Context, _ people.Person, begin func() io.Writer) error {
+	_, err := io.WriteString(begin(), "{}")
+
+	return err
+}
+
+func (noPeople) ExportFor(context.Context, people.Person, identity.Actor, string, func(int64) io.Writer) error {
+	return errors.New("not used")
 }
 
 type noKeys struct{}
@@ -234,6 +256,7 @@ func realAPIs() apis {
 		mine:    meapi.New(emptyJournal{}, []meapi.Gateway{{Name: "default", Keys: noKeys{}}}, nil, log).WithRequests(noRequests{}),
 		usage:   usageapi.New(nil, nil, nil, log),
 		budgets: budgetsapi.New(nil, []string{"default"}, nil, log),
+		people:  peopleapi.New(noPeople{}, log),
 	}
 }
 
@@ -630,7 +653,7 @@ func TestRoutes_mineTakesNoWrites(t *testing.T) {
 	h := uiHandler()
 	sent := map[string]string{"Origin": testOrigin, keysapi.CSRFHeader: "1", "X-Test-Actor": "employee1"}
 
-	for _, path := range []string{"/api/v1/me", "/api/v1/me/usage", "/api/v1/me/keys"} {
+	for _, path := range []string{"/api/v1/me", "/api/v1/me/export", "/api/v1/me/usage", "/api/v1/me/keys"} {
 		for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete} {
 			if status, code := call(t, h, method, path, sent); status != http.StatusNotFound || code != "not_found" {
 				t.Errorf("%s %s = %d %s, want 404 not_found", method, path, status, code)
