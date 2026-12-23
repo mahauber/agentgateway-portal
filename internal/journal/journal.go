@@ -90,6 +90,7 @@ const (
 type Store struct {
 	pool      *pgxpool.Pool
 	retention Retention
+	metrics   *Metrics
 }
 
 // Retention says how many months events and daily sums are kept after the month or day they
@@ -101,7 +102,14 @@ type Retention struct {
 
 // New returns a store on pool that keeps data as long as retention says.
 func New(pool *pgxpool.Pool, retention Retention) *Store {
-	return &Store{pool: pool, retention: retention}
+	return &Store{pool: pool, retention: retention, metrics: NewMetrics()}
+}
+
+// WithMetrics makes the store count the writes it repeats in m, and returns it.
+func (s *Store) WithMetrics(m *Metrics) *Store {
+	s.metrics = m
+
+	return s
 }
 
 // Open connects to the database at url, which may carry pgx pool settings such as pool_max_conns,
@@ -140,7 +148,7 @@ func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
 // counts in the daily sum's unpriced_requests. An entry without HasDuration is recorded without a
 // duration. Entries with different Tags go into different daily sums. Each daily sum keeps the time
 // of its newest call and the newest CallerName among its calls, which its monthly sum follows. A
-// statement that Postgres ends because of a deadlock is repeated. It returns how many entries were
+// statement that Postgres ends because of a deadlock is repeated and counted (WithMetrics). It returns how many entries were
 // new; the rest were already recorded.
 func (s *Store) Write(ctx context.Context, entries []Entry) (int, error) {
 	n := len(entries)
@@ -196,6 +204,8 @@ func (s *Store) Write(ctx context.Context, entries []Entry) (int, error) {
 		if pg, ok := errors.AsType[*pgconn.PgError](err); !ok || pg.Code != deadlockDetected || attempt == writeAttempts {
 			return 0, fmt.Errorf("journal: write %d entries: %w", n, err)
 		}
+
+		s.metrics.repeated.Add(1)
 	}
 }
 

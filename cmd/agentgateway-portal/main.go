@@ -240,7 +240,7 @@ func start(ctx context.Context, cfg config.Config, log *slog.Logger, p probes) e
 	}
 	defer pool.Close()
 
-	store := journal.New(pool, cfg.JournalRetention)
+	store := journal.New(pool, cfg.JournalRetention).WithMetrics(p.journal)
 	client := &http.Client{Timeout: outgoingTimeout}
 
 	discoverCtx, cancel := context.WithTimeout(ctx, startTimeout)
