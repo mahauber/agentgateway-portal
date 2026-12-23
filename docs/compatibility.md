@@ -238,7 +238,8 @@ The route `GET /me/export`, open to every signed-in person, and the admin routes
 and fields only, and a part or field that is removed or changes its meaning raises the number, which is a
 minor change named in `CHANGELOG.md`. The values of `by`, `requester`, `decided_by` and `who` (`self`, `admin`,
 `owner`, `other`, `group`, `portal`, `outside the portal`, `unknown`) are documented enumerations; the
-sentences in `notes` and `incomplete` and what is withheld are not a contract. What a search finds may
+sentences in `notes` and `incomplete` and what is withheld are not a contract. `"complete": true` stays the
+last member of a whole document. The size at which an export answers 507 `too_large` may change. What a search finds may
 grow in a minor release.
 
 The owner actions `POST /me/keys/{name}/rotate`, `POST /me/keys/{name}/revoke-previous`,

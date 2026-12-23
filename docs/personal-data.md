@@ -42,7 +42,8 @@ and a cost centre with one person in it. Do not put people's names there.
 ## What an export shows
 
 One JSON document with `format` 1. `ids` names the ids it covers, `notes` says what is not in it, and
-`incomplete` lists objects that could not be read; it is empty as a rule.
+`incomplete` lists objects that could not be read, such as a key Secret whose owner is damaged; it is empty
+as a rule. The last member is `"complete": true`: a file without it was cut short.
 
 - **Other people appear by role only**: `by`, `requester` and `who` are `self`, `admin`, `owner`, `other`,
   `group`, `portal`, `outside the portal` or `unknown`. Another person's id in the values of a budget
@@ -59,15 +60,32 @@ One JSON document with `format` 1. `ids` names the ids it covers, `notes` says w
   addresses of alert channels.
 - An owner who is only an e-mail address counts as the person unless the key's owner is
   [ambiguous](design.md#key-storage). Past revisions that name only the address are left out when the portal
-  has seen the address with a sign-in that is not among the ids.
+  has seen the address with a sign-in that is not among the ids: in a session, a binding, a key someone
+  created for themselves, or an action as the key's owner. Revisions without `actor_role` do not say whether an
+  admin or the owner acted, so there every rotation or revocation by someone else counts. An address that was
+  given to a new person without any such trace is not noticed: check `key_actions` when addresses are reused.
 
 Amounts are in `currency`; `units` are budget units.
 
 The portal answers with everything or not at all. While a gateway's cluster, the database or the rate limit
-service does not answer, the export answers 503 and names the gateway. An export that fails midway ends the
-connection, so the download fails and the file is not valid JSON.
+service does not answer, the export answers 503 and names the gateway if it is one. If the connection breaks
+while the file is sent, the download fails.
 
-One export runs per pod at a time; another gets 429 with `Retry-After: 60`. An export may take 15 minutes.
+**Limits.** The portal builds the whole file in its memory before it sends anything. Per pod it builds one at a
+time for people themselves and one for admins, so neither waits for the other; the next one gets 429 with
+`Retry-After: 60`. A client has 15 minutes to fetch the file. The files being sent may take 32 MiB of memory of
+each kind, compressed: more than a thousand usual ones, or two of the largest. With the ones being built, exports take at
+most 96 MiB of a pod's memory.
+
+A file may have 16 MiB compressed, about half a million calls (100,000 calls had 36 MiB as JSON and 3.2 MiB
+compressed). A larger one answers 507 `too_large` and nothing is exported. Read the calls from the
+database then, and export the rest once the retention has removed them:
+
+```sql
+\copy (SELECT * FROM journal_event WHERE caller_kind = 'person' AND caller_id = '9b1d…') TO 'calls.csv' CSV HEADER
+```
+
+Search and export need a database with the encoding UTF8, whatever its locale.
 
 ## Answer a request
 
