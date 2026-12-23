@@ -95,6 +95,7 @@ const READ_ROUTES: [RegExp, Role[]][] = [
   [/^\/budgets$/, ["reader", "cost_reader"]],
   [/^\/calls$/, ["reader"]],
   [/^\/costs\/summary$/, ["reader", "cost_reader"]],
+  [/^\/erasures$/, ["reader"]],
   [/^\/focus(\/preview)?$/, ["reader", "cost_reader"]],
   [/^\/gateway$/, ["reader"]],
   [/^\/gateways$/, ["reader", "cost_reader"]],

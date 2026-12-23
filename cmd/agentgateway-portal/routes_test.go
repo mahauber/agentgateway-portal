@@ -82,6 +82,7 @@ var (
 		"GET /api/v1/budgets":                         {reader, costReader, both, admin},
 		"GET /api/v1/calls":                           {reader, both, admin},
 		"GET /api/v1/costs/summary":                   {reader, costReader, both, admin},
+		"GET /api/v1/erasures":                        {reader, both, admin},
 		"GET /api/v1/focus":                           {reader, costReader, both, admin},
 		"GET /api/v1/focus/preview":                   {reader, costReader, both, admin},
 		"GET /api/v1/gateway":                         {reader, both, admin},
@@ -95,6 +96,7 @@ var (
 		"PATCH /api/v1/keys/{name}":                   {admin},
 		"POST /api/v1/alerts/channels/{name}/test":    {admin},
 		"POST /api/v1/budget-requests/{id}/decline":   {admin},
+		"POST /api/v1/erasures":                       {admin},
 		"POST /api/v1/keys":                           {admin},
 		"POST /api/v1/keys/{name}/owner/unbind":       {admin},
 		"POST /api/v1/keys/{name}/revoke":             {admin},
@@ -138,7 +140,7 @@ func (noRequests) KeyCredits(context.Context, string, string) (map[string]int64,
 	return map[string]int64{}, nil
 }
 
-type noPeople struct{}
+type noPeople struct{ peopleapi.People }
 
 func (noPeople) Search(context.Context, string) (people.Found, error) {
 	return people.Found{}, errors.New("not used")

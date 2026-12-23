@@ -28,6 +28,16 @@ type Maintenance struct {
 	DeletedDays int64
 }
 
+// LockMaintenance keeps Maintain and others that take this lock out until tx ends. Take it before
+// any other lock of tx.
+func LockMaintenance(ctx context.Context, tx pgx.Tx) error {
+	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", maintenanceLock); err != nil {
+		return fmt.Errorf("lock: %w", err)
+	}
+
+	return nil
+}
+
 // Maintain creates the monthly partitions from the previous month to monthsAhead months after
 // the month of now, drops the partitions and deletes the daily sums that retention no longer
 // keeps, all in one transaction under an advisory lock that makes concurrent runs wait.
@@ -35,8 +45,8 @@ func (s *Store) Maintain(ctx context.Context, now time.Time) (Maintenance, error
 	var done Maintenance
 
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", maintenanceLock); err != nil {
-			return fmt.Errorf("lock: %w", err)
+		if err := LockMaintenance(ctx, tx); err != nil {
+			return err
 		}
 
 		existing, err := partitions(ctx, tx)

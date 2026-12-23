@@ -56,9 +56,12 @@ const (
 	writeBuffer  = 64 << 10
 )
 
-// Keys reads everything the key objects of one gateway hold; *keys.Service is one.
+// Keys reads everything the key objects of one gateway hold and replaces the people in them;
+// *keys.Service is one.
 type Keys interface {
 	Held(ctx context.Context) (keys.Held, error)
+	ReplacePeople(ctx context.Context, h keys.HeldSecret) error
+	ReplaceRevision(ctx context.Context, r keys.Revision) error
 }
 
 // Gateway is one gateway with its keys.
@@ -90,6 +93,7 @@ type Service struct {
 	own      *lane
 	admins   *lane
 	maxFile  int
+	stop     func(step string) error
 }
 
 // New returns a service on pool, which holds the journal, the sessions, the budget tables and the
@@ -109,6 +113,7 @@ type document struct {
 	currency   string
 	incomplete []string
 	contested  []string
+	resumed    bool
 	shared     bool
 	words      texts
 
@@ -203,9 +208,7 @@ func (s *Service) write(ctx context.Context, p Person, clusters []cluster, w io.
 		return err
 	}
 
-	d.contest(holdersIn(clusters))
-
-	if err := d.readKeyRequests(ctx, tx, clusters); err != nil {
+	if err := d.readEvidence(ctx, tx, clusters); err != nil {
 		return err
 	}
 
