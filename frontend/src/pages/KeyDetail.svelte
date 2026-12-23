@@ -35,6 +35,7 @@
     nextMonthStart,
   } from "../lib/format";
   import {
+    actorName,
     budgetNote,
     createdBy,
     currentGeneration,
@@ -152,7 +153,7 @@
         <Tone tone={statusTone(key.status)} label={statusLabel(key.status)} />
         {#if key.rotation_due}<Tone tone="warn" label="Rotation due" />{/if}
         · {key.cost_center || "no cost centre"}
-        {#if created}· created by {created.actor} on {formatDate(created.time)}{/if}
+        {#if created}· created {#if created.actor}by {created.actor}{" "}{/if}on {formatDate(created.time)}{/if}
         {#if !key.managed}· not from portal{/if}
         {#if gateways.several}· gateway {gateways.label}{/if}
       </div>
@@ -451,7 +452,7 @@
               <div>
                 <b>{d.title}</b>
                 {#if d.detail.length}<Segments parts={d.detail} />{/if}
-                · {rev.actor}{#if rev.actor_role === "owner"}{" "}<span class="small">as owner</span>{/if} · {formatDateTime(rev.time)}
+                · {actorName(rev)}{#if rev.actor_role === "owner"}{" "}<span class="small">as owner</span>{/if} · {formatDateTime(rev.time)}
                 {#if rev.result !== "done"}
                   · <Tone tone={resultTone(rev.result)} label={resultLabel(rev.result)} />
                   {#if rev.message}<span class="small">{rev.message}</span>{/if}

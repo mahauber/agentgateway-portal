@@ -68,7 +68,8 @@ type AuditFilter struct {
 	Kind    Kind
 }
 
-// AuditLog is the append-only budget audit log in Postgres (journal migrations 021 and 022).
+// AuditLog is the append-only budget audit log in Postgres (journal migrations 021, 022 and 023);
+// only the retention deletes from it (Requests.Trim).
 type AuditLog struct {
 	pool *pgxpool.Pool
 }

@@ -165,6 +165,13 @@ describe("owner binding", () => {
       "jane@example.org signed in as jane (sub-jane), sub-guest",
     ]);
   });
+
+  it("describes them without the people the retention removed", () => {
+    for (const action of ["owner_bound", "owner_unbound", "owner_ambiguous"] as const) {
+      expect(describeRevision(rev({ action, change: { before: {}, after: {} } })).detail).toEqual([]);
+    }
+    expect(describeRevision(rev({ change: { before: {}, after: {} } }))).toEqual({ title: "Updated", detail: [] });
+  });
 });
 
 describe("attention", () => {

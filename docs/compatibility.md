@@ -102,6 +102,14 @@ state fields `rotation_interval_days` and `rotation_due`. So are `owner_bound` a
 RFC #192, since 0.4.0, with the state field `sign_ins` (`[{"subject","issuer","name"}]`). A release before `count` shows a refused revision that
 stands for several refusals as one.
 
+Since RFC #242 (#243, unreleased) a revision is rewritten once: when it is older than
+`keys.auditRetentionMonths`, its name has no Secret any more and it is kept only so that the name
+stays taken. Then `actor` is empty and `actor_subject` and `actor_issuer` are absent unless the actor
+was the background loop, `owner` is absent unless it was a group, `sign_ins` is absent, and `reason`,
+`message` and `purpose` hold `[removed]` where an e-mail address or a subject of the revision stood.
+Every other field stays. An earlier release reads such a revision and shows no name; the UI says
+"name removed", and the API and the CSV carry the empty `actor`.
+
 ### HTTP API
 
 `/api/v1` changes only by addition within v1: new routes, new optional request fields and query
@@ -193,7 +201,10 @@ answer `truncated`. `GET /audit` gains the kinds `request`, `decline` and `raise
 `unknown` for a raise, the field `message` and the fields `target`, `key`, `request_id` and
 `raise_id` of `budget`; a client that reads amounts alone filters by `kind`. `/audit.csv` adds the
 columns `request_id`, `raise_id` and `error` at the end, and `actor_role` (#228, unreleased) after
-them, empty for budget rows; `GET /audit` and `GET /keys/{name}` show it on revisions. `GET /gateways` and the `gateways` of
+them, empty for budget rows; `GET /audit` and `GET /keys/{name}` show it on revisions. Since #243
+(unreleased) budget rows, requests and raises end after `keys.auditRetentionMonths`
+([budgets.md](budgets.md#retention)): the routes no longer list them, a request's id answers 404, and
+an `Idempotency-Key` of a deleted raise is free again. `GET /gateways` and the `gateways` of
 `GET /me/keys` gain `budgets`. A key in `GET /keys`, `GET /keys/{name}` and `GET /me/keys` gains
 `credited_month`; its `status`, `used_percent` and `budget_warning`, and the gauge
 `keys_budget_warning`, take the month's applied raises off the journal's spend, while
@@ -374,7 +385,10 @@ or meaning is a major change.
   and `budget_raise` of requests for more budget and raises at the counter, and in `budget_audit`
   the kinds `request`, `decline` and `raise` and the columns `target_kind`, `request_id`,
   `raise_id`, `result` (`done` by default) and `error`
-  ([budgets.md](budgets.md#requests-and-raises)).
+  ([budgets.md](budgets.md#requests-and-raises)). 023 (unreleased, #243) replaces the trigger's
+  function of `budget_audit`, so that the retention can delete rows older than the time it names for
+  its transaction in the setting `agentgateway_portal.audit_retention_before`; every other change
+  stays refused. A release before it writes the tables as before and deletes nothing.
 - A binary refuses to start on a database whose schema is newer than its own migrations
   ("schema is at version N, newer than the M migrations of this binary"). A downgrade across a
   release that added a migration therefore needs the database restored from before the upgrade.
