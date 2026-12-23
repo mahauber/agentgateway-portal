@@ -95,6 +95,7 @@
     <option value="request">Budget requests</option>
     <option value="decline">Declined requests</option>
     <option value="raise">Raises</option>
+    <option value="carry_over">Changes of tier</option>
   </select>
   <select
     id="a-month"

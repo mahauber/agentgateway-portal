@@ -6,6 +6,7 @@ import type {
   AmountChange,
   AmountRevision,
   AuditRow,
+  Budget,
   BudgetPage,
   BudgetRaise,
   BudgetRequest,
@@ -78,6 +79,7 @@ export interface Scenario {
   creditUnknown?: boolean;
   ambiguousOwner?: boolean;
   exportBusy?: boolean;
+  tierChanged?: boolean;
 }
 
 export interface Recorded {
@@ -515,7 +517,12 @@ export class MockApi {
     if (this.scenario.budgetsDown && usage.month === this.data.now.slice(0, 7)) {
       return route.fulfill({ json: { ...usage, budgets: [], budgets_unavailable: true } });
     }
-    return route.fulfill({ json: usage });
+    return route.fulfill({ json: { ...usage, budgets: this.afterTierChange(usage.budgets) } });
+  }
+
+  private afterTierChange(list: Budget[]): Budget[] {
+    if (!this.scenario.tierChanged) return list;
+    return list.map((b) => ({ ...b, used: "31.50", remaining: "0.00", percent: 126, used_up: true, carried: "30.00" }));
   }
 
   private owns(me: Me, k: Key): boolean {
@@ -914,7 +921,7 @@ export class MockApi {
         rows: page,
         next_cursor: start + limit < rows.length ? btoa(String(start + limit)) : null,
         organisation: current && !down ? this.data.organisation : [],
-        budgets: current && !down && opened ? this.data.personBudgets(caller) : [],
+        budgets: current && !down && opened ? this.afterTierChange(this.data.personBudgets(caller)) : [],
         shared_budgets:
           current && !down && opened && costCentre ? (this.data.costCentreBudgets?.(costCentre) ?? []) : [],
         budgets_unavailable: current && down,

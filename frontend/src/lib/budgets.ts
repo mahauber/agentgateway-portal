@@ -2,7 +2,14 @@ import type { Tone } from "./keys";
 import { compareAmounts, currency, formatAmount, withoutCurrency } from "./money";
 import type { AmountRevision, AmountState, Budget, BudgetAmount, BudgetDimension, BudgetEntryValue } from "./types";
 
-export const AMOUNT_ACTIONS = ["amount_set", "amount_removed", "budget_requested", "request_declined", "budget_raised"];
+export const AMOUNT_ACTIONS = [
+  "amount_set",
+  "amount_removed",
+  "budget_requested",
+  "request_declined",
+  "budget_raised",
+  "budget_carried_over",
+];
 
 export function dimensionLabel(dim: BudgetDimension): string {
   if (dim.organisation) return "Organisation";
@@ -107,6 +114,11 @@ export function amountChange(r: AmountRevision): string {
       return `${amount} declined`;
     case "raise":
       return `${amount} credited${r.budget.previous_amount === null ? "" : `, ${formatAmount(r.budget.previous_amount)} used before`}`;
+    case "carry_over": {
+      const back = r.budget.amount?.startsWith("-") ?? false;
+      const moved = back ? `${formatAmount(r.budget.amount?.slice(1))} taken off` : `${amount} carried over`;
+      return `${moved}, ${formatAmount(r.budget.previous_amount)} used before`;
+    }
     default: {
       const from = r.budget.previous_amount === null ? "none" : formatAmount(r.budget.previous_amount);
       return `${from} → ${amount}`;

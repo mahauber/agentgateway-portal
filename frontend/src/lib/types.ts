@@ -332,9 +332,15 @@ export interface BudgetChange {
   raise_id?: number;
 }
 
-export type BudgetAuditKind = "amount" | "request" | "decline" | "raise";
+export type BudgetAuditKind = "amount" | "request" | "decline" | "raise" | "carry_over";
 
-export type BudgetAction = "amount_set" | "amount_removed" | "budget_requested" | "request_declined" | "budget_raised";
+export type BudgetAction =
+  | "amount_set"
+  | "amount_removed"
+  | "budget_requested"
+  | "request_declined"
+  | "budget_raised"
+  | "budget_carried_over";
 
 export interface AmountRevision {
   kind: BudgetAuditKind;
@@ -662,6 +668,7 @@ export interface Budget {
   remaining: string;
   percent: number;
   used_up: boolean;
+  carried?: string;
 }
 
 export type BudgetField = "caller" | "cost_center" | "model" | "tier" | "organisation" | "";
