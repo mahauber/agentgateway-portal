@@ -48,7 +48,7 @@ Times are p50 / p95 where a query ran several times, else one run.
 | Cost page: FOCUS row count (previous month) | 16 s | 7.3 s |
 | Cost page: FOCUS preview, 10 rows (previous month) | 28 s | 21 s |
 | FOCUS 1.5 export of one month, CSV (6.5 million rows, 5.4 GiB) | 81 s | unchanged, not measured again |
-| FOCUS 1.5 export of one month, Parquet (4.5 GiB) | 80 s | unchanged, not measured again |
+| FOCUS 1.5 export of one month, Parquet (4.5 GiB, before [compression](#compression-of-the-parquet-export)) | 80 s | unchanged, not measured again |
 | Totals of every person, current month (for RFC #48) | 48 s | 33 s |
 | One person's detail, current month (for RFC #48) | 33 s | 0.002 / 0.011 s |
 | Journal writes alone, entries per second (4 writers) | 6,349 | 3,021 |
@@ -471,6 +471,25 @@ the people and cost centres), five runs per query, while other work ran in the s
 
 The full size, 10,000 cost centres, was not run for this; the service gets ten requests of 1,000
 descriptors (`ratelimit.Client.CheckMany`) a minute.
+
+## Compression of the Parquet export
+
+The Parquet export compresses every column with Snappy. Measured on 2026-12-23 on the Apple M4 Max
+beside other work: 200,000 synthetic FOCUS 1.5 rows of people in the shape of the load test, written
+in row groups of 10,000 rows without Postgres, three runs per codec in a process of its own. Time is
+the median and includes making the rows; the peak is the highest of the three:
+
+| Codec | File | Time | Allocated | Peak heap in use | Peak heap, two exports at once (one run) |
+|---|--:|--:|--:|--:|--:|
+| None (before) | 152 MiB | 0.58 s | 561 to 571 MiB | 43 MiB | 77 MiB |
+| Snappy | 19.7 MiB | 0.61 s | 650 to 692 MiB | 38 MiB | 65 MiB |
+| Zstd, fastest level | 9.7 MiB | 0.63 s | 820 to 990 MiB | 101 MiB | not measured |
+| Zstd, default level | 9.7 MiB | 0.66 s | 860 to 955 MiB | 173 MiB | 246 MiB |
+
+Zstd halves the file again, but two exports at once, the default of `focus.maxConcurrentExports`,
+then take about half of the chart's memory limit of 512Mi. Snappy needs no more memory than before.
+DuckDB 2.0.1, pyarrow 27.0.0 and Polars 2.2.0 read all three files with the same rows and sums. The
+export at the full size above was not measured again.
 
 ## Limits proposed
 

@@ -80,7 +80,7 @@ func writeParquet(w io.Writer, v Version, rows iter.Seq2[Row, error]) error {
 }
 
 func writeRows[T any](w io.Writer, rows iter.Seq2[Row, error], convert func(Row) (T, error)) error {
-	pw := parquet.NewGenericWriter[T](w, parquet.MaxRowsPerRowGroup(rowGroupRows))
+	pw := parquet.NewGenericWriter[T](w, parquet.MaxRowsPerRowGroup(rowGroupRows), parquet.Compression(&parquet.Snappy))
 	batch := make([]T, 0, flushEvery)
 
 	write := func() error {

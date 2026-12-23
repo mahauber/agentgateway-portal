@@ -45,6 +45,10 @@ database from before the upgrade, also where no role is configured.
 - The sidebar's link "Documentation" opens the
   [documentation site](https://mahauber.github.io/agentgateway-portal/) instead of the README on
   GitHub (#238).
+- The Parquet FOCUS export is compressed with Snappy (#236): a sample of 200,000 rows takes 20 MiB
+  instead of 152 MiB, in about the same time and memory ([docs/scale.md](docs/scale.md)). Columns,
+  types and values stay the same, and the CSV export is unchanged; a tool that reads Parquet needs
+  Snappy support.
 
 ### Fixed
 

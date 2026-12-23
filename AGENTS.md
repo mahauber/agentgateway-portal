@@ -798,6 +798,8 @@ package cannot be made private again.
   carries the exact `numeric` text. A cost of 10^20 or more fails the Parquet export. CSV text
   cells that start with `=`, `+`, `-`, `@`, a tab or a carriage return get a leading `'`; decimals
   and times never do.
+- The Parquet export compresses with Snappy, not Zstd: Zstd halves the file again but raises the
+  peak memory of an export by about 130 MiB (`docs/scale.md`, "Compression of the Parquet export").
 - `unpriced` in `/api/v1/costs/summary` is the counter `journal_records_unpriced_total` of this
   process since it started (`journal.Metrics`), not a stored number: it starts at 0 after every
   restart, and each replica counts only the calls it received, duplicates included.
