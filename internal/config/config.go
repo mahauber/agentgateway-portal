@@ -20,11 +20,13 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation"
 
 	"github.com/mahauber/agentgateway-portal/internal/alerts"
+	"github.com/mahauber/agentgateway-portal/internal/auth"
 	"github.com/mahauber/agentgateway-portal/internal/budget"
 	"github.com/mahauber/agentgateway-portal/internal/budgets"
 	"github.com/mahauber/agentgateway-portal/internal/callsapi"
 	"github.com/mahauber/agentgateway-portal/internal/focus"
 	"github.com/mahauber/agentgateway-portal/internal/gateway"
+	"github.com/mahauber/agentgateway-portal/internal/identity"
 	"github.com/mahauber/agentgateway-portal/internal/intake"
 	"github.com/mahauber/agentgateway-portal/internal/journal"
 	"github.com/mahauber/agentgateway-portal/internal/keys"
@@ -131,7 +133,9 @@ type OIDC struct {
 	// a string or a list of strings, must hold AdminValue for an admin.
 	AdminClaim string
 	AdminValue string
-	NameClaim  string
+	// Roles are the configured roles beside admin, those with a value.
+	Roles     []auth.RoleClaim
+	NameClaim string
 	// GroupsClaim is a dotted path into the token's claims whose value, a string or a list of
 	// strings, names the groups of the person.
 	GroupsClaim string
@@ -285,6 +289,8 @@ func (r *reader) oidc(public *url.URL) OIDC {
 		r.fail("OIDC_ADMIN_CLAIM", errors.New("must be a dotted path such as realm_access.roles"))
 	}
 
+	o.Roles = r.roles(o.AdminClaim)
+
 	if slices.Contains(strings.Split(o.GroupsClaim, "."), "") {
 		r.fail("OIDC_GROUPS_CLAIM", errors.New("must be a dotted path such as groups"))
 	}
@@ -302,6 +308,35 @@ func (r *reader) oidc(public *url.URL) OIDC {
 	}
 
 	return o
+}
+
+func (r *reader) roles(adminClaim string) []auth.RoleClaim {
+	var out []auth.RoleClaim
+
+	for _, s := range []struct {
+		role         identity.Role
+		claim, value string
+	}{
+		{identity.Reader, "OIDC_READER_CLAIM", "OIDC_READER_VALUE"},
+		{identity.CostReader, "OIDC_COST_READER_CLAIM", "OIDC_COST_READER_VALUE"},
+	} {
+		claim, value := r.getenv(s.claim), r.getenv(s.value)
+
+		if claim != "" && slices.Contains(strings.Split(claim, "."), "") {
+			r.fail(s.claim, errors.New("must be a dotted path such as realm_access.roles"))
+		}
+
+		switch {
+		case value != strings.TrimSpace(value):
+			r.fail(s.value, errors.New("must not start or end with white space"))
+		case value != "":
+			out = append(out, auth.RoleClaim{Role: s.role, Claim: cmp.Or(claim, adminClaim), Value: value})
+		case claim != "":
+			r.fail(s.value, fmt.Errorf("must be set with %s", s.claim))
+		}
+	}
+
+	return out
 }
 
 func (r *reader) keys() (keys.Options, money.Units) {

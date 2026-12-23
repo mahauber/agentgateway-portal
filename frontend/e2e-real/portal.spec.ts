@@ -17,6 +17,7 @@ test("a person without the admin role sees My usage only and can sign out", asyn
   expect(await me.json()).toEqual({
     name: "employee1",
     admin: false,
+    roles: [],
     contact: { kind: "person", email: "employee1@example.org", name: "employee1" },
     currency: "USD",
   });
@@ -24,6 +25,56 @@ test("a person without the admin role sees My usage only and can sign out", asyn
   await signOut(page);
   expect((await page.request.get("/api/v1/me")).status()).toBe(401);
 });
+
+const days = `from=${lastMonth().from}&to=${lastMonth().to}`;
+
+for (const { user, role, token, allowed, refused } of [
+  {
+    user: "reader1",
+    role: "reader",
+    token: "E2E_READER_TOKEN",
+    allowed: ["/keys", "/audit", "/usage", "/calls", `/costs/summary?${days}`, `/focus?${days}`],
+    refused: [],
+  },
+  {
+    user: "costreader1",
+    role: "cost_reader",
+    token: "E2E_COST_READER_TOKEN",
+    allowed: ["/gateways", `/costs/summary?${days}`, `/focus?${days}`, `/focus/preview?${days}`],
+    refused: ["/keys", "/audit", "/usage", "/calls"],
+  },
+]) {
+  test(`${user} reads what the role ${role} allows and writes nothing`, async ({ page, playwright }) => {
+    await signIn(page, user);
+    await expect(page.getByRole("heading", { level: 1, name: "My usage" })).toBeVisible();
+    expect(await (await page.request.get("/api/v1/me")).json()).toMatchObject({
+      name: user,
+      admin: false,
+      roles: [role],
+    });
+
+    const tool = await playwright.request.newContext({
+      baseURL: process.env.PORTAL_URL,
+      extraHTTPHeaders: { Authorization: `Bearer ${process.env[token]}` },
+    });
+    for (const request of [page.request, tool]) {
+      for (const [routes, status] of [
+        [allowed, 200],
+        [refused, 403],
+      ] as const) {
+        for (const route of routes) {
+          expect((await request.get(`/api/v1${route}`)).status(), route).toBe(status);
+        }
+      }
+    }
+    await tool.dispose();
+
+    const write = { "X-Portal-Request": "1", Origin: new URL(page.url()).origin };
+    expect((await page.request.post("/api/v1/keys", { headers: write, data: {} })).status()).toBe(403);
+    expect((await page.request.put("/api/v1/budgets/amounts", { headers: write, data: {} })).status()).toBe(403);
+    await signOut(page);
+  });
+}
 
 test("an admin issues, rotates and revokes a key and finds it in the audit log", async ({ page }) => {
   await signIn(page, "admin1");
@@ -184,7 +235,7 @@ test("the cost data page sums the seeded journal and downloads FOCUS", async ({ 
   expect(text).not.toContain(",EUR,");
 });
 
-test("the call log lists the seeded calls with their trace links, for admins only", async ({ page, playwright }) => {
+test("the call log lists the seeded calls with their trace links, not without a role", async ({ page, playwright }) => {
   await signIn(page, "admin1");
   await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Calls" }).click();
   const rows = page.getByRole("region", { name: "Calls" }).locator("tbody tr");
@@ -250,7 +301,9 @@ test("an admin ranks the previous month's usage with the names from the access l
   await request.dispose();
 });
 
-test("a tool reads the FOCUS export and its preview with a bearer token of an admin only", async ({ playwright }) => {
+test("a tool reads the FOCUS export and its preview with a bearer token, not without a role", async ({
+  playwright,
+}) => {
   const { from, to } = lastMonth();
   const request = await playwright.request.newContext({ baseURL: process.env.PORTAL_URL });
   const path = `/api/v1/focus?from=${from}&to=${to}&format=parquet`;

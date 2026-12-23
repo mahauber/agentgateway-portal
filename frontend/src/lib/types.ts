@@ -64,9 +64,12 @@ export interface AlertList {
   alerts: AlertEntry[];
 }
 
+export type Role = "admin" | "reader" | "cost_reader";
+
 export interface Me {
   name: string;
   admin: boolean;
+  roles: Role[];
   contact?: Contact;
   currency: string;
 }

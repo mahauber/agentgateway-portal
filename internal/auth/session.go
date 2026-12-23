@@ -17,7 +17,8 @@ import (
 )
 
 // Session is a signed-in person as the ID token named them at sign-in. Issuer is the ID token's
-// issuer; sessions from before it was recorded have none. Person is the value of a person
+// issuer; sessions from before it was recorded have none. Roles are the roles beside admin, empty in
+// sessions from before they were recorded. Person is the value of a person
 // claim other than sub, empty when that claim is sub, when the token had none and in sessions from
 // before it was recorded.
 type Session struct {
@@ -27,6 +28,7 @@ type Session struct {
 	Email   string
 	Groups  []string
 	Admin   bool
+	Roles   []identity.Role
 	IDToken string
 	Person  string
 }
@@ -79,9 +81,9 @@ func (s *Sessions) Create(ctx context.Context, sess Session, expires time.Time) 
 			return err
 		}
 
-		_, err := tx.Exec(ctx, `INSERT INTO auth_session (token_hash, subject, issuer, name, email, groups, admin, id_token, person_id, expires_at)
-			VALUES ($1, $2, $3, $4, $5, coalesce($6, '{}'::text[]), $7, $8, $9, $10)`,
-			hash(token), sess.Subject, sess.Issuer, sess.Name, sess.Email, sess.Groups, sess.Admin, sess.IDToken, sess.Person, expires)
+		_, err := tx.Exec(ctx, `INSERT INTO auth_session (token_hash, subject, issuer, name, email, groups, admin, roles, id_token, person_id, expires_at)
+			VALUES ($1, $2, $3, $4, $5, coalesce($6, '{}'::text[]), $7, coalesce($8, '{}'::text[]), $9, $10, $11)`,
+			hash(token), sess.Subject, sess.Issuer, sess.Name, sess.Email, sess.Groups, sess.Admin, sess.Roles, sess.IDToken, sess.Person, expires)
 
 		return err
 	})
@@ -96,9 +98,9 @@ func (s *Sessions) Create(ctx context.Context, sess Session, expires time.Time) 
 func (s *Sessions) Lookup(ctx context.Context, token string) (Session, bool, error) {
 	var sess Session
 
-	err := s.pool.QueryRow(ctx, `SELECT subject, issuer, name, email, groups, admin, id_token, person_id FROM auth_session
+	err := s.pool.QueryRow(ctx, `SELECT subject, issuer, name, email, groups, admin, roles, id_token, person_id FROM auth_session
 		WHERE token_hash = $1 AND expires_at > $2`, hash(token), s.now(),
-	).Scan(&sess.Subject, &sess.Issuer, &sess.Name, &sess.Email, &sess.Groups, &sess.Admin, &sess.IDToken, &sess.Person)
+	).Scan(&sess.Subject, &sess.Issuer, &sess.Name, &sess.Email, &sess.Groups, &sess.Admin, &sess.Roles, &sess.IDToken, &sess.Person)
 
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):

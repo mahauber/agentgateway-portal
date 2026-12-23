@@ -119,6 +119,8 @@ func runTests(ctx context.Context, log *slog.Logger, binary, crds, frontend stri
 		"ISSUER_URL="+issuer.URL(),
 		"E2E_BEARER_TOKEN="+issuer.AccessToken("admin1", bearerAudience, time.Hour),
 		"E2E_EMPLOYEE_TOKEN="+issuer.AccessToken("employee1", bearerAudience, time.Hour),
+		"E2E_READER_TOKEN="+issuer.AccessToken("reader1", bearerAudience, time.Hour),
+		"E2E_COST_READER_TOKEN="+issuer.AccessToken("costreader1", bearerAudience, time.Hour),
 	)
 
 	if err := cmd.Run(); err != nil {
@@ -260,6 +262,9 @@ func startPortal(ctx context.Context, binary, tmp, kubeconfig, issuer, dbURL str
 		"OIDC_CLIENT_SECRET_FILE=" + filepath.Join(tmp, "oidc-secret"),
 		"OIDC_ADMIN_CLAIM=realm_access.roles",
 		"OIDC_ADMIN_VALUE=" + oidctest.AdminRole,
+		"OIDC_READER_VALUE=" + oidctest.ReaderRole,
+		"OIDC_COST_READER_CLAIM=groups",
+		"OIDC_COST_READER_VALUE=" + oidctest.CostReaderRole,
 		"OIDC_BEARER_AUDIENCE=" + bearerAudience,
 		"KEYS_NAMESPACE=" + keysNamespace,
 		"GATEWAY_POLICY_NAME=virtual-keys",

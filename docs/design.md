@@ -67,9 +67,11 @@ history, and signed commits.
   ([alerts.md](alerts.md)) and the render of each gateway's budgets ([budgets.md](budgets.md)). A gateway
   in another cluster gets a `cluster.Cluster` of its own, reached through a kubeconfig.
 - Generic **OIDC** sign-in (authorization code flow with PKCE, state and nonce); admin from a
-  configurable claim (dotted path and value) of the ID token, and the person's groups from another
-  (`oidc.groupsClaim`, default `groups`), both read at sign-in and kept with the session. Tools
-  read the API with a bearer JWT.
+  configurable claim (dotted path and value) of the ID token, the read-only roles `reader` and
+  `cost_reader` from a value each (`oidc.roles`, in the admin's claim unless they name another; off
+  without a value, [ADR-024](decisions/ADR-024-read-only-roles-beside-admin.md)), and the person's
+  groups from another claim (`oidc.groupsClaim`, default `groups`), all read at sign-in and kept with
+  the session. Tools read the API with a bearer JWT, whose claims give the same roles.
 - At start the binary first opens the metrics listener: `/healthz` answers from then on, `/readyz`
   answers 503 until the portal is ready. Then it connects to the database within one minute,
   migrates it within `DATABASE_MIGRATION_TIMEOUT` (default one hour, the wait for another replica's
@@ -472,7 +474,7 @@ JSON file `GATEWAYS_FILE`.
     set) and `SubAccountType` `Gateway`.
 - Export `GET /api/v1/focus?from=YYYY-MM-DD&to=YYYY-MM-DD[&version=1.5|1.4][&format=csv|parquet][&caller_kind=…][&cost_center=…][&gateway=…][&metadata.<name>=…]`,
   version 1.5 and format CSV by default, streamed, range limited (`focus.maxRangeDays`, default
-  92 days), admin only (session, or a bearer JWT with the admin claim). Sums of `BilledCost`
+  92 days), for admins, readers and cost readers (session or bearer JWT). Sums of `BilledCost`
   equal the journal's. The output is validated with the FinOps Foundation's `focus-validator`
   2.3.0 in a test task (`mise run test:focus`): the 1.4 export against the rules of 1.4, the 1.5
   export against the same rules, because 2.3.0 cannot load those of 1.5 yet.
@@ -483,10 +485,14 @@ JSON under `/api/v1`, admin only but for `GET /me`, `GET /me/usage` and `GET /me
 every signed-in person may read, and the owner actions `POST /me/keys/{name}/rotate`,
 `POST /me/keys/{name}/revoke-previous`, `POST /me/keys/{name}/revoke` and
 `PATCH /me/keys/{name}`, which every signed-in person may send for the keys they own, and
-`GET` and `POST /me/budget-requests`, a person's own requests for more budget; on any other
-route a signed-in non-admin gets 403. A request
+`GET` and `POST /me/budget-requests`, a person's own requests for more budget, and but for the two
+roles that only read ([ADR-024](decisions/ADR-024-read-only-roles-beside-admin.md)): a `reader` may
+call every `GET` route, a `cost_reader` `GET /gateways`, `/costs/summary`, `/focus`,
+`/focus/preview` and `/budgets`. On any other
+route a signed-in person gets 403 `forbidden`, a role on every write outside `/me`. A request
 without a session or bearer gets 401 on every route. One table in the server decides this before a
-route's handler runs (RFC #221): it lists the routes that read and, apart from them, those under
+route's handler runs (RFC #221): it lists the routes that read with the roles that may call them and,
+apart from them, those under
 `/me`, and a route in neither list is for admins only. The routes that write, those under `/me`
 included, check the caller once more themselves. A path or method that matches no route answers 404
 `not_found` to everyone. The routes under `/me` take the person from the
@@ -502,7 +508,7 @@ name of a gateway; without it the default gateway answers, and an unknown name a
 
 | Method and path | Request | Response |
 |---|---|---|
-| `GET /me` | | `{name, admin, contact, currency}`; `contact` is the owner a new key gets by default (see Key Secret), `currency` the ISO 4217 code of every amount (`CURRENCY`), in which the UI formats them |
+| `GET /me` | | `{name, admin, roles, contact, currency}`; `roles` lists the roles the person holds, `admin`, `reader` and `cost_reader`, empty without one; `contact` is the owner a new key gets by default (see Key Secret), `currency` the ISO 4217 code of every amount (`CURRENCY`), in which the UI formats them |
 | `GET /budgets` | `gateway` | the budgets of the gateway (404 `budgets_off` for one whose budgets the portal does not control): `{gateway, portal_managed, units_per_currency_unit, max_amount, domain, writable, warnings, error, rendered_at, dimensions: [{id, entries: [{name, label, field}], policies, max_values, per_person, organisation, alerts: {channel, thresholds}}], amounts: [{dimension, values, amount, source, git_amount, state, message, confirmed_at, used}]}`; `alerts` where the dimension's alerts go ([alerts.md](alerts.md#budgets-beyond-keys)), `channel` null when none, `thresholds` empty when off, `alerts` null for a dimension that does not alert; `source` is `portal` or `default` (from Git), `git_amount` Git's amount that a portal amount overrides, else null, `state` `saved`, `active`, `not_confirmed` or `not_applied`, `message` a sentence for the UI and `detail` each replica's answer, `used` this month's use of a cost centre's, a model's or the organisation's pot as the rate limit service counts it, else null; [budgets.md](budgets.md) |
 | `PUT /budgets/amounts` | `{dimension, values, amount (in the currency, null removes the portal's amount), seen (the portal's amount the admin saw, null for none), reason}`, `gateway` | 200 `{dimension, values, amount, state: "saved"}` and a row of the audit log; 400 `invalid` for an unknown descriptor, values that name the person or the organisation's value, contain `*`, an amount above `max_amount` or not a whole number of units, or a missing reason; 409 `conflict` when the amount changed meanwhile or the ConfigMap was edited by hand and is being taken over, 409 `read_only` with `budgets.portalManaged` false |
 | `GET /budget-requests?month=` | `gateway`, `month` (`YYYY-MM`, the current month or one of the 12 before it, default the current one) | `{gateway, month, months, open, requests: [request]}`, newest first; a request is `{id, gateway, month, created, requester: {name, subject}, target, amount, reason, state, pending, decided_at, decided_by, decision, granted, raise}`, `target` `{kind: "budget", dimension, values, entries}` (every entry's value, the person's included, `entries` labelled as in `GET /budgets`) or `{kind: "key", key}`, `state` `open`, `granted`, `declined` or `expired` (open in a past month), `pending` true while a raise for it is being applied, `granted` the amount credited, `raise` the newest raise for it; `open` counts every open request of the current month (0 for a past month), `truncated` says the list holds the newest 500 of more; 404 `budgets_off`; [budgets.md](budgets.md#requests-and-raises) |
@@ -703,7 +709,7 @@ open. Usage offers "Credit" on each budget of an opened person, application or c
 shared pot of an opened person's cost centre among them, on the organisation budget and on a model's
 budget in the Budget column, each for the budget it names, and the key page "Credit" for a key with a monthly budget on such a gateway: a dialog with an amount and a
 reason that afterwards says what was credited and, when the counter cut it, why. Nothing of the
-admin's edit form shows there. An admin's key names link to the key page. A person who is not an admin sees the sidebar with My usage alone and My usage on `/`;
+admin's edit form shows there. An admin's key names link to the key page. A person who is not an admin, a reader or cost reader included until step 3 of RFC #221, sees the sidebar with My usage alone and My usage on `/`;
 any admin page says it is for admins and links to My usage, without calling an admin route. With more than one gateway, a
 gateway switch in kagent's look sits at the top of the sidebar; the key list, the key detail, the
 dialogs and the audit log follow it, and the address keeps it as `gateway=<name>` (left out for the

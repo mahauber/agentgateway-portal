@@ -37,6 +37,14 @@ var (
 	returnQueryPattern = regexp.MustCompile(`^[A-Za-z0-9._~%!$&'()*+,=:@/?-]*$`)
 )
 
+// RoleClaim gives a role to everyone whose claim Claim, a dotted path into the claims to a string or
+// a list of strings, holds exactly Value. An empty Value gives it to nobody.
+type RoleClaim struct {
+	Role  identity.Role
+	Claim string
+	Value string
+}
+
 // Options names the provider, the portal's client and the claims the portal reads.
 type Options struct {
 	Issuer       string
@@ -48,6 +56,9 @@ type Options struct {
 	// hold AdminValue for an admin.
 	AdminClaim string
 	AdminValue string
+	// Roles are the roles beside admin; a role it does not name is held by nobody, a session that
+	// recorded it included.
+	Roles []RoleClaim
 	// NameClaim names the claim shown as the actor; the subject when it is missing.
 	NameClaim string
 	// GroupsClaim is a dotted path into the claims whose value, a string or a list of strings,
@@ -188,7 +199,8 @@ func (a *Auth) Callback(w http.ResponseWriter, r *http.Request) {
 	}
 
 	a.cookies.set(w, a.cookies.session(), token, expires.Sub(a.now()))
-	a.log.InfoContext(r.Context(), "signed in", "subject", sess.Subject, "name", sess.Name, "admin", sess.Admin)
+	a.log.InfoContext(r.Context(), "signed in", "subject", sess.Subject, "name", sess.Name, "admin", sess.Admin,
+		"roles", a.actorOfSession(sess).RoleNames())
 	http.Redirect(w, r, f.back, http.StatusFound)
 }
 
@@ -333,7 +345,7 @@ func (a *Auth) complete(r *http.Request, f flow) (Session, time.Time, error) {
 
 	sess := Session{
 		Subject: idToken.Subject, Issuer: idToken.Issuer, Name: actor.Name, Email: actor.Email, Groups: actor.Groups,
-		Admin: actor.Admin, IDToken: raw,
+		Admin: actor.Admin, Roles: actor.Roles, IDToken: raw,
 	}
 	if a.personClaim() != "sub" {
 		sess.Person = actor.Person
@@ -357,8 +369,21 @@ func (a *Auth) actorOf(subject, issuer string, claims map[string]any) identity.A
 		Email:  email(claims, cmp.Or(a.opts.EmailVerifiedClaim, "email_verified"), a.opts.TrustUnverifiedEmail),
 		Groups: texts(claims, a.opts.GroupsClaim),
 		Admin:  holds(claims, a.opts.AdminClaim, a.opts.AdminValue),
+		Roles:  a.rolesWhere(func(c RoleClaim) bool { return holds(claims, c.Claim, c.Value) }),
 		Person: text(claims, a.personClaim()),
 	}
+}
+
+func (a *Auth) rolesWhere(held func(RoleClaim) bool) []identity.Role {
+	var roles []identity.Role
+
+	for _, c := range a.opts.Roles {
+		if c.Value != "" && held(c) {
+			roles = append(roles, c.Role)
+		}
+	}
+
+	return roles
 }
 
 func codeOf(q url.Values, state string) (string, error) {
@@ -425,14 +450,19 @@ func (a *Auth) Middleware(next http.Handler) http.Handler {
 		}
 
 		if ok {
-			r = r.WithContext(identity.WithActor(r.Context(), identity.Actor{
-				Name: sess.Name, Subject: sess.Subject, Issuer: a.opts.Issuer, Email: sess.Email, Groups: sess.Groups, Admin: sess.Admin,
-				Person: a.personOf(sess),
-			}))
+			r = r.WithContext(identity.WithActor(r.Context(), a.actorOfSession(sess)))
 		}
 
 		next.ServeHTTP(w, r)
 	})
+}
+
+func (a *Auth) actorOfSession(sess Session) identity.Actor {
+	return identity.Actor{
+		Name: sess.Name, Subject: sess.Subject, Issuer: a.opts.Issuer, Email: sess.Email, Groups: sess.Groups, Admin: sess.Admin,
+		Roles:  a.rolesWhere(func(c RoleClaim) bool { return slices.Contains(sess.Roles, c.Role) }),
+		Person: a.personOf(sess),
+	}
 }
 
 func (a *Auth) personOf(sess Session) string {

@@ -11,6 +11,24 @@ without it.
 
 ## [Unreleased]
 
+Back up the database before the upgrade ([docs/scale.md](docs/scale.md#backup)): session migration
+006 is new, and a binary refuses a schema newer than its own, so a downgrade to 0.4.1 needs the
+database from before the upgrade, also where no role is configured.
+
+### Added
+
+- The roles reader and cost reader, which only read (#225, step 2 of RFC #221, ADR-024,
+  [docs/install.md](docs/install.md#roles)). `oidc.roles.reader` and `oidc.roles.costReader` name the
+  `value`, and optionally the `claim`, that gives the role. A reader reads every route an admin
+  reads: keys with their owners, single calls, usage by name, budgets and requests, the audit log,
+  alerts and costs. A cost reader reads `/gateways`, `/costs/summary`, `/focus`, `/focus/preview` and
+  `/budgets`. Both hold for sessions and for the bearer tokens of tools, so a job that fetches the
+  FOCUS export no longer needs the admin role. Neither writes anything. Without a value, the default,
+  nobody holds a role and every route answers as before. People get a role at their next sign-in. The
+  UI still shows both My usage only.
+- `GET /api/v1/me` answers `roles`, the roles the person holds, and the log line `signed in` names
+  them.
+
 ## [0.4.1] - 2026-12-23
 
 The page Budgets now opens by its address: in 0.4.0 a reload, a bookmark or the link of a budget

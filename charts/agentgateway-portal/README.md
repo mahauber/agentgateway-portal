@@ -15,7 +15,10 @@ portal is at <https://mahauber.github.io/agentgateway-portal/>.
 - An OpenID Connect client of the portal with the redirect URL `<publicURL>/auth/callback` and a
   Secret with its client secret (`oidc.existingSecret`, key `client-secret`). The admin claim
   (`oidc.adminClaim`, default `realm_access.roles`) is read from the ID token: with Keycloak, add a
-  mapper that puts the realm roles into the ID token. For the page My usage, the portal and the gateway
+  mapper that puts the realm roles into the ID token. `oidc.roles` gives people and tools that only
+  read a role of their own, reader or cost reader
+  ([docs/install.md](https://github.com/mahauber/agentgateway-portal/blob/main/docs/install.md#roles)).
+  For the page My usage, the portal and the gateway
   must trust the same issuer and the provider must give a person the same subject in the portal's
   ID token and in the token the gateway checks (Keycloak's default; not with pairwise subjects). A
   key owned by a group shows for a person whose groups claim (`oidc.groupsClaim`, default `groups`)
@@ -460,6 +463,13 @@ and runs `promtool test rules` against series that rise, stay flat or belong to 
 | oidc.scopes | list | `["openid","profile","email"]` | Scopes of the sign-in; must contain `openid` (`OIDC_SCOPES`). |
 | oidc.adminClaim | string | `"realm_access.roles"` | Dotted path into the ID token's claims, or a bearer token's, whose value (a string or a list of strings) must hold `adminValue` (`OIDC_ADMIN_CLAIM`). |
 | oidc.adminValue | string | `"platform-admin"` | Value of `adminClaim` that makes an admin (`OIDC_ADMIN_VALUE`). |
+| oidc.roles | object | see below | Roles beside admin, which only read. A person holds every role whose value matches, from the next sign-in on. |
+| oidc.roles.reader | object | see below | Reads everything an admin reads, people's names, single calls and the audit log included. |
+| oidc.roles.reader.claim | string | `adminClaim` | Claim, or dotted path, that must hold `value`; empty takes `adminClaim`. Refused without a `value` (`OIDC_READER_CLAIM`). |
+| oidc.roles.reader.value | string | `""` | Value that makes a reader, matched exactly; empty gives the role to nobody (`OIDC_READER_VALUE`). |
+| oidc.roles.costReader | object | see below | Reads the cost data, the FOCUS export and the budgets. |
+| oidc.roles.costReader.claim | string | `adminClaim` | Claim, or dotted path, that must hold `value`; empty takes `adminClaim`. Refused without a `value` (`OIDC_COST_READER_CLAIM`). |
+| oidc.roles.costReader.value | string | `""` | Value that makes a cost reader, matched exactly; empty gives the role to nobody (`OIDC_COST_READER_VALUE`). |
 | oidc.nameClaim | string | `"preferred_username"` | Claim, or dotted path, shown as the actor in the UI and in revisions; the subject when missing (`OIDC_NAME_CLAIM`). |
 | oidc.groupsClaim | string | `"groups"` | Claim, or dotted path, of the ID token, or a bearer token's, whose value (a string or a list of strings) names the person's groups. The page My usage lists the keys whose owner is a group with exactly one of these values, case and every slash included (`OIDC_GROUPS_CLAIM`). |
 | oidc.emailVerifiedClaim | string | `"email_verified"` | Claim, or dotted path, of the ID token, or a bearer token's, that says whether its `email` is verified; the address names the person (a key owner of the kind person) only when this claim is `true` or `"true"`. Keycloak: `email_verified`; Entra ID: `xms_edov`, added as an optional claim of the app registration (`OIDC_EMAIL_VERIFIED_CLAIM`). |

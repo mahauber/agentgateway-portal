@@ -35,6 +35,13 @@ func (fakeAuth) Middleware(next http.Handler) http.Handler {
 				a.Email = name + "@example.org"
 			}
 
+			switch name {
+			case "reader1":
+				a.Roles = []identity.Role{identity.Reader}
+			case "costreader1":
+				a.Roles = []identity.Role{identity.CostReader}
+			}
+
 			r = r.WithContext(identity.WithActor(r.Context(), a))
 		}
 
@@ -197,8 +204,10 @@ func TestHandler_me(t *testing.T) {
 	}
 
 	for _, tt := range []struct{ actor, expected string }{
-		{"admin1", `{"name":"admin1","admin":true,"contact":{"kind":"person","email":"admin1@example.org","name":"admin1"},"currency":"EUR"}`},
-		{"employee1", `{"name":"employee1","admin":false,"contact":{"kind":"subject","subject":"sub-employee1","issuer":"https://id.example","name":"employee1"},"currency":"EUR"}`},
+		{"admin1", `{"name":"admin1","admin":true,"roles":["admin"],"contact":{"kind":"person","email":"admin1@example.org","name":"admin1"},"currency":"EUR"}`},
+		{"reader1", `{"name":"reader1","admin":false,"roles":["reader"],"contact":{"kind":"subject","subject":"sub-reader1","issuer":"https://id.example","name":"reader1"},"currency":"EUR"}`},
+		{"costreader1", `{"name":"costreader1","admin":false,"roles":["cost_reader"],"contact":{"kind":"subject","subject":"sub-costreader1","issuer":"https://id.example","name":"costreader1"},"currency":"EUR"}`},
+		{"employee1", `{"name":"employee1","admin":false,"roles":[],"contact":{"kind":"subject","subject":"sub-employee1","issuer":"https://id.example","name":"employee1"},"currency":"EUR"}`},
 	} {
 		w := f.do(t, http.MethodGet, "/api/v1/me", nil, map[string]string{"X-Test-Actor": tt.actor})
 		if w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != tt.expected || w.Header().Get("Cache-Control") != "no-store" {

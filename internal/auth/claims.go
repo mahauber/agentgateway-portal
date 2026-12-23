@@ -25,7 +25,7 @@ func lookup(claims map[string]any, path string) (any, bool) {
 
 func holds(claims map[string]any, path, want string) bool {
 	v, ok := lookup(claims, path)
-	if !ok {
+	if !ok || want == "" {
 		return false
 	}
 

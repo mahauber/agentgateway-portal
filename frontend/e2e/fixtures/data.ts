@@ -63,12 +63,14 @@ export const ROTATED_KEY = ["vk-TmV3S2V5QWZ0", "ZXJSb3RhdGlvbjFh", "UzdtV2VYcUJ0
 export const ADMIN: Me = {
   name: "admin1",
   admin: true,
+  roles: ["admin"],
   contact: { kind: "person", email: "admin1@example.org", name: "admin1" },
   currency: "EUR",
 };
 export const EMPLOYEE: Me = {
   name: "employee1",
   admin: false,
+  roles: [],
   contact: { kind: "person", email: "employee1@example.org", name: "employee1" },
   currency: "EUR",
 };
@@ -76,6 +78,7 @@ export const EMPLOYEE: Me = {
 export const OWNER: Me = {
   name: "employee2",
   admin: false,
+  roles: [],
   contact: { kind: "person", email: "employee2@example.org", name: "employee2" },
   currency: "EUR",
 };

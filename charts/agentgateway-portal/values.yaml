@@ -92,6 +92,34 @@ oidc:
   adminClaim: realm_access.roles
   # -- Value of `adminClaim` that makes an admin (`OIDC_ADMIN_VALUE`).
   adminValue: platform-admin
+  # -- Roles beside admin, which only read. A person holds every role whose value matches, from the
+  # next sign-in on.
+  # @default -- see below
+  roles:
+    # -- Reads everything an admin reads, people's names, single calls and the audit log included.
+    # @default -- see below
+    reader:
+      # -- Claim, or dotted path, that must hold `value`; empty takes `adminClaim`. Refused without
+      # a `value` (`OIDC_READER_CLAIM`).
+      # @default -- `adminClaim`
+      claim: ""
+      # claim: groups
+      # -- Value that makes a reader, matched exactly; empty gives the role to nobody
+      # (`OIDC_READER_VALUE`).
+      value: ""
+      # value: portal-reader
+    # -- Reads the cost data, the FOCUS export and the budgets.
+    # @default -- see below
+    costReader:
+      # -- Claim, or dotted path, that must hold `value`; empty takes `adminClaim`. Refused without
+      # a `value` (`OIDC_COST_READER_CLAIM`).
+      # @default -- `adminClaim`
+      claim: ""
+      # claim: groups
+      # -- Value that makes a cost reader, matched exactly; empty gives the role to nobody
+      # (`OIDC_COST_READER_VALUE`).
+      value: ""
+      # value: portal-cost-reader
   # -- Claim, or dotted path, shown as the actor in the UI and in revisions; the subject when
   # missing (`OIDC_NAME_CLAIM`).
   nameClaim: preferred_username

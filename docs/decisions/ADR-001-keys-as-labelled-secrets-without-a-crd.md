@@ -13,7 +13,9 @@ that every `/api/v1` route refuses without the admin claim. That no longer holds
 under `/api/v1/me`, which every signed-in person may call for their own data, keys and budget requests
 ([ADR-014](ADR-014-mine-a-read-only-page-for-every-signed-in-person.md),
 [ADR-015](ADR-015-owners-keep-their-keys-on-mine.md),
-[ADR-022](ADR-022-budget-requests-and-raises-at-the-counter.md)). One table in the server names them;
+[ADR-022](ADR-022-budget-requests-and-raises-at-the-counter.md)). One table in the server names them
+and the routes the read-only roles reader and cost reader may read
+([ADR-024](ADR-024-read-only-roles-beside-admin.md), which adds those roles to the actors below);
 every other route, one the table does not name included, is for admins only.
 
 ## Date

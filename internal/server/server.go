@@ -80,9 +80,10 @@ func me(currency string) http.HandlerFunc {
 		writeJSON(w, http.StatusOK, struct {
 			Name     string           `json:"name"`
 			Admin    bool             `json:"admin"`
+			Roles    []string         `json:"roles"`
 			Contact  identity.Contact `json:"contact"`
 			Currency string           `json:"currency"`
-		}{a.Name, a.Admin, a.Contact(), currency})
+		}{a.Name, a.Admin, a.RoleNames(), a.Contact(), currency})
 	}
 }
 
