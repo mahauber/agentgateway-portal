@@ -194,7 +194,7 @@ func signInsOf(holders []identity.Actor) []SignIn {
 }
 
 func (c *Cleaner) markAmbiguous(ctx context.Context, k Key, set []SignIn, since int) error {
-	rev := c.s.newRevision(portalActor, k.Name, ActionOwnerAmbiguous, "")
+	rev := c.s.newRevision(portalActor, "", k.Name, ActionOwnerAmbiguous, "")
 	rev.Change.Before = &State{Owner: ownerState(k.Owner)}
 	rev.Change.After = &State{Owner: ownerState(k.Owner), SignIns: set}
 
@@ -223,7 +223,7 @@ func rotationDueMark(name string, g generation) func(Revision) bool {
 }
 
 func (c *Cleaner) markExpired(ctx context.Context, g generation) error {
-	rev := c.s.newRevision(systemActor, g.meta.Name, ActionExpired, "")
+	rev := c.s.newRevision(systemActor, "", g.meta.Name, ActionExpired, "")
 	rev.Change.After = &State{
 		Expires:    g.meta.Expires.UTC(),
 		Generation: g.number,
@@ -234,7 +234,7 @@ func (c *Cleaner) markExpired(ctx context.Context, g generation) error {
 
 func (c *Cleaner) markRotationDue(ctx context.Context, g generation, k Key) error {
 	days := int(k.RotationInterval / day)
-	rev := c.s.newRevision(systemActor, g.meta.Name, ActionRotationDue, "")
+	rev := c.s.newRevision(systemActor, "", g.meta.Name, ActionRotationDue, "")
 	rev.Change.After = &State{
 		Generation:           g.number,
 		RotationIntervalDays: &days,
@@ -272,7 +272,7 @@ func (c *Cleaner) mark(ctx context.Context, rev *Revision, same func(Revision) b
 
 func (c *Cleaner) remove(ctx context.Context, g generation) error {
 	s := c.s
-	rev := s.newRevision(systemActor, g.meta.Name, ActionRemoved, "")
+	rev := s.newRevision(systemActor, "", g.meta.Name, ActionRemoved, "")
 	rev.Change.Before = &State{Generation: g.number, Expires: g.meta.Expires.UTC()}
 
 	ctx, cancel, err := s.detach(ctx)

@@ -8,6 +8,13 @@ Note of 2026-12-16 (issue [#169](https://github.com/mahauber/agentgateway-portal
 page Mine is now called My usage, at `/my-usage`; the owner routes stay under `/api/v1/me/keys`.
 The decision below is unchanged.
 
+Amended on 2026-12-22 by RFC [#221](https://github.com/mahauber/agentgateway-portal/issues/221)
+(issue [#228](https://github.com/mahauber/agentgateway-portal/issues/228),
+[ADR-024](ADR-024-read-only-roles-beside-admin.md)): a revision now says in `actor_role` whether the
+person acted as `admin` or as `owner`, by the route that took the action, so an admin acting on My
+usage is recorded as owner. The consequence below that a revision does not say so holds only for
+revisions from before.
+
 ## Date
 
 2026-12-16

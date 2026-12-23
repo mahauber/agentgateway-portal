@@ -50,20 +50,21 @@ type BudgetAudit interface {
 }
 
 type revisionJSON struct {
-	Kind         string      `json:"kind"`
-	Name         string      `json:"name"`
-	Revision     int         `json:"revision"`
-	Time         time.Time   `json:"time"`
-	Actor        string      `json:"actor"`
-	ActorSubject string      `json:"actor_subject,omitempty"`
-	ActorIssuer  string      `json:"actor_issuer,omitempty"`
-	Action       keys.Action `json:"action"`
-	Result       keys.Result `json:"result"`
-	Change       keys.Change `json:"change"`
-	Reason       string      `json:"reason"`
-	Message      string      `json:"message,omitempty"`
-	Count        int         `json:"count,omitempty"`
-	LastTime     time.Time   `json:"last_time,omitzero"`
+	Kind         string         `json:"kind"`
+	Name         string         `json:"name"`
+	Revision     int            `json:"revision"`
+	Time         time.Time      `json:"time"`
+	Actor        string         `json:"actor"`
+	ActorSubject string         `json:"actor_subject,omitempty"`
+	ActorIssuer  string         `json:"actor_issuer,omitempty"`
+	ActorRole    keys.ActorRole `json:"actor_role,omitempty"`
+	Action       keys.Action    `json:"action"`
+	Result       keys.Result    `json:"result"`
+	Change       keys.Change    `json:"change"`
+	Reason       string         `json:"reason"`
+	Message      string         `json:"message,omitempty"`
+	Count        int            `json:"count,omitempty"`
+	LastTime     time.Time      `json:"last_time,omitzero"`
 }
 
 type budgetChangeJSON struct {
@@ -100,7 +101,7 @@ type auditRow struct {
 func revisionOf(r keys.Revision) revisionJSON {
 	return revisionJSON{
 		Kind: KindKey, Name: r.Key, Revision: r.Number, Time: r.Time.UTC(), Actor: r.Actor,
-		ActorSubject: r.ActorSubject, ActorIssuer: r.ActorIssuer,
+		ActorSubject: r.ActorSubject, ActorIssuer: r.ActorIssuer, ActorRole: r.ActorRole,
 		Action: r.Action, Result: r.Result, Change: r.Change, Reason: r.Reason, Message: r.Message,
 		Count: r.Count, LastTime: r.LastTime.UTC(),
 	}
@@ -273,6 +274,7 @@ func (h *handler) auditCSV(w http.ResponseWriter, r *http.Request) {
 	_ = out.Write([]string{
 		"time", "key", "revision", "actor", "action", "result", "reason", "change", "actor_subject", "actor_issuer", "count", "last_time",
 		"kind", "budget", "values", "month", "amount", "previous_amount", "request_id", "raise_id", "error",
+		"actor_role",
 	})
 
 	for _, row := range rows {
@@ -306,6 +308,7 @@ func keyLine(rev keys.Revision) []string {
 		strconv.Itoa(max(rev.Count, 1)),
 		lastTime(rev),
 		KindKey, "", "", "", "", "", "", "", "",
+		defuse(string(rev.ActorRole)),
 	}
 }
 
@@ -336,6 +339,7 @@ func amountLine(a amountJSON) []string {
 		defuse(a.ActorSubject), defuse(a.ActorIssuer), "1", "",
 		a.Kind, defuse(a.Budget.Dimension), strings.Join(values, "/"), a.Budget.Month, text(a.Budget.Amount), text(a.Budget.PreviousAmount),
 		id(a.Budget.RequestID), id(a.Budget.RaiseID), defuse(a.Message),
+		"",
 	}
 }
 

@@ -451,7 +451,7 @@
               <div>
                 <b>{d.title}</b>
                 {#if d.detail.length}<Segments parts={d.detail} />{/if}
-                · {rev.actor} · {formatDateTime(rev.time)}
+                · {rev.actor}{#if rev.actor_role === "owner"}{" "}<span class="small">as owner</span>{/if} · {formatDateTime(rev.time)}
                 {#if rev.result !== "done"}
                   · <Tone tone={resultTone(rev.result)} label={resultLabel(rev.result)} />
                   {#if rev.message}<span class="small">{rev.message}</span>{/if}

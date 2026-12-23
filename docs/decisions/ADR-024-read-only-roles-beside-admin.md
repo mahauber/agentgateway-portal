@@ -40,6 +40,9 @@ and cost reader and without a role of its own for auditors.
   limited to `GET` and `HEAD`. Of a session's roles only those count that the portal knows and that
   are still configured.
 - **`GET /me` answers `roles`**, `admin` among them, and the log line "signed in" names them.
+- **A key's revision says as what the person acted**: `actor_role` is `admin` or `owner`, by the route
+  that took the action and not by the roles the person holds. Reader and cost reader never appear
+  there, because they change nothing.
 
 What each role reads:
 

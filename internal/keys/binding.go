@@ -41,7 +41,7 @@ func (s *Service) UnbindOwner(ctx context.Context, actor identity.Actor, name, r
 
 	cur := s.managedKey(gens)
 	unbound := cur.Owner.Unbound()
-	rev := s.newRevision(actor, name, ActionOwnerUnbound, in.Reason)
+	rev := s.newRevision(actor, RoleAdmin, name, ActionOwnerUnbound, in.Reason)
 	rev.Change.Before, rev.Change.After = &State{Owner: ownerState(cur.Owner)}, &State{Owner: ownerState(unbound)}
 
 	if err := invalid(checkReason(in.Reason)); err != nil {
@@ -128,7 +128,7 @@ func (s *Service) writeLeaderOwner(ctx context.Context, name, resourceVersion st
 		return err
 	}
 
-	rev := s.newRevision(portalActor, name, action, "")
+	rev := s.newRevision(portalActor, "", name, action, "")
 	rev.Change.Before = &State{Owner: ownerState(cur.Owner)}
 	rev.Change.After = &State{Owner: ownerState(next), SignIns: signIns}
 
