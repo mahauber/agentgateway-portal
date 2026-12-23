@@ -263,8 +263,8 @@ grow in a minor release.
 The admin route `POST /erasures`, and `GET /erasures`, which a reader may call too (#256, RFC #242,
 unreleased), are new ([personal-data.md](personal-data.md#erase-a-person)). `state` (`open`, `done`, `failed`), `actions`
 (`keep`, `replace`), the `code` of `blocked` (`working_key`, `open_request`) and the names in `counts` (`calls`,
-`daily_sums`, `sessions`, `budget_requests`, `raises`, `budget_actions`, `alerts`, `person_requests`, `keys`,
-`key_actions`, `calls_deleted`) and `left`
+`daily_sums`, `budget_tiers` and `carry_overs` (#260), `sessions`, `budget_requests`, `raises`, `budget_actions`,
+`alerts`, `person_requests`, `keys`, `key_actions`, `calls_deleted`) and `left`
 ([what stays](personal-data.md#what-stays)) and `errors` (the codes of `blocked`, `gateway_unavailable`,
 `changed_meanwhile`, `internal`) and the `kind` of the preview's `names` (`journal_id`, `sign_in`, `email`) are
 documented enumerations. The optional `names` of `POST /people/export` and `POST /erasures` (#261, unreleased) are

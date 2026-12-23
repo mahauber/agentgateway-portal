@@ -671,6 +671,8 @@ package cannot be made private again.
   it. `settle` reads the counter and takes a counter that holds the units as proof, raises since then
   added (`CreditedSince`); keep the doubt on the side of not adding twice. Its audit log has a row per
   outcome and none for `pending`; one with result `unknown` is followed by a second.
+- An erasure deletes the person's rows of `journal_tier` before it replaces them in `budget_carry_over`: the
+  other way round the carrier would find a change of tier without what was carried, and carry it twice.
 - A key's `status`, `used_percent`, `budget_warning` and the gauge `keys_budget_warning` take the
   month's applied raises off the journal's spend (`budgets.Effective`, `keysapi.Deps.Credits`, the
   meapi `Requests.KeyCredits`); `spend_month` stays the journal's sum. The alert rule `budget` does

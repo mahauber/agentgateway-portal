@@ -21,7 +21,8 @@ append-only but for the retention and an erasure.
 
 RFC [#242](https://github.com/mahauber/agentgateway-portal/issues/242), for issue
 [#100](https://github.com/mahauber/agentgateway-portal/issues/100): people ask what the portal holds about them
-and want to be removed. Their data lies in the journal, the sessions, the budget tables, key Secrets and
+and want to be removed. Their data lies in the journal, the sessions, the budget tables (since #260 also the
+budget tiers of the month and what was carried over between them), key Secrets and
 revisions of every gateway. The portal had no way to find, hand over or remove it, and kept the budget tables
 for good. The sums must stay exact, because costs are charged by them, and the audit log must still answer who
 issued a key. The owner accepted the RFC on 2026-12-23. It was built in four steps:
@@ -93,6 +94,11 @@ answer that changes less, and the result says what was left.
   ([ADR-025](ADR-025-focus-export-to-object-storage-with-a-cronjob.md)).
 - A restored backup brings the person back. The operator keeps their own list of erasures.
 - An erasure stays open, with the ids stored, until every gateway has answered. Two gauges show one that is stuck.
+- An erased person who goes on calling keeps their counters at the rate limit service, while the record of what
+  was carried over between budget tiers (`budget_carry_over`,
+  [ADR-016](ADR-016-budget-amounts-in-configmaps-rendered-for-the-rate-limit-service.md#a-change-of-tier)) names them
+  no longer. Further changes of tier in the same month can then carry use over twice. Preventing it would need
+  a link from the person to the erased row.
 - A new place that can hold a person must join the export and the erasure. Two tests search every table, Secret
   and revision for the marks of a person and fail on one that is missed.
 - The trigger of `budget_audit` protects against mistakes, not against someone with the database password; that is

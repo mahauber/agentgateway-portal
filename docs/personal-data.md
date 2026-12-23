@@ -236,6 +236,8 @@ says them in sentences.
 |---|---|
 | Single calls | the random id, no name; deleted by the last pass |
 | Daily and monthly sums, FOCUS | the random id, no name; [the sums stay](#sums-and-late-records) |
+| Budget tiers of the month | deleted by every pass |
+| Carry-overs between tiers | `erased` in place of the journal id; tier and units stay |
 | Sessions | deleted by every pass |
 | Budget requests, raises, budget audit | `erased` as requester and in the budget's values; the person's own reasons read `[removed]` |
 | Alerts of the person's requests | a neutral message |
@@ -287,6 +289,12 @@ Not counted, because the portal cannot see it:
 - revisions and Secrets that hold only a name and no subject;
 - the counters of the rate limit service, which end with the month;
 - everything [outside the portal](#what-the-portal-holds), and the portal's own log.
+
+**A person who keeps calling after the erasure** starts as someone new in the portal, but their counters at the
+rate limit service go on until the month ends. If their budget tier changes again in that month, use that was
+[carried over](budgets.md#a-change-of-tier) before the erasure can be carried over a second time, and they are
+refused too early. Nothing links them to what was recorded, and that is the point of the erasure: remove their access
+first ([Before](#before)), or credit the budget.
 
 **Someone else's export** can show the erased person's name in a text afterwards: the portal removes names it
 knows, and it no longer knows this one.

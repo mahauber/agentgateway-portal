@@ -52,6 +52,8 @@ type Counts map[string]int64
 const (
 	countCalls          = "calls"
 	countDailySums      = "daily_sums"
+	countBudgetTiers    = "budget_tiers"
+	countCarryOvers     = "carry_overs"
 	countSessions       = "sessions"
 	countBudgetRequests = "budget_requests"
 	countRaises         = "raises"
