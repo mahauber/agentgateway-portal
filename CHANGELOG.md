@@ -73,6 +73,11 @@ downgrade to 0.4.1 needs the database from before the upgrade, also where no rol
 - The key list fits a window 1440 pixels wide again (#238): the line that says when an owner was bound to a
   sign-in, and long owner names, wrap instead of widening the table beyond its card. A long owner
   name now shows in full instead of being cut off.
+- A retention in months no longer deletes up to three days too early on the last days of some months
+  (#252). On 31 March 2027 the default of 13 months reached back to 3 March 2026 only, now to
+  28 February 2026. This concerns the daily sums (`journal.dailyRetentionMonths`), and with them the
+  cost data and the FOCUS export, key revisions, budget rows (`keys.auditRetentionMonths`) and the
+  alert history (`alerts.retentionMonths`).
 
 ## [0.4.1] - 2026-12-23
 

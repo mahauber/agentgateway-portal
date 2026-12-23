@@ -8,6 +8,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
+
+	"github.com/mahauber/agentgateway-portal/internal/retention"
 )
 
 // Trimmed counts the rows a run of Requests.Trim deleted.
@@ -49,12 +51,7 @@ WHERE a.at < $1
 // each amount in force, which Latest reads.
 func (s *Requests) Trim(ctx context.Context, now time.Time, months int) (Trimmed, error) {
 	now = now.UTC()
-	month := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
-
-	before := now.AddDate(0, -months, 0).Truncate(time.Second)
-	if before.After(month) {
-		before = month
-	}
+	before := retention.Cutoff(now, months).Truncate(time.Second)
 
 	var done Trimmed
 
@@ -67,7 +64,7 @@ func (s *Requests) Trim(ctx context.Context, now time.Time, months int) (Trimmed
 			return fmt.Errorf("admit the deletion: %w", err)
 		}
 
-		current := month.Format("2006-01")
+		current := now.Format("2006-01")
 
 		for _, d := range []struct {
 			what string
