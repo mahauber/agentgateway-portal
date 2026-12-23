@@ -2,8 +2,8 @@ apiVersion: v2
 name: agentgateway-portal
 description: Virtual keys and cost data for agentgateway in Kubernetes mode
 type: application
-version: 0.4.0
-appVersion: 0.4.0
+version: 0.4.1
+appVersion: 0.4.1
 home: https://github.com/mahauber/agentgateway-portal
 sources:
   - https://github.com/mahauber/agentgateway-portal
@@ -28,35 +28,13 @@ annotations:
         - linux/amd64
         - linux/arm64
   artifacthub.io/changes: |
-    - kind: added
-      description: Budgets beyond keys for tiers per person, cost centres, models and the organisation, set on the new page Budgets
-    - kind: added
-      description: Usage and My usage show the month's budgets as the rate limit service counts them, and Usage which one blocks a person
-    - kind: added
-      description: Alerts for the budgets of the organisation, cost centres and models
-    - kind: added
-      description: People request more budget on My usage; admins grant it as a credit until the end of the month or decline it
-    - kind: added
-      description: The OTLP intake can check who sends, a token per gateway or a Collector's ServiceAccount token
-    - kind: added
-      description: The chart renders ReferenceGrants for its policies' references to other namespaces
-    - kind: added
-      description: Person owners of keys are bound to their sign-in; admins unbind them
-    - kind: added
-      description: people.idClaim names a person the same at the gateway and the portal, oid for Entra ID
-    - kind: added
-      description: A documentation site on GitHub Pages
+    - kind: fixed
+      description: The page Budgets opens by its address, so a reload, a bookmark and the link of a budget alert no longer get 404
+    - kind: fixed
+      description: The page Budgets says that budgets are not set up for a gateway without budget policies instead of showing two errors
+    - kind: fixed
+      description: HEAD on the alerts, budgets and budget request routes of the API answers an admin as GET does
+    - kind: fixed
+      description: The HTTP metrics count an API request whose handler panicked under its route
     - kind: changed
-      description: One setting currency (default USD) replaces focus.billingCurrency, and keys.unitsPerCurrencyUnit replaces keys.unitsPerEuro
-    - kind: changed
-      description: FOCUS 1.5 gains SubAccountId, SubAccountName and SubAccountType per gateway
-    - kind: changed
-      description: Group owners match the groups claim exactly, and e-mail addresses count only when verified (oidc.emailVerifiedClaim)
-    - kind: changed
-      description: The sidebar groups its pages into sections, and the page Mine is My usage at /my-usage
-    - kind: changed
-      description: The portal has a logo of its own
-    - kind: changed
-      description: The chart refuses an access log attribute in gatewayPolicy.accessLog.attributes that it adds itself
-    - kind: changed
-      description: Migrations 020 to 022 and session migrations 004 and 005 are new; a downgrade to 0.3.0 needs a database backup from before the upgrade
+      description: A bearer token that names nobody gets 401 on every route of the API
