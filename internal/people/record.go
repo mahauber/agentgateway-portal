@@ -9,6 +9,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 
 	"github.com/mahauber/agentgateway-portal/internal/identity"
+	"github.com/mahauber/agentgateway-portal/internal/retention"
 )
 
 const recordSQL = `
@@ -43,7 +44,7 @@ func (s *Service) finish(ctx context.Context, id int64, cause error) {
 
 // Trim deletes the records of exports made more than months before now and returns how many.
 func (s *Service) Trim(ctx context.Context, now time.Time, months int) (int64, error) {
-	tag, err := s.pool.Exec(ctx, trimSQL, now.UTC().AddDate(0, -months, 0))
+	tag, err := s.pool.Exec(ctx, trimSQL, retention.Cutoff(now.UTC(), months))
 	if err != nil {
 		return 0, fmt.Errorf("people: trim: %w", err)
 	}
