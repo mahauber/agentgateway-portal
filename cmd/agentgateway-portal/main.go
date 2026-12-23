@@ -284,7 +284,7 @@ func start(ctx context.Context, cfg config.Config, log *slog.Logger, p probes) e
 	budgetLog := budgets.NewAuditLog(pool)
 	requests := budgets.NewRequests(pool)
 
-	budgetGateways, err := newBudgets(mgr, cfg.Budgets, gateways, store, budgetLog, requests, log)
+	budgetGateways, err := newBudgets(mgr, cfg, gateways, store, budgetLog, requests, log)
 	if err != nil {
 		return err
 	}
@@ -369,12 +369,12 @@ func (a apis) register(mux *http.ServeMux) {
 
 const budgetSyncInterval = 15 * time.Second
 
-func newBudgets(mgr manager.Manager, list []budgets.Settings, gateways []keysapi.Gateway, j *journal.Store, audit *budgets.AuditLog,
+func newBudgets(mgr manager.Manager, cfg config.Config, gateways []keysapi.Gateway, j *journal.Store, audit *budgets.AuditLog,
 	requests *budgets.Requests, log *slog.Logger,
 ) ([]budgetsapi.Gateway, error) {
-	out := make([]budgetsapi.Gateway, 0, len(list))
+	out := make([]budgetsapi.Gateway, 0, len(cfg.Budgets))
 
-	for _, s := range list {
+	for _, s := range cfg.Budgets {
 		var keySvc budgetsapi.KeyReader
 
 		for _, g := range gateways {
@@ -404,6 +404,14 @@ func newBudgets(mgr manager.Manager, list []budgets.Settings, gateways []keysapi
 		Logger: log.With("component", "budgets"),
 	}
 	if err := mgr.Add(sweeper); err != nil {
+		return nil, fmt.Errorf("manager: %w", err)
+	}
+
+	retention := &budgets.Retention{
+		Requests: requests, Months: cfg.Keys.AuditRetentionMonths, Interval: time.Hour, Now: time.Now,
+		Logger: log.With("component", "budgets"),
+	}
+	if err := mgr.Add(retention); err != nil {
 		return nil, fmt.Errorf("manager: %w", err)
 	}
 
