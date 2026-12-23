@@ -472,6 +472,45 @@ func fillCluster(t *testing.T, c client.Client, gateway string) {
 		return []identity.SignIn{{Actor: anna.actor(), Since: since}, {Actor: bob.actor(), Since: since}}, nil
 	}, slog.New(slog.DiscardHandler))
 	must(loop.RunOnce(ctx))
+	checkSecretFields(t, c)
+}
+
+func checkSecretFields(t *testing.T, c client.Client) {
+	t.Helper()
+
+	known := []string{
+		keys.AnnotationPurpose, keys.AnnotationCreatedBy, keys.AnnotationCreatedAt, keys.AnnotationReason, keys.AnnotationOwner,
+		keys.AnnotationAlerts, keys.AnnotationRotationInterval,
+		"name", "models", "issued", "expires", "cost_center", "monthly_budget_units", "requests_per_minute", "tokens_per_minute",
+		"budget_mode", "throttle_requests_per_minute", "tags",
+	}
+
+	var list corev1.SecretList
+	if err := c.List(t.Context(), &list); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, s := range list.Items {
+		fields := slices.Collect(maps.Keys(s.Annotations))
+
+		for _, data := range s.Data {
+			var entry struct {
+				Metadata map[string]any `json:"metadata"`
+			}
+
+			if err := json.Unmarshal(data, &entry); err != nil {
+				t.Fatal(err)
+			}
+
+			fields = slices.AppendSeq(fields, maps.Keys(entry.Metadata))
+		}
+
+		for _, f := range fields {
+			if !slices.Contains(known, f) {
+				t.Errorf("the key Secret holds %s: decide whether it can name a person, and add it to the export", f)
+			}
+		}
+	}
 }
 
 type budgetCluster struct{ configMaps map[string]corev1.ConfigMap }
