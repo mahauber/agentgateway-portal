@@ -87,9 +87,9 @@ The revisions `vk-<name>.v<N>`, labelled `agentgateway-portal.dev/revision: "tru
 `reason`, `message`, `count` and `last_time`, are the audit trail; since 0.3.0 `change.before` and
 `change.after` also hold `owner`, `metadata` and `alerts`. A revision without
 `actor_subject`, `actor_issuer`, `count` or `last_time`, as releases before them wrote it, stays
-valid: it names its actor by `actor` alone and stands for one action. Since 0.5.0 (RFC #221) the
-revision of a person's action holds `actor_role`, `admin` or `owner`; one without it is of the
-background loop or from an earlier release and does not say the role. A release before 0.5.0 ignores
+valid: it names its actor by `actor` alone and stands for one action. Since RFC #221 (unreleased)
+the revision of a person's action holds `actor_role`, `admin` or `owner`; one without it is of the
+background loop or from an earlier release and does not say the role. An earlier release ignores
 the field, and drops it from a refused revision when it counts a further refusal there, so that a
 revision never names a role that does not hold for all its refusals. A release reads every
 revision an earlier release wrote. New fields and new values of `action` or `result` are minor
@@ -192,7 +192,7 @@ answer `truncated`. `GET /audit` gains the kinds `request`, `decline` and `raise
 `budget_requested`, `request_declined` and `budget_raised`, the results `pending`, `failed` and
 `unknown` for a raise, the field `message` and the fields `target`, `key`, `request_id` and
 `raise_id` of `budget`; a client that reads amounts alone filters by `kind`. `/audit.csv` adds the
-columns `request_id`, `raise_id` and `error` at the end, and since 0.5.0 `actor_role` (#228) after
+columns `request_id`, `raise_id` and `error` at the end, and `actor_role` (#228, unreleased) after
 them, empty for budget rows; `GET /audit` and `GET /keys/{name}` show it on revisions. `GET /gateways` and the `gateways` of
 `GET /me/keys` gain `budgets`. A key in `GET /keys`, `GET /keys/{name}` and `GET /me/keys` gains
 `credited_month`; its `status`, `used_percent` and `budget_warning`, and the gauge

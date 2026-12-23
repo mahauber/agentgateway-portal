@@ -246,7 +246,10 @@ func TestService_refuse_roleOfOldRevision(t *testing.T) {
 
 	refused := refusalsOf(t, s, "team-a")
 	expect(t, "refusals", rolesOf(refused), []string{`revoked refused as "" ×1`, `revoked refused as "admin" ×1`, `revoked refused as "owner" ×1`})
-	expect(t, "the same refusal but for the role", refused[0].Message, refused[1].Message)
+
+	if len(refused) > 1 {
+		expect(t, "the same refusal but for the role", refused[0].Message, refused[1].Message)
+	}
 }
 
 func TestRevision_recentRefusals_acrossRoles(t *testing.T) {
