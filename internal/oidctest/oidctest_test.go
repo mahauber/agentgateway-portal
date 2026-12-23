@@ -139,6 +139,81 @@ func TestIssuer_endSession(t *testing.T) {
 	}
 }
 
+func TestIssuer_clientCredentials(t *testing.T) {
+	t.Parallel()
+
+	iss := startIssuer(t)
+	form := func(grant, id, secret string) url.Values {
+		return url.Values{"grant_type": {grant}, "client_id": {id}, "client_secret": {secret}}
+	}
+
+	for _, tt := range []struct {
+		name   string
+		form   url.Values
+		status int
+		roles  []string
+	}{
+		{"cost reader", form("client_credentials", "focus-export", oidctest.ClientSecret), http.StatusOK, []string{oidctest.CostReaderRole}},
+		{"no role", form("client_credentials", "focus-export-no-role", oidctest.ClientSecret), http.StatusOK, []string{}},
+		{"wrong secret", form("client_credentials", "focus-export", "other"), http.StatusUnauthorized, nil},
+		{"unknown client", form("client_credentials", "other", oidctest.ClientSecret), http.StatusUnauthorized, nil},
+		{"the portal's client", form("client_credentials", oidctest.ClientID, oidctest.ClientSecret), http.StatusBadRequest, nil},
+		{"a machine with a code", form("authorization_code", "focus-export", oidctest.ClientSecret), http.StatusBadRequest, nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, iss.URL()+"/token", strings.NewReader(tt.form.Encode()))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+			res, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			defer func() { _ = res.Body.Close() }()
+
+			if res.StatusCode != tt.status {
+				t.Fatalf("status = %d, want %d", res.StatusCode, tt.status)
+			}
+
+			if tt.status != http.StatusOK {
+				return
+			}
+
+			var body struct {
+				AccessToken string `json:"access_token"`
+			}
+			if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
+				t.Fatal(err)
+			}
+
+			var claims struct {
+				Audience string   `json:"aud"`
+				Username string   `json:"preferred_username"`
+				Groups   []string `json:"groups"`
+			}
+
+			payload, err := base64.RawURLEncoding.DecodeString(strings.Split(body.AccessToken, ".")[1])
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if err := json.Unmarshal(payload, &claims); err != nil {
+				t.Fatal(err)
+			}
+
+			if claims.Audience != oidctest.BearerAudience || claims.Username != tt.form.Get("client_id") || !slices.Equal(claims.Groups, tt.roles) {
+				t.Errorf("claims = %+v, want the audience %q and the roles %q", claims, oidctest.BearerAudience, tt.roles)
+			}
+		})
+	}
+}
+
 func TestIssuer_AccessToken_objectID(t *testing.T) {
 	t.Parallel()
 

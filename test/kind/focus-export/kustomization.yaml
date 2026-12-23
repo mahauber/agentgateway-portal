@@ -1,0 +1,72 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: agp-focus-export
+resources:
+  - ../../../focus-export
+patches:
+  - target:
+      kind: CronJob
+      name: focus-export
+    patch: |-
+      apiVersion: batch/v1
+      kind: CronJob
+      metadata:
+        name: focus-export
+      spec:
+        suspend: true
+        jobTemplate:
+          spec:
+            template:
+              spec:
+                initContainers:
+                  - name: download
+                    env:
+                      - name: PORTAL
+                        value: http://agentgateway-portal.agentgateway-portal.svc.cluster.local:8080
+                      - name: TOKEN_URL
+                        value: http://fixtures.agp-fixtures.svc.cluster.local:8080/token
+                containers:
+                  - name: upload
+                    env:
+                      - name: RCLONE_CONFIG_STORE_PROVIDER
+                        value: Rclone
+                      - name: RCLONE_CONFIG_STORE_ENDPOINT
+                        value: http://store:8080
+                      - name: RCLONE_CONFIG_STORE_ENV_AUTH
+                        value: "false"
+                      - name: RCLONE_CONFIG_STORE_ACCESS_KEY_ID
+                        valueFrom:
+                          secretKeyRef:
+                            name: store
+                            key: access-key-id
+                      - name: RCLONE_CONFIG_STORE_SECRET_ACCESS_KEY
+                        valueFrom:
+                          secretKeyRef:
+                            name: store
+                            key: secret-access-key
+  - target:
+      kind: NetworkPolicy
+      name: focus-export
+    patch: |-
+      - op: add
+        path: /spec/egress/-
+        value:
+          to:
+            - namespaceSelector:
+                matchLabels:
+                  kubernetes.io/metadata.name: agentgateway-portal
+              podSelector:
+                matchLabels:
+                  app.kubernetes.io/name: agentgateway-portal
+            - namespaceSelector:
+                matchLabels:
+                  kubernetes.io/metadata.name: agp-fixtures
+              podSelector:
+                matchLabels:
+                  app.kubernetes.io/name: fixtures
+            - podSelector:
+                matchLabels:
+                  app.kubernetes.io/name: store
+          ports:
+            - port: 8080
+              protocol: TCP

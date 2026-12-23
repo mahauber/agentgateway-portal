@@ -62,6 +62,19 @@ func Users() []User {
 	}
 }
 
+// BearerAudience is the audience of the tokens that Machines get.
+const BearerAudience = "agentgateway-portal-api"
+
+// Machines returns the clients that sign in as themselves with the grant client_credentials, their
+// client ID as Username and ClientSecret as their secret: focus-export holds CostReaderRole,
+// focus-export-no-role no role. Their access tokens carry the claims of Users and BearerAudience.
+func Machines() []User {
+	return []User{
+		{Subject: "61d0a7f4-focus-export", ObjectID: "oid-b84e09c1-focus-export", Username: "focus-export", Roles: []string{CostReaderRole}},
+		{Subject: "c27f5e38-focus-export-no-role", ObjectID: "oid-46a3f7d2-focus-export-no-role", Username: "focus-export-no-role", Roles: []string{}},
+	}
+}
+
 type grant struct {
 	user      User
 	nonce     string
@@ -173,6 +186,7 @@ func (i *Issuer) discovery(w http.ResponseWriter, _ *http.Request) {
 		"jwks_uri":                              i.url + "/keys",
 		"end_session_endpoint":                  i.url + "/logout",
 		"response_types_supported":              []string{"code"},
+		"grant_types_supported":                 []string{"authorization_code", "client_credentials"},
 		"subject_types_supported":               []string{"public"},
 		"id_token_signing_alg_values_supported": []string{"RS256"},
 		"code_challenge_methods_supported":      []string{"S256"},
@@ -235,7 +249,7 @@ func (i *Issuer) authorize(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, back.String(), http.StatusFound)
 }
 
-func (i *Issuer) clientOK(r *http.Request) bool {
+func credentials(r *http.Request) (id, secret string) {
 	id, secret, ok := r.BasicAuth()
 	if !ok {
 		id, secret = r.PostForm.Get("client_id"), r.PostForm.Get("client_secret")
@@ -244,12 +258,40 @@ func (i *Issuer) clientOK(r *http.Request) bool {
 	id, _ = url.QueryUnescape(id)
 	secret, _ = url.QueryUnescape(secret)
 
-	return id == ClientID && secret == ClientSecret
+	return id, secret
+}
+
+func machine(clientID string) (User, bool) {
+	for _, m := range Machines() {
+		if m.Username == clientID {
+			return m, true
+		}
+	}
+
+	return User{}, false
 }
 
 func (i *Issuer) token(w http.ResponseWriter, r *http.Request) {
-	if err := r.ParseForm(); err != nil || !i.clientOK(r) {
+	err := r.ParseForm()
+	id, secret := credentials(r)
+	m, isMachine := machine(id)
+
+	if err != nil || secret != ClientSecret || id != ClientID && !isMachine {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid_client"})
+
+		return
+	}
+
+	if clientCredentials := r.PostForm.Get("grant_type") == "client_credentials"; clientCredentials != isMachine {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unauthorized_client"})
+
+		return
+	}
+
+	if isMachine {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"access_token": i.Sign(i.claims(m, BearerAudience, 5*time.Minute)), "token_type": "Bearer", "expires_in": 300,
+		})
 
 		return
 	}
