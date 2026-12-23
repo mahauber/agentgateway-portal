@@ -59,6 +59,8 @@ updates:
         versions: [">= 2.0.0"]
       - dependency-name: "agentgateway/agentgateway"
         versions: [">= 2.0.0"]
+      - dependency-name: "apache/superset"
+        versions: [">= 7.0.0.a, < 7.0.0"]
     groups:
       agentgateway:
         patterns:

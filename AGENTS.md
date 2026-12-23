@@ -1162,10 +1162,14 @@ package cannot be made private again.
   (`-redirect-uris` and `-post-logout-redirect-uris` of the fixtures), so every run on a kept
   cluster restarts the fixtures pod.
 - Dependabot compares Docker tags only with the same suffix, so `superset` stays on `-dev` and `bun`
-  on `-distroless`. It treats a tag with `dev` in it as a pre-release and then keeps pre-release
-  candidates; Superset's release candidates (`7.0.0rc3-dev`) do not parse as a version with a suffix
-  and are skipped (`docker/lib/dependabot/docker/tag.rb` and `update_checker.rb` of dependabot-core,
-  read on 2026-12-14, not tried). Both images are on Docker Hub, so the 7-day cooldown applies.
+  on `-distroless`. It takes `6.1.0-dev` for a pre-release because of `dev` and then keeps
+  pre-release candidates, and `7.0.0rc3-dev` parses as version `7.0.0rc3` with the suffix `-dev`, so
+  it proposed that tag on 2026-12-20 (#188, closed). The `ignore` range `>= 7.0.0.a, < 7.0.0` keeps
+  out the release candidates of 7.0.0 only and lets `7.0.0-dev` through (tried on 2026-12-22 with
+  the update checker of dependabot-core `5c8d656` and the image's tag list, not on GitHub). No
+  range covers the candidates of every version: `6.1.1rc1-dev` would be proposed; close such a
+  pull request and add a range for its version. Both images are on Docker Hub, so the 7-day
+  cooldown applies.
 - `journal_monthly` is kept by statement-level triggers on `journal_daily` (migration 010): every
   insert, update and delete of daily sums changes the monthly sums by the difference, in the same
   transaction. `TRUNCATE journal_daily`, `session_replication_role = replica` and a restore with
