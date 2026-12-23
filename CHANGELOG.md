@@ -12,7 +12,7 @@ without it.
 ## [Unreleased]
 
 Back up the database before the upgrade ([docs/scale.md](docs/scale.md#backup)): session migration
-006 and journal migration 023 are new, and a binary refuses a schema newer than its own, so a
+006 and journal migrations 023 and 024 are new, and a binary refuses a schema newer than its own, so a
 downgrade to 0.4.1 needs the database from before the upgrade, also where no role is configured.
 
 ### Added
@@ -44,6 +44,13 @@ downgrade to 0.4.1 needs the database from before the upgrade, also where no rol
   Parquet or CSV file per month with a manifest, the running and the previous month replaced by each
   run. It runs beside the portal with a token of the cost reader; the portal and the chart stay as
   they are.
+- Answers to "what do you hold about me" (#245, RFC #242, step 2,
+  [docs/personal-data.md](docs/personal-data.md)). Every signed-in person downloads their own data on
+  My usage (`GET /api/v1/me/export`), also with a bearer token. An admin searches for a person's ids
+  (`POST /api/v1/people/search`) and exports the ids they confirm (`POST /api/v1/people/export`), which is
+  recorded with who, when and why. Both give one JSON file with the person's calls, sums, sessions, keys,
+  actions, budget requests and alerts from every gateway; other people appear by role only. The new page
+  also lists what the portal stores about people and for how long.
 
 ### Changed
 
