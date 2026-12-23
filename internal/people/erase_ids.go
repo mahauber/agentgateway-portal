@@ -128,7 +128,7 @@ func (e *erasure) addressesInTexts(ctx context.Context, tx pgx.Tx, clusters []cl
 		}
 	}
 
-	return emailPattern.FindAllString(strings.Join(texts, "\n"), -1), nil
+	return identity.EmailPattern.FindAllString(strings.Join(texts, "\n"), -1), nil
 }
 
 func (e *erasure) callers(ctx context.Context, tx pgx.Tx) ([]string, error) {
@@ -177,7 +177,8 @@ func (p Person) lowerEmails() []string {
 }
 
 // AddressKey is a key that only an e-mail address ties to the person: its owner, now or in a
-// revision, has no name or an address in its place, or the address is the contact of a group.
+// revision, has no name, an address in its place, or a name that is not recorded with the person's
+// journal ids and sign-ins and that only the admin confirmed; or the address is the contact of a group.
 type AddressKey struct {
 	Gateway string `json:"gateway"`
 	Key     string `json:"key"`
@@ -189,10 +190,10 @@ func (e *erasure) byAddress(clusters []cluster) []AddressKey {
 	for _, c := range clusters {
 		for _, f := range contactsIn([]cluster{c}) {
 			name := strings.TrimSpace(f.Name)
-			nameless := isAddressOnly(f.Contact) && (name == "" || e.person().hasEmail(name)) && e.doc.owned(f.Contact)
+			unproven := !containsFold(e.doc.recorded, name) || e.person().hasEmail(name)
 			key := AddressKey{Gateway: c.gateway, Key: strings.TrimPrefix(f.key, c.gateway+"/")}
 
-			if (nameless || e.doc.reachesGroup(f.Contact)) && !slices.Contains(out, key) {
+			if (isAddressOnly(f.Contact) && unproven && e.doc.owned(f.Contact) || e.doc.reachesGroup(f.Contact)) && !slices.Contains(out, key) {
 				out = append(out, key)
 			}
 		}

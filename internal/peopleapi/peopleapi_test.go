@@ -185,6 +185,7 @@ func TestExport_failures(t *testing.T) {
 			{fmt.Errorf("write: %w", people.ErrTooLarge), http.StatusInsufficientStorage, `"too_large"`},
 			{&people.UnavailableError{Gateway: "remote", Err: errors.New("dial 10.0.0.1")}, http.StatusServiceUnavailable, "The gateway remote cannot be read right now"},
 			{errors.Join(people.ErrDatabase, errors.New("at 10.0.0.1")), http.StatusNotImplemented, "PostgreSQL 17 or later and a database with the encoding UTF8"},
+			{&people.InvalidError{Err: people.ErrReasonNames}, http.StatusBadRequest, "Name your case instead"},
 			{errors.New("dial 10.0.0.1"), http.StatusServiceUnavailable, "cannot be read completely"},
 		} {
 			if strings.HasSuffix(route.target, "search") && (errors.Is(tt.err, people.ErrBusy) || errors.Is(tt.err, people.ErrTooLarge)) {

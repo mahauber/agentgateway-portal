@@ -1,18 +1,17 @@
 package people
 
 import (
-	"regexp"
 	"slices"
 	"strings"
 	"unicode"
+
+	"github.com/mahauber/agentgateway-portal/internal/identity"
 )
 
 const (
 	removed   = "[removed]"
 	shortTerm = 4
 )
-
-var emailPattern = regexp.MustCompile(`[^\s@<>()\[\]{}"',;:]+@[^\s@<>()\[\]{}"',;:]*[\p{L}\p{N}]`)
 
 type texts struct {
 	all    []*string
@@ -105,7 +104,7 @@ func (t *texts) removeOthers() {
 }
 
 func (t *texts) without(s string, terms []term) string {
-	s = emailPattern.ReplaceAllStringFunc(s, func(email string) string {
+	s = identity.EmailPattern.ReplaceAllStringFunc(s, func(email string) string {
 		if containsFold(t.own, email) {
 			return email
 		}

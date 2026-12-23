@@ -1,15 +1,12 @@
 package keys
 
 import (
-	"regexp"
 	"strings"
 
 	"github.com/mahauber/agentgateway-portal/internal/identity"
 )
 
 const removedText = "[removed]"
-
-var emailPattern = regexp.MustCompile(`[^\s@<>()\[\]{}"',;:]+@[^\s@<>()\[\]{}"',;:]*[\p{L}\p{N}]`)
 
 func (r Revision) withoutPeople() Revision {
 	text := textWithout(r.subjects())
@@ -70,5 +67,5 @@ func textWithout(subjects []string) func(string) string {
 
 	ids := strings.NewReplacer(pairs...)
 
-	return func(s string) string { return ids.Replace(emailPattern.ReplaceAllString(s, removedText)) }
+	return func(s string) string { return ids.Replace(identity.EmailPattern.ReplaceAllString(s, removedText)) }
 }

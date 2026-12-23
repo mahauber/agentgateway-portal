@@ -147,12 +147,6 @@ func (a *API) refuse(w http.ResponseWriter, r *http.Request, err error) {
 		return
 	}
 
-	if invalid, ok := errors.AsType[*people.InvalidError](err); ok {
-		writeError(w, http.StatusBadRequest, "invalid", invalid.Error())
-
-		return
-	}
-
 	if errors.Is(err, people.ErrErasureOpen) {
 		writeError(w, http.StatusConflict, "conflict", "An erasure of one of these ids is still open.")
 

@@ -66,15 +66,57 @@ func (d *document) readNames(ctx context.Context, tx pgx.Tx, clusters []cluster)
 		return err
 	}
 
-	for _, name := range d.person.Names {
+	for _, f := range found {
+		d.recorded = withName(d.recorded, f.Name)
+	}
+
+	for _, name := range slices.Concat(d.person.Names, d.recorded) {
 		d.spellings = withName(d.spellings, name)
 	}
 
-	for _, f := range found {
-		d.spellings = withName(d.spellings, f.Name)
+	return nil
+}
+
+func (d *document) checkReason(reason string, named []NamedID) error {
+	names := slices.Clone(d.spellings)
+	for _, n := range named {
+		names = append(names, n.Names...)
+	}
+
+	if d.person.isIn(reason) || slices.ContainsFunc(names, func(name string) bool { return holdsName(reason, name) }) {
+		return &InvalidError{Err: ErrReasonNames}
 	}
 
 	return nil
+}
+
+func (p Person) isIn(reason string) bool {
+	ids := slices.Concat(p.JournalIDs, p.subjects(), p.Emails)
+
+	return slices.ContainsFunc(ids, func(id string) bool { return strings.Contains(strings.ToLower(reason), strings.ToLower(id)) }) ||
+		slices.ContainsFunc(p.Names, func(name string) bool { return holdsName(reason, name) })
+}
+
+func holdsName(text, name string) bool {
+	words, wanted := wordsOf(text), wordsOf(name)
+	slices.Sort(wanted)
+
+	for at := 0; len(wanted) > 0 && at+len(wanted) <= len(words); at++ {
+		if slices.Equal(slices.Sorted(slices.Values(words[at:at+len(wanted)])), wanted) {
+			return true
+		}
+	}
+
+	return false
+}
+
+func wordsOf(s string) []string {
+	words := strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !inWord(r) && !strings.ContainsRune("-_.'’@", r) })
+	for i, w := range words {
+		words[i] = strings.TrimFunc(w, func(r rune) bool { return !inWord(r) })
+	}
+
+	return slices.DeleteFunc(words, func(w string) bool { return w == "" })
 }
 
 func withName(names []string, name string) []string {

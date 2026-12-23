@@ -4,6 +4,7 @@ package people
 
 import (
 	"errors"
+	"io"
 	"reflect"
 	"strings"
 	"testing"
@@ -65,7 +66,9 @@ func TestErasure_reusedAddress(t *testing.T) {
 		"no name":                  {"", olga(), true, []AddressKey{{Gateway: "default", Key: "first"}}},
 		"the person's name":        {"olga neu", olga(), true, []AddressKey{}},
 		"a spelling not confirmed": {"Neu, Olga", olga(), false, []AddressKey{}},
-		"a confirmed spelling":     {"Neu, Olga", olga("O. Neu", " neu, OLGA"), true, []AddressKey{}},
+		"a confirmed spelling":     {"Neu, Olga", olga("O. Neu", " neu, OLGA"), true, []AddressKey{{Gateway: "default", Key: "first"}}},
+		"someone else's confirmed": {"Oskar Alt", olga("Oskar Alt"), true, []AddressKey{{Gateway: "default", Key: "first"}}},
+		"a recorded one confirmed": {"Olga Neu", olga("Olga Neu"), true, []AddressKey{}},
 		"the address as its name":  {"Desk@example.org", olga(), true, []AddressKey{{Gateway: "default", Key: "first"}}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -113,6 +116,37 @@ func TestErasure_reusedAddress(t *testing.T) {
 				t.Errorf("the address of the person stays, left %v:\n%s", done.Left, after)
 			}
 		})
+	}
+}
+
+func TestReason_holdsARecordedName(t *testing.T) {
+	t.Parallel()
+
+	g := withOlga(t)
+	g.endedKey(t, "first", "Oskar Alt")
+
+	stored := g.stored(t)
+	export := func(reason string) error {
+		return g.ExportFor(t.Context(), olga(), bob.actor(), reason, false, func(int64) io.Writer { return io.Discard })
+	}
+
+	for _, reason := range []string{"Olga Neu left the company", "for neu, OLGA.", "desk of Oskar Alt", "from " + sharedDesk} {
+		_, previewed := g.PreviewErasure(t.Context(), olga(), KeepActions, reason, bob.actor())
+		_, started := g.StartErasure(t.Context(), olga(), KeepActions, reason, bob.actor())
+
+		for what, err := range map[string]error{"a preview": previewed, "a start": started, "an export": export(reason)} {
+			if _, ok := errors.AsType[*InvalidError](err); !ok || !errors.Is(err, ErrReasonNames) {
+				t.Errorf("%s for %q = %v, want it refused", what, reason, err)
+			}
+		}
+	}
+
+	if g.stored(t) != stored {
+		t.Error("a refused reason was stored")
+	}
+
+	if err := export("Case Neu 7, Olgas desk"); err != nil {
+		t.Errorf("an export for a reason with other words = %v", err)
 	}
 }
 

@@ -261,6 +261,12 @@ func (a *API) done(w http.ResponseWriter, r *http.Request, what string, err erro
 }
 
 func (a *API) fail(w http.ResponseWriter, r *http.Request, what string, err error) {
+	if invalid, ok := errors.AsType[*people.InvalidError](err); ok {
+		writeError(w, http.StatusBadRequest, "invalid", invalid.Error())
+
+		return
+	}
+
 	a.log.ErrorContext(r.Context(), what+" unavailable", "error", err)
 
 	if u, ok := errors.AsType[*people.UnavailableError](err); ok {

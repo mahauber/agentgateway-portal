@@ -120,7 +120,7 @@ func (e *BlockedError) Error() string {
 // The errors of StartErasure beside BlockedError.
 var (
 	ErrErasureOpen    = errors.New("people: an erasure of one of these ids is still open")
-	ErrReasonNames    = errors.New("the reason holds one of the ids or names; it stays after the erasure, so it must not name the person")
+	ErrReasonNames    = errors.New("the reason holds an id or a name recorded for one of them; it is kept, so it must not name the person. Name your case instead, for example its number")
 	ErrErasedID       = errors.New("the id " + ErasedPerson + " and those that start with " + ErasedPrefix + " stand for people who were erased")
 	ErrUnknownActions = errors.New("actions must be keep or replace")
 	ErrOwnActions     = errors.New("nobody removes their own name from the audit log: another admin must start an erasure of you with replace")
@@ -227,9 +227,7 @@ func checkErasure(p Person, actions Actions, reason string, by identity.Actor) e
 		return ErrErasedID
 	}
 
-	if slices.ContainsFunc(slices.Concat(ids, p.Names), func(s string) bool {
-		return strings.Contains(strings.ToLower(reason), strings.ToLower(strings.TrimSpace(s)))
-	}) {
+	if p.isIn(reason) {
 		return ErrReasonNames
 	}
 
@@ -276,6 +274,10 @@ func (s *Service) prepare(ctx context.Context, p Person, actions Actions, reason
 
 	if err := e.readEvidence(ctx, clusters); err != nil {
 		return nil, Preview{}, databaseError(err)
+	}
+
+	if err := e.doc.checkReason(reason, e.named); err != nil {
+		return nil, Preview{}, err
 	}
 
 	blocked, err := e.blockers(ctx, clusters)
