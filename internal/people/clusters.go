@@ -123,7 +123,8 @@ func holdersIn(clusters []cluster) []holder {
 			add(k.Owner.Email, k.Owner.Subject, k.Owner.Issuer)
 		}
 
-		for _, a := range actedAsOwner(c) {
+		acted, _ := ownership(c)
+		for _, a := range acted {
 			add(a.email, a.Subject, a.Issuer)
 		}
 
@@ -145,32 +146,61 @@ func holdersIn(clusters []cluster) []holder {
 	return out
 }
 
-func actedAsOwner(c cluster) []holder {
-	var out []holder
+type ownedSince struct {
+	owner identity.Contact
+	since time.Time
+}
 
-	owners := firstOwners(c)
+type ownerHistory map[string][]ownedSince
 
-	for _, r := range c.Revisions {
-		if st := r.Change.Before; st != nil && st.Owner != nil {
-			owners[r.Key] = *st.Owner
-		}
+func (h ownerHistory) at(key string, t time.Time) identity.Contact {
+	var owner identity.Contact
 
-		if o := owners[r.Key]; o.Kind == identity.ContactPerson && mayActAsOwner(r) {
-			out = append(out, holder{email: o.Email, Subject: r.ActorSubject, Issuer: r.ActorIssuer})
-		}
-
-		if st := r.Change.After; st != nil && st.Owner != nil {
-			if o := *st.Owner; o.Kind == identity.ContactPerson && o.Name != "" && strings.EqualFold(o.Name, r.Actor) {
-				out = append(out, holder{email: o.Email, Subject: r.ActorSubject, Issuer: r.ActorIssuer})
-			}
-
-			if r.Result == keys.ResultDone {
-				owners[r.Key] = *st.Owner
-			}
+	for _, o := range h[key] {
+		if !o.since.After(t) {
+			owner = o.owner
 		}
 	}
 
-	return out
+	return owner
+}
+
+func ownership(c cluster) ([]holder, ownerHistory) {
+	var out []holder
+
+	owners, history := firstOwners(c), ownerHistory{}
+	for key, o := range owners {
+		history[key] = []ownedSince{{owner: o}}
+	}
+
+	set := func(r keys.Revision, st *keys.State) {
+		if st != nil && st.Owner != nil && *st.Owner != owners[r.Key] {
+			owners[r.Key] = *st.Owner
+			history[r.Key] = append(history[r.Key], ownedSince{owner: *st.Owner, since: r.Time})
+		}
+	}
+
+	for _, r := range c.Revisions {
+		set(r, r.Change.Before)
+
+		if o := owners[r.Key]; o.Kind == identity.ContactPerson && mayActAsOwner(r) || isNamed(o, r.Actor) {
+			out = append(out, holder{email: o.Email, Subject: r.ActorSubject, Issuer: r.ActorIssuer})
+		}
+
+		if st := r.Change.After; st != nil && st.Owner != nil && isNamed(*st.Owner, r.Actor) {
+			out = append(out, holder{email: st.Owner.Email, Subject: r.ActorSubject, Issuer: r.ActorIssuer})
+		}
+
+		if r.Result == keys.ResultDone {
+			set(r, r.Change.After)
+		}
+	}
+
+	return out, history
+}
+
+func isNamed(c identity.Contact, name string) bool {
+	return c.Email != "" && c.Name != "" && strings.EqualFold(c.Name, name)
 }
 
 func firstOwners(c cluster) map[string]identity.Contact {
@@ -237,15 +267,18 @@ func (d *document) contest(holders []holder) {
 }
 
 func (d *document) owned(c identity.Contact) bool {
-	if !d.person.owns(c) {
-		return false
-	}
-
-	return c.Subject != "" || !containsFold(d.contested, c.Email)
+	return d.person.owns(c) && (c.Subject != "" || !d.isShared(c))
 }
 
 func (d *document) reachesGroup(c identity.Contact) bool {
-	return d.person.reachesGroup(c) && !containsFold(d.contested, c.Email)
+	return d.person.reachesGroup(c) && !d.isShared(c)
+}
+
+func (d *document) isShared(c identity.Contact) bool {
+	shared := containsFold(d.contested, c.Email)
+	d.shared = d.shared || shared
+
+	return shared
 }
 
 func (d *document) readKeys(clusters []cluster) {
@@ -273,6 +306,8 @@ func (d *document) readKeys(clusters []cluster) {
 func (d *document) addKey(gateway string, k keys.Key) {
 	d.words.isOther(k.CreatedBy)
 
+	d.shared = d.shared || k.Owner.Ambiguous() && d.person.hasEmail(k.Owner.Email)
+
 	if !d.person.owns(k.Owner) {
 		d.words.isOther(k.Owner.Name, k.Owner.Subject, k.Owner.Email)
 	}
@@ -295,7 +330,7 @@ func (d *document) addKey(gateway string, k keys.Key) {
 }
 
 func (d *document) contact(who string, c identity.Contact) contactJSON {
-	return contactJSON{Who: who, Email: c.Email, Name: d.words.keep(c.Name), Subject: c.Subject, Issuer: c.Issuer, BoundAt: c.BoundAt}
+	return contactJSON{Who: who, Email: c.Email, Name: d.words.keepName(c.Name), Subject: c.Subject, Issuer: c.Issuer, BoundAt: c.BoundAt}
 }
 
 func (d *document) addRevision(gateway string, r keys.Revision) {

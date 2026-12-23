@@ -12,6 +12,7 @@ import (
 
 	"github.com/mahauber/agentgateway-portal/internal/alerts"
 	"github.com/mahauber/agentgateway-portal/internal/budgets"
+	"github.com/mahauber/agentgateway-portal/internal/identity"
 	"github.com/mahauber/agentgateway-portal/internal/money"
 )
 
@@ -309,6 +310,39 @@ func (d *document) readSessions(ctx context.Context, tx pgx.Tx) error {
 
 	for _, n := range names {
 		d.words.isOwn(n.Name)
+	}
+
+	return nil
+}
+
+const keyRequestsSQL = `
+SELECT gateway, budget_values[1], created_at, requester_subject, requester_issuer FROM budget_request
+WHERE target_kind = 'key' AND requester_issuer <> ''`
+
+func (d *document) readKeyRequests(ctx context.Context, tx pgx.Tx, clusters []cluster) error {
+	type row struct {
+		Gateway, Key    string
+		Asked           time.Time
+		Subject, Issuer string
+	}
+
+	if len(d.person.Emails) == 0 {
+		return nil
+	}
+
+	requests, err := collect[row](ctx, tx, "requests for keys", keyRequestsSQL)
+	if err != nil {
+		return err
+	}
+
+	for _, c := range clusters {
+		_, history := ownership(c)
+
+		for _, r := range requests {
+			if o := history.at(r.Key, r.Asked); r.Gateway == c.gateway && o.Kind == identity.ContactPerson {
+				d.contest([]holder{{email: o.Email, Subject: r.Subject, Issuer: r.Issuer}})
+			}
+		}
 	}
 
 	return nil

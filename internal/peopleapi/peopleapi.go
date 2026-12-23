@@ -25,6 +25,9 @@ import (
 // CSRFHeader must be "1" on every POST, which a form of another site cannot send.
 const CSRFHeader = "X-Portal-Request"
 
+// StalledAfter is how long a client may take none of an export before the connection is aborted.
+const StalledAfter = 45 * time.Second
+
 const (
 	maxBody   = 64 << 10
 	maxReason = 500
@@ -42,17 +45,19 @@ type API struct {
 	people People
 	log    *slog.Logger
 	now    func() time.Time
+	stall  time.Duration
 }
 
 // New returns the routes on p, logging to log.
 func New(p People, log *slog.Logger) *API {
-	return &API{people: p, log: log, now: time.Now}
+	return &API{people: p, log: log, now: time.Now, stall: StalledAfter}
 }
 
 // Register adds POST /api/v1/people/search, POST /api/v1/people/export and GET /api/v1/me/export to
 // mux. The two of the admins check the caller themselves; the exports answer 429 with the code busy
-// while another one of the same route is built on this instance, 507 with the code too_large for a
-// document beyond people.MaxFileBytes, and are compressed with gzip for a client that accepts it.
+// while another one of the same route is built on this instance, the caller's last one is still sent or
+// too many are, and 507 with the code too_large for a document beyond people.MaxFileBytes. They are
+// compressed with gzip for a client that accepts it, and cut off when it takes nothing for StalledAfter.
 func (a *API) Register(mux *http.ServeMux) {
 	mux.Handle("POST /api/v1/people/search", a.admin(a.search))
 	mux.Handle("POST /api/v1/people/export", a.admin(a.export))
@@ -142,7 +147,7 @@ func (a *API) export(w http.ResponseWriter, r *http.Request, actor identity.Acto
 	err := a.people.ExportFor(r.Context(), p, actor, in.Reason, compressed, func(id int64) io.Writer {
 		record = id
 
-		return begin(w, fmt.Sprintf("person-export-%d.json", id), compressed)
+		return a.begin(w, r, fmt.Sprintf("person-export-%d.json", id), compressed)
 	})
 	if record != 0 {
 		a.log.InfoContext(r.Context(), "person exported", "actor", actor.Name, "subject", actor.Subject, "id", record, "complete", err == nil)
@@ -164,7 +169,7 @@ func (a *API) mine(w http.ResponseWriter, r *http.Request) {
 	err := a.people.Export(r.Context(), people.Of(actor), compressed, func() io.Writer {
 		began = true
 
-		return begin(w, "my-data-"+a.now().UTC().Format(time.DateOnly)+".json", compressed)
+		return a.begin(w, r, "my-data-"+a.now().UTC().Format(time.DateOnly)+".json", compressed)
 	})
 	if began {
 		a.log.InfoContext(r.Context(), "own data exported", "subject", actor.Subject, "complete", err == nil)
@@ -193,7 +198,25 @@ func acceptsGzip(r *http.Request) bool {
 	return false
 }
 
-func begin(w http.ResponseWriter, name string, compressed bool) io.Writer {
+type steadyWriter struct {
+	w       io.Writer
+	control *http.ResponseController
+	stall   time.Duration
+	end     time.Time
+}
+
+func (s steadyWriter) Write(b []byte) (int, error) {
+	deadline := time.Now().Add(s.stall)
+	if !s.end.IsZero() && s.end.Before(deadline) {
+		deadline = s.end
+	}
+
+	_ = s.control.SetWriteDeadline(deadline)
+
+	return s.w.Write(b)
+}
+
+func (a *API) begin(w http.ResponseWriter, r *http.Request, name string, compressed bool) io.Writer {
 	h := w.Header()
 	h.Add("Vary", "Accept-Encoding")
 
@@ -206,7 +229,9 @@ func begin(w http.ResponseWriter, name string, compressed bool) io.Writer {
 	h.Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
 
-	return w
+	end, _ := r.Context().Deadline()
+
+	return steadyWriter{w: w, control: http.NewResponseController(w), stall: a.stall, end: end}
 }
 
 func (a *API) done(w http.ResponseWriter, r *http.Request, what string, err error, began bool) {
@@ -217,7 +242,7 @@ func (a *API) done(w http.ResponseWriter, r *http.Request, what string, err erro
 		panic(http.ErrAbortHandler)
 	case errors.Is(err, people.ErrBusy):
 		w.Header().Set("Retry-After", "60")
-		writeError(w, http.StatusTooManyRequests, "busy", "Another export is running. Try again in a minute.")
+		writeError(w, http.StatusTooManyRequests, "busy", "Another export is running, yours or someone else's. Try again in a minute.")
 	case errors.Is(err, people.ErrTooLarge):
 		a.log.ErrorContext(r.Context(), what+" too large", "max_bytes", people.MaxFileBytes)
 		writeError(w, http.StatusInsufficientStorage, "too_large",
@@ -233,6 +258,13 @@ func (a *API) fail(w http.ResponseWriter, r *http.Request, what string, err erro
 	if u, ok := errors.AsType[*people.UnavailableError](err); ok {
 		writeError(w, http.StatusServiceUnavailable, "unavailable",
 			"The gateway "+u.Gateway+" cannot be read right now, so the answer would not be complete. Try again later.")
+
+		return
+	}
+
+	if errors.Is(err, people.ErrDatabase) {
+		writeError(w, http.StatusNotImplemented, "unsupported_database",
+			"The portal's database cannot compare names: this needs PostgreSQL 17 or later and a database with the encoding UTF8.")
 
 		return
 	}

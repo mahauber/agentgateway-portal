@@ -58,7 +58,7 @@ test.describe("for a person without the admin role", () => {
       await page.goto("/my-usage");
       await page.getByRole("button", { name: "Download my data" }).click();
       await expect(page.getByRole("alert")).toHaveText(
-        /Your data was not downloaded\.\s*Another export is running\. Try again in a minute\./,
+        /Your data was not downloaded\.\s*Another export is running, yours or someone else's\. Try again in a minute\./,
       );
       await expect(page.getByRole("button", { name: "Download my data" })).toBeEnabled();
     });

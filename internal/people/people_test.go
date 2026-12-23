@@ -132,6 +132,12 @@ func acted(number int, subject string, action keys.Action, role keys.ActorRole) 
 	}
 }
 
+func named(r keys.Revision) keys.Revision {
+	r.Actor = "The Desk"
+
+	return r
+}
+
 func otherKey(owner identity.Contact) keys.Revision {
 	r := revision(1, owner)
 	r.Key = "other"
@@ -158,6 +164,7 @@ func TestDocument_sharedAddress(t *testing.T) {
 
 	now := time.Now()
 	unbound := identity.Contact{Kind: identity.ContactPerson, Email: "info@example.org", Name: "The desk"}
+	desk := identity.Contact{Kind: identity.ContactGroup, Group: "desk", Email: "info@example.org", Name: "The desk"}
 	ambiguous, bound, foreign := unbound, unbound, unbound
 	ambiguous.AmbiguousSince = now
 	bound.Subject, bound.Issuer, bound.BoundAt = "s1", testIssuer, now
@@ -223,6 +230,18 @@ func TestDocument_sharedAddress(t *testing.T) {
 			keys.Held{Revisions: []keys.Revision{revision(1, unbound), createdFor("s1", unbound)}},
 			"keys [] actions [1 self 1 self]",
 		},
+		"an admin of the owner's name acted on it": {
+			keys.Held{Revisions: []keys.Revision{revision(1, unbound), named(acted(2, "s2", keys.ActionRotated, keys.RoleAdmin)), otherKey(unbound)}},
+			"keys [] actions []",
+		},
+		"someone of the name of a group's contact acted on its key": {
+			keys.Held{Revisions: []keys.Revision{revision(1, desk), named(acted(2, "s2", keys.ActionRotated, keys.RoleOwner)), otherKey(unbound)}},
+			"keys [] actions []",
+		},
+		"a member of the group acted on its key": {
+			keys.Held{Revisions: []keys.Revision{revision(1, desk), acted(2, "s2", keys.ActionRotated, keys.RoleOwner), otherKey(unbound)}},
+			"keys [] actions [1 group 1 self]",
+		},
 		"a group's contact address of someone else": {
 			keys.Held{
 				Keys: []keys.Key{{Name: "a", Owner: identity.Contact{Kind: identity.ContactGroup, Group: "desk", Email: "info@example.org"}}, {Name: "b", Owner: foreign}},
@@ -245,16 +264,7 @@ func TestDocument_sharedAddress(t *testing.T) {
 			d.readKeys(clusters)
 			d.words.removeOthers()
 
-			owned, actions := []string{}, []string{}
-			for _, k := range d.keys {
-				owned = append(owned, k.Name+" "+k.Owner.Who)
-			}
-
-			for _, a := range d.keyActions {
-				actions = append(actions, fmt.Sprintf("%d %s", a.Revision, ownerAfter(a)))
-			}
-
-			if got := fmt.Sprintf("keys %v actions %v", owned, actions); got != tt.expected {
+			if got := summaryOf(d); got != tt.expected {
 				t.Errorf("got %s, want %s", got, tt.expected)
 			}
 
@@ -263,6 +273,19 @@ func TestDocument_sharedAddress(t *testing.T) {
 			}
 		})
 	}
+}
+
+func summaryOf(d *document) string {
+	owned, actions := []string{}, []string{}
+	for _, k := range d.keys {
+		owned = append(owned, k.Name+" "+k.Owner.Who)
+	}
+
+	for _, a := range d.keyActions {
+		actions = append(actions, fmt.Sprintf("%d %s", a.Revision, ownerAfter(a)))
+	}
+
+	return fmt.Sprintf("keys %v actions %v", owned, actions)
 }
 
 func ownerAfter(a keyActionJSON) string {

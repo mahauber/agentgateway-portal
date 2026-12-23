@@ -10,9 +10,11 @@ import (
 	"io"
 	"log/slog"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/mahauber/agentgateway-portal/internal/budgets"
@@ -25,8 +27,23 @@ import (
 const Format = 1
 
 // ErrBusy is returned by an export while another one of its kind, of people for themselves or of
-// admins, is built on the same service, or while the finished ones not yet sent fill its memory.
+// admins, is built on the same service, while the caller's last one is still sent, or while MaxFiles or
+// the memory for them are used up.
 var ErrBusy = errors.New("people: another export is running")
+
+// ErrDatabase is returned by a search or an export on a database without the collation pg_c_utf8:
+// one before PostgreSQL 17, or one whose encoding is not UTF8.
+var ErrDatabase = errors.New("people: the database needs PostgreSQL 17 or later and the encoding UTF8")
+
+func databaseError(err error) error {
+	const undefinedObject = "42704"
+
+	if pg, ok := errors.AsType[*pgconn.PgError](err); ok && pg.Code == undefinedObject && strings.Contains(pg.Message, "pg_c_utf8") {
+		return errors.Join(ErrDatabase, err)
+	}
+
+	return err
+}
 
 // CountersWithin bounds the wait for the rate limit services' answers in an export.
 const CountersWithin = 10 * time.Second
@@ -92,6 +109,7 @@ type document struct {
 	currency   string
 	incomplete []string
 	contested  []string
+	shared     bool
 	words      texts
 
 	sessions       []sessionJSON
@@ -118,37 +136,30 @@ type amountJSON struct {
 // and calls begin only then, without a database connection or the slot of its kind, so an error
 // returned before that leaves the caller free to answer otherwise; an error after it means the
 // document is cut short. It returns ErrBusy at once while another export of a person for themselves
-// is built, ErrTooLarge for a document beyond MaxFileBytes, and an UnavailableError for a gateway
-// that cannot be read.
+// is built, while p's own earlier one is still sent or while too many are, ErrTooLarge for a document
+// beyond MaxFileBytes, ErrDatabase for a database that cannot compare names, and an UnavailableError
+// for a gateway that cannot be read.
 func (s *Service) Export(ctx context.Context, p Person, compressed bool, begin func() io.Writer) error {
-	f, err := s.build(ctx, s.own, p)
-	if err != nil {
-		return err
-	}
-	defer s.own.release(f)
-
-	return send(f, compressed, begin())
+	return s.own.run(strings.Join(slices.Concat(p.subjects(), p.issuers()), "\n"), s.maxFile, s.builder(ctx, p), func(f *file) error {
+		return send(f, compressed, begin())
+	})
 }
 
 // ExportFor exports p as Export does on behalf of the admin by, for reason, beside the exports of
-// people for themselves. It records who, when and why in the table person_request before it calls
-// begin with the id of that record, and never the ids of p.
+// people for themselves and one at a time per admin. It records who, when and why in the table
+// person_request before it calls begin with the id of that record, and never the ids of p.
 func (s *Service) ExportFor(ctx context.Context, p Person, by identity.Actor, reason string, compressed bool, begin func(id int64) io.Writer) error {
-	f, err := s.build(ctx, s.admins, p)
-	if err != nil {
+	return s.admins.run(by.Subject+"\n"+by.Issuer, s.maxFile, s.builder(ctx, p), func(f *file) error {
+		id, err := s.record(ctx, by, reason)
+		if err != nil {
+			return err
+		}
+
+		err = send(f, compressed, begin(id))
+		s.finish(ctx, id, err)
+
 		return err
-	}
-	defer s.admins.release(f)
-
-	id, err := s.record(ctx, by, reason)
-	if err != nil {
-		return err
-	}
-
-	err = send(f, compressed, begin(id))
-	s.finish(ctx, id, err)
-
-	return err
+	})
 }
 
 func send(f *file, compressed bool, w io.Writer) error {
@@ -159,15 +170,15 @@ func send(f *file, compressed bool, w io.Writer) error {
 	return nil
 }
 
-func (s *Service) build(ctx context.Context, l *lane, p Person) (*file, error) {
-	return l.build(s.maxFile, func(w io.Writer) error {
+func (s *Service) builder(ctx context.Context, p Person) func(io.Writer) error {
+	return func(w io.Writer) error {
 		clusters, err := s.readClusters(ctx)
 		if err != nil {
 			return err
 		}
 
-		return s.write(ctx, p, clusters, w)
-	})
+		return databaseError(s.write(ctx, p, clusters, w))
+	}
 }
 
 func (s *Service) write(ctx context.Context, p Person, clusters []cluster, w io.Writer) error {
@@ -193,6 +204,11 @@ func (s *Service) write(ctx context.Context, p Person, clusters []cluster, w io.
 	}
 
 	d.contest(holdersIn(clusters))
+
+	if err := d.readKeyRequests(ctx, tx, clusters); err != nil {
+		return err
+	}
+
 	d.readKeys(clusters)
 
 	if err := d.readLedger(ctx, tx); err != nil {
@@ -268,14 +284,16 @@ func (d *document) notes() []string {
 	}
 
 	if d.person.own {
-		out = append(out, "It covers the ids this file names, which are those of your sign-in. Calls, budgets and keys under an earlier id, or "+
-			"under an e-mail address that other sign-ins used too, are not in it; an admin can export those.")
+		out = append(out, "It covers the ids this file names, which are those of your sign-in. Calls, budgets and keys under an earlier id "+
+			"are not in it; an admin can export those.")
 
 		if len(d.person.JournalIDs) == 0 {
 			out = append(out, "Your sign-in carried no person id, so your calls and budgets cannot be found.")
 		}
-	} else if len(d.contested) > 0 {
-		out = append(out, "An e-mail address this file names was also found with a sign-in that is not among its ids. Past actions on keys that name only the address are left out.")
+	}
+
+	if d.shared {
+		out = append(out, "An e-mail address this file names was also found with a sign-in that is not among its ids. Keys and past actions that name only the address are left out.")
 	}
 
 	return out

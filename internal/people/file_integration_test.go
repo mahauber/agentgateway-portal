@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -43,6 +44,19 @@ func manyCalls(t *testing.T, s *Service, n int) {
 	}
 }
 
+func bothLanes(t *testing.T, s *Service, compressed bool) map[string]func(marked, func() io.Writer) error {
+	t.Helper()
+
+	return map[string]func(marked, func() io.Writer) error{
+		"own": func(m marked, begin func() io.Writer) error {
+			return s.Export(t.Context(), Of(m.actor()), compressed, begin)
+		},
+		"admin": func(m marked, begin func() io.Writer) error {
+			return s.ExportFor(t.Context(), anna.confirmed(), m.actor(), "r", compressed, func(int64) io.Writer { return begin() })
+		},
+	}
+}
+
 func TestExport_slowClient(t *testing.T) {
 	t.Parallel()
 
@@ -50,18 +64,11 @@ func TestExport_slowClient(t *testing.T) {
 	s := New(pool, []Gateway{{Name: "default", Keys: keyService(t, newClient(t))}}, nil, "EUR", slog.New(slog.DiscardHandler))
 	manyCalls(t, s, 20_000)
 
-	for name, export := range map[string]func(io.Writer) error{
-		"own": func(w io.Writer) error {
-			return s.Export(t.Context(), Of(anna.actor()), false, func() io.Writer { return w })
-		},
-		"admin": func(w io.Writer) error {
-			return s.ExportFor(t.Context(), anna.confirmed(), bob.actor(), "r", false, func(int64) io.Writer { return w })
-		},
-	} {
+	for name, export := range bothLanes(t, s, false) {
 		slow := stopped{reached: make(chan struct{}), leave: make(chan struct{})}
 		done := make(chan error, 1)
 
-		go func() { done <- export(slow) }()
+		go func() { done <- export(anna, func() io.Writer { return slow }) }()
 
 		<-slow.reached
 
@@ -69,8 +76,12 @@ func TestExport_slowClient(t *testing.T) {
 			t.Errorf("%s: %d connections are held while the client reads", name, n)
 		}
 
-		if err := export(io.Discard); err != nil {
-			t.Errorf("%s: another export beside the slow client = %v", name, err)
+		if err := export(bob, func() io.Writer { return io.Discard }); err != nil {
+			t.Errorf("%s: someone else's export beside the slow client = %v", name, err)
+		}
+
+		if err := export(anna, neverBegins(t)); !errors.Is(err, ErrBusy) {
+			t.Errorf("%s: a second export of the slow client = %v, want ErrBusy", name, err)
 		}
 
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
@@ -130,35 +141,108 @@ func TestExport_waitingFiles(t *testing.T) {
 	s := New(freshPool(t), nil, nil, "EUR", slog.New(slog.DiscardHandler))
 	s.maxFile = chunkBytes
 
-	done := make(chan error, waitingFiles)
-	slow := make([]stopped, waitingFiles)
+	lanes := bothLanes(t, s, true)
+	discard := func() io.Writer { return io.Discard }
 
-	for i := range slow {
-		slow[i] = stopped{reached: make(chan struct{}), leave: make(chan struct{})}
+	for name, other := range map[string]string{"own": "admin", "admin": "own"} {
+		done := make(chan error, largestFiles)
+		slow := make([]stopped, largestFiles)
 
-		go func() { done <- s.Export(t.Context(), Of(anna.actor()), true, func() io.Writer { return slow[i] }) }()
+		for i := range slow {
+			slow[i] = stopped{reached: make(chan struct{}), leave: make(chan struct{})}
 
-		<-slow[i].reached
+			go func() {
+				done <- lanes[name](marked{prefix: "slow" + strconv.Itoa(i), name: "Slow"}, func() io.Writer { return slow[i] })
+			}()
+
+			select {
+			case <-slow[i].reached:
+			case err := <-done:
+				t.Fatalf("%s: slow export %d = %v", name, i+1, err)
+			}
+		}
+
+		if err := lanes[name](bob, neverBegins(t)); !errors.Is(err, ErrBusy) {
+			t.Errorf("%s: an export while the memory is full = %v, want ErrBusy", name, err)
+		}
+
+		if err := lanes[other](bob, discard); err != nil {
+			t.Errorf("%s: an export of the other kind while the memory is full = %v", name, err)
+		}
+
+		for i := range slow {
+			close(slow[i].leave)
+
+			if err := <-done; err != nil {
+				t.Error(err)
+			}
+		}
+
+		for range largestFiles + 1 {
+			if err := lanes[name](bob, discard); err != nil {
+				t.Errorf("%s: an export after the memory was freed = %v", name, err)
+			}
+		}
+	}
+}
+
+func TestLatin1(t *testing.T) {
+	t.Parallel()
+
+	s := New(freshDatabase(t, " TEMPLATE template0 ENCODING 'LATIN1' LOCALE 'C'"), nil, nil, "EUR", slog.New(slog.DiscardHandler))
+
+	if err := s.Export(t.Context(), Of(anna.actor()), true, neverBegins(t)); !errors.Is(err, ErrDatabase) {
+		t.Errorf("Export() = %v, want ErrDatabase", err)
 	}
 
-	if err := s.Export(t.Context(), Of(bob.actor()), true, neverBegins(t)); !errors.Is(err, ErrBusy) {
-		t.Errorf("an export while the memory is full = %v, want ErrBusy", err)
+	if _, err := s.Search(t.Context(), "anna"); !errors.Is(err, ErrDatabase) {
+		t.Errorf("Search() = %v, want ErrDatabase", err)
+	}
+}
+
+func TestExport_requestForAKey(t *testing.T) {
+	t.Parallel()
+
+	pool := freshPool(t)
+	service := keyService(t, newClient(t))
+	owner := identity.Contact{Kind: identity.ContactPerson, Email: anna.email(), Name: "Olga Alt"}
+	_, _, err := service.Create(t.Context(), bob.actor(), keys.CreateInput{Name: "former", Settings: settings(owner, "p")})
+
+	if err = errors.Join(err, service.Revoke(t.Context(), bob.actor(), "former", keys.RevokeInput{Reason: "left", ConfirmName: "former"})); err != nil {
+		t.Fatal(err)
 	}
 
-	if err := s.ExportFor(t.Context(), bob.confirmed(), anna.actor(), "r", true, func(int64) io.Writer { return io.Discard }); err != nil {
-		t.Errorf("an admin's export while people read slowly = %v", err)
-	}
+	s := New(pool, []Gateway{{Name: "default", Keys: service}}, nil, "EUR", slog.New(slog.DiscardHandler))
+	note := "was also found with a sign-in that is not among its ids"
+	ask := func(gateway, key, subject string) {
+		t.Helper()
 
-	for i := range slow {
-		close(slow[i].leave)
-
-		if err := <-done; err != nil {
-			t.Error(err)
+		if _, err := pool.Exec(t.Context(), `INSERT INTO budget_request (gateway, month, requester, requester_subject, requester_issuer, target_kind,
+				descriptor, budget_values, units, reason, state, decided_at)
+			VALUES ($1, '2026-12', 'x', $2, $3, 'key', '{}', ARRAY[$4], 1, 'r', 'declined', now())`, gateway, subject, issuer, key); err != nil {
+			t.Fatal(err)
 		}
 	}
 
-	if err := s.Export(t.Context(), Of(bob.actor()), true, func() io.Writer { return io.Discard }); err != nil {
-		t.Errorf("an export after the memory was freed = %v", err)
+	ask("default", "former", anna.subject())
+	ask("remote", "former", "olga")
+	ask("default", "another", "olga")
+
+	export := exportOf(t, s, Of(anna.actor()))
+	if !strings.Contains(export, `"key":"former","revision"`) || strings.Contains(export, note) {
+		t.Errorf("a key of the address is missing while nobody else asked for it: %s", export)
+	}
+
+	if strings.Contains(export, "Olga") || !strings.Contains(export, `"name":"[removed]"`) {
+		t.Errorf("the name recorded for the owner is not the person's, but in the export: %s", export)
+	}
+
+	ask("default", "former", "olga")
+
+	for _, p := range []Person{Of(anna.actor()), anna.confirmed()} {
+		if export := exportOf(t, s, p); strings.Contains(export, `"key":"former","revision"`) || !strings.Contains(export, note) {
+			t.Errorf("a key someone else asked more budget for as its owner is in the export, or it does not say so: %s", export)
+		}
 	}
 }
 

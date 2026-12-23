@@ -255,7 +255,7 @@ export class MockApi {
     if (path === "/me" && method === "GET") return route.fulfill({ json: me });
     if (path === "/me/export" && method === "GET") {
       if (this.scenario.exportBusy) {
-        return error(route, 429, "busy", "Another export is running. Try again in a minute.");
+        return error(route, 429, "busy", "Another export is running, yours or someone else's. Try again in a minute.");
       }
       return route.fulfill({
         json: { format: 1, ids: { journal_ids: [me.name], sign_ins: [], emails: [] } },

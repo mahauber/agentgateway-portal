@@ -16,8 +16,19 @@ var emailPattern = regexp.MustCompile(`[^\s@<>()\[\]{}"',;:]+@[^\s@<>()\[\]{}"',
 
 type texts struct {
 	all    []*string
+	names  []*string
 	own    []string
 	others []string
+}
+
+func (t *texts) keepName(s string) *string {
+	if s == "" {
+		return nil
+	}
+
+	t.names = append(t.names, &s)
+
+	return &s
 }
 
 func (t *texts) keep(s string) *string {
@@ -84,6 +95,12 @@ func (t *texts) removeOthers() {
 
 	for _, s := range t.all {
 		*s = t.without(*s, terms)
+	}
+
+	for _, s := range t.names {
+		if !containsFold(t.own, *s) {
+			*s = removed
+		}
 	}
 }
 

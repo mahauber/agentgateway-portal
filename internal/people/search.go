@@ -147,7 +147,7 @@ func (s *Service) Search(ctx context.Context, text string) (Found, error) {
 		return err
 	})
 	if err != nil {
-		return Found{}, err
+		return Found{}, databaseError(err)
 	}
 
 	out.JournalIDs = cut(out.JournalIDs, &out.Truncated)

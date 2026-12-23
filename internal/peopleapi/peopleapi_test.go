@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -175,6 +176,7 @@ func TestExport_failures(t *testing.T) {
 			{people.ErrBusy, http.StatusTooManyRequests, `"busy"`},
 			{fmt.Errorf("write: %w", people.ErrTooLarge), http.StatusInsufficientStorage, `"too_large"`},
 			{&people.UnavailableError{Gateway: "remote", Err: errors.New("dial 10.0.0.1")}, http.StatusServiceUnavailable, "The gateway remote cannot be read right now"},
+			{errors.Join(people.ErrDatabase, errors.New("at 10.0.0.1")), http.StatusNotImplemented, "PostgreSQL 17 or later and a database with the encoding UTF8"},
 			{errors.New("dial 10.0.0.1"), http.StatusServiceUnavailable, "cannot be read completely"},
 		} {
 			if strings.HasSuffix(route.target, "search") && (errors.Is(tt.err, people.ErrBusy) || errors.Is(tt.err, people.ErrTooLarge)) {
@@ -210,6 +212,78 @@ func TestExport_encoding(t *testing.T) {
 				t.Errorf("Accept-Encoding %q: compressed %t, headers %v", accepted, f.gzip, w.Header())
 			}
 		}
+	}
+}
+
+type endless struct {
+	people.Service
+
+	ended chan error
+}
+
+func (e *endless) Export(_ context.Context, _ people.Person, _ bool, begin func() io.Writer) error {
+	w, chunk := begin(), make([]byte, 32<<10)
+
+	for {
+		if _, err := w.Write(chunk); err != nil {
+			e.ended <- err
+
+			return err
+		}
+	}
+}
+
+func TestExport_stalledClient(t *testing.T) {
+	t.Parallel()
+
+	for name, within := range map[string]time.Duration{"stalled": 0, "at the end of its time": 300 * time.Millisecond} {
+		e := &endless{ended: make(chan error, 1)}
+		api := New(e, slog.New(slog.DiscardHandler))
+		api.stall = 300 * time.Millisecond
+
+		if within > 0 {
+			api.stall = time.Hour
+		}
+
+		mux := http.NewServeMux()
+		api.Register(mux)
+
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ctx := identity.WithActor(r.Context(), employee)
+
+			if within > 0 {
+				limited, cancel := context.WithTimeout(ctx, within)
+				defer cancel()
+
+				ctx = limited
+			}
+
+			mux.ServeHTTP(w, r.WithContext(ctx))
+		}))
+
+		r, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+"/api/v1/me/export", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		res, err := server.Client().Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		select {
+		case err := <-e.ended:
+			if !errors.Is(err, os.ErrDeadlineExceeded) {
+				t.Errorf("%s: the send ended with %v, want a timeout", name, err)
+			}
+		case <-time.After(20 * time.Second):
+			t.Errorf("%s: the send goes on although the client reads nothing", name)
+		}
+
+		_ = res.Body.Close()
+
+		server.CloseClientConnections()
+		server.Close()
 	}
 }
 
