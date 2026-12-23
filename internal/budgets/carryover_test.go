@@ -58,13 +58,13 @@ func (s *counterStore) add(tier, person string, units int64) {
 }
 
 func (s *counterStore) answer(d ratelimit.Descriptor) ratelimit.Answer {
-	if s.noLimit {
-		return ratelimit.Answer{}
+	limit, ok := s.limits[d.Entries[0].Value]
+	if d.MonthlyLimit != nil {
+		limit, ok = *d.MonthlyLimit, true
 	}
 
-	limit := s.limits[d.Entries[0].Value]
-	if d.MonthlyLimit != nil {
-		limit = *d.MonthlyLimit
+	if s.noLimit || !ok {
+		return ratelimit.Answer{}
 	}
 
 	n := s.counters[counterKey(d.Entries)]
@@ -453,6 +453,32 @@ func TestCarrier_creditOnTheTierLeft(t *testing.T) {
 	last := w.ledger.outcomes[len(w.ledger.outcomes)-1]
 	if last.Units != -300 || last.Reason != "credited in tier small, counts in tier large too" {
 		t.Errorf("last carry-over = %+v", last)
+	}
+}
+
+func TestCarrier_tierWhoseAmountWasRemoved(t *testing.T) {
+	t.Parallel()
+
+	w := newCarryWorld(t)
+	w.call("trial", 70)
+	w.call("large", 20)
+	w.run(t)
+
+	if got := w.store.at("large", "sub-ada"); got != 90 {
+		t.Errorf("counter of large = %d, want 90 with the use of a tier that has no amount any more", got)
+	}
+}
+
+func TestCarrier_domainNotLoaded(t *testing.T) {
+	t.Parallel()
+
+	w := newCarryWorld(t)
+	w.call("small", 100)
+	w.call("large", 20)
+	w.store.noLimit = true
+
+	if err := w.RunOnce(t.Context()); !errors.Is(err, ErrNoCounter) || len(w.ledger.rows) != 0 {
+		t.Errorf("RunOnce() = %v with %d carry-overs, want ErrNoCounter and none", err, len(w.ledger.rows))
 	}
 }
 

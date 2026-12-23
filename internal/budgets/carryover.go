@@ -149,35 +149,24 @@ type counterReader struct {
 	addrs   []string
 }
 
-func (r counterReader) read(ctx context.Context, descriptors []ratelimit.Descriptor) ([]int64, string, error) {
+func (r counterReader) read(ctx context.Context, list [][]ratelimit.Entry) ([]int64, string, error) {
 	errs := []error{ErrUnavailable}
 
 	for i, addr := range r.addrs {
-		answers, err := r.readAt(ctx, addr, len(r.addrs)-i, descriptors)
-		if err != nil {
+		units, err := r.readAt(ctx, addr, len(r.addrs)-i, list)
+
+		switch {
+		case err == nil, errors.Is(err, ErrNoCounter):
+			return units, addr, err
+		default:
 			errs = append(errs, err)
-
-			continue
 		}
-
-		out := make([]int64, 0, len(answers))
-
-		for _, a := range answers {
-			n, ok := a.Counter()
-			if !ok {
-				return nil, addr, ErrNoCounter
-			}
-
-			out = append(out, n)
-		}
-
-		return out, addr, nil
 	}
 
 	return nil, "", errors.Join(errs...)
 }
 
-func (r counterReader) readAt(ctx context.Context, addr string, left int, descriptors []ratelimit.Descriptor) ([]ratelimit.Answer, error) {
+func (r counterReader) readAt(ctx context.Context, addr string, left int, list [][]ratelimit.Entry) ([]int64, error) {
 	if deadline, ok := ctx.Deadline(); ok {
 		var cancel context.CancelFunc
 
@@ -185,6 +174,52 @@ func (r counterReader) readAt(ctx context.Context, addr string, left int, descri
 		defer cancel()
 	}
 
+	descriptors := make([]ratelimit.Descriptor, 0, len(list))
+	for _, entries := range list {
+		descriptors = append(descriptors, ratelimit.Descriptor{Entries: entries})
+	}
+
+	answers, err := r.ask(ctx, addr, descriptors)
+	if err != nil {
+		return nil, err
+	}
+
+	var (
+		out    = make([]int64, len(list))
+		beyond []ratelimit.Descriptor
+		at     []int
+	)
+
+	for i, a := range answers {
+		n, ok := a.Counter()
+		out[i] = n
+
+		if !ok || a.OverLimit {
+			beyond, at = append(beyond, ratelimit.Uncapped(list[i])), append(at, i)
+		}
+	}
+
+	if len(beyond) == 0 {
+		return out, nil
+	}
+
+	if answers, err = r.ask(ctx, addr, beyond); err != nil {
+		return nil, err
+	}
+
+	for i, a := range answers {
+		n, ok := a.Counter()
+		if !ok {
+			return nil, ErrNoCounter
+		}
+
+		out[at[i]] = n
+	}
+
+	return out, nil
+}
+
+func (r counterReader) ask(ctx context.Context, addr string, descriptors []ratelimit.Descriptor) ([]ratelimit.Answer, error) {
 	answers, err := r.service.ReadMany(ctx, addr, r.domain, descriptors)
 	if err == nil && len(answers) != len(descriptors) {
 		err = fmt.Errorf("ratelimit %s: an answer for each descriptor is missing", addr)
@@ -312,10 +347,10 @@ type carryWork struct {
 	others []string
 }
 
-func (w carryWork) descriptors() []ratelimit.Descriptor {
-	out := make([]ratelimit.Descriptor, 0, len(w.others)+1)
+func (w carryWork) otherEntries() [][]ratelimit.Entry {
+	out := make([][]ratelimit.Entry, 0, len(w.others)+1)
 	for _, tier := range w.others {
-		out = append(out, ratelimit.Uncapped(w.dim.tierEntries(tier, w.person)))
+		out = append(out, w.dim.tierEntries(tier, w.person))
 	}
 
 	return out
@@ -382,16 +417,16 @@ func (r carryRun) due(ctx context.Context, changes []journal.TierChange) ([]carr
 
 	work := r.work(changes, carried)
 
-	var descriptors []ratelimit.Descriptor
+	var others [][]ratelimit.Entry
 	for _, w := range work {
-		descriptors = append(descriptors, w.descriptors()...)
+		others = append(others, w.otherEntries()...)
 	}
 
-	if len(descriptors) == 0 {
+	if len(others) == 0 {
 		return nil, nil
 	}
 
-	units, _, err := r.counters.read(ctx, descriptors)
+	units, _, err := r.counters.read(ctx, others)
 	if err != nil {
 		return nil, err
 	}
@@ -427,7 +462,7 @@ func (r carryRun) carry(ctx context.Context, w carryWork) error {
 		ctx, cancel := context.WithTimeout(ctx, AskWithin)
 		defer cancel()
 
-		units, at, err := r.counters.read(ctx, append(w.descriptors(), ratelimit.Uncapped(target)))
+		units, at, err := r.counters.read(ctx, append(w.otherEntries(), target))
 		if err != nil {
 			return 0, 0, err
 		}
@@ -448,7 +483,7 @@ func (r carryRun) carry(ctx context.Context, w carryWork) error {
 	}
 
 	x.Reason = reasonOf(x, from)
-	state, cause := r.send(send, addr, x, ratelimit.Uncapped(target))
+	state, cause := r.send(send, addr, x, ratelimit.Descriptor{Entries: target})
 
 	return r.finish(send, x, state, cause)
 }
@@ -527,7 +562,7 @@ func (r carryRun) settle(ctx context.Context, x CarryOver) error {
 		return r.finish(ctx, x, RaiseUnknown, ErrStopped)
 	}
 
-	units, _, err := r.counters.read(ctx, []ratelimit.Descriptor{ratelimit.Uncapped(target)})
+	units, _, err := r.counters.read(ctx, [][]ratelimit.Entry{target})
 	if err != nil {
 		return err
 	}

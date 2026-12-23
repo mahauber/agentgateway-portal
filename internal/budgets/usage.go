@@ -532,8 +532,8 @@ func (s *Usage) addCarried(ctx context.Context, v view, month time.Time, qs []qu
 	}
 
 	var (
-		over        []*Budget
-		descriptors []ratelimit.Descriptor
+		over    []*Budget
+		entries [][]ratelimit.Entry
 	)
 
 	for _, c := range sums {
@@ -548,14 +548,14 @@ func (s *Usage) addCarried(ctx context.Context, v view, month time.Time, qs []qu
 
 		if answers[i].overLimit {
 			over = append(over, answers[i])
-			descriptors = append(descriptors, ratelimit.Uncapped(qs[i].entries))
+			entries = append(entries, qs[i].entries)
 		}
 	}
 
-	return s.readBeyond(ctx, v, over, descriptors)
+	return s.readBeyond(ctx, v, over, entries)
 }
 
-func (s *Usage) readBeyond(ctx context.Context, v view, over []*Budget, descriptors []ratelimit.Descriptor) error {
+func (s *Usage) readBeyond(ctx context.Context, v view, over []*Budget, entries [][]ratelimit.Entry) error {
 	if len(over) == 0 {
 		return nil
 	}
@@ -565,7 +565,7 @@ func (s *Usage) readBeyond(ctx context.Context, v view, over []*Budget, descript
 		return err
 	}
 
-	units, _, err := counterReader{service: s.counterService(d), domain: v.domain, addrs: v.addrs}.read(ctx, descriptors)
+	units, _, err := counterReader{service: s.counterService(d), domain: v.domain, addrs: v.addrs}.read(ctx, entries)
 	if err != nil {
 		return err
 	}
