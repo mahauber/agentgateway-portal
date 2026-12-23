@@ -315,7 +315,7 @@
                 {#if key.owner}<br /><span class="small owner" title={contactDetail(key.owner)}
                     >{contactLabel(key.owner)}</span
                   >{/if}
-                {#if key.managed && !ended(key) && ownerBinding(key.owner)}<br /><span class="small muted binding"
+                {#if key.managed && !ended(key) && ownerBinding(key.owner)}<br /><span class="small"
                     >{key.owner_ambiguous ? "owner ambiguous" : ownerBinding(key.owner)}</span
                   >{/if}
               </td>
@@ -429,17 +429,8 @@
     margin-left: 4px;
   }
 
-  .binding {
-    white-space: nowrap;
-  }
-
   .owner {
-    display: inline-block;
-    max-width: 220px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    vertical-align: bottom;
+    overflow-wrap: anywhere;
   }
 
   .legend {

@@ -43,6 +43,12 @@ database from before the upgrade, also where no role is configured.
 - A page a person may not open is titled "No access" instead of "Admins only", and Cost data says that
   a tool's token needs the cost reader, reader or admin role (#227).
 
+### Fixed
+
+- The key list fits a window 1440 pixels wide again: the line that says when an owner was bound to a
+  sign-in, and long owner names, wrap instead of widening the table beyond its card. A long owner
+  name now shows in full instead of being cut off.
+
 ## [0.4.1] - 2026-12-23
 
 The page Budgets now opens by its address: in 0.4.0 a reload, a bookmark or the link of a budget
