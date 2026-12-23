@@ -252,9 +252,9 @@ kubectl create job focus-export-repair --namespace focus-export --from=cronjob/f
 
 **Never go above 12.** The portal deletes daily sums older than 13 months day by day
 (`journal.dailyRetentionMonths`), so a month further back is already cut, and the run would replace its
-complete file. With a shorter retention the limit is one month less than it. On 30 and 31 March and
-1 April the limit is 11: February is too short for those days, and the portal has then deleted the
-first days of March of the year before.
+complete file. With a shorter retention the limit is one month less than it. With a portal up to
+0.4.1 the limit is 11 on 30 and 31 March and 1 April: it has then deleted the first days of March of
+the year before too early.
 
 Such a run holds all its months on the node's disk before it uploads them; raise the `sizeLimit` of
 `work` for a large installation.
@@ -300,6 +300,10 @@ So the bucket holds **personal data** in a copy the portal does not control:
   each. The cost of people is then missing from the sums.
 
 ## What FinOps tools take
+
+The costs are estimates from the gateway's price catalog, not the provider's invoice: do not add them to
+the provider's bill, or the same calls count twice
+([gateway.md](gateway.md#estimates-not-the-invoice)).
 
 Query engines read the Parquet files as they are; `billing_period` in the path is a Hive partition.
 Tried with DuckDB 1.5 on copies of the files:

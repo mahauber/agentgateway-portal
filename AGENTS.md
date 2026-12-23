@@ -1162,8 +1162,8 @@ package cannot be made private again.
   short Job that succeeds on kind therefore does not prove that its policy admits what it needs: check
   a change of `focus-export/networkpolicy.yaml` from a pod that waits first.
 - `MONTHS_BACK` of `focus-export/` must stay below `journal.dailyRetentionMonths`: `Store.Maintain`
-  deletes the daily sums before today less 13 months, by `AddDate`, which turns 30 and 31 February into
-  March, so on 30 and 31 March and 1 April even 12 reaches a month whose first days are gone.
+  deletes the daily sums before today less 13 months (`retention.Cutoff`), so 13 reaches a month whose
+  first days are gone. A portal up to 0.4.1 deletes up to three days more at some month ends.
 - `mise run test:kind` passes its arguments only after `--`; without it mise says the task takes
   none.
 - The gateway checks a budget before the call with a cost of 0 and debits the call's cost after the
