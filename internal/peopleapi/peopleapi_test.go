@@ -19,6 +19,11 @@ import (
 )
 
 type fakePeople struct {
+	People
+
+	preview  people.Preview
+	erasure  people.Erasure
+	actions  people.Actions
 	found    people.Found
 	err      error
 	late     error

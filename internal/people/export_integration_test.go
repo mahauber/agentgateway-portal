@@ -184,13 +184,17 @@ func checkParts(t *testing.T, export string) {
 	}
 }
 
-type deadCluster struct{}
+type deadCluster struct{ Keys }
 
 func (deadCluster) Held(context.Context) (keys.Held, error) {
 	return keys.Held{}, errors.New("connection refused")
 }
 
-type stuckCluster struct{ entered, leave chan struct{} }
+type stuckCluster struct {
+	Keys
+
+	entered, leave chan struct{}
+}
 
 func (c stuckCluster) Held(context.Context) (keys.Held, error) {
 	close(c.entered)

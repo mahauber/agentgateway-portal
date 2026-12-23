@@ -301,6 +301,17 @@ func TestAdmissionPolicy_admitsThePortal(t *testing.T) {
 	})
 }
 
+func replacePeople(ctx context.Context, s *keys.Service) error {
+	h, err := s.Held(ctx)
+	if err != nil || len(h.Secrets) == 0 || len(h.Revisions) == 0 {
+		return errors.Join(fmt.Errorf("held %d Secrets and %d revisions", len(h.Secrets), len(h.Revisions)), err)
+	}
+
+	h.Secrets[0].People.CreatedBy, h.Revisions[0].Actor = "erased-1", "erased-1"
+
+	return errors.Join(s.ReplacePeople(ctx, h.Secrets[0]), s.ReplaceRevision(ctx, h.Revisions[0]))
+}
+
 func runKeys(t *testing.T, admin, portal client.Client, ns string) {
 	t.Helper()
 
@@ -348,6 +359,7 @@ func runKeys(t *testing.T, admin, portal client.Client, ns string) {
 
 			return err
 		}},
+		{"replace the people in Secrets and revisions", func() error { return replacePeople(ctx, s) }},
 		{"revoke", func() error {
 			return s.Revoke(ctx, actor, "team-a", keys.RevokeInput{Reason: "done", ConfirmName: "team-a"})
 		}},

@@ -17,7 +17,8 @@ INSERT INTO person_request (kind, actor, actor_subject, actor_issuer, reason) VA
 
 const finishSQL = `UPDATE person_request SET state = $2, done_at = now() WHERE id = $1 AND state = 'open'`
 
-const trimSQL = `DELETE FROM person_request WHERE kind = 'export' AND created_at < $1`
+const trimSQL = `
+DELETE FROM person_request WHERE kind = 'export' AND created_at < $1 OR kind = 'erasure' AND state <> 'open' AND done_at < $1`
 
 func (s *Service) record(ctx context.Context, by identity.Actor, reason string) (int64, error) {
 	var id int64
@@ -42,7 +43,8 @@ func (s *Service) finish(ctx context.Context, id int64, cause error) {
 	}
 }
 
-// Trim deletes the records of exports made more than months before now and returns how many.
+// Trim deletes the records of exports made, and of erasures ended, more than months before now and
+// returns how many.
 func (s *Service) Trim(ctx context.Context, now time.Time, months int) (int64, error) {
 	tag, err := s.pool.Exec(ctx, trimSQL, retention.Cutoff(now.UTC(), months))
 	if err != nil {
@@ -52,8 +54,8 @@ func (s *Service) Trim(ctx context.Context, now time.Time, months int) (int64, e
 	return tag.RowsAffected(), nil
 }
 
-// Retention runs on the leader and, every Interval, deletes the records of exports older than
-// Months (Service.Trim).
+// Retention runs on the leader and, every Interval, deletes the records of exports and ended erasures
+// older than Months (Service.Trim).
 type Retention struct {
 	Service  *Service
 	Months   int

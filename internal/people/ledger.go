@@ -287,6 +287,19 @@ func (d *document) readSessions(ctx context.Context, tx pgx.Tx) error {
 		d.sessions[i].Created, d.sessions[i].Expires = s.Created.UTC(), s.Expires.UTC()
 	}
 
+	names, err := collect[struct{ Name string }](ctx, tx, "names", journalNamesSQL, d.person.JournalIDs)
+	if err != nil {
+		return err
+	}
+
+	for _, n := range names {
+		d.words.isOwn(n.Name)
+	}
+
+	return nil
+}
+
+func (d *document) readEvidence(ctx context.Context, tx pgx.Tx, clusters []cluster) error {
 	emails := make([]string, 0, len(d.person.Emails))
 	for _, e := range d.person.Emails {
 		emails = append(emails, strings.ToLower(e))
@@ -303,16 +316,9 @@ func (d *document) readSessions(ctx context.Context, tx pgx.Tx) error {
 		d.contest([]holder{{email: h.Email, Subject: h.Subject, Issuer: h.Issuer}})
 	}
 
-	names, err := collect[struct{ Name string }](ctx, tx, "names", journalNamesSQL, d.person.JournalIDs)
-	if err != nil {
-		return err
-	}
+	d.contest(holdersIn(clusters))
 
-	for _, n := range names {
-		d.words.isOwn(n.Name)
-	}
-
-	return nil
+	return d.readKeyRequests(ctx, tx, clusters)
 }
 
 const keyRequestsSQL = `

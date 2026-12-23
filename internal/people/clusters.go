@@ -260,7 +260,7 @@ func statesOf(r keys.Revision) []keys.State {
 
 func (d *document) contest(holders []holder) {
 	for _, h := range holders {
-		if d.person.hasEmail(h.email) && !d.person.signedIn(h.Subject, h.Issuer) {
+		if d.person.hasEmail(h.email) && !d.person.signedIn(h.Subject, h.Issuer) && (d.erased == "" || h.Subject != d.erased) {
 			d.contested = append(d.contested, h.email)
 		}
 	}

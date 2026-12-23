@@ -1,6 +1,7 @@
 // Package peopleapi serves what the portal holds about a person: to admins the search for a person's
-// ids under POST /api/v1/people/search and the export of the ids they confirm under
-// POST /api/v1/people/export, and to every signed-in person the export of their own data under
+// ids under POST /api/v1/people/search, and the export and the erasure of the ids they confirm under
+// POST /api/v1/people/export and POST /api/v1/erasures; the list of erasures, without ids, under
+// GET /api/v1/erasures; and to every signed-in person the export of their own data under
 // GET /api/v1/me/export, which takes the person from the actor of the request alone.
 package peopleapi
 
@@ -38,6 +39,9 @@ type People interface {
 	Search(ctx context.Context, text string) (people.Found, error)
 	Export(ctx context.Context, p people.Person, compressed bool, begin func() io.Writer) error
 	ExportFor(ctx context.Context, p people.Person, by identity.Actor, reason string, compressed bool, begin func(id int64) io.Writer) error
+	PreviewErasure(ctx context.Context, p people.Person, actions people.Actions, reason string) (people.Preview, error)
+	StartErasure(ctx context.Context, p people.Person, actions people.Actions, reason string, by identity.Actor) (people.Erasure, error)
+	Erasures(ctx context.Context) ([]people.Erasure, error)
 }
 
 // API holds the handlers of the routes.
@@ -53,8 +57,9 @@ func New(p People, log *slog.Logger) *API {
 	return &API{people: p, log: log, now: time.Now, stall: StalledAfter}
 }
 
-// Register adds POST /api/v1/people/search, POST /api/v1/people/export and GET /api/v1/me/export to
-// mux. The two of the admins check the caller themselves; the exports answer 429 with the code busy
+// Register adds POST /api/v1/people/search, POST /api/v1/people/export, GET /api/v1/me/export and GET
+// and POST /api/v1/erasures to mux. The three that take a POST check the caller themselves; GET
+// /api/v1/erasures does not, which server.Handler does before it. The exports answer 429 with the code busy
 // while another one of the same route is built on this instance, the caller's last one is still sent or
 // too many are, and 507 with the code too_large for a document beyond people.MaxFileBytes. They are
 // compressed with gzip for a client that accepts it, and cut off when it takes nothing for StalledAfter.
@@ -62,6 +67,8 @@ func (a *API) Register(mux *http.ServeMux) {
 	mux.Handle("POST /api/v1/people/search", a.admin(a.search))
 	mux.Handle("POST /api/v1/people/export", a.admin(a.export))
 	mux.HandleFunc("GET /api/v1/me/export", a.mine)
+	mux.Handle("POST /api/v1/erasures", a.admin(a.erase))
+	mux.HandleFunc("GET /api/v1/erasures", a.erasures)
 }
 
 func (a *API) admin(next func(http.ResponseWriter, *http.Request, identity.Actor)) http.Handler {

@@ -323,6 +323,7 @@ func fillDatabase(t *testing.T, pool *pgxpool.Pool) {
 		})
 		add(me, "person_request", with(actedBy("actor", me), values{
 			"kind": "export", "state": "done", "done_at": now, "reason": about("person_request.reason"),
+			"erased_id": nil, "actions": nil, "ids": nil, "counts": struct{}{}, "remaining": struct{}{}, "error": "",
 		}))
 	}
 
@@ -670,31 +671,40 @@ func (f filled) stored(t *testing.T) string {
 			t.Fatal(err)
 		}
 
-		b.WriteString(strings.Join(lines, "\n"))
+		slices.Sort(lines)
+		b.WriteString(strings.Join(append(lines, ""), "\n"))
 	}
+
+	return b.String() + f.objectsStored(t)
+}
+
+func (f filled) objectsStored(t *testing.T) string {
+	t.Helper()
+
+	var b strings.Builder
 
 	for _, c := range f.objects {
 		var (
-			secrets corev1.SecretList
-			maps    corev1.ConfigMapList
+			secrets   corev1.SecretList
+			revisions corev1.ConfigMapList
 		)
 
-		if err := errors.Join(c.List(t.Context(), &secrets), c.List(t.Context(), &maps)); err != nil {
+		if err := errors.Join(c.List(t.Context(), &secrets), c.List(t.Context(), &revisions)); err != nil {
 			t.Fatal(err)
 		}
 
 		for _, s := range secrets.Items {
-			for k, v := range s.Annotations {
-				fmt.Fprintf(&b, "%s %s\n", k, v)
+			for _, k := range slices.Sorted(maps.Keys(s.Annotations)) {
+				fmt.Fprintf(&b, "%s %s\n", k, s.Annotations[k])
 			}
 
 			for _, v := range s.Data {
-				b.Write(v)
+				b.Write(append(v, '\n'))
 			}
 		}
 
-		for _, cm := range maps.Items {
-			b.WriteString(cm.Data["revision.json"])
+		for _, cm := range revisions.Items {
+			b.WriteString(cm.Data["revision.json"] + "\n")
 		}
 	}
 
