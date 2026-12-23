@@ -44,6 +44,10 @@ func (f *fakeCredit) Read(_ context.Context, addr, _ string, d ratelimit.Descrip
 		return ratelimit.Answer{}, errors.New("connection refused")
 	}
 
+	if d.MonthlyLimit != nil && *d.MonthlyLimit == ratelimit.MaxUnits && f.beyond == 0 {
+		return monthly(ratelimit.MaxUnits, 0, true), nil
+	}
+
 	if d.MonthlyLimit != nil && *d.MonthlyLimit == ratelimit.MaxUnits {
 		return monthly(ratelimit.MaxUnits, ratelimit.MaxUnits-f.beyond, false), nil
 	}
@@ -149,6 +153,9 @@ func TestCredit(t *testing.T) {
 		{
 			name: "caps at a counter far above the limit", read: monthly(10000, 0, true), beyond: 35000, answer: monthly(10000, 10000, false),
 			requested: 50000, wantState: RaiseApplied, wantUnits: 35000, wantCounter: 35000, wantRemaining: 10000, wantAddr: "10.0.0.1:8081",
+		},
+		{
+			name: "refuses a counter answered from the local cache", read: monthly(10000, 0, true), requested: 100, wantErr: ErrCachedCounter,
 		},
 		{
 			name: "subtracts credits still pending", read: monthly(10000, 2000, false), pending: 5000,

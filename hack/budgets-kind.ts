@@ -366,61 +366,68 @@ export async function budgetChecks(r: BudgetRun) {
   });
 }
 
-async function tierChangeCheck(r: BudgetRun) {
-  const { portal, check, gateway, run, perCall } = r;
-  const dora = `e2e-${run}-dora`;
+async function tieredPerson(r: BudgetRun, subject: string) {
   const month = new Date().toISOString().slice(0, 7);
   const bearers: Record<string, string> = {
-    small: await token(r.mint, dora, [], `CC-${run}`),
-    large: await token(r.mint, dora, ["budget-large"], `CC-${run}`),
+    small: await token(r.mint, subject, [], `CC-${r.run}`),
+    large: await token(r.mint, subject, ["budget-large"], `CC-${r.run}`),
   };
-  const call = async (tier: string) => (await chat(gateway, bearers[tier], "stub-priced", { prefix: "" })).status;
-  await r.logToJournal();
-
-  await check("a person whose tier changes keeps one budget for the month, there and back", async () => {
-    const seen: string[] = [];
-    let calls = 0;
-    let own: Budget[] = [];
-
-    const shows = async (tier: string) => {
+  const person = {
+    seen: [] as string[],
+    calls: 0,
+    own: [] as Budget[],
+    async call(tier: string): Promise<number> {
+      const { status } = await chat(r.gateway, bearers[tier], "stub-priced", { prefix: "" });
+      person.seen.push(`${tier} ${status}`);
+      if (status === 200) person.calls++;
+      return status;
+    },
+    async shows(tier: string): Promise<boolean> {
       const start = Date.now();
       while (Date.now() - start < 45_000) {
-        const usage = await portal.call(
+        const usage = await r.portal.call(
           "GET",
-          `/usage?by=person&from=${month}&to=${month}&caller_kind=person&caller=${dora}`,
+          `/usage?by=person&from=${month}&to=${month}&caller_kind=person&caller=${subject}`,
         );
         const page = JSON.parse(usage.text) as { budgets: Budget[]; total: { requests: number } };
-        own = page.budgets.filter((b) => b.dimension === "tier/user");
-        const one = own.length === 1 && own[0].entries.some((e) => e.name === "tier" && e.value === tier);
-        if (one && page.total.requests > 0 && units(own[0].used) === units(perCall) * BigInt(calls)) return true;
+        person.own = page.budgets.filter((b) => b.dimension === "tier/user");
+        const [b, ...more] = person.own;
+        const one = b !== undefined && more.length === 0 && b.entries.some((e) => e.name === "tier" && e.value === tier);
+        if (one && page.total.requests > 0 && units(b.used) === units(r.perCall) * BigInt(person.calls)) return true;
         await sleep(2000);
       }
       return false;
-    };
-
-    const settle = async (tier: string) => {
+    },
+    async settle(tier: string, wanted = 200): Promise<boolean> {
       for (let i = 0; i < 3; i++) {
-        const status = await call(tier);
-        seen.push(`${tier} ${status}`);
-        if (status !== 200) return false;
-        calls++;
-        if (await shows(tier)) return true;
+        if ((await person.call(tier)) !== wanted) return false;
+        if (await person.shows(tier)) return true;
       }
       return false;
-    };
+    },
+  };
+  return person;
+}
 
+async function tierChangeCheck(r: BudgetRun) {
+  const { portal, check, run, perCall } = r;
+  await r.logToJournal();
+
+  await check("a person whose tier changes keeps one budget for the month, there and back", async () => {
+    const dora = `e2e-${run}-dora`;
+    const person = await tieredPerson(r, dora);
     const spendMore = async () => {
-      for (let i = 0; i < 5; i++) {
-        const status = await call("large");
-        seen.push(`large ${status}`);
-        if (status === 200) calls++;
-      }
-      return shows("large");
+      for (let i = 0; i < 5; i++) await person.call("large");
+      return person.shows("large");
     };
-
-    const settled = (await settle("small")) && (await settle("large")) && (await spendMore()) && (await settle("small"));
-    const refused = await call("small");
-    const again = await call("large");
+    const settled =
+      (await person.settle("small")) &&
+      (await person.settle("large")) &&
+      (await spendMore()) &&
+      (await person.settle("small"));
+    const { own, calls } = person;
+    const refused = await person.call("small");
+    const again = await person.call("large");
     const inValkey = await counter(r.kind, dora);
     const audit = JSON.parse((await portal.call("GET", "/audit?kind=carry_over")).text) as (AuditRow & {
       result: string;
@@ -434,11 +441,48 @@ async function tierChangeCheck(r: BudgetRun) {
       units(own[0].used) > units(own[0].amount) &&
       units(own[0].carried ?? "0") > 0n &&
       BigInt(inValkey) * 10n ** 13n === units(perCall) * BigInt(calls) &&
-      mine.length === 2 &&
+      mine.length >= 2 &&
+      mine.length <= 3 &&
       mine.every((a) => a.result === "done" && a.actor === "portal");
     return [
       ok,
-      `calls ${seen.join(", ")}, then small ${refused} and large ${again}; own budget ${JSON.stringify(own)}; ${inValkey} units on the counter of small after ${calls} calls; audit ${mine.map((a) => `${a.budget?.values[0]}: ${a.reason}`).join("; ")}`,
+      `calls ${person.seen.join(", ")}; own budget ${JSON.stringify(own)}; ${inValkey} units on the counter of small after ${calls} calls; audit ${mine.map((a) => `${a.budget?.values[0]}: ${a.reason}`).join("; ")}`,
+    ];
+  });
+
+  await check("a person back in a used-up tier is shown there after a 429 and calls again after a raise", async () => {
+    const eli = `e2e-${run}-eli`;
+    const person = await tieredPerson(r, eli);
+    if (!(await person.settle("small"))) return [false, `small was never settled: ${person.seen.join(", ")}`];
+    while (person.seen.length < 12 && person.seen.at(-1) !== "small 429") {
+      await person.call("small");
+      await sleep(300);
+    }
+    const moved = await person.settle("large");
+    const back = await person.settle("small", 429);
+    const [shown] = person.own;
+    if (!moved || !back || !shown) {
+      return [false, `calls ${person.seen.join(", ")}; own budget ${JSON.stringify(person.own)}`];
+    }
+    const raise = body<{ raise: Raise }>(
+      await portal.call("POST", "/raises", {
+        target: { kind: "budget", dimension: shown.dimension, values: shown.entries.map((e) => e.value) },
+        amount: "0.04",
+        reason: "kind end-to-end test",
+      }),
+      201,
+      "POST /raises",
+    ).raise;
+    const after = await person.call("small");
+    const ok =
+      shown.used_up &&
+      units(shown.used) > units(shown.amount) &&
+      raise.state === "applied" &&
+      raise.used_up === false &&
+      after === 200;
+    return [
+      ok,
+      `calls ${person.seen.join(", ")}; shown ${JSON.stringify(shown)}; raise of ${raise.amount} leaves ${raise.counter} before, used up ${raise.used_up}`,
     ];
   });
 }

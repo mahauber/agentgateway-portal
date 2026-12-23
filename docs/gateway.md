@@ -374,6 +374,10 @@ adds it beside the others, the chart's takes it in `gatewayPolicy.accessLog.attr
 a value as it takes `portal.caller_name` and leaves out any other, never the call. Without the
 attribute nothing changes.
 
+The filter of that listener's export must let refused calls through,
+`has(llm.requestModel) || response.code == 429`. The journal reads the tier from a record that it otherwise
+ignores as `no_cost`, so that a person who is refused in their new tier is known to be in it.
+
 ## Key metadata attributes
 
 A key's metadata (`keys.metadataNames` in the chart's values, `KEYS_METADATA_NAMES`) lives in its

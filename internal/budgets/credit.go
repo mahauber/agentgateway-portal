@@ -322,7 +322,11 @@ func readCounter(ctx context.Context, c Counter) (int64, string, error) {
 		}
 
 		c.Descriptor = ratelimit.Uncapped(c.Descriptor.Entries)
-		if a, err = readOne(ctx, c, addr, 1); err != nil {
+		if a, err = readOne(ctx, c, addr, len(addrs)-i); err == nil && a.OverLimit {
+			err = ErrCachedCounter
+		}
+
+		if err != nil {
 			errs = append(errs, err)
 
 			continue

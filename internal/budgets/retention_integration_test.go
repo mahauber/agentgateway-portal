@@ -54,11 +54,11 @@ INSERT INTO budget_raise (created_at, gateway, month, actor, target_kind, descri
         ('2028-02-02', '2028-02', 'own', 'of this month', 'applied', '2028-02-02')
     ) AS v (at, month, target, reason, state, done);
 
-INSERT INTO budget_carry_over (created_at, gateway, month, descriptor, person, tier, units, counter_units, state, done_at) VALUES
-    ('2027-01-03', 'default', '2027-01', '{tier,user}', 'too old', 'large', 5, 0, 'applied', '2027-01-03'),
-    ('2027-01-03', 'default', '2027-01', '{tier,user}', 'too old and pending', 'large', 5, 0, 'pending', NULL),
-    ('2027-01-15 11:00', 'default', '2027-01', '{tier,user}', 'finished within the retention', 'large', 5, 0, 'unknown', '2027-01-15 13:00'),
-    ('2027-01-03', 'default', '2028-02', '{tier,user}', 'of this month', 'large', 5, 0, 'applied', '2027-01-03')`
+INSERT INTO budget_carry_over (created_at, gateway, month, descriptor, person, tier, units, counter_units, total_units, state, done_at) VALUES
+    ('2027-01-03', 'default', '2027-01', '{tier,user}', 'too old', 'large', 5, 0, 5, 'applied', '2027-01-03'),
+    ('2027-01-03', 'default', '2027-01', '{tier,user}', 'too old and pending', 'large', 5, 0, 5, 'pending', NULL),
+    ('2027-01-15 11:00', 'default', '2027-01', '{tier,user}', 'finished within the retention', 'large', 5, 0, 5, 'unknown', '2027-01-15 13:00'),
+    ('2027-01-03', 'default', '2028-02', '{tier,user}', 'of this month', 'large', 5, 0, 5, 'applied', '2027-01-03')`
 
 const carryOvers = "budget_carry_over"
 

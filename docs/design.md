@@ -424,7 +424,7 @@ JSON file `GATEWAYS_FILE`.
 - **Budget tier** (#260): the access log attribute `portal.tier` of a person's or application's call, in
   `journal_event.tier`. The write statement keeps a row per caller, gateway and month in `journal_tier` with
   the tier of the newest call and every tier seen, so that the leader finds changes of tier without
-  reading calls; the hourly maintenance deletes the rows of past months.
+  reading calls; a refused call, which is not recorded, changes that row only when it names another tier; the hourly maintenance deletes the rows of past months.
 - **Calls without a price**: a successful call (HTTP 2xx) with a model but no cost, because its
   model has no entry in agentgateway's model catalog, is recorded at 0 in every direction with
   `journal_event.unpriced` set and counted in `journal_daily.unpriced_requests`. Metrics:

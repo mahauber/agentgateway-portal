@@ -51,9 +51,9 @@ func TestTierChanges(t *testing.T) {
 	}
 
 	want := []TierChange{
-		{Caller: "sub-ada", Tier: "large", Tiers: []string{"large", "small"}},
-		{Caller: "sub-cid", Tier: "small", Tiers: []string{"large", "small"}},
-		{Caller: "sub-dee", Tier: "a", Tiers: []string{"a", "b"}},
+		{Caller: "sub-ada", Tier: "large", Tiers: []string{"large", "small"}, LastCall: at(5)},
+		{Caller: "sub-cid", Tier: "small", Tiers: []string{"large", "small"}, LastCall: at(2)},
+		{Caller: "sub-dee", Tier: "a", Tiers: []string{"a", "b"}, LastCall: at(3)},
 	}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("TierChanges() = %v, want %v", got, want)
@@ -74,6 +74,59 @@ func TestTierChanges(t *testing.T) {
 
 	if months := scalar[string](t, pool, `SELECT string_agg(DISTINCT month::text, ' ') FROM journal_tier`); months != "2026-11-01" {
 		t.Errorf("months left = %q, want the current one", months)
+	}
+}
+
+func TestSeeTiers(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	j, pool := openJournal(t, Retention{EventMonths: 13, DailyMonths: 13}, testNow)
+	at := func(hour int) time.Time { return time.Date(2026, time.November, 3, hour, 0, 0, 0, time.UTC) }
+
+	if _, err := j.Write(ctx, []Entry{tieredCall(at(1), "a", "sub-ada", "small"), tieredCall(at(5), "b", "sub-ada", "large"), tieredCall(at(5), "c", "sub-bob", "large")}); err != nil {
+		t.Fatal(err)
+	}
+
+	row := func() string {
+		return scalar[string](t, pool, `SELECT string_agg(concat_ws(' ', caller_id, tier, tiers, extract(hour FROM last_call_at AT TIME ZONE 'UTC')), ', ' ORDER BY caller_id) FROM journal_tier`)
+	}
+	version := func() string {
+		return scalar[string](t, pool, `SELECT string_agg(concat_ws('/', ctid, xmin, xmax), ' ' ORDER BY caller_id) FROM journal_tier`)
+	}
+
+	see := func(hour int, caller, tier string, want int) {
+		t.Helper()
+
+		before := version()
+
+		n, err := j.SeeTiers(ctx, []TierSighting{{At: at(hour), Gateway: "default", Caller: caller, Tier: tier}})
+		if err != nil || n != want {
+			t.Fatalf("SeeTiers(%d, %s, %s) = %d, %v; want %d", hour, caller, tier, n, err, want)
+		}
+
+		if want == 0 && version() != before {
+			t.Errorf("SeeTiers(%d, %s, %s) wrote or locked a row without a change of tier", hour, caller, tier)
+		}
+	}
+
+	see(6, "sub-ada", "large", 0)
+	see(4, "sub-ada", "small", 0)
+	see(6, "sub-nobody", "small", 0)
+	see(6, "sub-ada", "small", 1)
+
+	for hour := 7; hour < 20; hour++ {
+		see(hour, "sub-ada", "small", 0)
+	}
+
+	see(6, "sub-bob", "huge", 1)
+
+	if got := row(); got != "sub-ada small {large,small} 6, sub-bob huge {huge,large} 6" {
+		t.Errorf("tiers = %q", got)
+	}
+
+	if n := scalar[int64](t, pool, `SELECT count(*) FROM journal_event`); n != 3 {
+		t.Errorf("%d calls recorded, want 3", n)
 	}
 }
 

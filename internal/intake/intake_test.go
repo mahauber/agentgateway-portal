@@ -32,6 +32,8 @@ func (e *entries) Write(_ context.Context, list []journal.Entry) (int, error) {
 	return len(list), nil
 }
 
+func (*entries) SeeTiers(context.Context, []journal.TierSighting) (int, error) { return 0, nil }
+
 func call(gateway string, span byte) *logspb.LogRecord {
 	kv := func(k string, v *commonpb.AnyValue) *commonpb.KeyValue { return &commonpb.KeyValue{Key: k, Value: v} }
 	s := func(v string) *commonpb.AnyValue {

@@ -112,10 +112,33 @@ type CarryReader interface {
 	Carried(ctx context.Context, gateway, month string, people []string) ([]Carried, error)
 }
 
+// CarryState is what was carried over in a month between the tiers of one budget of a person.
+type CarryState struct {
+	// Carried is the sum of the carry-overs onto each tier's counter.
+	Carried map[string]int64
+	// Times are when they began, those that failed included.
+	Times []time.Time
+	// Total is CarrySize.Total of the newest.
+	Total int64
+}
+
+// CarrySize is what is to be carried over: Units onto a counter that stands at Counter. Total is the
+// person's use of the month in all tiers before credits, which never falls unless counters are lost.
+// Lost reports that it did; Units are then only recorded, so that the sums start from the counters as
+// they stand, and never sent.
+type CarrySize struct {
+	Units   int64
+	Counter int64
+	Total   int64
+	Lost    bool
+}
+
 // CarryLedger records carry-overs; *CarryOvers is one.
 type CarryLedger interface {
 	CarryReader
-	Begin(ctx context.Context, x CarryOver, size func(ctx context.Context, carried map[string]int64) (units, counter int64, err error)) (CarryOver, bool, error)
+	States(ctx context.Context, gateway, month string) (map[string]CarryState, error)
+	Raised(ctx context.Context, gateway, month string) ([]Raised, error)
+	Begin(ctx context.Context, x CarryOver, size func(context.Context, CarryState) (CarrySize, error)) (CarryOver, bool, error)
 	Finish(ctx context.Context, x CarryOver, state RaiseState, cause error) (bool, error)
 	Unsettled(ctx context.Context, gateway, month string, after time.Duration) ([]CarryOver, error)
 	CreditedSince(ctx context.Context, x CarryOver) (int64, error)
@@ -209,8 +232,12 @@ func (r counterReader) readAt(ctx context.Context, addr string, left int, list [
 
 	for i, a := range answers {
 		n, ok := a.Counter()
-		if !ok {
+
+		switch {
+		case !ok:
 			return nil, ErrNoCounter
+		case a.OverLimit:
+			return nil, ErrCachedCounter
 		}
 
 		out[at[i]] = n
@@ -218,6 +245,10 @@ func (r counterReader) readAt(ctx context.Context, addr string, left int, list [
 
 	return out, nil
 }
+
+// ErrCachedCounter is returned when the rate limit service calls a counter used up also under the
+// largest limit: it answers from its local cache and does not say where the counter stands.
+var ErrCachedCounter = errors.New("the rate limit service answers a used-up counter from its local cache; it needs LOCAL_CACHE_SIZE_IN_BYTES=0")
 
 func (r counterReader) ask(ctx context.Context, addr string, descriptors []ratelimit.Descriptor) ([]ratelimit.Answer, error) {
 	answers, err := r.service.ReadMany(ctx, addr, r.domain, descriptors)
@@ -235,8 +266,10 @@ const monthEdge = 2 * time.Minute
 // newest call. What it adds is recorded as pending before the rate limit service gets it, and a
 // person has one carry-over at a time that is not settled, so two leaders for a moment, a stop in
 // between or a missing answer never add it twice. After, longer than Timeout, is when it reads the
-// counter to settle a carry-over without an outcome. It rests for two minutes on both sides of the
-// end of a month, when its clock and the service's may name different months.
+// counter to settle a carry-over without an outcome. A person gets at most PerHour carry-overs of a
+// budget in an hour, 0 for any number, so that calls that name two tiers in turn do not write a row
+// every Interval. It rests for two minutes on both sides of the end of a month, when its clock and the
+// service's may name different months.
 type Carrier struct {
 	Usage    *Usage
 	Journal  TierJournal
@@ -244,7 +277,17 @@ type Carrier struct {
 	Interval time.Duration
 	Timeout  time.Duration
 	After    time.Duration
+	PerHour  int
 	Logger   *slog.Logger
+}
+
+// NewCarrier returns the carrier of u's gateway with its times: a run every 15 seconds, 30 seconds to
+// send, 60 until it settles, and four carry-overs an hour.
+func NewCarrier(u *Usage, j TierJournal, ledger CarryLedger, log *slog.Logger) *Carrier {
+	return &Carrier{
+		Usage: u, Journal: j, Ledger: ledger, Interval: 15 * time.Second, Timeout: 30 * time.Second, After: time.Minute,
+		PerHour: 4, Logger: log,
+	}
 }
 
 var _ manager.LeaderElectionRunnable = (*Carrier)(nil)
@@ -252,8 +295,13 @@ var _ manager.LeaderElectionRunnable = (*Carrier)(nil)
 // NeedLeaderElection reports that the carry-over runs on the leader only.
 func (*Carrier) NeedLeaderElection() bool { return true }
 
-// Start runs at once and then every Interval until ctx ends.
+// Start runs at once and then every Interval until ctx ends. It refuses an After that is not longer than
+// Timeout, since another leader could then settle a carry-over that is still to be sent.
 func (c *Carrier) Start(ctx context.Context) error {
+	if c.After <= c.Timeout {
+		return fmt.Errorf("budgets: carry-overs may be sent for %s but are settled after %s", c.Timeout, c.After)
+	}
+
 	t := time.NewTicker(c.Interval)
 	defer t.Stop()
 
@@ -322,8 +370,10 @@ func (c *Carrier) RunOnce(ctx context.Context) error {
 	}
 
 	var errs []error
+
 	for _, x := range unsettled {
-		errs = append(errs, r.settle(ctx, x))
+		i := slices.IndexFunc(changes, func(change journal.TierChange) bool { return change.Caller == x.Person })
+		errs = append(errs, r.settle(ctx, x, i < 0 || !changes[i].LastCall.Before(x.Created)))
 	}
 
 	due, err := r.due(ctx, changes)
@@ -344,12 +394,12 @@ type carryWork struct {
 	dim    Dimension
 	person string
 	tier   string
-	others []string
+	tiers  []string
 }
 
-func (w carryWork) otherEntries() [][]ratelimit.Entry {
-	out := make([][]ratelimit.Entry, 0, len(w.others)+1)
-	for _, tier := range w.others {
+func (w carryWork) entries() [][]ratelimit.Entry {
+	out := make([][]ratelimit.Entry, 0, len(w.tiers))
+	for _, tier := range w.tiers {
 		out = append(out, w.dim.tierEntries(tier, w.person))
 	}
 
@@ -357,15 +407,53 @@ func (w carryWork) otherEntries() [][]ratelimit.Entry {
 }
 
 func (w carryWork) counters(units []int64) map[string]int64 {
-	out := make(map[string]int64, len(w.others))
-	for i, tier := range w.others {
+	out := make(map[string]int64, len(w.tiers))
+	for i, tier := range w.tiers {
 		out[tier] = units[i]
 	}
 
 	return out
 }
 
-func (r carryRun) work(changes []journal.TierChange, carried map[string]map[string]int64) []carryWork {
+func (w carryWork) raised(list []Raised) (applied, possible int64) {
+	for _, x := range list {
+		if i := w.dim.Person(); slices.Equal(x.Descriptor, w.dim.Names()) && i < len(x.Values) && x.Values[i] == w.person {
+			applied, possible = applied+x.Applied, possible+x.Possible
+		}
+	}
+
+	return applied, possible
+}
+
+func (w carryWork) size(st CarryState, counters map[string]int64, before, after []Raised) CarrySize {
+	counter, whole := counters[w.tier], int64(0)
+
+	for tier, n := range counters {
+		whole += n - st.Carried[tier]
+	}
+
+	applied, _ := w.raised(before)
+	_, possible := w.raised(after)
+
+	out := CarrySize{Units: CarryOf(w.tier, counters, st.Carried), Counter: counter, Total: whole + applied}
+	if len(st.Carried) > 0 && whole+possible < st.Total {
+		out.Lost, out.Total = true, counter+applied
+
+		return out
+	}
+
+	out.Units = max(out.Units, -counter)
+
+	return out
+}
+
+func (r carryRun) waits(st CarryState) bool {
+	n := len(st.Times)
+
+	return r.PerHour > 0 && n >= r.PerHour && r.Usage.now().Sub(st.Times[n-r.PerHour]) < time.Hour
+}
+
+func (r carryRun) work(changes []journal.TierChange, states map[string]CarryState) []carryWork {
 	var out []carryWork
 
 	for _, dim := range r.dims {
@@ -377,13 +465,19 @@ func (r carryRun) work(changes []journal.TierChange, carried map[string]map[stri
 				continue
 			}
 
-			others := slices.Concat(change.Tiers, sized, slices.Collect(maps.Keys(carried[carryKey(dim.Names(), change.Caller)])))
-			slices.Sort(others)
+			st := states[carryKey(dim.Names(), change.Caller)]
+			if r.waits(st) {
+				continue
+			}
 
-			out = append(out, carryWork{
+			w := carryWork{
 				dim: dim, person: change.Caller, tier: change.Tier,
-				others: slices.DeleteFunc(slices.Compact(others), func(tier string) bool { return tier == change.Tier }),
-			})
+				tiers: slices.Concat([]string{change.Tier}, change.Tiers, sized, slices.Collect(maps.Keys(st.Carried))),
+			}
+
+			slices.Sort(w.tiers)
+			w.tiers = slices.Compact(w.tiers)
+			out = append(out, w)
 		}
 	}
 
@@ -399,34 +493,28 @@ func (r carryRun) due(ctx context.Context, changes []journal.TierChange) ([]carr
 		return nil, nil
 	}
 
-	sums, err := r.Ledger.Carried(ctx, r.Usage.settings.Gateway, r.month, nil)
+	states, err := r.Ledger.States(ctx, r.Usage.settings.Gateway, r.month)
 	if err != nil {
 		return nil, err
 	}
 
-	carried := map[string]map[string]int64{}
+	work := r.work(changes, states)
 
-	for _, s := range sums {
-		key := carryKey(s.Descriptor, s.Person)
-		if carried[key] == nil {
-			carried[key] = map[string]int64{}
-		}
-
-		carried[key][s.Tier] = s.Units
-	}
-
-	work := r.work(changes, carried)
-
-	var others [][]ratelimit.Entry
+	var entries [][]ratelimit.Entry
 	for _, w := range work {
-		others = append(others, w.otherEntries()...)
+		entries = append(entries, w.entries()...)
 	}
 
-	if len(others) == 0 {
+	if len(entries) == 0 {
 		return nil, nil
 	}
 
-	units, _, err := r.counters.read(ctx, others)
+	units, _, err := r.counters.read(ctx, entries)
+	if err != nil {
+		return nil, err
+	}
+
+	raised, err := r.raised(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -434,15 +522,24 @@ func (r carryRun) due(ctx context.Context, changes []journal.TierChange) ([]carr
 	var due []carryWork
 
 	for _, w := range work {
-		if CarryOf(w.tier, w.counters(units), carried[carryKey(w.dim.Names(), w.person)]) != 0 {
+		size := w.size(states[carryKey(w.dim.Names(), w.person)], w.counters(units), raised, raised)
+		if size.Units != 0 || size.Lost {
 			due = append(due, w)
 		}
 
-		units = units[len(w.others):]
+		units = units[len(w.tiers):]
 	}
 
 	return due, nil
 }
+
+func (r carryRun) raised(ctx context.Context) ([]Raised, error) {
+	return r.Ledger.Raised(ctx, r.Usage.settings.Gateway, r.month)
+}
+
+// ErrCountersLost is the cause of a carry-over that was not sent because the person's counters stand
+// lower than their use and their raises of the month explain.
+var ErrCountersLost = errors.New("the rate limit service lost counters of this person; nothing is carried over from before")
 
 func (r carryRun) carry(ctx context.Context, w carryWork) error {
 	target := w.dim.tierEntries(w.tier, w.person)
@@ -458,25 +555,35 @@ func (r carryRun) carry(ctx context.Context, w carryWork) error {
 		from []string
 	)
 
-	x, ok, err := r.Ledger.Begin(ctx, x, func(ctx context.Context, carried map[string]int64) (int64, int64, error) {
-		ctx, cancel := context.WithTimeout(ctx, AskWithin)
-		defer cancel()
-
-		units, at, err := r.counters.read(ctx, append(w.otherEntries(), target))
+	x, ok, err := r.Ledger.Begin(ctx, x, func(ctx context.Context, st CarryState) (CarrySize, error) {
+		before, err := r.raised(ctx)
 		if err != nil {
-			return 0, 0, err
+			return CarrySize{}, err
 		}
 
-		counter, others := units[len(w.others)], w.counters(units)
+		ask, cancel := context.WithTimeout(ctx, AskWithin)
+		defer cancel()
+
+		units, at, err := r.counters.read(ask, w.entries())
+		if err != nil {
+			return CarrySize{}, err
+		}
+
+		after, err := r.raised(ctx)
+		if err != nil {
+			return CarrySize{}, err
+		}
+
+		counters := w.counters(units)
 		addr = at
 
-		for _, tier := range w.others {
-			if others[tier] != carried[tier] {
+		for _, tier := range w.tiers {
+			if tier != w.tier && counters[tier] != st.Carried[tier] {
 				from = append(from, tier)
 			}
 		}
 
-		return max(CarryOf(w.tier, others, carried), -counter), counter, nil
+		return w.size(st, counters, before, after), nil
 	})
 	if err != nil || !ok {
 		return err
@@ -548,7 +655,7 @@ func (r carryRun) finish(ctx context.Context, x CarryOver, state RaiseState, cau
 // ErrNotTaken is the cause of a carry-over whose counter stands too low to hold it.
 var ErrNotTaken = errors.New("the counter shows that the rate limit service did not take it")
 
-func (r carryRun) settle(ctx context.Context, x CarryOver) error {
+func (r carryRun) settle(ctx context.Context, x CarryOver, called bool) error {
 	i := slices.IndexFunc(r.dims, func(d Dimension) bool { return slices.Equal(d.Names(), x.Descriptor) })
 	if i < 0 {
 		return nil
@@ -572,17 +679,17 @@ func (r carryRun) settle(ctx context.Context, x CarryOver) error {
 		return err
 	}
 
-	if !taken(x, units[0]+credited) {
+	if !taken(x, units[0]+credited, called) {
 		return r.finish(ctx, x, RaiseFailed, ErrNotTaken)
 	}
 
 	return r.finish(ctx, x, RaiseApplied, nil)
 }
 
-func taken(x CarryOver, counter int64) bool {
+func taken(x CarryOver, counter int64, called bool) bool {
 	if x.Units > 0 {
 		return counter >= x.Counter+x.Units
 	}
 
-	return counter < x.Counter
+	return called || counter < x.Counter
 }

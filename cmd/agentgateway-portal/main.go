@@ -438,10 +438,7 @@ func newBudgets(mgr manager.Manager, cfg config.Config, gateways []keysapi.Gatew
 		}
 
 		u := budgets.NewUsage(s, mgr.GetAPIReader(), mgr.GetAPIReader(), j, nil).WithCarryOvers(carryOvers, nil)
-		carrier := &budgets.Carrier{
-			Usage: u, Journal: j, Ledger: carryOvers, Interval: budgetSyncInterval, Timeout: budgetsapi.WriteTimeout,
-			After: 2 * budgetsapi.WriteTimeout, Logger: log.With("component", "budgets", "gateway", s.Gateway),
-		}
+		carrier := budgets.NewCarrier(u, j, carryOvers, log.With("component", "budgets", "gateway", s.Gateway))
 
 		if err := mgr.Add(carrier); err != nil {
 			return nil, fmt.Errorf("manager: %w", err)

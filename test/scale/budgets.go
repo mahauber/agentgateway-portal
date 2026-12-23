@@ -167,7 +167,7 @@ func budgetQueries(ctx context.Context, pool *pgxpool.Pool, store *journal.Store
 	cluster := budgetCluster{rendered: rendered}
 	carried := budgets.NewCarryOvers(pool)
 	services := []*budgets.Usage{budgets.NewUsage(budgetSettings(address), cluster, cluster, store, nil).WithClock(func() time.Time { return today }).WithCarryOvers(carried, nil)}
-	carrier := &budgets.Carrier{Usage: services[0], Journal: store, Ledger: carried, Timeout: time.Minute, After: time.Hour, Logger: slog.New(slog.DiscardHandler)}
+	carrier := budgets.NewCarrier(services[0], store, carried, slog.New(slog.DiscardHandler))
 
 	return append(queries,
 		portalQuery{"budgets: page of people with budgets", "Usage, first 50 people by cost and the budgets of each from the rate limit service in one request, current month", func(ctx context.Context) (int64, error) {

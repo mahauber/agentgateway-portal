@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -25,6 +26,14 @@ type fakeWriter struct {
 	seen    map[string]bool
 	err     error
 	batches [][]Entry
+	tiers   []TierSighting
+	tierErr error
+}
+
+func (f *fakeWriter) SeeTiers(_ context.Context, seen []TierSighting) (int, error) {
+	f.tiers = append(f.tiers, seen...)
+
+	return len(seen), f.tierErr
 }
 
 func (f *fakeWriter) Write(_ context.Context, entries []Entry) (int, error) {
@@ -472,6 +481,69 @@ func (b *blockingWriter) Write(_ context.Context, entries []Entry) (int, error) 
 
 	return len(entries), nil
 }
+
+func TestIngestServeHTTP_refusedCallsNameATier(t *testing.T) {
+	t.Parallel()
+
+	refused := func(millis uint64, more ...*commonpb.KeyValue) *logspb.LogRecord {
+		rec := personCall()
+		rec.Attributes = append(without(rec.Attributes, "gen_ai.request.model", "agw.ai.original_model", "agw.ai.usage.cost.total",
+			"http.response.status_code"), num("http.status", 429))
+		rec.Attributes = append(rec.Attributes, more...)
+		rec.ObservedTimeUnixNano += millis * uint64(time.Millisecond)
+
+		return rec
+	}
+	small, large := str("portal.tier", "small"), str("portal.tier", "large")
+	other := str("portal.gateway", "staging")
+
+	body := export(t, refused(1, small), refused(3, large), refused(2, small), refused(1), refused(1, small, other),
+		refused(9, small, str("caller_kind", "virtual_key"), str("virtual_key", "k")), refused(1, small, str("portal.gateway", "Not A Name")))
+
+	for name, tt := range map[string]struct {
+		limit func(context.Context, string, []string) context.Context
+		err   error
+		want  []string
+	}{
+		"any gateway":       {nil, nil, []string{"default large", "staging small"}},
+		"one gateway":       {WithGateways, nil, []string{"default large"}},
+		"only observed":     {ObserveGateways, nil, []string{"default large", "staging small"}},
+		"the write failing": {nil, errors.New("no connection"), []string{"default large", "staging small"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			fw := &fakeWriter{seen: map[string]bool{}, tierErr: tt.err}
+			h := newIngest(fw)
+
+			ctx := t.Context()
+			if tt.limit != nil {
+				ctx = tt.limit(ctx, "token/default", []string{"default"})
+			}
+
+			if w := postAs(ctx, h, body); w.Code != http.StatusOK || len(fw.batches) != 0 {
+				t.Fatalf("status = %d with %d batches, want 200 and no call recorded", w.Code, len(fw.batches))
+			}
+
+			var got []string
+			for _, s := range fw.tiers {
+				got = append(got, s.Gateway+" "+s.Tier)
+			}
+
+			slices.Sort(got)
+
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("tiers = %q, want the newest per caller and gateway: %q", got, tt.want)
+			}
+
+			if n := h.Metrics.ignoredOf(ReasonNoCost).Load(); n != 7 {
+				t.Errorf("%d records ignored as no_cost, want all 7", n)
+			}
+		})
+	}
+}
+
+func (*blockingWriter) SeeTiers(context.Context, []TierSighting) (int, error) { return 0, nil }
 
 func TestIngestServeHTTP_concurrency(t *testing.T) {
 	t.Parallel()

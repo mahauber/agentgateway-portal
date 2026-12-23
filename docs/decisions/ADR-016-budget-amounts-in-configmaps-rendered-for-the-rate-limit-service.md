@@ -148,7 +148,16 @@ the tier sets only its size. A counter's key holds the tier, so a new tier start
   time per budget, person and month. Without an answer the portal reads the counter a minute later
   and settles the row as applied when the counter holds the units, else as failed. Where the person's own
   calls could explain the counter as well, it counts as applied: adding twice would refuse a person who
-  has budget left, leaving it out gives them at most the other tiers' use once more.
+  has budget left, leaving it out gives them at most the other tiers' use once more. A credit in doubt
+  is not given twice either.
+- **Refused calls count for the tier.** Someone who comes back to a used-up tier gets 429 there, and no
+  call that the journal would record. It takes the tier from such a record, writes only when it is
+  another one, and records no call. The operator's filter must export these records.
+- **Lost counters are not credited.** Each row holds the person's whole use before credits. When the
+  counters and the month's raises explain less than the last row, the store lost counters: the difference
+  is recorded without being sent, and the sums go on from the counters as they are.
+- **At most four an hour** per person and budget, because two listeners with different rules would
+  otherwise change someone's tier with every call.
 - **Not carried over**: budgets per tier and person that also have a cost centre or a model, and use from
   before the access log had the attribute.
 

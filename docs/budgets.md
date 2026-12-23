@@ -119,12 +119,24 @@ spec:
         add:
           - name: portal.tier
             expression: '"budget-large" in default(jwt.groups, []) ? "large" : "small"'
+      otlp:
+        filter: has(llm.requestModel) || response.code == 429
 ```
 
-Copy it whenever the tier rule changes: with a value that has no amount nothing is carried over. The
+**The filter matters too.** A call that the budget refuses has no model in the access log, so
+`has(llm.requestModel)` alone keeps it from the portal (agentgateway 1.8.1, tried on 2026-12-23; with the
+longer filter 1.8.0 and 1.8.1 send it, with `portal.tier`). Without it, someone who comes back to a tier
+that is used up already is refused there, while the pages still show the other tier, and a raise lands on
+the wrong counter. The journal does not record a refused call and counts it as `no_cost`; it only takes the
+tier from it, and writes only when that is another one.
+
+**One rule per gateway.** All listeners whose calls carry the same `portal.gateway` need the same rule and the
+same attribute. With two rules a person seems to change tier with every call.
+
+Copy the expression whenever the tier rule changes: with a value that has no amount nothing is carried over. The
 chart cannot add it, because the rule is in your budget policy; when people call through the chart's own
 access log policy, add it to `gatewayPolicy.accessLog.attributes`, beside the entries of `values.yaml`,
-which a list in your values replaces. Add it at the start of a month: the
+which a list in your values replaces, and set `gatewayPolicy.accessLog.filter`. Add it at the start of a month: the
 portal carries over only between tiers that the journal has seen in calls of the month. Without the
 attribute each tier keeps a counter of its own, and a person who changes to another tier starts there
 at zero.
@@ -207,7 +219,11 @@ added `USE_CALENDAR_MONTH_RATE_LIMIT`; check it as [gateway.md](gateway.md#check
 for which 0 means 1, and counts every read of the portal as a call (read in its source, not
 tried). Raises rely on `is_negative_hits` of `17b1956` (2026-08-12), which `ce84dae` contains. Leave
 `LOCAL_CACHE_SIZE_IN_BYTES` at 0: a counter over its limit in the local cache keeps refusing calls
-until the window ends, a raise notwithstanding.
+until the window ends, a raise notwithstanding, and the portal cannot read where it stands: it then
+refuses the raise as unavailable and carries nothing over between tiers, with an error in its log.
+
+The counters live in the service's Redis or Valkey only. Make it persistent: when it loses them, everyone
+starts the month again at zero.
 
 ## Amounts
 
@@ -354,18 +370,23 @@ tier of the newest call:
   onto them before. So nothing counts twice however often the tier changes, and a call that ends after
   the change, on the old tier's counter, follows. Credits stay: a raise in one tier counts in the
   next, also one granted on the old tier after the change.
-- **Which tier**: the one of the newest call by its time at the gateway, so a call that arrives late does
-  not change it. A refused call is not in the journal: a person who comes back to a tier whose counter is
-  used up already stays under the other tier on the pages. While a person uses two tokens with different
-  tiers at once, each change between them is carried over.
+- **Which tier**: the one of the newest call by its time at the gateway, refused ones included
+  ([the filter](#the-tier-in-the-access-log)), so a call that arrives late does not change it. A person
+  gets at most four carry-overs of a budget in an hour, so two tokens with different tiers in turn, or two
+  listeners with different rules, do not fill the audit log. Later ones wait, and the use is not lost.
 - **Once**: every carry-over is recorded as pending before the rate limit service gets it, and a person
   has one per budget at a time that is not settled, so two leaders or a crash do not add it twice. Without
   an answer it is `unknown`. A minute later the portal reads the counter: if it holds the units, the
   carry-over counts as done, else as failed, and what is missing is carried over anew. Calls since then can
-  hide that it was lost; it then counts as done, because adding it twice would block the person wrongly,
-  while leaving it out only gives them more.
+  hide what happened; it then counts as done. A use that got lost that way gives the person more, where
+  adding it twice would block them wrongly; a credit that got lost needs another raise.
 - **Audit**: the audit log has a row per outcome (`kind` `carry_over`, by `portal`), with the units added,
   negative for a credit, and the counter before.
+- **When counters are lost**: the store of the rate limit service (Redis or Valkey) must persist. Lost
+  counters give everyone their whole amount again, with or without tiers. The portal notices when a
+  person's counters stand lower than their use and raises explain, records it once in the audit log as
+  failed ("lost counters"), and goes on from the counters as they are: it neither adds nor credits what was
+  carried over before.
 - **Which budgets**: each descriptor whose entries are one tier, the person and else fixed values only. A
   descriptor with a cost centre or a model beside them keeps a counter per tier. So do all when
   `budgets.entries` maps several entry names to `tier`, since a call names one tier only. A tier without an

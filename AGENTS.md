@@ -284,7 +284,8 @@ once at 100 percent, still two rows a minute later (the Secret `kind-alerts` poi
 host that does not exist, so both fail and are retried), the audit
 log lists the changes, Usage shows an opened person's tier and use from the rate limit service, a person who changes from
 the small tier to the large and back keeps one budget (one tier on Usage with the sum of all calls, 429
-back in the small tier, the counter in Valkey equal to the calls, two `carry_over` rows by `portal`), a hand edit of `budget-amounts-default`
+back in the small tier, the counter in Valkey equal to the calls, two `carry_over` rows by `portal`), a
+person who comes back to a used-up small tier is shown there after the 429 and calls again after a raise, a hand edit of `budget-amounts-default`
 is taken over with a row by "outside the portal", and a change of `budget-ratelimit-default` is set
 back and then loaded by both replicas, read from their debug port's `/rlconfig`. It then checks budget requests and raises (`requestChecks`): employee1, with a token of the
 test provider's subject, uses up the small tier, asks for more on My usage, admin1 grants it and the
@@ -665,10 +666,18 @@ package cannot be made private again.
   stays right only while each change of a tier's counter that is not a call or a raise has its row
   there. Read counters through `counterReader`, which asks again with `ratelimit.Uncapped` where the plain
   answer ends at the limit, or the use beyond it is lost; do not send the override for every person, the
-  service keeps stats for each descriptor with one. The tier comes from `journal_tier`, never from the counters.
+  service keeps stats for each descriptor with one. `OVER_LIMIT` on such a read comes from the service's
+  local cache and is an error (`ErrCachedCounter`), not 4,294,967,295. The tier comes from `journal_tier`,
+  never from the counters.
+- `budget_carry_over.total_units` is the person's use in all tiers before credits, which never falls: a lower
+  sum of counters and raises means lost counters, recorded as `lost` and never sent. A raise that lands
+  between reading the counters and the raises must not look like a loss, so `carry` reads the raises before
+  the counters for the total it stores and after them for the comparison.
+- A refused call moves `journal_tier` through `Decision.Seen` and `Store.SeeTiers`, which must not write or
+  lock a row unless the tier changes: a client that repeats a refused call would write with every try.
 - A carry-over is `pending` in its own transaction before `Debit`; its deadline starts before that row, and
-  `Carrier.After` is longer than `Carrier.Timeout`, so nothing is sent once another leader may settle
-  it. `settle` reads the counter and takes a counter that holds the units as proof, raises since then
+  `Carrier.After` is longer than `Carrier.Timeout` (`Start` refuses it otherwise), so nothing is sent once
+  another leader may settle it. `settle` reads the counter and takes a counter that holds the units as proof, raises since then
   added (`CreditedSince`); keep the doubt on the side of not adding twice. Its audit log has a row per
   outcome and none for `pending`; one with result `unknown` is followed by a second.
 - An erasure deletes the person's rows of `journal_tier` before it replaces them in `budget_carry_over`: the

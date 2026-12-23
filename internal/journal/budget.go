@@ -58,16 +58,17 @@ func (s *Store) CallerFacts(ctx context.Context, gateway string, month time.Time
 }
 
 const tierChangesSQL = `
-SELECT caller_id, tier, tiers FROM journal_tier
+SELECT caller_id, tier, tiers, last_call_at FROM journal_tier
 WHERE month = $1::date AND gateway = $2 AND cardinality(tiers) > 1
 ORDER BY caller_id`
 
 // TierChange is a person or application whose calls of a month name more than one budget tier: the
-// tier of the newest call and all of them, sorted.
+// tier of the newest call, all of them, sorted, and the time of the newest call.
 type TierChange struct {
-	Caller string
-	Tier   string
-	Tiers  []string
+	Caller   string
+	Tier     string
+	Tiers    []string
+	LastCall time.Time
 }
 
 // TierChanges returns the callers through gateway whose calls of the month that starts at month
@@ -86,6 +87,54 @@ func (s *Store) TierChanges(ctx context.Context, gateway string, month time.Time
 	}
 
 	return out, nil
+}
+
+// TierSighting is a call that the journal does not record, such as one the gateway refused, but that
+// names the budget tier the caller is in.
+type TierSighting struct {
+	At      time.Time
+	Gateway string
+	Caller  string
+	Tier    string
+}
+
+const seeTiersSQL = `
+WITH seen AS (
+    SELECT date_trunc('month', at AT TIME ZONE 'UTC')::date AS month, gateway, caller_id, tier, at
+    FROM unnest($1::text[], $2::text[], $3::text[], $4::timestamptz[]) AS s (gateway, caller_id, tier, at)
+), changed AS (
+    SELECT t.month, t.gateway, t.caller_id, s.tier, s.at
+    FROM journal_tier t JOIN seen s USING (month, gateway, caller_id)
+    WHERE t.tier <> s.tier AND t.last_call_at < s.at
+    ORDER BY 1, 2, 3
+    FOR UPDATE OF t
+)
+UPDATE journal_tier t SET
+    tier = c.tier, last_call_at = c.at,
+    tiers = CASE WHEN c.tier = ANY(t.tiers) THEN t.tiers
+        ELSE ARRAY(SELECT DISTINCT unnest(t.tiers || c.tier) ORDER BY 1) END
+FROM changed c
+WHERE t.month = c.month AND t.gateway = c.gateway AND t.caller_id = c.caller_id
+    AND t.tier <> c.tier AND t.last_call_at < c.at`
+
+// SeeTiers moves the callers of seen, at most one sighting per caller, gateway and month, to the tier
+// they were seen in, when it is another than that of their newest call and the sighting is newer. It
+// writes nothing for the rest, nor for callers without a recorded call in the month, and returns how
+// many moved.
+func (s *Store) SeeTiers(ctx context.Context, seen []TierSighting) (int, error) {
+	n := len(seen)
+	gateway, caller, tier, at := make([]string, n), make([]string, n), make([]string, n), make([]time.Time, n)
+
+	for i, x := range seen {
+		gateway[i], caller[i], tier[i], at[i] = x.Gateway, x.Caller, x.Tier, x.At
+	}
+
+	tag, err := s.pool.Exec(ctx, seeTiersSQL, gateway, caller, tier, at)
+	if err != nil {
+		return 0, fmt.Errorf("journal: tiers of %d refused calls: %w", n, err)
+	}
+
+	return int(tag.RowsAffected()), nil
 }
 
 const (

@@ -9,6 +9,7 @@ import (
 	"math/rand/v2"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -30,6 +31,7 @@ type counterStore struct {
 	limits   map[string]uint32
 	next     outcome
 	noLimit  bool
+	cached   bool
 	writes   []int64
 	reads    int
 }
@@ -68,6 +70,9 @@ func (s *counterStore) answer(d ratelimit.Descriptor) ratelimit.Answer {
 	}
 
 	n := s.counters[counterKey(d.Entries)]
+	if s.cached && n > int64(s.limits[d.Entries[0].Value]) {
+		return ratelimit.Answer{Limit: &limit, Monthly: true, OverLimit: true}
+	}
 
 	return ratelimit.Answer{Limit: &limit, Monthly: true, Remaining: uint32(max(int64(limit)-n, 0)), OverLimit: n > int64(limit)}
 }
@@ -131,71 +136,115 @@ func (s *counterStore) Credit(ctx context.Context, _, _ string, d ratelimit.Desc
 	return s.write(ctx, d, -int64(units))
 }
 
+type raiseAt struct {
+	Raised
+
+	rows int
+}
+
 type memoryLedger struct {
+	lock     sync.Mutex
 	mu       sync.Mutex
 	rows     []CarryOver
 	outcomes []CarryOver
-	credited int64
+	raises   []raiseAt
+	clock    func() time.Time
 	deaf     bool
+	begun    func()
 }
 
-func (l *memoryLedger) sums(gateway, month string, people []string) map[string]Carried {
-	out := map[string]Carried{}
-
-	for _, x := range l.rows {
-		if x.State != RaiseApplied || x.Gateway != gateway || x.Month != month || people != nil && !slices.Contains(people, x.Person) {
-			continue
-		}
-
-		key := carryKey(x.Descriptor, x.Person) + x.Tier
-		c := out[key]
-		c.Descriptor, c.Person, c.Tier = x.Descriptor, x.Person, x.Tier
-		c.Units += x.Units
-		out[key] = c
-	}
-
-	return out
-}
-
-func (l *memoryLedger) Carried(_ context.Context, gateway, month string, people []string) ([]Carried, error) {
+func (l *memoryLedger) raise(tier, person string, applied, possible int64) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	var out []Carried
-	for _, c := range l.sums(gateway, month, people) {
-		out = append(out, c)
+	l.raises = append(l.raises, raiseAt{Raised{Descriptor: tierUser, Values: []string{tier, person}, Applied: applied, Possible: possible}, len(l.rows)})
+}
+
+func (l *memoryLedger) Raised(context.Context, string, string) ([]Raised, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	out := make([]Raised, 0, len(l.raises))
+	for _, r := range l.raises {
+		out = append(out, r.Raised)
 	}
 
 	return out, nil
 }
 
-func (l *memoryLedger) Begin(ctx context.Context, x CarryOver, size func(context.Context, map[string]int64) (int64, int64, error)) (CarryOver, bool, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
+func (l *memoryLedger) states(gateway, month string) map[string]CarryState {
+	var list []CarryOver
 
-	carried := map[string]int64{}
+	for _, x := range l.rows {
+		if x.State == RaiseFailed {
+			x.Units = 0
+		}
 
-	for _, c := range l.sums(x.Gateway, x.Month, []string{x.Person}) {
-		if slices.Equal(c.Descriptor, x.Descriptor) {
-			carried[c.Tier] = c.Units
+		if x.Gateway == gateway && x.Month == month && x.State != RaisePending && x.State != RaiseUnknown {
+			list = append(list, x)
 		}
 	}
 
-	if slices.ContainsFunc(l.rows, func(r CarryOver) bool {
-		return r.Person == x.Person && r.Month == x.Month && slices.Equal(r.Descriptor, x.Descriptor) && (r.State == RaisePending || r.State == RaiseUnknown)
-	}) {
+	return carryStates(list)
+}
+
+func (l *memoryLedger) States(_ context.Context, gateway, month string) (map[string]CarryState, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	return l.states(gateway, month), nil
+}
+
+func (l *memoryLedger) Carried(context.Context, string, string, []string) ([]Carried, error) {
+	return nil, errors.New("not used")
+}
+
+func (l *memoryLedger) Begin(ctx context.Context, x CarryOver, size func(context.Context, CarryState) (CarrySize, error)) (CarryOver, bool, error) {
+	x, ok, err := l.begin(ctx, x, size)
+	if ok && l.begun != nil {
+		l.begun()
+	}
+
+	return x, ok, err
+}
+
+func (l *memoryLedger) begin(ctx context.Context, x CarryOver, size func(context.Context, CarryState) (CarrySize, error)) (CarryOver, bool, error) {
+	l.lock.Lock()
+	defer l.lock.Unlock()
+
+	l.mu.Lock()
+	st := l.states(x.Gateway, x.Month)[carryKey(x.Descriptor, x.Person)]
+	open := l.open(x)
+	l.mu.Unlock()
+
+	if open {
 		return x, false, nil
 	}
 
-	var err error
-	if x.Units, x.Counter, err = size(ctx, carried); err != nil || x.Units == 0 {
+	z, err := size(ctx, st)
+	if err != nil || z.Units == 0 && !z.Lost {
 		return x, false, err
 	}
 
-	x.ID, x.State = int64(len(l.rows)+1), RaisePending
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	x.ID, x.State, x.Created = int64(len(l.rows)+1), RaisePending, l.clock()
+	x.Units, x.Counter, x.Total = z.Units, z.Counter, z.Total
+
+	if z.Lost {
+		x.State = CarryLost
+	}
+
 	l.rows = append(l.rows, x)
 
-	return x, true, nil
+	return x, !z.Lost, nil
+}
+
+func (l *memoryLedger) open(x CarryOver) bool {
+	return slices.ContainsFunc(l.rows, func(r CarryOver) bool {
+		return r.Person == x.Person && r.Month == x.Month && slices.Equal(r.Descriptor, x.Descriptor) && (r.State == RaisePending || r.State == RaiseUnknown)
+	})
 }
 
 func (l *memoryLedger) Finish(_ context.Context, x CarryOver, state RaiseState, cause error) (bool, error) {
@@ -237,13 +286,29 @@ func (l *memoryLedger) Unsettled(_ context.Context, _, month string, _ time.Dura
 	return out, nil
 }
 
-func (l *memoryLedger) CreditedSince(context.Context, CarryOver) (int64, error) {
-	return l.credited, nil
+func (l *memoryLedger) CreditedSince(_ context.Context, x CarryOver) (int64, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	var units int64
+
+	for _, r := range l.raises {
+		switch {
+		case !slices.Equal(r.Values, x.Values):
+		case r.rows >= int(x.ID):
+			units += r.Possible
+		default:
+			units += r.Possible - r.Applied
+		}
+	}
+
+	return units, nil
 }
 
 type tierLog struct {
 	mu      sync.Mutex
 	changes map[string]*journal.TierChange
+	clock   func() time.Time
 	asked   int
 }
 
@@ -261,7 +326,7 @@ func (l *tierLog) call(person, tier string) {
 		l.changes[person] = c
 	}
 
-	c.Tier = tier
+	c.Tier, c.LastCall = tier, l.clock()
 	if !slices.Contains(c.Tiers, tier) {
 		c.Tiers = append(c.Tiers, tier)
 	}
@@ -297,7 +362,10 @@ type carryWorld struct {
 func newCarryWorld(t *testing.T) carryWorld {
 	t.Helper()
 
-	w := carryWorld{store: newCounterStore(), ledger: &memoryLedger{}, log: &tierLog{}}
+	var ticks atomic.Int64
+
+	clock := func() time.Time { return december.Add(72 * time.Hour).Add(time.Duration(ticks.Add(1))) }
+	w := carryWorld{store: newCounterStore(), ledger: &memoryLedger{clock: clock}, log: &tierLog{clock: clock}}
 	u := usageService(t, &fakeService{}, amount(tierUser, []string{"huge"}, 100*unitsPerCurrencyUnit)).WithCarryOvers(w.ledger, w.store)
 	w.Carrier = &Carrier{Usage: u, Journal: w.log, Ledger: w.ledger, Timeout: time.Minute, Logger: slog.New(slog.DiscardHandler)}
 
@@ -315,6 +383,20 @@ func (w carryWorld) run(t *testing.T) {
 func (w carryWorld) call(tier string, units int64) {
 	w.store.add(tier, "sub-ada", units)
 	w.log.call("sub-ada", tier)
+}
+
+func (w carryWorld) credit(tier string, units int64) {
+	w.store.add(tier, "sub-ada", -units)
+	w.ledger.raise(tier, "sub-ada", units, units)
+}
+
+func (w carryWorld) loseCounters(tiers ...string) {
+	w.store.mu.Lock()
+	defer w.store.mu.Unlock()
+
+	for _, tier := range tiers {
+		delete(w.store.counters, counterKey(personTier(tier, "sub-ada")))
+	}
 }
 
 func TestCarryOf(t *testing.T) {
@@ -419,7 +501,12 @@ func TestCarrier_oneBudgetAMonth(t *testing.T) {
 			w := newCarryWorld(t)
 
 			for i, s := range tt.steps {
-				w.call(s.tier, s.use-s.credit)
+				w.call(s.tier, s.use)
+
+				if s.credit > 0 {
+					w.credit(s.tier, s.credit)
+				}
+
 				w.run(t)
 				w.run(t)
 
@@ -443,7 +530,7 @@ func TestCarrier_creditOnTheTierLeft(t *testing.T) {
 	w.call("large", 20)
 	w.run(t)
 
-	w.store.add("small", "sub-ada", -300)
+	w.credit("small", 300)
 	w.run(t)
 
 	if got := w.store.at("large", "sub-ada"); got != 220 {
@@ -506,6 +593,7 @@ func TestCarrier_withoutAnAnswer(t *testing.T) {
 		stopped  bool
 		between  int64
 		credited int64
+		unknown  int64
 		want     int64
 		states   []RaiseState
 	}{
@@ -516,9 +604,9 @@ func TestCarrier_withoutAnAnswer(t *testing.T) {
 		"taken, then calls":                       {how: lostAfterwards, between: 90, want: 490, states: []RaiseState{RaiseUnknown, RaiseApplied}},
 		"not taken, calls below it":               {how: lostBefore, between: 90, want: 490, states: []RaiseState{RaiseUnknown, RaiseFailed, RaiseApplied}},
 		"not taken, calls beyond it: left out":    {how: lostBefore, between: 700, want: 700, states: []RaiseState{RaiseUnknown, RaiseApplied}},
-		"taken, then credited: not debited again": {how: lostAfterwards, between: -350, credited: 350, want: 50, states: []RaiseState{RaiseUnknown, RaiseApplied}},
-		"not taken, and an older credit is known": {how: lostBefore, credited: 100, want: 400, states: []RaiseState{RaiseUnknown, RaiseFailed, RaiseApplied}},
-		"stopped, taken and credited in full":     {stopped: true, between: -400, credited: 400, want: 0, states: []RaiseState{RaiseApplied}},
+		"taken, then credited: not debited again": {how: lostAfterwards, credited: 350, want: 50, states: []RaiseState{RaiseUnknown, RaiseApplied}},
+		"not taken, beside a credit in doubt":     {how: lostBefore, unknown: 100, want: 400, states: []RaiseState{RaiseUnknown, RaiseFailed, RaiseApplied}},
+		"stopped, taken and credited in full":     {stopped: true, credited: 400, want: 0, states: []RaiseState{RaiseApplied}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -532,7 +620,14 @@ func TestCarrier_withoutAnAnswer(t *testing.T) {
 			w.ledger.deaf = false
 
 			w.store.add("large", "sub-ada", tt.between)
-			w.ledger.credited = tt.credited
+
+			if tt.credited > 0 {
+				w.credit("large", tt.credited)
+			}
+
+			if tt.unknown > 0 {
+				w.ledger.raise("large", "sub-ada", 0, tt.unknown)
+			}
 
 			for range 4 {
 				w.run(t)
@@ -576,7 +671,7 @@ func TestCarrier_random(t *testing.T) {
 		}
 
 		for range 40 {
-			switch rnd.IntN(8) {
+			switch rnd.IntN(10) {
 			case 0, 1:
 				current = tiers[rnd.IntN(len(tiers))]
 				w.log.call("sub-ada", current)
@@ -586,14 +681,25 @@ func TestCarrier_random(t *testing.T) {
 				w.call(current, n)
 				total += n
 				trace = append(trace, fmt.Sprintf("%s +%d", current, n))
-			case 5:
+			case 5, 6:
+				tier := tiers[rnd.IntN(len(tiers))]
+				n := min(rnd.Int64N(300), w.store.at(tier, "sub-ada"))
+				w.credit(tier, n)
+
+				total -= n
+				trace = append(trace, fmt.Sprintf("%s credited %d", tier, n))
+			case 7:
+				if rnd.IntN(4) > 0 {
+					continue
+				}
+
+				settled()
+				w.loseCounters(tiers...)
 				settled()
 
-				n := rnd.Int64N(300)
-				n = min(n, w.store.at(current, "sub-ada"))
-				w.store.add(current, "sub-ada", -n)
-				total -= n
-				trace = append(trace, fmt.Sprintf("%s credited %d", current, n))
+				total = 0
+
+				trace = append(trace, "counters lost")
 			default:
 				w.store.next = outcome(rnd.IntN(3))
 				trace = append(trace, fmt.Sprintf("run %d", w.store.next))
@@ -606,7 +712,7 @@ func TestCarrier_random(t *testing.T) {
 
 		settled()
 
-		if got := w.store.at(current, "sub-ada"); got != total {
+		if got := w.store.at(current, "sub-ada"); got != max(total, 0) {
 			t.Fatalf("seed %d: the counter of %s = %d, want %d after %v", seed, current, got, total, trace)
 		}
 	}
@@ -667,7 +773,7 @@ func TestCarrier_monthEndsBeforeTheDebit(t *testing.T) {
 
 	now := december.AddDate(0, 0, 3)
 	w.Usage.now = func() time.Time { return now }
-	w.Ledger = turning{w.ledger, func() { now = december.AddDate(0, 1, 0).Add(time.Hour) }}
+	w.ledger.begun = func() { now = december.AddDate(0, 1, 0).Add(time.Hour) }
 	w.run(t)
 
 	if len(w.store.writes) != 0 || w.ledger.rows[0].State != RaiseFailed {
@@ -675,17 +781,227 @@ func TestCarrier_monthEndsBeforeTheDebit(t *testing.T) {
 	}
 }
 
-type turning struct {
-	*memoryLedger
+func TestCarrier_wokenTooLate(t *testing.T) {
+	t.Parallel()
 
-	turn func()
+	w := newCarryWorld(t)
+	w.Timeout = 20 * time.Millisecond
+	w.call("small", 100)
+	w.call("large", 0)
+	w.ledger.begun = func() { time.Sleep(60 * time.Millisecond) }
+	_ = w.RunOnce(t.Context())
+
+	if len(w.store.writes) != 0 {
+		t.Errorf("sent %v after the time in which another leader waits", w.store.writes)
+	}
 }
 
-func (l turning) Begin(ctx context.Context, x CarryOver, size func(context.Context, map[string]int64) (int64, int64, error)) (CarryOver, bool, error) {
-	x, ok, err := l.memoryLedger.Begin(ctx, x, size)
-	l.turn()
+func TestCarrier_Start(t *testing.T) {
+	t.Parallel()
 
-	return x, ok, err
+	w := newCarryWorld(t)
+	c := NewCarrier(w.Usage, w.log, w.ledger, w.Logger)
+
+	if c.After <= c.Timeout || c.PerHour <= 0 {
+		t.Errorf("NewCarrier() = %+v, want After beyond Timeout and a limit per hour", c)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	if err := c.Start(ctx); err != nil {
+		t.Errorf("Start() = %v", err)
+	}
+
+	c.After = c.Timeout
+	if err := c.Start(ctx); err == nil {
+		t.Error("Start() took an After no longer than Timeout")
+	}
+}
+
+func TestCarrier_clampsACreditAtTheCounter(t *testing.T) {
+	t.Parallel()
+
+	w := newCarryWorld(t)
+	w.call("small", 500)
+	w.call("large", 100)
+	w.run(t)
+
+	w.credit("small", 300)
+	w.credit("large", 580)
+	w.run(t)
+
+	if last := w.ledger.rows[len(w.ledger.rows)-1]; last.Units != -20 || w.store.at("large", "sub-ada") != 0 {
+		t.Errorf("carried over %d onto a counter of 20, which stands at %d", last.Units, w.store.at("large", "sub-ada"))
+	}
+
+	w.call("large", 100)
+	w.run(t)
+
+	if got := w.store.at("large", "sub-ada"); got != 0 {
+		t.Errorf("counter of large = %d, want 0: 880 credited of 700 used", got)
+	}
+}
+
+func TestCarrier_countersLost(t *testing.T) {
+	t.Parallel()
+
+	for name, lost := range map[string][]string{
+		"all": {"small", "large"}, "of the current tier": {"small"}, "of the tier left": {"large"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			w := newCarryWorld(t)
+			w.call("small", 400)
+			w.call("large", 1500)
+			w.run(t)
+			w.call("small", 10)
+			w.run(t)
+
+			writes := len(w.store.writes)
+			w.loseCounters(lost...)
+
+			before := w.store.at("small", "sub-ada")
+
+			for range 8 {
+				w.call("small", 50)
+				w.run(t)
+			}
+
+			if got := w.store.at("small", "sub-ada"); got != before+400 || len(w.store.writes) != writes {
+				t.Errorf("counter of small = %d, want %d; %v written after the loss", got, before+400, w.store.writes[writes:])
+			}
+
+			rows := slices.DeleteFunc(slices.Clone(w.ledger.rows), func(x CarryOver) bool { return x.State != CarryLost })
+			if len(rows) != 1 {
+				t.Errorf("%d losses recorded, want one", len(rows))
+			}
+
+			whole := w.store.at("small", "sub-ada")
+			w.call("large", 5)
+			w.run(t)
+
+			if got := w.store.at("large", "sub-ada"); got != whole+5 {
+				t.Errorf("counter of large after the next change = %d, want %d", got, whole+5)
+			}
+		})
+	}
+}
+
+func TestCarrier_creditWithoutAnAnswer(t *testing.T) {
+	t.Parallel()
+
+	for name, tt := range map[string]struct {
+		how   outcome
+		calls int64
+		want  int64
+		last  RaiseState
+	}{
+		"taken, calls hide it":       {lostAfterwards, 360, 410, RaiseApplied},
+		"taken, nothing since":       {lostAfterwards, 0, 50, RaiseApplied},
+		"not taken, nothing since":   {lostBefore, 0, 50, RaiseApplied},
+		"not taken, calls since":     {lostBefore, 360, 760, RaiseApplied},
+		"taken, fewer calls than it": {lostAfterwards, 100, 150, RaiseApplied},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			w := newCarryWorld(t)
+			w.call("small", 400)
+			w.call("large", 100)
+			w.run(t)
+			w.credit("large", 450)
+			w.call("small", 0)
+
+			w.store.next = tt.how
+			_ = w.RunOnce(t.Context())
+
+			if tt.calls > 0 {
+				w.call("small", tt.calls)
+			}
+
+			for range 4 {
+				w.run(t)
+			}
+
+			if got := w.store.at("small", "sub-ada"); got != tt.want {
+				t.Errorf("counter of small = %d, want %d", got, tt.want)
+			}
+
+			if last := w.ledger.outcomes[len(w.ledger.outcomes)-1]; last.State != tt.last {
+				t.Errorf("last outcome = %+v", last)
+			}
+		})
+	}
+}
+
+func TestCarrier_cachedCounter(t *testing.T) {
+	t.Parallel()
+
+	w := newCarryWorld(t)
+	w.call("small", 510)
+	w.call("large", 0)
+	w.store.cached = true
+
+	if err := w.RunOnce(t.Context()); !errors.Is(err, ErrCachedCounter) || len(w.store.writes) != 0 {
+		t.Errorf("RunOnce() = %v, wrote %v; want ErrCachedCounter and nothing written", err, w.store.writes)
+	}
+}
+
+func TestCarrier_twoRulesForTheTier(t *testing.T) {
+	t.Parallel()
+
+	w := newCarryWorld(t)
+	w.PerHour = 4
+	now := december.Add(72 * time.Hour)
+	w.Usage.now = func() time.Time { return now }
+	w.ledger.clock = w.Usage.now
+
+	for i := range 240 {
+		w.call([]string{"small", "large"}[i%2], 1)
+		w.run(t)
+
+		now = now.Add(15 * time.Second)
+	}
+
+	if n := len(w.ledger.outcomes); n != 4 {
+		t.Errorf("%d carry-overs in an hour, want 4", n)
+	}
+
+	w.call("small", 0)
+
+	now = now.Add(time.Hour)
+
+	w.run(t)
+
+	if got := w.store.at("small", "sub-ada"); got != 240 {
+		t.Errorf("counter of small = %d, want all 240 after the pause", got)
+	}
+}
+
+func TestCarrier_backInAUsedUpTier(t *testing.T) {
+	t.Parallel()
+
+	w := newCarryWorld(t)
+	w.PerHour = 4
+	w.call("small", 510)
+	w.call("large", 100)
+	w.run(t)
+
+	w.log.call("sub-ada", "small")
+	w.run(t)
+
+	if got := w.store.at("small", "sub-ada"); got != 610 {
+		t.Fatalf("counter of small = %d, want 610 after a refused call there", got)
+	}
+
+	w.credit("small", 200)
+	w.run(t)
+
+	if got := w.store.at("small", "sub-ada"); got != 410 {
+		t.Errorf("counter of small = %d, want 410, below its 500, after a raise", got)
+	}
 }
 
 func TestCarrier_pastMonthLeftPending(t *testing.T) {

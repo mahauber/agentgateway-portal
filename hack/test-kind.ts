@@ -84,7 +84,8 @@ cost centre's pot limits everyone in it and, used up, alerts the webhook channel
 names for cost centres once at 80 and once at 100 percent (failed, since the channel's URL answers
 nobody), that the audit log and a hand edit of the amounts show it,
 that the page Usage shows an opened person's tier and use as the rate limit service counts them, that
-what a person used moves with the tier to the larger one and back, where the next call is refused, and that a change of the rendered ConfigMap is set back;
+what a person used moves with the tier to the larger one and back, where the next call is refused, that a person back in
+a used-up tier is shown there and calls again after a raise, and that a change of the rendered ConfigMap is set back;
 and budget requests and raises: a request of employee1 on a used-up tier that admin1 grants lets the
 next call pass, a declined request, a credit above the counter that is cut to it until the counter in
 Valkey is at zero, and a granted request on a key of employee1's that got 429. Without --release it also runs a second

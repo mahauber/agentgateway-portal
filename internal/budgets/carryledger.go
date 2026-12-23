@@ -32,6 +32,8 @@ type CarryOver struct {
 	Tier    string
 	Units   int64
 	Counter int64
+	// Total is CarrySize.Total.
+	Total int64
 	// Reason says in the audit log why, and is not stored either.
 	Reason string
 	State  RaiseState
@@ -39,12 +41,25 @@ type CarryOver struct {
 	Done   time.Time
 }
 
-// Carried is the sum of the applied carry-overs onto the counter of a person's tier in a month.
+// CarryLost is the state of a carry-over that was recorded but never sent, because counters were lost
+// (CarrySize.Lost). Its units count in the sums like those of an applied one.
+const CarryLost = "lost"
+
+// Carried is the sum of the applied and lost carry-overs onto the counter of a person's tier in a month.
 type Carried struct {
 	Descriptor []string
 	Person     string
 	Tier       string
 	Units      int64
+}
+
+// Raised is what raises took off a budget's counter in a month: Applied for certain, and Possible with
+// those that are pending or unknown.
+type Raised struct {
+	Descriptor []string
+	Values     []string
+	Applied    int64
+	Possible   int64
 }
 
 // CarryOvers keeps the carry-overs between budget tiers in Postgres (the table budget_carry_over),
@@ -60,7 +75,7 @@ func NewCarryOvers(pool *pgxpool.Pool) *CarryOvers {
 
 const carriedSQL = `
 SELECT descriptor, person, tier, sum(units)::bigint FROM budget_carry_over
-WHERE gateway = $1 AND month = $2 AND state = 'applied' AND ($3::text[] IS NULL OR person = ANY($3))
+WHERE gateway = $1 AND month = $2 AND state IN ('applied', 'lost') AND ($3::text[] IS NULL OR person = ANY($3))
 GROUP BY descriptor, person, tier
 ORDER BY descriptor, person, tier`
 
@@ -85,22 +100,94 @@ const (
 SELECT EXISTS (SELECT FROM budget_carry_over
     WHERE gateway = $1 AND month = $2 AND descriptor = $3 AND person = $4 AND state IN ('pending', 'unknown'))`
 
-	carriedTiersSQL = `
-SELECT tier, sum(units)::bigint FROM budget_carry_over
-WHERE gateway = $1 AND month = $2 AND descriptor = $3 AND person = $4 AND state = 'applied'
-GROUP BY tier`
+	statesSQL = `
+SELECT descriptor, person, tier, CASE WHEN state = 'failed' THEN 0 ELSE units END, total_units, created_at
+FROM budget_carry_over
+WHERE gateway = $1 AND month = $2 AND state IN ('applied', 'lost', 'failed')
+    AND ($3::text IS NULL OR person = $3 AND descriptor = $4)
+ORDER BY id`
 
 	beginCarrySQL = `
-INSERT INTO budget_carry_over (gateway, month, descriptor, person, tier, units, counter_units)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO budget_carry_over (gateway, month, descriptor, person, tier, units, counter_units, total_units)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 RETURNING id, created_at`
+
+	lostCarrySQL = `UPDATE budget_carry_over SET state = 'lost', error = $2, done_at = now() WHERE id = $1`
 )
 
+// States returns what was carried over through gateway in month, YYYY-MM, by carryKey.
+func (s *CarryOvers) States(ctx context.Context, gateway, month string) (map[string]CarryState, error) {
+	return statesOf(ctx, s.pool, gateway, month, nil, nil)
+}
+
+type queryer interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+}
+
+func statesOf(ctx context.Context, q queryer, gateway, month string, person *string, descriptor []string) (map[string]CarryState, error) {
+	rows, err := q.Query(ctx, statesSQL, gateway, month, person, descriptor)
+	if err != nil {
+		return nil, fmt.Errorf("budgets: states of carry-overs: %w", err)
+	}
+
+	list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (CarryOver, error) {
+		var x CarryOver
+
+		return x, row.Scan(&x.Descriptor, &x.Person, &x.Tier, &x.Units, &x.Total, &x.Created)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("budgets: states of carry-overs: %w", err)
+	}
+
+	return carryStates(list), nil
+}
+
+func carryStates(list []CarryOver) map[string]CarryState {
+	out := map[string]CarryState{}
+
+	for _, x := range list {
+		key := carryKey(x.Descriptor, x.Person)
+
+		st := out[key]
+		if st.Carried == nil {
+			st.Carried = map[string]int64{}
+		}
+
+		st.Carried[x.Tier] += x.Units
+		st.Times, st.Total = append(st.Times, x.Created), x.Total
+		out[key] = st
+	}
+
+	return out
+}
+
+const raisedSQL = `
+SELECT descriptor, budget_values, coalesce(sum(units) FILTER (WHERE state = 'applied'), 0)::bigint, sum(units)::bigint
+FROM budget_raise
+WHERE gateway = $1 AND month = $2 AND target_kind = 'budget' AND state <> 'failed'
+GROUP BY descriptor, budget_values`
+
+// Raised returns what raises took off the budgets of gateway in month, YYYY-MM.
+func (s *CarryOvers) Raised(ctx context.Context, gateway, month string) ([]Raised, error) {
+	rows, err := s.pool.Query(ctx, raisedSQL, gateway, month)
+	if err != nil {
+		return nil, fmt.Errorf("budgets: raised: %w", err)
+	}
+
+	out, err := pgx.CollectRows(rows, pgx.RowToStructByPos[Raised])
+	if err != nil {
+		return nil, fmt.Errorf("budgets: raised: %w", err)
+	}
+
+	return out, nil
+}
+
 // Begin records x as pending under a lock on x's budget, person and month, so that of two leaders at
-// once only one carries over. size gets the sums of the applied carry-overs by tier and returns the
-// units of x and where its counter stands. Begin reports false, and records nothing, for 0 units and
-// while another carry-over of the budget, person and month is pending or unknown.
-func (s *CarryOvers) Begin(ctx context.Context, x CarryOver, size func(ctx context.Context, carried map[string]int64) (units, counter int64, err error)) (CarryOver, bool, error) {
+// once only one carries over. size gets what was carried over so far and returns the size of x. Begin
+// reports false, and records nothing, for 0 units and while another carry-over of the budget, person
+// and month is pending or unknown. It also reports false for a size that is Lost, which it records as
+// CarryLost with a failed row of 0 units in the audit log.
+func (s *CarryOvers) Begin(ctx context.Context, x CarryOver, size func(context.Context, CarryState) (CarrySize, error)) (CarryOver, bool, error) {
 	begun := false
 
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
@@ -114,18 +201,23 @@ func (s *CarryOvers) Begin(ctx context.Context, x CarryOver, size func(ctx conte
 			return err
 		}
 
-		carried, err := carriedTiers(ctx, tx, x)
+		states, err := statesOf(ctx, tx, x.Gateway, x.Month, &x.Person, x.Descriptor)
 		if err != nil {
 			return err
 		}
 
-		if x.Units, x.Counter, err = size(ctx, carried); err != nil || x.Units == 0 {
+		z, err := size(ctx, states[carryKey(x.Descriptor, x.Person)])
+		if err != nil || z.Units == 0 && !z.Lost {
 			return err
 		}
 
-		begun = true
+		x.Units, x.Counter, x.Total, begun = z.Units, z.Counter, z.Total, !z.Lost
 
-		return tx.QueryRow(ctx, beginCarrySQL, x.Gateway, x.Month, x.Descriptor, x.Person, x.Tier, x.Units, x.Counter).Scan(&x.ID, &x.Created)
+		if err := tx.QueryRow(ctx, beginCarrySQL, x.Gateway, x.Month, x.Descriptor, x.Person, x.Tier, x.Units, x.Counter, x.Total).Scan(&x.ID, &x.Created); err != nil || begun {
+			return err
+		}
+
+		return recordLost(ctx, tx, x)
 	})
 	if err != nil {
 		return CarryOver{}, false, fmt.Errorf("budgets: begin carry-over: %w", err)
@@ -136,26 +228,18 @@ func (s *CarryOvers) Begin(ctx context.Context, x CarryOver, size func(ctx conte
 	return x, begun, nil
 }
 
-func carriedTiers(ctx context.Context, tx pgx.Tx, x CarryOver) (map[string]int64, error) {
-	rows, err := tx.Query(ctx, carriedTiersSQL, x.Gateway, x.Month, x.Descriptor, x.Person)
-	if err != nil {
-		return nil, err
+func recordLost(ctx context.Context, tx pgx.Tx, x CarryOver) error {
+	if _, err := tx.Exec(ctx, lostCarrySQL, x.ID, ErrCountersLost.Error()); err != nil {
+		return err
 	}
 
-	out := map[string]int64{}
-
-	var (
-		tier  string
-		units int64
-	)
-
-	_, err = pgx.ForEachRow(rows, []any{&tier, &units}, func() error {
-		out[tier] = units
-
-		return nil
+	_, err := record(ctx, tx, AuditRow{
+		Gateway: x.Gateway, Kind: KindCarryOver, Actor: Portal, Descriptor: x.Descriptor, Values: x.Values, Month: x.Month,
+		Units: new(int64(0)), PreviousUnits: &x.Counter, Reason: "counters lost", TargetKind: TargetBudget, Result: ResultFailed,
+		Error: ErrCountersLost.Error(),
 	})
 
-	return out, err
+	return err
 }
 
 const finishCarrySQL = `

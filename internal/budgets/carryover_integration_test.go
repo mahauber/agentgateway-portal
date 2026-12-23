@@ -16,8 +16,10 @@ import (
 	"github.com/mahauber/agentgateway-portal/internal/usage"
 )
 
-func adding(units, counter int64) func(context.Context, map[string]int64) (int64, int64, error) {
-	return func(context.Context, map[string]int64) (int64, int64, error) { return units, counter, nil }
+func adding(units, counter int64) func(context.Context, CarryState) (CarrySize, error) {
+	return func(context.Context, CarryState) (CarrySize, error) {
+		return CarrySize{Units: units, Counter: counter, Total: 1000 + units}, nil
+	}
 }
 
 func TestCarryOvers(t *testing.T) {
@@ -91,18 +93,10 @@ func TestCarryOvers(t *testing.T) {
 
 	finish(back, RaiseApplied, nil, true)
 
-	if _, _, err := s.Begin(ctx, x, func(_ context.Context, carried map[string]int64) (int64, int64, error) {
-		if len(carried) != 2 || carried["large"] != 400 || carried["small"] != -30 {
-			t.Errorf("carried = %v", carried)
-		}
-
-		return 0, 0, nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-
+	checkCarryState(t, s, x)
 	checkCarried(t, s)
 	checkCarryAudit(t, log)
+	checkLost(t, s, log, x)
 
 	late := x
 	late.Month = "2026-11"
@@ -113,6 +107,53 @@ func TestCarryOvers(t *testing.T) {
 
 	if open, err := s.Unsettled(ctx, "default", "2026-12", 0); err != nil || len(open) != 1 || open[0].Month != "2026-11" || open[0].Person != "sub-ada" {
 		t.Errorf("Unsettled() = %+v, %v; want the one of November", open, err)
+	}
+}
+
+func checkCarryState(t *testing.T, s *CarryOvers, x CarryOver) {
+	t.Helper()
+
+	states, err := s.States(t.Context(), "default", "2026-12")
+	if err != nil || len(states) != 1 {
+		t.Fatalf("States() = %+v, %v", states, err)
+	}
+
+	check := func(what string, st CarryState) {
+		if len(st.Carried) != 2 || st.Carried["large"] != 400 || st.Carried["small"] != -30 || st.Total != 970 || len(st.Times) != 2 {
+			t.Errorf("%s = %+v", what, st)
+		}
+	}
+
+	check("the state of the person", states[carryKey(tierUser, "sub-ada")])
+
+	if _, _, err := s.Begin(t.Context(), x, func(_ context.Context, st CarryState) (CarrySize, error) {
+		check("the state Begin gives", st)
+
+		return CarrySize{}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func checkLost(t *testing.T, s *CarryOvers, log *AuditLog, x CarryOver) {
+	t.Helper()
+
+	x.Values = []string{x.Tier, x.Person}
+
+	if _, ok, err := s.Begin(t.Context(), x, func(context.Context, CarryState) (CarrySize, error) {
+		return CarrySize{Units: -370, Counter: 3, Total: 3, Lost: true}, nil
+	}); err != nil || ok {
+		t.Fatalf("Begin() of a loss = %t, %v; want nothing to send", ok, err)
+	}
+
+	states, err := s.States(t.Context(), "default", "2026-12")
+	if st := states[carryKey(tierUser, "sub-ada")]; err != nil || st.Carried["large"] != 30 || st.Total != 3 {
+		t.Errorf("state after a loss = %+v, %v", st, err)
+	}
+
+	rows, err := log.List(t.Context(), AuditFilter{Gateway: "default", Kind: KindCarryOver})
+	if err != nil || rows[0].Result != ResultFailed || *rows[0].Units != 0 || rows[0].Error != ErrCountersLost.Error() || len(rows[0].Values) != 2 {
+		t.Errorf("audit row of a loss = %+v, %v", rows[0], err)
 	}
 }
 

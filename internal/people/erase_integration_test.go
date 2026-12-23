@@ -1136,8 +1136,8 @@ func TestErasure_budgetTiers(t *testing.T) {
 		write(t, store, c)
 	}
 
-	execAll(t, pool, `INSERT INTO budget_carry_over (gateway, month, descriptor, person, tier, units, counter_units, state, done_at)
-		SELECT 'default', '2026-12', '{tier,user}', person, 'large', 5, 0, state, CASE WHEN state <> 'pending' THEN now() END
+	execAll(t, pool, `INSERT INTO budget_carry_over (gateway, month, descriptor, person, tier, units, counter_units, total_units, state, done_at)
+		SELECT 'default', '2026-12', '{tier,user}', person, 'large', 5, 0, 5, state, CASE WHEN state <> 'pending' THEN now() END
 		FROM (VALUES ('anna-1', 'pending'), ('anna-2', 'unknown'), ('anna-1', 'applied'), ('anna-2', 'applied'), ('bob-1', 'pending')) AS v (person, state)`)
 
 	p := Person{JournalIDs: []string{"anna-1", "anna-2"}}

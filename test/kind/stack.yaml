@@ -732,4 +732,4 @@ spec:
           port: 4318
         protocol: HTTP
         path: /v1/logs
-        filter: has(llm.requestModel)
+        filter: has(llm.requestModel) || response.code == 429
