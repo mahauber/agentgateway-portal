@@ -287,6 +287,7 @@ test("an admin finds My usage in the navigation, with links to the own keys", as
   await expect(nav(page).getByRole("link")).toHaveText([
     "Keys",
     "Budgets",
+    "Models",
     "Usage",
     "Calls",
     "Cost data",

@@ -571,6 +571,42 @@ Check the catalog after every change:
    must not be marked "no price", and neither the key page nor the cost data page may warn that a
    model lost its price.
 
+## Prices on the page Models
+
+The page Models shows what calls were charged at last, read from the journal, not from the price
+catalog: agentgateway merges its built-in catalog with the configured ones on each proxy, and no
+place outside the proxy holds the result. Per model and token direction the page takes the newest
+call of the last 28 days with tokens of that direction and a cost per direction, and divides that
+cost by those tokens. For a plain rate the result is the catalog's rate. It is the average of that
+one call where the catalog has more than one rate for a direction:
+
+- **Output** holds reasoning and output audio tokens, **input** everything the gateway charges outside
+  the four directions, such as input audio or pages, and **cache write** the rates for 5 minutes, one
+  hour and twelve hours.
+- A **tier** by context size (`contextOver`) or by service tier shows as the tier of that call; the
+  journal does not record which one it was.
+- **Cached tokens without a rate** of their own in the catalog are charged as input
+  ([Cost per direction](#cost-per-direction)). The page then says "in input" instead of a price, and
+  takes the input price from a call without such tokens; without one it shows none.
+
+A call is assigned by the model name the caller sent and the name the provider was asked for
+(`agw.ai.original_model` and `gen_ai.request.model`). A call to a virtual model belongs to the target
+whose upstream name it carries. Two targets with one upstream name, for example the same model at two
+providers, cannot be told apart in the access log: the price then stands at the virtual model, and
+its targets say "Calls cannot be told apart". A public target gets its own price once it is called by
+its own name.
+
+What the page says without a price:
+
+| Text | Meaning |
+|---|---|
+| No calls since *day* | the journal has no call of the model in the last 28 days |
+| No price | the gateway had no price for it: [Calls without a price](#calls-without-a-price) |
+| No cost per direction | the access log carried the total cost only: [Cost per direction](#cost-per-direction) |
+| newest call without a price | the price shown is from an earlier call; the model may have lost it: [A price catalog that fails to parse](#a-price-catalog-that-fails-to-parse) |
+
+A new price in Git shows after the first call it was charged at.
+
 ## Budget modes
 
 A key's metadata says what happens once its monthly budget is used up (`budget_mode`): `hard`

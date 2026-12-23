@@ -6,6 +6,7 @@ export type Route =
   | { page: "keys" }
   | { page: "key"; name: string }
   | { page: "budgets" }
+  | { page: "models" }
   | { page: "calls" }
   | { page: "audit" }
   | { page: "costs" }
@@ -18,6 +19,7 @@ export const TITLES: Record<Route["page"], string> = {
   keys: "Keys",
   key: "Key",
   budgets: "Budgets",
+  models: "Models",
   calls: "Calls",
   audit: "Audit log",
   costs: "Cost data",
@@ -30,6 +32,7 @@ export const TITLES: Record<Route["page"], string> = {
 const SIMPLE: Record<string, Route> = {
   "/": { page: "keys" },
   "/budgets": { page: "budgets" },
+  "/models": { page: "models" },
   "/calls": { page: "calls" },
   "/audit": { page: "audit" },
   "/costs": { page: "costs" },

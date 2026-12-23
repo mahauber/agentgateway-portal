@@ -4,6 +4,7 @@ import {
   compareAmounts,
   currency,
   formatAmount,
+  formatPrice,
   formatZero,
   parseBudget,
   setCurrency,
@@ -11,6 +12,17 @@ import {
 } from "./money";
 
 beforeEach(() => setCurrency("USD"));
+
+describe("formatPrice", () => {
+  it("keeps up to six digits of a rate, whatever its size", () => {
+    setCurrency("EUR");
+    expect(formatPrice("3")).toBe("€3.00");
+    expect(formatPrice("0.0375")).toBe("€0.0375");
+    expect(formatPrice("12.345678")).toBe("€12.345678");
+    expect(formatPrice("0")).toBe("€0.00");
+    setCurrency("USD");
+  });
+});
 
 describe("formatAmount", () => {
   it("formats in USD until the currency is set", () => {

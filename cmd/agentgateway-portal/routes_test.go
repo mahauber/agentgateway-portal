@@ -31,6 +31,7 @@ import (
 	"github.com/mahauber/agentgateway-portal/internal/keys"
 	"github.com/mahauber/agentgateway-portal/internal/keysapi"
 	"github.com/mahauber/agentgateway-portal/internal/meapi"
+	"github.com/mahauber/agentgateway-portal/internal/modelsapi"
 	"github.com/mahauber/agentgateway-portal/internal/oidctest"
 	"github.com/mahauber/agentgateway-portal/internal/people"
 	"github.com/mahauber/agentgateway-portal/internal/peopleapi"
@@ -88,6 +89,7 @@ var (
 		"GET /api/v1/keys":                            {reader, both, admin},
 		"GET /api/v1/keys/{name}":                     {reader, both, admin},
 		"GET /api/v1/models":                          {reader, both, admin},
+		"GET /api/v1/models/overview":                 {reader, both, admin},
 		"GET /api/v1/usage":                           {reader, both, admin},
 		"GET /api/v1/usage.csv":                       {reader, both, admin},
 		"PATCH /api/v1/keys/{name}":                   {admin},
@@ -252,6 +254,7 @@ func realAPIs() apis {
 		keys:    keysapi.Deps{Log: log},
 		costs:   costsapi.New(nil, nil, nil, log),
 		calls:   callsapi.New(nil, callsapi.Options{}, log),
+		models:  modelsapi.New(nil, nil, log),
 		alerts:  alertsapi.New(nil, log),
 		mine:    meapi.New(emptyJournal{}, []meapi.Gateway{{Name: "default", Keys: noKeys{}}}, nil, log).WithRequests(noRequests{}),
 		usage:   usageapi.New(nil, nil, nil, log),

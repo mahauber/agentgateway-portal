@@ -17,6 +17,7 @@ const PAGES = [
     title: "Budgets",
     actions: ["Grant request 12", "Decline request 12", "Set amount", "Change the amount of CC-1001"],
   },
+  { path: "/models", title: "Models", actions: [] },
   { path: "/usage", title: "Usage", actions: ["Credit Organisation"] },
   { path: "/usage?by=model", title: "Usage", actions: ["Credit Organisation", "Credit Model high"] },
   {
@@ -30,7 +31,7 @@ const PAGES = [
   { path: "/audit", title: "Audit log", actions: [] },
 ];
 
-const EVERY_LINK = ["Keys", "Budgets", "Usage", "Calls", "Cost data", "Alerts", "Audit log", "My usage"];
+const EVERY_LINK = ["Keys", "Budgets", "Models", "Usage", "Calls", "Cost data", "Alerts", "Audit log", "My usage"];
 
 async function open(page: Page, path: string, title: string) {
   await page.goto(path);
@@ -209,7 +210,7 @@ test.describe("for a cost reader", () => {
   });
 
   test("every other page says it is not open to them and requests nothing", async ({ page, api }) => {
-    for (const path of ["/keys/demo", "/usage", "/calls", "/alerts", "/audit"]) {
+    for (const path of ["/keys/demo", "/models", "/usage", "/calls", "/alerts", "/audit"]) {
       await open(page, path, "No access");
       await expect(page).toHaveTitle(/ · Portal for agentgateway$/);
       await expect(page.getByRole("main").getByRole("link", { name: "My usage" })).toHaveAttribute("href", "/my-usage");

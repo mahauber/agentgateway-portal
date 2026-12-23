@@ -85,6 +85,7 @@ const SHOTS: Shot[] = [
   },
   { name: "usage", path: "/usage", fullPage: true },
   { name: "budgets", path: "/budgets", fullPage: true },
+  { name: "models", path: "/models", fullPage: true },
   { name: "audit", path: "/audit", fullPage: true },
   { name: "my-usage", path: "/my-usage", scenario: { me: SHOWCASE_PERSON }, fullPage: true },
   { name: "gateway-check", path: "/", scenario: { empty: true } },

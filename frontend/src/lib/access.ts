@@ -7,6 +7,7 @@ const OPEN_TO: Record<Page, Role[] | "everyone"> = {
   keys: ["reader"],
   key: ["reader"],
   budgets: ["reader", "cost_reader"],
+  models: ["reader"],
   usage: ["reader"],
   calls: ["reader"],
   costs: ["reader", "cost_reader"],

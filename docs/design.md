@@ -553,6 +553,7 @@ name of a gateway; without it the default gateway answers, and an unknown name a
 | `GET /audit?kind=&month=YYYY-MM&action=&actor=&key=` | | revisions (`kind` `key`), changes of budget amounts (`kind` `amount`), requests for more budget (`request`), declines (`decline`) and raises (`raise`), newest first; a revision with its key `name` and the fields of `revision.json`, a budget row with `time`, `actor`, `actor_subject`, `actor_issuer`, `action` (`amount_set`, `amount_removed`, `budget_requested`, `request_declined` or `budget_raised`), `result` (`done`; for a raise `pending` when its cap is checked, then `done`, `failed` when nothing was credited or `unknown` when the outcome is not known), `reason`, `message` (the error of a failed raise) and `budget: {dimension, values, month, amount, previous_amount, target, key, request_id, raise_id}` (for a raise `amount` the credit and `previous_amount` the counter before it, `target` `budget` or `key`); `kind` keeps one of them; `key` keeps revisions and the budget rows of keys whose name contains it; `actor` matches the display name |
 | `GET /audit.csv` | same filters | revisions as CSV with the columns `time`, `key`, `revision`, `actor`, `action`, `result`, `reason`, `change`, `actor_subject`, `actor_issuer`, `count` (1 for a single action), `last_time`, `kind`, `budget`, `values` (joined by `/`), `month`, `amount`, `previous_amount`, `request_id`, `raise_id`, `error` and `actor_role` (empty for budget rows); a budget row of a key has the key's name in `key` |
 | `GET /models` | | offered models `[{name, resource, virtual, accepted}]` (see Gateway side) |
+| `GET /models/overview` | `gateway` | the page Models: `{since, prices_available, models: [{name, resource, on_listener, internal, pattern, accepted, problems, provider, host, upstream_model, upstream_computed, routing: {kind, targets: [{model, resource, priority, weight, when}]}, calls, prices: [{upstream_model, last_call, last_state, input, output, cache_read, cache_write}]}]}` (see Models overview); 503 `unavailable` when the gateway's models cannot be read |
 | `GET /alerts` | | `{channels: [{name, type, admin}], alerts: [{id, rule, gateway, key, model, real_model, budget, value, request_id, threshold, month, channel, status, attempts, error, message, first_at, last_at}]}`: the channels by name and type (`webhook`, `slack`, `teams`), never their URLs; the newest 200 alerts and test messages, the latest try first, `status` `sent` or `failed`, `budget` and `value` the budget beyond keys and its cost centre or model (`value` null for the organisation), `request_id` the request of a `budget_request` alert, fields that do not apply null ([alerts.md](alerts.md)) |
 | `POST /alerts/channels/{name}/test` | | sends a test message to the channel and records it: 200 `{alert}` whether it was sent or failed; 404 `unknown_channel` |
 | `GET /gateway` | | policy status: `policy`, `found`, `accepted`, `attached`, `message`, `gateway`, `listener`, `selector`, `selector_matches`, `key_entries`, `budget_descriptor`, `budget_mode_warnings` (an offered mode that no descriptor of the policy reads: `apiKey.budget_mode` for soft and throttle, `apiKey.throttle_requests_per_minute` for throttle), `checked_at`, `base_url`, `ancestors[]`, `intake_warning` (only while the OTLP intake does not enforce sender credentials and more than one gateway is configured), `token_reference_warnings` (AgentgatewayPolicies of other namespaces that reference the backend carrying the gateway's token for the OTLP intake) |
@@ -637,6 +638,31 @@ unpriced_calls}` in the cost summary and `{model, real_model, last_priced, first
 unpriced_calls}` in a key's `usage`, which looks at the key's gateway only: the time of that last call with a price, the first call without one after it,
 and how many followed; the newest loss comes first, an empty list means none. A model priced at
 0 has a price and never appears, nor does a model that never had a price in those 7 days.
+
+**Models overview.** `GET /models/overview` returns every AgentgatewayModel on the listener, internal
+ones and wildcard patterns (`pattern`) included, and those a virtual model of the listener names
+although they are attached elsewhere (`on_listener` false). It is a list of allowed fields: a model's
+policies, credentials, headers, the path and user info of its base URL (`host` is all that shows)
+and the messages of its status never leave the server. `problems` names the conditions `Accepted`
+and `ResolvedRefs` that are not true, with their reason. `upstream_model` is the name the provider
+is asked for: the model's own, or the text a transformation of the field `model` sets; it is empty
+for a pattern, and with `upstream_computed` when that transformation is more than a quoted name.
+`routing`, null for a concrete model, has the `kind` `failover`, `weighted`, `conditional` or
+`callout` and the targets in the order the gateway tries them: `priority` of a failover, `weight`
+of a weighted choice, else null, and `when`, a condition's CEL expression as it stands in Git, empty
+for the last target; a callout has its fallback as the only target, and neither its URL nor its
+expressions show. A target's `resource` is empty when no such model exists.
+`prices` are what the journal saw, never a copy of the catalog: per name the provider was asked for,
+the newest call since `since` (28 days, today included) with `last_state` `priced`, `unsplit` (a
+total cost only) or `unpriced`, and per direction `{per_million, at, in_input}` of the newest call
+with tokens and a cost of that direction, null without one: that call's cost divided by its tokens,
+per one million tokens in `CURRENCY`, a decimal string with at most six digits after the point.
+`input` counts the uncached tokens; `in_input` marks cached tokens that cost nothing on their own in
+a call whose input cost something, because the gateway charges them as input when the catalog has no
+rate for them. `calls` of a concrete model is `seen`, `none`, `unclear` (a virtual model's calls were
+served under a name that does not tell its targets apart, this model among them) or `unknown` (the
+journal could not be read; `prices_available` is then false and the models are answered all the
+same); null for a virtual model, whose `prices` hold only such calls that belong to no target.
 
 **Call log.** `GET /calls` returns the journal's single calls in the range, `from` included and
 `to` excluded, ordered by time and then by request identity, one page of `limit` calls. Each call:
@@ -762,6 +788,7 @@ server refuses regardless:
 |---|---|---|---|
 | Keys (`/`), key page | without New key, Edit, Rotate, Revoke, Revoke previous key, Unbind owner and Credit | – | – |
 | Budgets | without Set amount, change, remove, Grant and Decline | the amounts only, without the card "Requests" | – |
+| Models | as an admin | – | – |
 | Usage | without Credit | – | – |
 | Calls, Audit log | as an admin | – | – |
 | Cost data | as an admin | without suggested cost centres and without metadata filters, which come from the key list | – |
@@ -773,7 +800,7 @@ sidebar lists the pages a person may open; `/` is My usage for whoever may not o
 address says "No access" and links to My usage, without calling a route of that page. The header names the roles
 beside the person's name. With more than one gateway, for everyone with a role, a
 gateway switch in kagent's look sits at the top of the sidebar; the key list, the key detail, the
-dialogs and the audit log follow it, and the address keeps it as `gateway=<name>` (left out for the
+dialogs, the pages Budgets and Models and the audit log follow it, and the address keeps it as `gateway=<name>` (left out for the
 default gateway). The call log and the cost data page filter by gateway, all gateways by default;
 the call log then shows each call's gateway, the cost data page the spend per gateway. With one
 gateway nothing of this shows. The cost
@@ -811,7 +838,18 @@ the values or "Every other" and the first entry's label (such as "Every other co
 or Git), this month's use of a pot, and the state with how many replicas of the rate limit service have not
 loaded the amount yet (their answers in a tooltip); Set
 amount, Change and Remove (portal amounts only) open a dialog with the values, the amount and a
-reason. Usage shows the organisation budget above the chart, the tightest budget of the
+reason. The page Models, under Access after Budgets, is read-only: one table with, first, each virtual
+model, how it chooses (Failover, Weighted, Conditional or Callout) and below it its targets in
+order, numbered by priority, with their share of the calls or with their condition; then the
+concrete models. Each target and concrete model shows its provider, the upstream name when it
+differs, the host of its base URL, the last price of input, output, cache read and cache write per
+one million tokens and the day of the call it comes from; a direction from another day names that
+day below its price. "No price", "No cost per direction", "No calls since" with the first day of the
+window and "Calls cannot be told apart" stand in place of prices, and a model whose newest call had
+no price says so beside its last one. Internal models, patterns and models of another listener are
+marked, a pattern lists the names called below it, six at first, and the status names what the
+gateway did not accept. When the journal cannot be read the models still show, with a notice.
+Usage shows the organisation budget above the chart, the tightest budget of the
 current month of each person, application, cost centre or model in the Budget column ("Not
 available right now" when the service does not answer), and the card "Budgets this month" for an opened person,
 application or cost centre. For a person or application that card also lists the pot of the cost
@@ -831,7 +869,7 @@ system prefers until the person picks one with the theme toggle (the choice alon
 (`@lucide/svelte`). The shell is kagent's: a sticky full-width header of 56 px with the logo, the
 name, the person and sign-out; below it a sticky sidebar on the left with the pages and their icons
 (240 px, the current page highlighted, its background down to the end of the page) in sections
-with a heading each, as `frontend/src/lib/nav.ts` lists them: Access (Keys, Budgets), Usage and costs
+with a heading each, as `frontend/src/lib/nav.ts` lists them: Access (Keys, Budgets, Models), Usage and costs
 (Usage, Calls, Cost data), Governance (Alerts, Audit log) and Personal (My usage), and in its
 footer a link to the documentation in a new tab, the theme toggle and the Collapse button; it
 collapses to a 68 px rail of icons below 992 px and by that button, the headings hidden there and
