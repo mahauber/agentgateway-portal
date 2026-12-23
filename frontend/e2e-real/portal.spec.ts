@@ -631,3 +631,55 @@ test("reader1 and costreader1 open the pages of their roles, without an action o
   });
   expect(revoked.status()).toBe(200);
 });
+
+test("an admin erases a person and every sum stays", async ({ page }) => {
+  interface Erasure {
+    state: string;
+    erased_id: string;
+    passes: number;
+    counts: Record<string, number>;
+  }
+
+  const person = { journal_ids: ["employee-sub"], actions: "keep" };
+  await signIn(page, "employee1");
+  const write = { "X-Portal-Request": "1", Origin: new URL(page.url()).origin };
+  const refused = await page.request.post("/api/v1/erasures", { headers: write, data: { ...person, preview: true } });
+  expect(refused.status()).toBe(403);
+  expect((await page.request.get("/api/v1/erasures")).status()).toBe(403);
+  await signOut(page);
+
+  await signIn(page, "admin1");
+  const read = async (path: string) => (await page.request.get(`/api/v1${path}`)).json();
+  const summary = await read(`/costs/summary?${days}`);
+
+  const preview = await page.request.post("/api/v1/erasures", { headers: write, data: { ...person, preview: true } });
+  expect(preview.status()).toBe(200);
+  expect(await preview.json()).toMatchObject({ counts: { calls: 1, daily_sums: 1 }, blocked: [] });
+  expect(await read("/erasures")).toEqual({ erasures: [] });
+
+  const started = await page.request.post("/api/v1/erasures", {
+    headers: write,
+    data: { ...person, reason: "Case 2026-115" },
+  });
+  expect(started.status()).toBe(202);
+  const { erasure } = (await started.json()) as { erasure: Erasure };
+  expect(erasure).toMatchObject({ state: "open", erased_id: expect.stringMatching(/^erased-/), passes: 0 });
+
+  const newest = async () => ((await read("/erasures")) as { erasures: Erasure[] }).erasures[0];
+  await expect.poll(async () => (await newest()).passes, { timeout: 40_000 }).toBe(1);
+  expect(await newest()).toMatchObject({ state: "open", erased_id: erasure.erased_id, counts: { calls: 1 } });
+
+  expect(await read(`/costs/summary?${days}`)).toEqual(summary);
+  const month = lastMonth().from.slice(0, 7);
+  const usage = (await read(`/usage?by=person&from=${month}&to=${month}`)) as { rows: { id: string; cost: string }[] };
+  expect(usage.rows.map((r) => [r.id, r.cost])).toEqual([[erasure.erased_id, "1.25"]]);
+  const focus = await (await page.request.get(`/api/v1/focus?${days}`)).text();
+  expect(focus).toContain(erasure.erased_id);
+  expect(focus).not.toContain("employee-sub");
+  await signOut(page);
+
+  await signIn(page, "reader1");
+  expect(JSON.stringify(await read("/erasures"))).not.toContain("employee-sub");
+  const readers = await page.request.post("/api/v1/erasures", { headers: write, data: { ...person, preview: true } });
+  expect(readers.status()).toBe(403);
+});
