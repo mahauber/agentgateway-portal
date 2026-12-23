@@ -24,7 +24,8 @@ INSERT INTO budget_audit (at, gateway, kind, actor, descriptor, budget_values, m
     ('2026-12-01', 'default', 'amount', 'a', '{cost_center}', '{CC-3}', '2026-12', 100, 'replaced within the retention'),
     ('2027-12-01', 'default', 'amount', 'a', '{cost_center}', '{CC-3}', '2027-12', NULL, 'removed within the retention'),
     ('2026-12-01 08:00', 'default', 'amount', 'a', '{model}', '{low}', '2026-12', 1, 'same second, first'),
-    ('2026-12-01 08:00', 'default', 'amount', 'a', '{model}', '{low}', '2026-12', 2, 'same second, last');
+    ('2026-12-01 08:00', 'default', 'amount', 'a', '{model}', '{low}', '2026-12', 2, 'same second, last'),
+    ('2026-12-01', 'default', 'amount', 'a', '{model}', '{CC-1}', '2026-12', 300, 'in force in another dimension');
 INSERT INTO budget_audit (at, gateway, kind, actor, descriptor, budget_values, month, units, reason, target_kind) VALUES
     ('2027-01-15 11:59:59', 'default', 'request', 'p', '{tier}', '{large}', '2027-01', 5, 'a second too old', 'budget'),
     ('2027-01-15 12:00:00', 'default', 'request', 'p', '{tier}', '{large}', '2027-01', 5, 'at the limit', 'budget'),
@@ -130,8 +131,8 @@ func TestRequests_Trim(t *testing.T) {
 	}
 
 	before := amounts()
-	if len(before) != 3 {
-		t.Fatalf("amounts in force before = %v, want 3", before)
+	if len(before) != 4 {
+		t.Fatalf("amounts in force before = %v, want 4", before)
 	}
 
 	done, err := s.Trim(ctx, now, 13)
@@ -145,7 +146,8 @@ func TestRequests_Trim(t *testing.T) {
 
 	left := map[string][]string{
 		"budget_audit": {
-			"in force", "in force on another gateway", "removed within the retention", "same second, last", "at the limit", "of this month",
+			"in force", "in force on another gateway", "removed within the retention", "same second, last",
+			"in force in another dimension", "at the limit", "of this month",
 		},
 		"budget_request": {"decided within the retention", "its raise is pending", "open this month"},
 		"budget_raise":   {"finished within the retention", "still pending", "of this month"},

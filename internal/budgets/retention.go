@@ -34,10 +34,13 @@ WHERE coalesce(r.decided_at, r.created_at) < $1 AND r.month < $2
 	trimAuditSQL = `
 DELETE FROM budget_audit a
 WHERE a.at < $1
-    AND (a.kind <> 'amount' OR a.units IS NULL OR EXISTS (
-        SELECT FROM budget_audit n
-        WHERE n.gateway = a.gateway AND n.kind = 'amount' AND n.descriptor = a.descriptor
-            AND n.budget_values = a.budget_values AND (n.at, n.id) > (a.at, a.id)))`
+    AND (a.kind <> 'amount' OR NOT EXISTS (
+        SELECT FROM (
+            SELECT DISTINCT ON (gateway, descriptor, budget_values) id, units
+            FROM budget_audit
+            WHERE kind = 'amount'
+            ORDER BY gateway, descriptor, budget_values, at DESC, id DESC) n
+        WHERE n.id = a.id AND n.units IS NOT NULL))`
 )
 
 // Trim deletes what is older at now than months: the raises by their outcome, the requests by their

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -135,7 +136,7 @@ func keysOfPeople(t *testing.T, c client.Client, ns string) agedKeys {
 		t.Fatal(err)
 	}
 
-	for _, name := range []string{"ended", "live", "foreign"} {
+	for _, name := range []string{"ended", "live", "foreign", "unselected"} {
 		in := CreateInput{Name: name, Settings: longLived()}
 		in.Owner = identity.Contact{Kind: identity.ContactPerson, Email: "anna@example.org", Name: "Anna"}
 
@@ -154,11 +155,17 @@ func keysOfPeople(t *testing.T, c client.Client, ns string) agedKeys {
 	_, _, err = s.Create(t.Context(), admin1, CreateInput{Name: "ended", Settings: longLived()})
 	expectError(t, "a revoked name", err, ErrNameTaken)
 
-	foreign := secretsOf(t, s, "foreign")[0]
-	delete(foreign.Labels, LabelManagedBy)
+	for name, label := range map[string]string{"foreign": LabelManagedBy, "unselected": s.opts.SelectorKey} {
+		secret := secretsOf(t, s, name)[0]
+		if _, ok := secret.Labels[label]; !ok {
+			t.Fatalf("the Secret of %s has no label %s", name, label)
+		}
 
-	if err := c.Update(t.Context(), &foreign); err != nil {
-		t.Fatal(err)
+		delete(secret.Labels, label)
+
+		if err := c.Update(t.Context(), &secret); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	return agedKeys{Service: s, clk: clk}
@@ -186,7 +193,7 @@ func TestCleaner_removesPeople(t *testing.T) {
 			s.clk.Set(testNow.AddDate(0, 13, 0).Add(time.Second))
 			runTwice(t, loop, concurrently)
 
-			for _, name := range []string{"live", "foreign"} {
+			for _, name := range []string{"live", "foreign", "unselected"} {
 				if all := fmt.Sprint(storedRevisions(t, s.Service, name)); !strings.Contains(all, "sub-admin1") || !strings.Contains(all, "sub-admin2") || !strings.Contains(all, "anna@example.org") {
 					t.Errorf("revisions of the key %s, which still has a Secret = %s; want its people", name, all)
 				}
@@ -274,6 +281,42 @@ func TestCleaner_removesPeople_createdOnly(t *testing.T) {
 	list := []Key{{Name: "deleted-by-hand", Managed: true}}
 	if err := s.WithOwners(t.Context(), list); err != nil || !list[0].Owner.IsZero() {
 		t.Errorf("WithOwners = %+v, %v; want no owner", list[0].Owner, err)
+	}
+}
+
+type unreadableKeys struct {
+	client.Reader
+
+	selector string
+}
+
+func (u unreadableKeys) List(ctx context.Context, list client.ObjectList, opts ...client.ListOption) error {
+	o := (&client.ListOptions{}).ApplyOptions(opts)
+	if _, ok := list.(*corev1.SecretList); ok && o.LabelSelector != nil && strings.Contains(o.LabelSelector.String(), u.selector) {
+		return apierrors.NewServiceUnavailable("the keys cannot be read")
+	}
+
+	return u.Reader.List(ctx, list, opts...)
+}
+
+func TestCleaner_removesPeople_keysUnreadable(t *testing.T) {
+	t.Parallel()
+
+	c, ns := env.Client(t)
+	s := keysOfPeople(t, c, ns)
+	s.clk.Set(testNow.AddDate(0, 14, 0))
+
+	s.r = unreadableKeys{Reader: c, selector: s.opts.SelectorKey}
+	loop := NewCleaner(s.Service, noSignIns, slog.New(slog.DiscardHandler))
+
+	if err := loop.RunOnce(t.Context()); !apierrors.IsServiceUnavailable(err) {
+		t.Errorf("RunOnce without the list of keys = %v; want its error", err)
+	}
+
+	s.r = c
+
+	if all := fmt.Sprint(storedRevisions(t, s.Service, "ended")); !strings.Contains(all, "sub-admin1") {
+		t.Errorf("people removed without knowing the keys: %s", all)
 	}
 }
 
