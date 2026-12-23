@@ -169,7 +169,7 @@ func TestErasure_unknownIDs(t *testing.T) {
 	c := fillToErase(t)
 
 	execAll(t, c.pool, `INSERT INTO person_request (kind, actor, actor_subject, actor_issuer, reason, state, done_at)
-			VALUES ('export', 'Bob', 'bob-subject', 'i', 'Asked by marketing, info@example.org and the salesteam', 'done', now())`,
+			VALUES ('export', 'Bob', 'bob-subject', 'i', 'Asked by marketing, helpinfo@example.org and the salesteam', 'done', now())`,
 		`INSERT INTO budget_audit (gateway, kind, actor, actor_subject, descriptor, budget_values, month, reason)
 			VALUES ('default', 'amount', 'Bob', 'bob-subject', '{tier,user}', '{salesteam,only-budget}', '2026-01', '')`)
 
@@ -200,6 +200,46 @@ func TestErasure_unknownIDs(t *testing.T) {
 
 	if c.stored(t) != stored {
 		t.Error("a refused start changed something")
+	}
+
+	execAll(t, c.pool, `INSERT INTO person_request (kind, actor, actor_subject, actor_issuer, reason, state, done_at)
+			VALUES ('export', 'Bob', 'bob-subject', 'i', 'Asked by Anna.Alt@example.org.', 'done', now())`)
+
+	c.start(t, Person{Emails: []string{"anna.alt@example.org"}}, KeepActions)
+
+	if err := c.Erase(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	if n := number1(t, c.pool, `SELECT count(*) FROM person_request WHERE reason = 'Asked by [removed].'`); n != 1 {
+		t.Errorf("%d texts without the address that only a text held, want 1", n)
+	}
+}
+
+func TestPreviewErasure_names(t *testing.T) {
+	t.Parallel()
+
+	c := fillToErase(t)
+	p := anna.confirmed()
+	p.JournalIDs = append(p.JournalIDs, bob.journalID(), "typed-wrong")
+
+	execAll(t, c.pool, `INSERT INTO auth_session (token_hash, subject, issuer, name, admin, id_token, expires_at, email, person_id)
+		VALUES (sha256('x'), 'other', '`+issuer+`', 'Dora Vier', false, 'x', now(), 'ANNA@example.org', 'anna-journal')`)
+
+	preview, err := c.PreviewErasure(t.Context(), p, KeepActions, "", carla.actor())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	expected := []NamedID{
+		{Kind: KindJournalID, ID: anna.journalID(), Names: []string{anna.name, "Dora Vier"}},
+		{Kind: KindJournalID, ID: bob.journalID(), Names: []string{bob.name}},
+		{Kind: KindJournalID, ID: "typed-wrong", Names: []string{}},
+		{Kind: KindSignIn, ID: anna.subject(), Issuer: issuer, Names: []string{anna.name}},
+		{Kind: KindEmail, ID: anna.email(), Names: []string{anna.name, "Dora Vier"}},
+	}
+	if !reflect.DeepEqual(preview.Names, expected) {
+		t.Errorf("names\n%+v\nwant\n%+v", preview.Names, expected)
 	}
 }
 

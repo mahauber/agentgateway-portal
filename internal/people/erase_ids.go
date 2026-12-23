@@ -12,7 +12,8 @@ import (
 	"github.com/mahauber/agentgateway-portal/internal/identity"
 )
 
-// UnknownError refuses an erasure because of ids that match no call, sign-in, owner or budget.
+// UnknownError refuses an erasure because of ids that match no call, sign-in, owner or budget, and of
+// e-mail addresses that no stored text holds either.
 type UnknownError struct{ IDs Person }
 
 // Error counts the ids.
@@ -76,6 +77,17 @@ func (e *erasure) findUnknown(ctx context.Context, tx pgx.Tx, clusters []cluster
 		emails = append(emails, c.Email)
 	}
 
+	inTexts, err := e.addressesInTexts(ctx, tx, clusters)
+	if err != nil {
+		return err
+	}
+
+	emails = append(emails, inTexts...)
+
+	if e.named, err = e.doc.namesByID(ctx, tx, clusters); err != nil {
+		return err
+	}
+
 	e.unknown = Person{
 		JournalIDs: without(p.JournalIDs, func(id string) bool { return slices.Contains(callers, id) }),
 		SignIns:    without(p.SignIns, func(in SignIn) bool { return slices.Contains(signIns, in) }),
@@ -83,6 +95,40 @@ func (e *erasure) findUnknown(ctx context.Context, tx pgx.Tx, clusters []cluster
 	}
 
 	return nil
+}
+
+func (e *erasure) addressesInTexts(ctx context.Context, tx pgx.Tx, clusters []cluster) ([]string, error) {
+	if len(e.person().Emails) == 0 {
+		return nil, nil
+	}
+
+	var texts []string
+
+	for _, t := range textColumns {
+		found, err := collect[struct{ Text string }](ctx, tx, "texts of "+t.table, `SELECT `+t.joined()+` FROM `+t.table+t.holding(), e.person().Emails)
+		if err != nil {
+			return nil, err
+		}
+
+		for _, f := range found {
+			texts = append(texts, f.Text)
+		}
+	}
+
+	for _, c := range clusters {
+		for _, h := range c.Secrets {
+			texts = append(texts, h.People.Reason, h.People.Purpose)
+		}
+
+		for _, r := range c.Revisions {
+			texts = append(texts, r.Reason, r.Message)
+			for _, st := range statesOf(r) {
+				texts = append(texts, st.Purpose)
+			}
+		}
+	}
+
+	return emailPattern.FindAllString(strings.Join(texts, "\n"), -1), nil
 }
 
 func (e *erasure) callers(ctx context.Context, tx pgx.Tx) ([]string, error) {

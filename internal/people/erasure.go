@@ -129,13 +129,15 @@ var (
 
 // Preview is what an erasure would change now, what it would leave, and what stands in its way:
 // the blockers, and the ids that match nothing and would refuse the start. ByAddress are the keys it
-// would change because of an e-mail address alone.
+// would change because of an e-mail address alone. Names are all ids with the names recorded for each, so
+// that an id of someone else stands out.
 type Preview struct {
 	Counts    Counts       `json:"counts"`
 	Left      Counts       `json:"left"`
 	Blocked   []Blocker    `json:"blocked"`
 	Unknown   Person       `json:"unknown"`
 	ByAddress []AddressKey `json:"by_address"`
+	Names     []NamedID    `json:"names"`
 }
 
 // Erasure is one erasure as the portal keeps it, without the ids of the person. State is open, done, or
@@ -182,6 +184,7 @@ type erasure struct {
 	actions  Actions
 	gateways []string
 	unknown  Person
+	named    []NamedID
 	dry      bool
 	counts   Counts
 	left     Counts
@@ -284,7 +287,9 @@ func (s *Service) prepare(ctx context.Context, p Person, actions Actions, reason
 		return nil, Preview{}, databaseError(err)
 	}
 
-	return e, Preview{Counts: e.counts, Left: e.left, Blocked: blocked, Unknown: e.unknown, ByAddress: e.byAddress(clusters)}, nil
+	return e, Preview{
+		Counts: e.counts, Left: e.left, Blocked: blocked, Unknown: e.unknown, ByAddress: e.byAddress(clusters), Names: e.named,
+	}, nil
 }
 
 func newErasedID() string {

@@ -479,6 +479,26 @@ type textRow struct {
 	Texts []string
 }
 
+type textColumn struct {
+	what, table string
+	columns     []string
+}
+
+var textColumns = []textColumn{
+	{countBudgetRequests, requestTable, []string{reasonColumn, "decision"}},
+	{countRaises, raiseTable, []string{reasonColumn}},
+	{countBudgetActions, auditTable, []string{reasonColumn}},
+	{countAlerts, "alert", []string{"message"}},
+	{countPersonRequests, "person_request", []string{reasonColumn}},
+}
+
+func (t textColumn) joined() string { return `concat_ws(E'\n', ` + strings.Join(t.columns, ", ") + `)` }
+
+func (t textColumn) holding() string {
+	return ` WHERE EXISTS (
+    SELECT FROM unnest($1::text[]) AS term WHERE position(lower(term` + unicodeRules + `) IN lower(` + t.joined() + unicodeRules + `)) > 0)`
+}
+
 func (e *erasure) texts(ctx context.Context) error {
 	terms := e.idsInText()
 
@@ -488,17 +508,8 @@ func (e *erasure) texts(ctx context.Context) error {
 		}
 	}
 
-	for _, t := range []struct {
-		what, table string
-		columns     []string
-	}{
-		{countBudgetRequests, requestTable, []string{reasonColumn, "decision"}},
-		{countRaises, raiseTable, []string{reasonColumn}},
-		{countBudgetActions, auditTable, []string{reasonColumn}},
-		{countAlerts, "alert", []string{"message"}},
-		{countPersonRequests, "person_request", []string{reasonColumn}},
-	} {
-		if err := e.tableTexts(ctx, t.what, t.table, t.columns, terms); err != nil {
+	for _, t := range textColumns {
+		if err := e.tableTexts(ctx, t, terms); err != nil {
 			return err
 		}
 	}
@@ -506,12 +517,11 @@ func (e *erasure) texts(ctx context.Context) error {
 	return nil
 }
 
-func (e *erasure) tableTexts(ctx context.Context, what, table string, columns, terms []string) error {
+func (e *erasure) tableTexts(ctx context.Context, t textColumn, terms []string) error {
+	what, table, columns := t.what, t.table, t.columns
 	array := `ARRAY[` + strings.Join(columns, ", ") + `]`
 
-	rows, err := e.s.pool.Query(ctx, `SELECT id, `+array+` FROM `+table+` WHERE EXISTS (
-    SELECT FROM unnest($1::text[]) AS term WHERE position(lower(term`+unicodeRules+`) IN lower(concat_ws(E'\n', `+
-		strings.Join(columns, ", ")+`)`+unicodeRules+`)) > 0) ORDER BY id`, terms)
+	rows, err := e.s.pool.Query(ctx, `SELECT id, `+array+` FROM `+table+t.holding()+` ORDER BY id`, terms)
 	if err != nil {
 		return fmt.Errorf("people: read texts of %s: %w", table, err)
 	}
