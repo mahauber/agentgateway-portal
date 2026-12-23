@@ -191,7 +191,8 @@ provider. A value has 1 to 255 bytes of UTF-8 without `*`, control characters or
 non-characters such as U+FFFE; the page, a hand edit and `budgets.defaults` are checked alike.
 
 The page Budgets lists each budget with its amounts. An amount holds for the current month at once;
-there are no future amounts and no history in the ConfigMaps. The audit log keeps every change.
+there are no future amounts and no history in the ConfigMaps. The audit log records every change and
+keeps it for `keys.auditRetentionMonths` ([Retention](#retention)).
 
 ### Git and the portal
 
@@ -246,6 +247,22 @@ as it was. A deleted ConfigMap counts as an edit that removes every amount.
 
 To move an amount from the portal to Git, add it to `budgets.defaults`, deploy, and remove it on the
 page Budgets, which brings Git's value back.
+
+### Retention
+
+Every hour the leader deletes what is older than `keys.auditRetentionMonths` (default 13), the setting
+of the key revisions: rows of the audit log by their time, requests by their decision, or by when they
+were made if nobody decided, and raises by their outcome. These stay longer:
+
+- everything of the current month, also with a retention of one month, because raises count until the
+  month ends;
+- the newest row of each amount set in the portal that is still in force, with the name of the admin
+  who set it: a hand edit is compared with it. It goes once the amount has been changed or removed and
+  that row is old enough itself;
+- a raise still pending, and a request as long as one of its raises stays.
+
+The audit log, the page Budgets and My usage no longer show what was deleted, and the
+`Idempotency-Key` of a deleted raise can be used again.
 
 ### Backup
 
@@ -306,8 +323,8 @@ or declines it, and an admin can raise any budget directly
   (rule `budget_request`, [alerts.md](alerts.md)), linking to the page Budgets.
 - The page Budgets lists the month's requests under Requests with the number of open ones. An admin
   grants one, the full amount or less with a reason, or declines it with a reason. My usage lists
-  the person's requests of the last 13 months with their state, the amount credited and the
-  admin's reason. Both lists show the newest 500 and say when there are more; the number of open
+  the person's requests of the last 13 months, or of a shorter [retention](#retention), with their
+  state, the amount credited and the admin's reason. Both lists show the newest 500 and say when there are more; the number of open
   requests and the alerts count every one.
 - An open request of a past month has expired: nobody can grant or decline it any more.
 

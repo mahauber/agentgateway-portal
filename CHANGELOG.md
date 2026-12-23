@@ -12,8 +12,8 @@ without it.
 ## [Unreleased]
 
 Back up the database before the upgrade ([docs/scale.md](docs/scale.md#backup)): session migration
-006 is new, and a binary refuses a schema newer than its own, so a downgrade to 0.4.1 needs the
-database from before the upgrade, also where no role is configured.
+006 and journal migration 023 are new, and a binary refuses a schema newer than its own, so a
+downgrade to 0.4.1 needs the database from before the upgrade, also where no role is configured.
 
 ### Added
 
@@ -56,6 +56,17 @@ database from before the upgrade, also where no role is configured.
   instead of 152 MiB, in about the same time and memory ([docs/scale.md](docs/scale.md)). Columns,
   types and values stay the same, and the CSV export is unchanged; a tool that reads Parquet needs
   Snappy support.
+- `keys.auditRetentionMonths` (`AUDIT_RETENTION_MONTHS`, default 13) now also ends the rows of the
+  budget audit log, budget requests and raises, which were kept for good (#243, RFC #242, step 1).
+  Everything of the current month stays, and so does the newest row of each amount in force
+  ([docs/budgets.md](docs/budgets.md#retention)). To keep them longer, raise the setting before the
+  upgrade: what is deleted is only in the backup.
+- The last revisions of a key without a Secret, which stay so that its name is not used again, lose
+  the people in them after the same time (#243, RFC #242): the actor, owners that are people, the
+  sign-ins, and e-mail addresses in reason, message and purpose. The audit log and the key page show
+  "name removed", the API and the CSV an empty `actor`. A key that still has a Secret keeps its
+  names. This cannot be undone, and it applies to old revisions at the first run after the upgrade
+  ([docs/compatibility.md](docs/compatibility.md#revision-configmaps)).
 
 ### Fixed
 
