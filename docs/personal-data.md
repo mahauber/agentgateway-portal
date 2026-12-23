@@ -120,7 +120,9 @@ On the page Personal data, under Governance, as an admin:
 
 3. **Tick other spellings of the name** ([names](#names)).
 
-4. **Download data**, with a reason. It is stored: name your case, not the person.
+4. **Download data**, with a reason. It is stored: name your case, not the person. A reason with one of the ids
+   or a name recorded for them is refused. The page then empties the confirmed ids for the next person; tick
+   them again to erase the same one.
 
 5. **Read `notes` and `incomplete`**, and the texts, before you hand the file over. Collect what is
    [outside the portal](#what-the-portal-holds) yourself.
@@ -195,13 +197,15 @@ recognised in it.
 
 ![The dialog Erase a person: each confirmed id with the names recorded for it, the choice for what the person did as an admin, what changes, the keys only the e-mail address leads to, and what stays](images/erase-person.webp)
 
-- **Each id with the names recorded for it.** Ids with different names get a warning: one of them may be
-  a colleague's.
+- **Each id with the names recorded for it.** A warning appears when different names stand with the ids, also
+  with a single one: an id may be a colleague's, or the address was given on. Case, order and commas make no
+  difference ("Linden, Mara" is "Mara Linden"); an abbreviated name does. The search marks such a frame too.
 - What changes, and what [stays](#what-stays) and why.
 - What refuses the start: working keys, open requests, unknown ids.
 - **Look at these keys**: keys that would be changed although only the e-mail address leads to them, because
-  their owner has no name, or only the address in its place, or the address is the contact of a group. Look at
-  each of them. If one belongs to someone else, take the address out.
+  their owner has no name, or only the address in its place, or a name that you confirmed and that no confirmed
+  journal id or sign-in carries, or because the address is the contact of a group. Look at
+  each of them. If one belongs to someone else, take the address or the spelling out.
 
 Then choose, give a reason and type "erase":
 
@@ -211,8 +215,8 @@ Then choose, give a reason and type "erase":
   as owner, requester or in a budget's values.
 - **Nobody removes their own trail.** Replacing is refused when one of the ids is of the admin who
   asks, their subject at an earlier issuer included. Another admin has to start it.
-- **The reason** stays after the erasure. Name your case, not the person; a reason with one of the ids or
-  confirmed names is refused.
+- **The reason** stays after the erasure. Name your case, not the person; a reason with one of the ids, or
+  with a confirmed name or one recorded for the ids, is refused.
 - **Note the random id** in your case if you may need it: the message after the start is the only
   place that shows it. The list of erasures never does, and the portal forgets which person it stood for. An
   admin who erases themselves does not get it, and the list leaves out how many calls and daily sums were

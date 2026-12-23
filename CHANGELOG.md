@@ -79,7 +79,9 @@ downgrade to 0.4.1 needs the database from before the upgrade, also where no rol
   for it, what changes, what stays and why. Readers see the list of erasures only. An admin can confirm other
   spellings of the name (`names` in the export and the erasure), so that an owner recorded as "Berg, Anna" counts as
   the person. An export now treats an e-mail address that stands with another owner's name as doubtful and
-  leaves out what only that address leads to, as an erasure does. An erased person shows as "Erased person".
+  leaves out what only that address leads to, as an erasure does. The reason of either may not hold a name
+  recorded for the ids. An e-mail address with an apostrophe, such as `o'brien@example.org`, is recognised whole in
+  texts, there and by the retention of the audit log. An erased person shows as "Erased person".
 
 ### Changed
 

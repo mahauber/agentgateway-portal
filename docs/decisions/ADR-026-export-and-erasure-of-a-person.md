@@ -57,7 +57,8 @@ Made while building:
   other spellings of the name.
 - **Nobody removes their own trail.** Replacing the own actions needs another admin.
 - **Ids that match nothing refuse the start**, because an ordinary word would be removed from other people's
-  texts. The preview shows each id with its names and warns when they differ.
+  texts. The preview shows each id with its names, warns when different names stand with them, also with a single
+  id, and lists the keys that only the address or a confirmed spelling leads to.
 - **What readers see of an error is a number per code**, never a text that may name the person's key.
 
 ## Rationale
