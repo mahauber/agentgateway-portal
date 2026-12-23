@@ -113,7 +113,9 @@ type Change struct {
 // revisions of the cleanup loop and in those written before they were recorded, as is ActorRole. A
 // refused revision stands for Count refusals (one when Count is zero) of the same action on the
 // same key by the same person in the same role with the same message, the first at Time and the
-// last at LastTime; Change and Reason are those of the first.
+// last at LastTime; Change and Reason are those of the first. Beyond the retention the revisions kept
+// of a name without a Secret have no Actor, ActorSubject and ActorIssuer of a person, no owner that
+// is a person, no sign-ins, and "[removed]" for e-mail addresses and subjects in their texts.
 type Revision struct {
 	Key          string    `json:"-"`
 	Number       int       `json:"revision"`
@@ -192,6 +194,12 @@ func decodeRevision(cm *corev1.ConfigMap) (Revision, error) {
 }
 
 func (s *Service) listRevisions(ctx context.Context, name string) ([]Revision, error) {
+	out, _, err := s.readRevisions(ctx, name)
+
+	return out, err
+}
+
+func (s *Service) readRevisions(ctx context.Context, name string) (revs []Revision, unreadable int, err error) {
 	labels := client.MatchingLabels{LabelRevision: "true"}
 	if name != "" {
 		labels[LabelName] = name
@@ -199,7 +207,7 @@ func (s *Service) listRevisions(ctx context.Context, name string) ([]Revision, e
 
 	var list corev1.ConfigMapList
 	if err := s.r.List(ctx, &list, client.InNamespace(s.opts.Namespace), labels); err != nil {
-		return nil, fmt.Errorf("keys: list revisions: %w", err)
+		return nil, 0, fmt.Errorf("keys: list revisions: %w", err)
 	}
 
 	out := make([]Revision, 0, len(list.Items))
@@ -207,6 +215,8 @@ func (s *Service) listRevisions(ctx context.Context, name string) ([]Revision, e
 	for i := range list.Items {
 		r, err := decodeRevision(&list.Items[i])
 		if err != nil {
+			unreadable++
+
 			continue
 		}
 
@@ -221,7 +231,7 @@ func (s *Service) listRevisions(ctx context.Context, name string) ([]Revision, e
 		return a.Number - b.Number
 	})
 
-	return out, nil
+	return out, unreadable, nil
 }
 
 func (s *Service) newRevision(actor identity.Actor, role ActorRole, name string, action Action, reason string) *Revision {
@@ -409,16 +419,20 @@ func (s *Service) addRefusal(ctx context.Context, p Revision, at time.Time) erro
 	p.Count = max(p.Count, 1) + 1
 	p.LastTime = at
 
-	b, err := json.Marshal(p)
+	return s.rewrite(ctx, p)
+}
+
+func (s *Service) rewrite(ctx context.Context, r Revision) error {
+	b, err := json.Marshal(r)
 	if err != nil {
 		return fmt.Errorf("keys: encode revision: %w", err)
 	}
 
-	obj := p.obj.DeepCopy()
+	obj := r.obj.DeepCopy()
 	obj.Data = map[string]string{revisionData: string(b)}
 
 	if err := s.c.Update(ctx, obj); err != nil {
-		return fmt.Errorf("keys: count refusal in %s: %w", obj.Name, err)
+		return fmt.Errorf("keys: rewrite revision %s: %w", obj.Name, err)
 	}
 
 	return nil

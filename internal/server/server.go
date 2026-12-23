@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -22,11 +23,12 @@ const (
 	maxBody         = 1 << 20
 	requestDeadline = 30 * time.Second
 	exportDeadline  = 15 * time.Minute
-	exportPath      = "/api/v1/focus"
 	shutdownTimeout = 20 * time.Second
 	permissions     = "accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), " +
 		"magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=()"
 )
+
+var exportPaths = []string{"/api/v1/focus", "/api/v1/me/export", "/api/v1/people/export"}
 
 // Authenticator signs people in and out and puts the actor of a request into its context.
 type Authenticator interface {
@@ -126,7 +128,7 @@ func limits(next http.Handler) http.Handler {
 		}
 
 		deadline := requestDeadline
-		if r.URL.Path == exportPath {
+		if slices.Contains(exportPaths, r.URL.Path) {
 			deadline = exportDeadline
 			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(exportDeadline))
 		}

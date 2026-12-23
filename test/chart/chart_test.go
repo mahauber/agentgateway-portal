@@ -387,6 +387,18 @@ func runKeys(t *testing.T, admin, portal client.Client, ns string) {
 	if len(secrets.Items) != 0 || len(revisions.Items) != 5 {
 		t.Errorf("after cleanup: %d Secrets and %d revisions, want 0 and 5", len(secrets.Items), len(revisions.Items))
 	}
+
+	expectUnnamed(t, revisions.Items, actor)
+}
+
+func expectUnnamed(t *testing.T, revisions []corev1.ConfigMap, actor identity.Actor) {
+	t.Helper()
+
+	for _, rev := range revisions {
+		if data := rev.Data["revision.json"]; strings.Contains(data, actor.Subject) {
+			t.Errorf("after cleanup: %s = %s; want it without the admin", rev.Name, data)
+		}
+	}
 }
 
 func bindAndUnbind(t *testing.T, s *keys.Service, actor identity.Actor, settings keys.Settings) *keys.Cleaner {

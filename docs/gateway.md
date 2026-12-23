@@ -482,6 +482,24 @@ which one that is, for the whole installation (ADR-020):
   `superset/focus-reader.sql` sets it on the role `focus_reader` to its `--set currency`, which
   must name the same code ([superset.md](superset.md)).
 
+## Estimates, not the invoice
+
+Every cost in the portal, in the FOCUS export and in the Superset dashboard is what agentgateway
+calculates from the tokens of a call and the rates of its price catalog. It is an estimate, not what the
+provider invoices: a discount, a commitment, a credit, a tax or a changed price is in it only as far as the
+catalog's rates carry it, and a call [without a price](#calls-without-a-price) counts 0.
+
+The export writes this estimate into `BilledCost`, as into `EffectiveCost`, `ListCost` and
+`ContractedCost`. FOCUS 1.5 defines `BilledCost` as "the cost of a charge as invoiced by the invoice
+issuer in a given billing period" and asks for invoiced amounts, not estimated ones
+([Billed Cost](https://focus.finops.org/docs/specification/v1-5/columns/cost-and-usage/billed-cost/)).
+The portal issues no invoice, so its `BilledCost` cannot be reconciled with one.
+
+**Do not add the export to the provider's bill.** Both hold the cost of the same calls, so a report or
+FinOps tool that loads both counts it twice. Take what you pay from the bill, and use the portal's rows,
+whose `ServiceName` is `agentgateway`, beside it to see how the cost divides among people, keys, cost
+centres and models.
+
 ## Calls without a price
 
 A model without an entry in agentgateway's model catalog (`AgentgatewayParameters.spec.modelCatalog`)

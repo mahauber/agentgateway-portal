@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/mahauber/agentgateway-portal/internal/retention"
 )
 
 const (
@@ -68,7 +70,7 @@ func (s *Store) Maintain(ctx context.Context, now time.Time) (Maintenance, error
 			done.Dropped = append(done.Dropped, m.partition())
 		}
 
-		cutoff := now.UTC().AddDate(0, -s.retention.DailyMonths, 0)
+		cutoff := retention.Cutoff(now.UTC(), s.retention.DailyMonths)
 
 		tag, err := tx.Exec(ctx, "DELETE FROM journal_daily WHERE day < $1::date", cutoff.Format(time.DateOnly))
 		if err != nil {

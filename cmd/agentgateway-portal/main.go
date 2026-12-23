@@ -44,6 +44,8 @@ import (
 	"github.com/mahauber/agentgateway-portal/internal/keysapi"
 	"github.com/mahauber/agentgateway-portal/internal/kubeconfig"
 	"github.com/mahauber/agentgateway-portal/internal/meapi"
+	"github.com/mahauber/agentgateway-portal/internal/people"
+	"github.com/mahauber/agentgateway-portal/internal/peopleapi"
 	"github.com/mahauber/agentgateway-portal/internal/redact"
 	"github.com/mahauber/agentgateway-portal/internal/server"
 	"github.com/mahauber/agentgateway-portal/internal/usageapi"
@@ -272,27 +274,22 @@ func start(ctx context.Context, cfg config.Config, log *slog.Logger, p probes) e
 		return err
 	}
 
-	maintain := manager.RunnableFunc(func(ctx context.Context) error {
-		store.KeepMaintained(ctx, log)
-
-		return nil
-	})
-	if err := mgr.Add(maintain); err != nil {
-		return fmt.Errorf("manager: %w", err)
-	}
-
 	budgetLog := budgets.NewAuditLog(pool)
 	requests := budgets.NewRequests(pool)
 
-	budgetGateways, err := newBudgets(mgr, cfg.Budgets, gateways, store, budgetLog, requests, log)
+	budgetGateways, err := newBudgets(mgr, cfg, gateways, store, budgetLog, requests, log)
 	if err != nil {
 		return err
 	}
 
 	notifier := newNotifier(cfg, gateways, budgetGateways, store, alerts.NewStore(pool), log).
 		WithRequests(budgets.Feed{Requests: requests, Usages: usagesOf(budgetGateways)})
-	if err := mgr.Add(notifier); err != nil {
-		return fmt.Errorf("manager: %w", err)
+	held := newPeople(cfg, pool, gateways, budgetGateways, log)
+
+	if err := addRunnables(mgr, maintenance(store, log), notifier, &people.Retention{
+		Service: held, Months: cfg.Keys.AuditRetentionMonths, Interval: time.Hour, Logger: log.With("component", "people"),
+	}); err != nil {
+		return err
 	}
 
 	p.metrics.MustRegister(notifier.Metrics())
@@ -316,6 +313,7 @@ func start(ctx context.Context, cfg config.Config, log *slog.Logger, p probes) e
 		mine:    meapi.New(store, ownGateways(gateways, cfg.Gateways), usagesOf(budgetGateways), log).WithRequests(requests),
 		usage:   usageapi.New(store, usageGateways(gateways), usagesOf(budgetGateways), log),
 		budgets: budgetsAPI,
+		people:  peopleapi.New(held, log),
 	}
 
 	ui := server.Handler(server.Options{
@@ -347,6 +345,24 @@ func start(ctx context.Context, cfg config.Config, log *slog.Logger, p probes) e
 	return runUntilStopped(ctx, mgr, log, server.New(cfg.HTTPAddr, ui, log), server.New(cfg.OTLPAddr, otlp, log))
 }
 
+func addRunnables(mgr manager.Manager, list ...manager.Runnable) error {
+	for _, r := range list {
+		if err := mgr.Add(r); err != nil {
+			return fmt.Errorf("manager: %w", err)
+		}
+	}
+
+	return nil
+}
+
+func maintenance(store *journal.Store, log *slog.Logger) manager.Runnable {
+	return manager.RunnableFunc(func(ctx context.Context) error {
+		store.KeepMaintained(ctx, log)
+
+		return nil
+	})
+}
+
 type apis struct {
 	keys    keysapi.Deps
 	costs   *costsapi.API
@@ -355,6 +371,7 @@ type apis struct {
 	mine    *meapi.API
 	usage   *usageapi.API
 	budgets *budgetsapi.API
+	people  *peopleapi.API
 }
 
 func (a apis) register(mux *http.ServeMux) {
@@ -365,16 +382,33 @@ func (a apis) register(mux *http.ServeMux) {
 	a.mine.Register(mux)
 	a.usage.Register(mux)
 	a.budgets.Register(mux)
+	a.people.Register(mux)
+}
+
+func newPeople(cfg config.Config, pool *pgxpool.Pool, gateways []keysapi.Gateway, budgetGateways []budgetsapi.Gateway,
+	log *slog.Logger,
+) *people.Service {
+	keyGateways := make([]people.Gateway, 0, len(gateways))
+	for _, g := range gateways {
+		keyGateways = append(keyGateways, people.Gateway{Name: g.Name, Keys: g.Keys})
+	}
+
+	amounts := make([]people.BudgetGateway, 0, len(budgetGateways))
+	for _, g := range budgetGateways {
+		amounts = append(amounts, people.BudgetGateway{Usage: g.Usage, Amounts: g.Store})
+	}
+
+	return people.New(pool, keyGateways, amounts, cfg.Currency, log.With("component", "people"))
 }
 
 const budgetSyncInterval = 15 * time.Second
 
-func newBudgets(mgr manager.Manager, list []budgets.Settings, gateways []keysapi.Gateway, j *journal.Store, audit *budgets.AuditLog,
+func newBudgets(mgr manager.Manager, cfg config.Config, gateways []keysapi.Gateway, j *journal.Store, audit *budgets.AuditLog,
 	requests *budgets.Requests, log *slog.Logger,
 ) ([]budgetsapi.Gateway, error) {
-	out := make([]budgetsapi.Gateway, 0, len(list))
+	out := make([]budgetsapi.Gateway, 0, len(cfg.Budgets))
 
-	for _, s := range list {
+	for _, s := range cfg.Budgets {
 		var keySvc budgetsapi.KeyReader
 
 		for _, g := range gateways {
@@ -404,6 +438,14 @@ func newBudgets(mgr manager.Manager, list []budgets.Settings, gateways []keysapi
 		Logger: log.With("component", "budgets"),
 	}
 	if err := mgr.Add(sweeper); err != nil {
+		return nil, fmt.Errorf("manager: %w", err)
+	}
+
+	retention := &budgets.Retention{
+		Requests: requests, Months: cfg.Keys.AuditRetentionMonths, Interval: time.Hour, Now: time.Now,
+		Logger: log.With("component", "budgets"),
+	}
+	if err := mgr.Add(retention); err != nil {
 		return nil, fmt.Errorf("manager: %w", err)
 	}
 
