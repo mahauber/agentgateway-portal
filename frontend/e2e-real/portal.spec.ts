@@ -303,6 +303,57 @@ test("an admin ranks the previous month's usage with the names from the access l
   await request.dispose();
 });
 
+test("a person downloads their own data and an admin exports the ids a search found", async ({ page }) => {
+  interface PersonExport {
+    format: number;
+    ids: { journal_ids: string[]; sign_ins: { subject: string }[]; emails: string[] };
+    sessions: { name: string }[];
+    person_requests: { reason: string }[];
+  }
+
+  await signIn(page, "employee1");
+  await page.goto("/my-usage");
+  const downloading = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download my data" }).click();
+  const download = await downloading;
+  expect(download.suggestedFilename()).toMatch(/^my-data-\d{4}-\d{2}-\d{2}\.json$/);
+  const stream = await download.createReadStream();
+  let text = "";
+  for await (const chunk of stream) text += chunk;
+  const own = JSON.parse(text) as PersonExport;
+  expect(own.format).toBe(1);
+  expect(own.ids).toMatchObject({
+    sign_ins: [{ subject: "9c4e1f20-employee1" }],
+    emails: ["employee1@example.org"],
+  });
+  expect(own.sessions.map((s) => s.name)).toContain("employee1");
+  for (const other of ["admin1", "employee-sub", "id_token", "e2e-alpha"]) expect(text).not.toContain(other);
+
+  const write = { "X-Portal-Request": "1", Origin: new URL(page.url()).origin };
+  const refused = await page.request.post("/api/v1/people/search", { headers: write, data: { text: "admin1" } });
+  expect(refused.status()).toBe(403);
+  await signOut(page);
+
+  await signIn(page, "admin1");
+  const found = await page.request.post("/api/v1/people/search", { headers: write, data: { text: "employee one" } });
+  expect(found.status()).toBe(200);
+  expect(await found.json()).toMatchObject({
+    journal_ids: [{ id: "employee-sub", name: "Employee One", calls: 1 }],
+    truncated: false,
+  });
+  const exported = await page.request.post("/api/v1/people/export", {
+    headers: write,
+    data: { journal_ids: ["employee-sub"], reason: "Case 2026-114" },
+  });
+  expect(exported.status()).toBe(200);
+  expect(await exported.json()).toMatchObject({
+    monthly_sums: [{ journal_id: "employee-sub", name: "Employee One", calls: 1, cost_center: "CC-1002" }],
+    calls: [{ journal_id: "employee-sub", duration_ms: 1234 }],
+  });
+  const admins = (await (await page.request.get("/api/v1/me/export")).json()) as PersonExport;
+  expect(admins.person_requests.map((r) => r.reason)).toContain("Case 2026-114");
+});
+
 test("a tool reads the FOCUS export and its preview with a bearer token, not without a role", async ({
   playwright,
 }) => {

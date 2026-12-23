@@ -232,6 +232,16 @@ list of `admin`, `reader` and `cost_reader`, a documented enumeration; `admin` s
 another route for one of these, is a minor change named in `CHANGELOG.md`; closing a route to a role
 needs `/api/v2`. No role but admin writes outside `/me`.
 
+The route `GET /me/export`, open to every signed-in person, and the admin routes
+`POST /people/search` and `POST /people/export` (#245, RFC #242, unreleased) are new
+([personal-data.md](personal-data.md)). The exported document names its version in `format`: 1 gains parts
+and fields only, and a part or field that is removed or changes its meaning raises the number, which is a
+minor change named in `CHANGELOG.md`. The values of `by`, `requester`, `decided_by` and `who` (`self`, `admin`,
+`owner`, `other`, `group`, `portal`, `outside the portal`, `unknown`) are documented enumerations; the
+sentences in `notes` and `incomplete` and what is withheld are not a contract. `"complete": true` stays the
+last member of a whole document. The size at which an export answers 507 `too_large` may change. What a search finds may
+grow in a minor release.
+
 The owner actions `POST /me/keys/{name}/rotate`, `POST /me/keys/{name}/revoke-previous`,
 `POST /me/keys/{name}/revoke` and `PATCH /me/keys/{name}` (#96) were added in 0.3.0 and are
 open to every signed-in person for the keys that person owns; `GET /me/keys` gained `managed`,
@@ -391,7 +401,9 @@ or meaning is a major change.
   ([budgets.md](budgets.md#requests-and-raises)). 023 (unreleased, #243) replaces the trigger's
   function of `budget_audit`, so that the retention can delete rows older than the time it names for
   its transaction in the setting `agentgateway_portal.audit_retention_before`; every other change
-  stays refused. A release before it writes the tables as before and deletes nothing.
+  stays refused. A release before it writes the tables as before and deletes nothing. 024
+  (unreleased, #245) the table `person_request` of the exports of people's data by admins
+  ([personal-data.md](personal-data.md#answer-a-request)), which no release before it reads or writes.
 - A binary refuses to start on a database whose schema is newer than its own migrations
   ("schema is at version N, newer than the M migrations of this binary"). A downgrade across a
   release that added a migration therefore needs the database restored from before the upgrade.

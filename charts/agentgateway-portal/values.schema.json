@@ -434,7 +434,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 1200,
-          "description": "Months the audit log is kept: key revisions, budget audit rows, budget requests and raises (AUDIT_RETENTION_MONTHS). The newest revision of each key name and its newest successful one stay, without the people in them once the key has no Secret; the current month and the newest row of each budget amount in force stay."
+          "description": "Months the audit log is kept: key revisions, budget audit rows, budget requests, raises and the records of person exports (AUDIT_RETENTION_MONTHS). The newest revision of each key name and its newest successful one stay, without the people in them once the key has no Secret; the current month and the newest row of each budget amount in force stay."
         },
         "unitsPerCurrencyUnit": {
           "type": "integer",

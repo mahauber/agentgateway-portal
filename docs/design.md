@@ -22,7 +22,8 @@ Two jobs:
 
 Beside them, every signed-in person reads their own usage, budgets and keys on the page **My usage** (RFC #48,
 [ADR-014](decisions/ADR-014-mine-a-read-only-page-for-every-signed-in-person.md)); besides the
-owner's actions on their keys it changes nothing.
+owner's actions on their keys it changes nothing. There they also download everything the portal holds
+about them; an admin exports that for anyone (RFC #242, [personal-data.md](personal-data.md)).
 
 Admins also set the monthly amounts of budgets beyond keys, of people per tier or cost centre, of
 cost centres, models and the organisation, which the gateway's policies name as rate limit
@@ -320,7 +321,8 @@ or model, rule, threshold and month, recording sent and failed alerts in the tab
 (migration 017), and deletes the rows whose latest try is older than `alerts.retentionMonths`
 (default 13); see [alerts.md](alerts.md). Every hour it deletes the rows of the budget audit log, the
 budget requests and the raises older than `keys.auditRetentionMonths`, but for those of the current
-month and the newest row of each amount in force; see [budgets.md](budgets.md#retention).
+month and the newest row of each amount in force; see [budgets.md](budgets.md#retention). The records
+of person exports end after the same time.
 
 Limits configured in the values: `keys.maxLifetime` (default 8760h), `keys.maxMonthlyBudget`
 (in `currency`; empty, the default, sets no upper limit), `keys.defaultMonthlyBudget` (in `currency`, default 500,
@@ -495,8 +497,8 @@ JSON file `GATEWAYS_FILE`.
 
 ## API
 
-JSON under `/api/v1`, admin only but for `GET /me`, `GET /me/usage` and `GET /me/keys`, which
-every signed-in person may read, and the owner actions `POST /me/keys/{name}/rotate`,
+JSON under `/api/v1`, admin only but for `GET /me`, `GET /me/usage`, `GET /me/keys` and
+`GET /me/export`, which every signed-in person may read, and the owner actions `POST /me/keys/{name}/rotate`,
 `POST /me/keys/{name}/revoke-previous`, `POST /me/keys/{name}/revoke` and
 `PATCH /me/keys/{name}`, which every signed-in person may send for the keys they own, and
 `GET` and `POST /me/budget-requests`, a person's own requests for more budget, and but for the two
@@ -530,6 +532,9 @@ name of a gateway; without it the default gateway answers, and an unknown name a
 | `POST /raises` | `{target?, amount?, reason, request_id?}`, `gateway`, optional header `Idempotency-Key` (1 to 128 of `A-Za-z0-9_-`) | 201 `{raise}`: `{id, gateway, month, created, actor, target, requested, amount, counter, capped, reason, request_id, state, error, remaining, used_up, done_at}`, `amount` the credit, at most `counter` (the counter before it less credits still pending or unknown), `capped` when that is less than `requested`, `state` `applied`; with `request_id` the request's target and amount (`amount` less needs a reason, more answers 400) and the request is granted; 200 with the first raise for a repeated `Idempotency-Key`, crediting nothing; 502 `credit_failed` with `raise` in state `failed` when nothing was credited (an answer without a limit, or the month ended before the credit was sent); 502 `credit_unknown` with `raise` in state `unknown` when the call failed after the credit may have been sent; 409 `nothing_to_credit` when the counter is at zero, `no_counter` when the service has no monthly limit for the descriptor, `key_policy` when the key policy names no key budget the portal can send, `conflict` or `expired` as for decline; 404 for an unknown key or request; 503 when the service does not answer |
 | `GET /me/budget-requests` | | `{requests: [request], truncated}`: the person's requests of the current month and the 12 before it, the newest 500, in the shape of `GET /budget-requests` but with the deciding admin's name only, without the subject, and without the `error` of a raise, on the gateways whose budgets the portal controls |
 | `POST /me/budget-requests` | `{target, amount, reason}`, `gateway` | 201 `{request}` and a row of the audit log; `target` one of the person's own budgets of the current month as `GET /me/usage` lists them (with the person's entry) or `{kind: "key", key}` of a key the person owns with a monthly budget that has not expired; 404 `not_found` for anything else, 404 `budgets_off` for a gateway whose budgets the portal does not control, 409 `conflict` while an open request of the month names the same counter, 400 for a missing reason or an amount not above 0 or above the largest counter |
+| `POST /people/search` | `{text}`, 2 to 254 characters | `{journal_ids: [{id, name, first_month, last_month, calls}], sign_ins: [{subject, issuer, name, email, journal_id}], owners: [{kind, email, subject, issuer, name, keys}], truncated}`, at most 50 of each; 503 `unavailable` naming a gateway that cannot be read |
+| `POST /people/export` | `{journal_ids, sign_ins: [{subject, issuer}], emails, reason}`, at least one id and at most 20 of each kind | the document of "Export of a person" below as a download, and a row of `person_request`; 400 without an id or a reason; 429 `busy` with `Retry-After` while another admin's export is built on the pod or an own one is still sent; 501 `unsupported_database`, as for the search; 503 `unavailable` naming a gateway that cannot be read; 507 `too_large` |
+| `GET /me/export` | | the same document for the ids of the sign-in, without a row; 429 while another person's own export is built on the pod or one's own is still sent; 501, 503 and 507 as above |
 | `GET /me/usage?month=` | `month` (`YYYY-MM`, the current month in UTC or one of the 12 before it, 13 in all, as the admin view of #138; default the current month, anything else 400 `invalid_request`) | the calls whose journal caller is the person's id (caller kind `person`), the claim of `people.idClaim` at sign-in (the subject by default), through every gateway in that month: `{month, months, spend, calls, unpriced_calls, tokens_in, tokens_out, cache_read, cache_write, by_model[{model, calls, tokens, cost, unpriced_calls}], by_day[{day, calls, tokens, cost, unpriced_calls, by_model[]}]}`; `months` lists the months that may be asked for, newest first; `by_model` the most expensive first, `by_day` the days with calls, oldest first; `model` as the caller named it; costs the journal's exact sums rounded to 0.00001; 503 `unavailable` when the journal cannot be read. `budgets`: the person's budgets of the current month on every gateway whose budgets the portal controls, as the rate limit service counts them, `[{gateway, dimension, entries: [{name, label, field, value}], amount, used, remaining, percent, used_up}]`, a tier budget only for a tier with use this month, empty for another month; `budgets_unavailable` true, with `budgets` empty, when the service does not answer; `person_id_missing` true, with a month without calls and `budgets` empty, when the sign-in carried no person id |
 | `GET /me/keys` | | `{keys: [{gateway, name, owner, status, purpose, cost_center, models, monthly_budget, budget_mode, spend_month, credited_month, calls_month, used_percent, last_call, expires, rotation_due, rotation_due_at, managed, alerts, previous_expires, resource_version}], gateways: [{name, base_url, rotation_overlaps, alert_channels, budgets}]}`: the keys with a Secret on every gateway, the default first, that the person owns (see Key Secret, Owner), in the meaning of `GET /keys`; `spend_month`, `calls_month`, `used_percent` and `last_call` null when the journal cannot be read; `alerts` as in `GET /keys`; `previous_expires` the latest expiry of an older generation that still works, null without one; `resource_version` empty for a key not from the portal; `gateways` lists every gateway with its OpenAI base URL (absent without one), the overlaps a rotation may choose and the alert channels a key may choose; 503 `unavailable` when the keys of a gateway cannot be read |
 | `POST /me/keys/{name}/rotate` | `{overlap_days?, reason}`, as `POST /keys/{name}/rotate` | `{key, secret}`, `key` in the shape of `GET /me/keys` |
@@ -572,6 +577,30 @@ answers `person_id_missing` instead of a month that only looks empty. The person
 budget requests use the same id; key owners, the audit and the sessions keep the subject. The calls of keys, applications and agents are not a person's
 usage; a person's keys show on `GET /me/keys` instead. A group owner matches when its value is
 one of the values the groups claim carries (see Key Secret, Owner).
+
+**Export of a person.** (RFC #242, #245, [personal-data.md](personal-data.md)) One JSON object with `format`,
+`created`, `currency`, `ids`, `notes`, `incomplete` and one list per place that holds people: `sessions`, `keys`,
+`key_actions`, `budget_requests`, `raises`, `budget_actions`, `budget_amounts`, `budget_counters`, `alerts`,
+`person_requests`, `monthly_sums`, `daily_sums` and `calls`. `/me/export` takes the ids from the actor alone:
+the person id for calls and budget values, subject and issuer for sessions, actions and requests, and for
+owners the rule of My usage (`identity.Contact.Includes`) without the person's groups. An admin's export
+follows the same rules with the ids of the body. Other people appear by role. A text by someone else is
+withheld unless My usage shows it to the person, and in the texts shown the names, ids and e-mail addresses
+of other people the portal knows read `[removed]`. An owner that is only an e-mail address counts in past
+revisions while nothing shows another sign-in with it: a session, a binding, a key someone created for
+themselves, an action as the key's owner (before roles were recorded, any action an owner may take), a
+request for more budget on the key, or an action by someone with the owner's recorded name.
+Every gateway is read and the whole document, from one snapshot of the database, is built in memory,
+compressed with gzip, before the first byte. The transaction ends before that, after a minute at the
+latest, so that no slow client keeps its locks: they would hold up the monthly maintenance of the
+partitions and every journal write behind it. A document of more than 16 MiB compressed, about half a
+million calls, answers 507 `too_large`. A failure while sending aborts the connection, and `"complete": true`
+is the last member of a whole document. Per pod and kind, for people themselves and for admins, one export
+is built at a time, each person has one built or sent, and there are at most 32 of them, together no more than
+48 MiB with 16 MiB reserved for the one being built; beyond that the answer is 429 before anything is read.
+The client has the 15 minutes of the FOCUS export, and is cut off when it takes nothing for 45 seconds. An admin's export is
+recorded in `person_request` before its first byte with who, when, the reason and its outcome, never with
+the ids, and the leader deletes the record after `keys.auditRetentionMonths`.
 
 **Owner actions.** The routes under `/me/keys/{name}` take the same path as an admin's action
 through the key service, with one more check: the service takes the action only when the owner of

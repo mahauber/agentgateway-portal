@@ -222,8 +222,8 @@ keys:
   # metadataNames: [project, application, environment]
   # -- How long after its expiry a key generation is deleted, a duration (`KEYS_REMOVE_AFTER`).
   removeAfter: 720h
-  # -- Months the audit log is kept: key revisions, budget audit rows, budget requests and raises
-  # (`AUDIT_RETENTION_MONTHS`). The newest revision of each key name and its newest successful one
+  # -- Months the audit log is kept: key revisions, budget audit rows, budget requests, raises and the
+  # records of person exports (`AUDIT_RETENTION_MONTHS`). The newest revision of each key name and its newest successful one
   # stay, without the people in them once the key has no Secret; the current month and the newest
   # row of each budget amount in force stay.
   auditRetentionMonths: 13

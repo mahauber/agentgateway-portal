@@ -1,6 +1,7 @@
 <script lang="ts">
   import Ban from "@lucide/svelte/icons/ban";
   import Bell from "@lucide/svelte/icons/bell";
+  import Download from "@lucide/svelte/icons/download";
   import HandCoins from "@lucide/svelte/icons/hand-coins";
   import RotateCw from "@lucide/svelte/icons/rotate-cw";
   import TimerOff from "@lucide/svelte/icons/timer-off";
@@ -14,7 +15,7 @@
   import Status from "../components/Status.svelte";
   import Tone from "../components/Tone.svelte";
   import type { Access } from "../lib/access";
-  import { api } from "../lib/api";
+  import { api, errorMessage } from "../lib/api";
   import { formatCount, formatDate, formatDayMonth, formatRecent, formatTokens, monthLabel } from "../lib/format";
   import { keyHref } from "../lib/gateways";
   import { keyPath } from "../lib/links";
@@ -24,6 +25,7 @@
   import { formatAmount, formatZero } from "../lib/money";
   import { Resource } from "../lib/resource.svelte";
   import { router } from "../lib/router.svelte";
+  import { saveFile } from "../lib/save";
   import { budgetTarget, hasOpenRequest, isPerPerson, keyTarget, requestStateLabel, requestStateTone, targetLabel, wire } from "../lib/requests";
   import type { Me, MyBudgetRequests, MyGateway, MyKey, MyKeys, MyUsage, RaiseTarget } from "../lib/types";
 
@@ -51,6 +53,21 @@
   const withActions = $derived(owned.some((k) => ownerActions(k, now).any || requestable(k)));
   const columns = $derived(6 + (withGateway ? 1 : 0) + (withActions ? 1 : 0));
   let asking: { target: RaiseTarget; gateway: string } | null = $state(null);
+  let preparing = $state(false);
+  let downloadError = $state("");
+
+  async function downloadMyData() {
+    preparing = true;
+    downloadError = "";
+    try {
+      const { file, name } = await api.myData();
+      saveFile(file, name);
+    } catch (error) {
+      downloadError = errorMessage(error);
+    } finally {
+      preparing = false;
+    }
+  }
 
   function requestable(key: MyKey): boolean {
     return (
@@ -94,7 +111,14 @@
     <h1>My usage</h1>
     <div class="sub">Your own model calls through the gateway and the keys you own · {me.name}</div>
   </div>
+  <button type="button" class="btn" disabled={preparing} onclick={downloadMyData}
+    ><Download size={16} />{preparing ? "Preparing your data…" : "Download my data"}</button
+  >
 </div>
+
+{#if downloadError}
+  <div class="card alert" role="alert"><strong>Your data was not downloaded.</strong><span>{downloadError}</span></div>
+{/if}
 
 {#if data && !data.person_id_missing}
   <div class="toolbar" role="group" aria-label="Usage">

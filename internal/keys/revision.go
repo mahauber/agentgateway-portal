@@ -194,6 +194,12 @@ func decodeRevision(cm *corev1.ConfigMap) (Revision, error) {
 }
 
 func (s *Service) listRevisions(ctx context.Context, name string) ([]Revision, error) {
+	out, _, err := s.readRevisions(ctx, name)
+
+	return out, err
+}
+
+func (s *Service) readRevisions(ctx context.Context, name string) (revs []Revision, unreadable int, err error) {
 	labels := client.MatchingLabels{LabelRevision: "true"}
 	if name != "" {
 		labels[LabelName] = name
@@ -201,7 +207,7 @@ func (s *Service) listRevisions(ctx context.Context, name string) ([]Revision, e
 
 	var list corev1.ConfigMapList
 	if err := s.r.List(ctx, &list, client.InNamespace(s.opts.Namespace), labels); err != nil {
-		return nil, fmt.Errorf("keys: list revisions: %w", err)
+		return nil, 0, fmt.Errorf("keys: list revisions: %w", err)
 	}
 
 	out := make([]Revision, 0, len(list.Items))
@@ -209,6 +215,8 @@ func (s *Service) listRevisions(ctx context.Context, name string) ([]Revision, e
 	for i := range list.Items {
 		r, err := decodeRevision(&list.Items[i])
 		if err != nil {
+			unreadable++
+
 			continue
 		}
 
@@ -223,7 +231,7 @@ func (s *Service) listRevisions(ctx context.Context, name string) ([]Revision, e
 		return a.Number - b.Number
 	})
 
-	return out, nil
+	return out, unreadable, nil
 }
 
 func (s *Service) newRevision(actor identity.Actor, role ActorRole, name string, action Action, reason string) *Revision {
