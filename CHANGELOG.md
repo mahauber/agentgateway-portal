@@ -11,9 +11,33 @@ without it.
 
 ## [Unreleased]
 
-Back up the database before the upgrade ([docs/scale.md](docs/scale.md#backup)): session migration
-006 and journal migrations 023 to 026 are new, and a binary refuses a schema newer than its own, so a
-downgrade to 0.4.1 needs the database from before the upgrade, also where no role is configured.
+## [0.5.0] - 2026-12-23
+
+Roles that only read, the export and the erasure of a person's data, one budget a month when a
+person's tier changes, the page Models, and a nightly upload of the FOCUS export. Read "Upgrading from
+0.4.1" before upgrading: the upgrade ends old rows of the budget audit log, and a downgrade needs the
+database from before it. The image is `ghcr.io/mahauber/agentgateway-portal:0.5.0`, the chart
+`oci://ghcr.io/mahauber/charts/agentgateway-portal` version 0.5.0.
+
+### Upgrading from 0.4.1
+
+- Back up the database before the upgrade ([docs/scale.md](docs/scale.md#backup)). Session migration
+  006 and journal migrations 023 to 026 are new, and a binary refuses a schema newer than its own: a
+  downgrade to 0.4.1 needs the database restored from that backup, also where no role is configured.
+- **Retention**: the first run after the upgrade deletes budget audit rows, budget requests and raises
+  older than `keys.auditRetentionMonths` (13 months by default), and removes the people from the last
+  revisions of keys without a Secret that are older than that. Raise the setting before the upgrade to
+  keep them longer.
+- **Tiers per person**: for one budget a month across tiers, add `portal.tier` to the access log of the
+  listener with the budgets and let refused calls through its filter
+  ([docs/gateway.md](docs/gateway.md#tier-attribute)), best at the start of a month. Without it, a
+  change of tier gives a fresh budget as before.
+- **Raises** can credit more than a budget's amount: all that its counter stands above zero.
+- **FOCUS as Parquet** is compressed with Snappy; a tool that reads it needs Snappy support.
+- Search and export of a person's data need a database with the encoding UTF8
+  ([docs/personal-data.md](docs/personal-data.md)).
+- The roles reader and cost reader are off until `oidc.roles` names their values, and people get a role
+  at their next sign-in ([docs/install.md](docs/install.md#roles)).
 
 ### Added
 

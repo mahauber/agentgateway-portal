@@ -2,8 +2,8 @@ apiVersion: v2
 name: agentgateway-portal
 description: Virtual keys and cost data for agentgateway in Kubernetes mode
 type: application
-version: 0.4.1
-appVersion: 0.4.1
+version: 0.5.0
+appVersion: 0.5.0
 home: https://github.com/mahauber/agentgateway-portal
 sources:
   - https://github.com/mahauber/agentgateway-portal
@@ -28,13 +28,31 @@ annotations:
         - linux/amd64
         - linux/arm64
   artifacthub.io/changes: |
-    - kind: fixed
-      description: The page Budgets opens by its address, so a reload, a bookmark and the link of a budget alert no longer get 404
-    - kind: fixed
-      description: The page Budgets says that budgets are not set up for a gateway without budget policies instead of showing two errors
-    - kind: fixed
-      description: HEAD on the alerts, budgets and budget request routes of the API answers an admin as GET does
-    - kind: fixed
-      description: The HTTP metrics count an API request whose handler panicked under its route
+    - kind: added
+      description: The roles reader and cost reader, which only read, for people and for the bearer tokens of tools
+    - kind: added
+      description: The audit log records whether a person changed a key as admin or as its owner
+    - kind: added
+      description: An example CronJob that uploads the FOCUS export to S3, Google Cloud Storage or Azure Blob Storage every night
+    - kind: added
+      description: Every person downloads their own data on My usage, and an admin exports the data of a person
+    - kind: added
+      description: The page Personal data, where an admin finds, exports and erases a person after a preview
+    - kind: added
+      description: The page Models with provider, status, failover and the prices calls were charged at last
+    - kind: added
+      description: A person keeps one budget a month when their tier changes, once the access log names the tier
     - kind: changed
-      description: A bearer token that names nobody gets 401 on every route of the API
+      description: keys.auditRetentionMonths also ends the budget audit log, budget requests and raises, and the names in the last revisions of ended keys
+    - kind: changed
+      description: A raise can credit all of the use of a budget whose counter stands above its amount
+    - kind: changed
+      description: The Parquet FOCUS export is compressed with Snappy
+    - kind: changed
+      description: The sidebar's link Documentation opens the documentation site
+    - kind: fixed
+      description: A retention in months no longer deletes up to three days too early at some month ends
+    - kind: fixed
+      description: Two journal writes with calls of several days no longer end in a 503 after a deadlock
+    - kind: fixed
+      description: The key list fits a window 1440 pixels wide again
