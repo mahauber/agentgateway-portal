@@ -31,8 +31,8 @@ and chart are named `agentgateway-portal`. The documentation is also published a
   and the whole organisation are the rate limit descriptors of the gateway's policies. Admins set
   their monthly amounts on the page Budgets, amounts from Git come from the chart values, and the
   portal renders both into the rate limit service's configuration, which reloads without a restart,
-  and confirms each amount at the service. Usage and My usage show what each budget allows this
-  month; the audit log records every change ([docs/budgets.md](docs/budgets.md),
+  and confirms each amount at the service. A person whose tier changes keeps one budget for the month.
+  Usage and My usage show what each budget allows this month; the audit log records every change ([docs/budgets.md](docs/budgets.md),
   [ADR-016](docs/decisions/ADR-016-budget-amounts-in-configmaps-rendered-for-the-rate-limit-service.md)).
 - **A journal from the access log.** The portal receives the gateway's access log over OTLP/HTTP
   and records every priced model call in PostgreSQL with its exact cost per token direction

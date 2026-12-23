@@ -24,14 +24,16 @@ e-mail address names a person only as the owner of a key.
 
 | Place | What it holds | How long | Part of the export |
 |---|---|---|---|
-| Table `journal_event` | journal id, name, cost centre, client, time and trace id of each call | the current month and `journal.eventRetentionMonths` before it (default 1) | `calls` |
+| Table `journal_event` | journal id, name, cost centre, budget tier, client, time and trace id of each call | the current month and `journal.eventRetentionMonths` before it (default 1) | `calls` |
 | Table `journal_daily` | journal id, newest name, cost centre, sums per day | `journal.dailyRetentionMonths` (default 13) | `daily_sums` |
 | Table `journal_monthly`, view `usage_monthly` | the same per month | follows the daily sums | `monthly_sums` |
+| Table `journal_tier` | journal id and the budget tiers of this month's calls, if the access log names them | the current month | `budget_tiers` |
 | Table `auth_session` | subject, name, e-mail address, groups, roles, person id, the ID token | the session, at most `sessionMaxAge` (default 10h); an ended one is deleted at the next sign-in of anyone | `sessions` |
 | Key Secrets | the owner (e-mail address, subject, name); the name of who issued or last rotated the key, and why | until the key is removed | `keys` |
 | Revision ConfigMaps of keys | who acted, the owner before and after, the sign-ins found for an owner, reason and message | `keys.auditRetentionMonths` (default 13); the last ones of a key name stay, [without people](compatibility.md#revision-configmaps) once the key has no Secret | `key_actions` |
 | Table `budget_audit` | who acted, the journal id in the budget's values, the reason | `keys.auditRetentionMonths` | `budget_actions` |
 | Tables `budget_request`, `budget_raise` | who asked and who decided, the journal id in the budget's values, reasons | `keys.auditRetentionMonths` | `budget_requests`, `raises` |
+| Table `budget_carry_over` | journal id, tier and units of what was [carried over](budgets.md#a-change-of-tier) when the tier changed | `keys.auditRetentionMonths` | `carry_overs` |
 | ConfigMaps `budget-amounts-<gateway>`, `budget-defaults-<gateway>` | an amount for one person, if someone wrote one by hand; the portal applies none | until it is removed there | `budget_amounts` |
 | Counters of the rate limit service | the journal id in the counter's key | the month | `budget_counters`, this month's use |
 | Table `alert` | for a request for more budget: the requester's name and reason in the message | `alerts.retentionMonths` (default 13) | `alerts` |

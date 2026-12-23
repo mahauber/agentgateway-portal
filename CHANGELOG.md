@@ -12,7 +12,7 @@ without it.
 ## [Unreleased]
 
 Back up the database before the upgrade ([docs/scale.md](docs/scale.md#backup)): session migration
-006 and journal migrations 023 to 025 are new, and a binary refuses a schema newer than its own, so a
+006 and journal migrations 023 to 026 are new, and a binary refuses a schema newer than its own, so a
 downgrade to 0.4.1 needs the database from before the upgrade, also where no role is configured.
 
 ### Added
@@ -82,6 +82,14 @@ downgrade to 0.4.1 needs the database from before the upgrade, also where no rol
   leaves out what only that address leads to, as an erasure does. The reason of either may not hold a name
   recorded for the ids. An e-mail address with an apostrophe, such as `o'brien@example.org`, is recognised whole in
   texts, there and by the retention of the audit log. An erased person shows as "Erased person".
+- A person has one budget a month, also when their tier changes (#260, RFC #62,
+  [docs/budgets.md](docs/budgets.md#a-change-of-tier)): what they used in one tier is carried over to the
+  counter of the next, up or down and back again, some seconds after the first call there. Whoever has
+  used more than a smaller tier allows gets 429 from then on. Usage and My usage show the new tier's
+  budget alone, with what came from another tier, and the audit log lists each carry-over (kind
+  `carry_over`, by `portal`). It needs the attribute `portal.tier` in the access log of the listener with
+  the budgets ([docs/gateway.md](docs/gateway.md#tier-attribute)), best added at the start of a month;
+  without it everything stays as it was. The export of a person holds the tiers and carry-overs.
 
 ### Changed
 
@@ -105,6 +113,8 @@ downgrade to 0.4.1 needs the database from before the upgrade, also where no rol
   "name removed", the API and the CSV an empty `actor`. A key that still has a Secret keeps its
   names. This cannot be undone, and it applies to old revisions at the first run after the upgrade
   ([docs/compatibility.md](docs/compatibility.md#revision-configmaps)).
+- A raise of a budget whose counter stands above its amount can credit all of the use (#260). Until now
+  it credited the amount at most, so the use beyond it stayed on the counter.
 - The documentation says that the costs, `BilledCost` of the FOCUS export included, are estimates from
   the gateway's price catalog and not the provider's invoice, and that a report with both counts the
   same calls twice (#253, [docs/gateway.md](docs/gateway.md#estimates-not-the-invoice)).

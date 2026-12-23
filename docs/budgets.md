@@ -100,6 +100,35 @@ so everyone starts again at zero with the new claim and can spend the amount a s
 month. Decline the open requests for budgets per person first: a grant afterwards credits the old
 counter, which no call uses any more.
 
+### The tier in the access log
+
+A budget per tier and person has a counter per tier. For it to stay one budget when a person's tier
+changes ([below](#a-change-of-tier)), the access log of the listener names the tier of each call in the
+attribute `portal.tier`, with the expression of the tier entry:
+
+```yaml
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: people-access-log
+  namespace: ai-gateway
+spec:
+  frontend:
+    accessLog:
+      attributes:
+        add:
+          - name: portal.tier
+            expression: '"budget-large" in default(jwt.groups, []) ? "large" : "small"'
+```
+
+Copy it whenever the tier rule changes: with a value that has no amount nothing is carried over. The
+chart cannot add it, because the rule is in your budget policy; when people call through the chart's own
+access log policy, add it to `gatewayPolicy.accessLog.attributes`, beside the entries of `values.yaml`,
+which a list in your values replaces. Add it at the start of a month: the
+portal carries over only between tiers that the journal has seen in calls of the month. Without the
+attribute each tier keeps a counter of its own, and a person who changes to another tier starts there
+at zero.
+
 ### Entra ID: app roles instead of groups
 
 A tier rule on `jwt.groups` needs the groups' object IDs in Entra ID, and a person in more than 200
@@ -252,10 +281,10 @@ page Budgets, which brings Git's value back.
 
 Every hour the leader deletes what is older than `keys.auditRetentionMonths` (default 13), the setting
 of the key revisions: rows of the audit log by their time, requests by their decision, or by when they
-were made if nobody decided, and raises by their outcome. These stay longer:
+were made if nobody decided, and raises and carry-overs between tiers by their outcome. These stay longer:
 
-- everything of the current month, also with a retention of one month, because raises count until the
-  month ends;
+- everything of the current month, also with a retention of one month, because raises and carry-overs
+  count until the month ends;
 - the newest row of each amount set in the portal that is still in force, with the name of the admin
   who set it: a hand edit is compared with it. It goes once the amount has been changed or removed and
   that row is old enough itself;
@@ -287,9 +316,11 @@ so it can differ by cents from the journal's sum of the calls; the pages say so 
   the pot. My usage does not show the pot.
 - Each replica of the portal keeps the policies, the rendered configuration and the service's
   addresses for 15 seconds; a page asks one address and the next when it fails.
-- A person's tier is the tier whose counter the person used this month: the portal asks for each
-  tier with an amount of its own. A person without use of a tier shows no tier; after a tier change
-  the page shows each tier with use. A tier that only a default covers is not asked.
+- A person's tier is the one of their newest call in the journal that names it
+  ([The tier in the access log](#the-tier-in-the-access-log)), and the page shows that tier's budget
+  alone. Without the attribute it is the tier whose counter the person used this month: the portal asks
+  for each tier with an amount of its own, shows each with use, and does not ask for a tier that only
+  a default covers. A person without use of a tier then shows no tier.
 - A person's budgets per cost centre take the cost centre of the person's newest call in the
   journal. After a cost centre is renamed in the identity provider, new calls count on the new
   name's counter and amount, and the page shows them from the person's first call under the new
@@ -298,6 +329,48 @@ so it can differ by cents from the journal's sum of the calls; the pages say so 
 - Past months show no budgets; the counters hold the current month only.
 - When the service does not answer within a second, the pages show the journal's costs and "Budget
   not available right now".
+
+## A change of tier
+
+A person has one budget a month, and the tier sets only its size (RFC
+[#62](https://github.com/mahauber/agentgateway-portal/issues/62), #260). When a person's calls of a month
+name more than one tier, the portal adds what the person used in the other tiers to the counter of the
+tier of the newest call:
+
+| | Counter of small | Counter of large |
+|---|---|---|
+| 4.00 used in small | 4.00 | |
+| the tier changes to large, 3.00 used there | 4.00 | 3.00 + **4.00** = 7.00 |
+| back to small, 2.00 used there | 6.00 + **3.00** = 9.00 | 7.00 |
+
+- **When**: the leader looks every 15 seconds, so the carry-over lands some seconds after the journal has
+  the first call in the new tier. Until then the new counter is below the month's use, and the person can
+  spend up to the new tier's amount for that moment. It rests for two minutes on both sides of the end of
+  a month.
+- **A smaller tier**: whoever has used more than the new tier's amount gets 429 as soon as the carry-over
+  lands, until the month ends or an admin raises the budget. Usage and My usage show the use beyond the
+  amount and how much of it came from another tier.
+- **How much**: what the counters of the other tiers hold, also beyond their limit, less what was carried
+  onto them before. So nothing counts twice however often the tier changes, and a call that ends after
+  the change, on the old tier's counter, follows. Credits stay: a raise in one tier counts in the
+  next, also one granted on the old tier after the change.
+- **Which tier**: the one of the newest call by its time at the gateway, so a call that arrives late does
+  not change it. A refused call is not in the journal: a person who comes back to a tier whose counter is
+  used up already stays under the other tier on the pages. While a person uses two tokens with different
+  tiers at once, each change between them is carried over.
+- **Once**: every carry-over is recorded as pending before the rate limit service gets it, and a person
+  has one per budget at a time that is not settled, so two leaders or a crash do not add it twice. Without
+  an answer it is `unknown`. A minute later the portal reads the counter: if it holds the units, the
+  carry-over counts as done, else as failed, and what is missing is carried over anew. Calls since then can
+  hide that it was lost; it then counts as done, because adding it twice would block the person wrongly,
+  while leaving it out only gives them more.
+- **Audit**: the audit log has a row per outcome (`kind` `carry_over`, by `portal`), with the units added,
+  negative for a credit, and the counter before.
+- **Which budgets**: each descriptor whose entries are one tier, the person and else fixed values only. A
+  descriptor with a cost centre or a model beside them keeps a counter per tier. So do all when
+  `budgets.entries` maps several entry names to `tier`, since a call names one tier only. A tier without an
+  amount counts nothing, so calls there are not carried over.
+- Each gateway has its own budgets: nothing is carried over between gateways.
 
 ## The organisation-wide budget
 
@@ -343,9 +416,9 @@ Amounts, the journal and the FOCUS export stay as they are.
   the one entry `apiKey.name` with the limitOverride of `monthly_budget_units`, with the override
   the chart's expression yields: the key's units for a hard budget, the largest counter otherwise.
   The key policy must send to the budgets' rate limit service.
-- **Cap**: the portal reads the counter first, as the limit less what remains, or the limit when
-  the counter stands above it, and credits at most that less the credits of the same counter still
-  being applied. A larger credit is cut to the cap and the answer says so; with nothing left the raise
+- **Cap**: the portal reads the counter first, as the limit less what remains, a second time with the
+  largest limit when the counter stands above its own, and credits at most that less the credits of the
+  same counter still being applied. A larger credit is cut to the cap and the answer says so; with nothing left the raise
   is refused. The counter therefore never goes below zero; the service floors it at zero as well.
 - **States**: `pending` from the check until the service answers, then `applied` with what remains,
   `failed` when nothing was credited (the service answered without a limit, or the month ended
@@ -387,5 +460,4 @@ where each budget's alerts go. Tiers per person do not alert. Details are in
 
 ## Not here yet
 
-The reconciliation of journal and counter and the carry-over at a tier change follow in later
-releases of #62; budgets of gateways in another cluster are #175.
+Budgets of gateways in another cluster are #175.

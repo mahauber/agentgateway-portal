@@ -52,7 +52,8 @@ go-control-plane v1.40.0, which the portal uses, carry the field.
   budget policies' Service. The counter lives in the service's shared store, so one replica takes
   the credit: the one that answered the read.
 - **The cap is the counter.** The portal reads the counter first (`hits_addend` 0): the limit less
-  what remains, or the limit when the counter stands above it. The credit is the smaller of what
+  what remains. When the counter stands above the limit it reads again with the largest limit as an
+  override (since 2026-12-23, #260; before, the limit was the cap then). The credit is the smaller of what
   the admin asked and that counter less the credits of the same counter and month still pending,
   so the counter never goes below zero; with nothing left the raise is refused (409
   `nothing_to_credit`). A credit above the cap is cut to it and the answer says so (`capped`). The

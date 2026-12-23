@@ -220,6 +220,15 @@ an `Idempotency-Key` of a deleted raise is free again. `GET /gateways` and the `
 `spend_month` stays the journal's sum. The Teams card of an alert carries its text in a
 `RichTextBlock` instead of a `TextBlock`.
 
+With the access log attribute `portal.tier` (#260, RFC #62, unreleased) a person's `budgets` in
+`GET /me/usage` and `GET /usage` hold the budget of the tier of their newest call only, where they held
+one per tier with use. A budget there gains `carried`, what was used in other tiers this month, left out
+without; its `used` and `percent` then go beyond the amount. `GET /audit` and `/audit.csv` gain the kind
+`carry_over` with the action `budget_carried_over`, whose `amount` is negative for units taken off the
+counter. Without the attribute these answers stay as they were. With or without it, a raise reads a
+counter above its amount to the end, so `counter` and the credit of `POST /raises` may exceed the amount. A
+journal of an earlier release ignores the attribute.
+
 The ConfigMaps of budgets ([budgets.md](budgets.md#the-configmaps)) are contracts like the key
 Secrets: `amounts.yaml`, a list of `descriptor`, `values` and `units`, in
 `budget-amounts-<gateway>` and `budget-defaults-<gateway>` keeps its format within a major version and
@@ -438,7 +447,10 @@ or meaning is a major change.
   adds the columns of an erasure to it (`erased_id`, `actions`, `own`, `ids`, `counts`, `remaining`, `errors`, `passes` and
   the times) and replaces the trigger's function of `budget_audit` again, so that a transaction with the
   setting `agentgateway_portal.erasure` can change `actor`, `actor_subject`, `budget_values` and `reason`,
-  nothing else.
+  nothing else. 026 (unreleased, #260) the column `journal_event.tier`, the tables `journal_tier` of the budget tiers seen
+  this month and `budget_carry_over` of what was carried over between them, and in `budget_audit` the
+  kind `carry_over`, for which `units` may be negative ([budgets.md](budgets.md#a-change-of-tier)). A
+  release before it records calls without their tier.
 - A binary refuses to start on a database whose schema is newer than its own migrations
   ("schema is at version N, newer than the M migrations of this binary"). A downgrade across a
   release that added a migration therefore needs the database restored from before the upgrade.

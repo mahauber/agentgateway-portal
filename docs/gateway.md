@@ -361,6 +361,19 @@ spec:
 - Key owners stay bound to the subject and issuer of the portal's sign-in (ADR-019), and the audit
   and sessions record the subject as before.
 
+## Tier attribute
+
+| Attribute | CEL expression | Journal use |
+|---|---|---|
+| `portal.tier` | the expression of the tier entry in the budget policy, such as `'"budget-large" in default(jwt.groups, []) ? "large" : "small"'` | the budget tier of a call with `caller_kind` `person` or `machine`, stored with the call (`journal_event.tier`); the tier of the person's newest call is their tier in the month |
+
+Only installations with a budget per tier and person need it ([budgets.md](budgets.md#the-tier-in-the-access-log)):
+with it the portal carries what a person used in one tier over to the next when the tier changes. The
+chart does not add it, because the tier rule is in the operator's budget policy; a policy of your own
+adds it beside the others, the chart's takes it in `gatewayPolicy.accessLog.attributes`. The journal takes
+a value as it takes `portal.caller_name` and leaves out any other, never the call. Without the
+attribute nothing changes.
+
 ## Key metadata attributes
 
 A key's metadata (`keys.metadataNames` in the chart's values, `KEYS_METADATA_NAMES`) lives in its
