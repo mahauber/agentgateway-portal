@@ -53,6 +53,13 @@ downgrade to 0.4.1 needs the database from before the upgrade, also where no rol
   to about half a million calls. Exports take up to about 110 MiB of a pod's memory, and for a moment twice
   that; `GOMEMLIMIT` keeps it within the pod's limit. They need a database with the encoding UTF8. The new page also lists
   what the portal stores about people and for how long.
+- The page Models under Access, for admins and readers (#254): every model on the gateway's listener
+  with its provider, upstream name and status, what a virtual model fails over to or how it chooses
+  otherwise, and the price per 1 million tokens and direction that calls were charged at last, with
+  the day. Models without a price and without calls say so. The page is read-only and stores nothing:
+  models and prices stay in Git, and the prices are read from the last 28 days of the journal
+  ([docs/gateway.md](docs/gateway.md#prices-on-the-page-models)). The new route is
+  `GET /api/v1/models/overview`; there is no migration and no new permission in the cluster.
 
 ### Changed
 
