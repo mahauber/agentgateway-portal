@@ -63,12 +63,15 @@ downgrade to 0.4.1 needs the database from before the upgrade, also where no rol
 - An admin erases a person (#256, RFC #242, step 3,
   [docs/personal-data.md](docs/personal-data.md#erase-a-person)): `POST /api/v1/erasures` with the ids they
   confirmed, first with `preview` to see what would change and what stays. The leader puts a random id
-  (`erased-…`) in the person's place in the calls, sums, budgets, keys and revisions of every gateway,
-  repeats that every hour for 24 hours, and at the end deletes the single calls and the ids. Every sum
-  stays, but `PrincipalId` and the tag `agentgateway/caller` of the FOCUS export change in closed months too.
-  It is refused while the person owns a working key or has an open budget request. What the person did as an
-  admin stays in the audit log unless `actions` is `replace`. This cannot be undone, and a restored backup
-  brings the person back. `GET /api/v1/erasures`, also for readers, and the gauges `person_erasures_open` and
+  (`erased-…`) in the person's place in the calls and sums and the word `erased` in the budgets, keys and
+  revisions of every gateway, repeats that every hour for 24 hours, and at the end deletes the single calls and
+  the ids. Costs, calls and tokens stay equal, but `PrincipalId` and the tag `agentgateway/caller` of the FOCUS
+  export change in closed months too, where several ids become one also the tag `agentgateway/unpriced` and the
+  quantity of uncached input tokens can, and a record sent again after the end counts twice
+  ([docs/personal-data.md](docs/personal-data.md#sums-and-late-records)). It is refused while the person owns a
+  working key or has an open budget request, and for ids that match nothing. What the person did as an
+  admin stays in the audit log unless `actions` is `replace`, which nobody can ask for themselves. This cannot
+  be undone, and a restored backup brings the person back. `GET /api/v1/erasures`, also for readers, and the gauges `person_erasures_open` and
   `person_erasures_oldest_seconds` show the progress. There is no page for it yet.
 
 ### Changed
@@ -108,7 +111,8 @@ downgrade to 0.4.1 needs the database from before the upgrade, also where no rol
   cost data and the FOCUS export, key revisions, budget rows (`keys.auditRetentionMonths`) and the
   alert history (`alerts.retentionMonths`).
 - Two journal writes with calls of several days could end in a deadlock, and one of them answered 503 (#256).
-  The portal now repeats such a write itself.
+  The portal now repeats such a write itself, up to four times, and counts that in
+  `journal_write_repeats_total`.
 
 ## [0.4.1] - 2026-12-23
 

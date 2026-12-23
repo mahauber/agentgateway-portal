@@ -256,15 +256,19 @@ unreleased), are new ([personal-data.md](personal-data.md#erase-a-person)). `sta
 (`keep`, `replace`), the `code` of `blocked` (`working_key`, `open_request`) and the names in `counts` (`calls`,
 `daily_sums`, `sessions`, `budget_requests`, `raises`, `budget_actions`, `alerts`, `person_requests`, `keys`,
 `key_actions`, `calls_deleted`) and `left`
-([what stays](personal-data.md#what-stays)) are documented enumerations. A minor release may erase more places,
-refuse in more cases, and change how often the leader passes; `error` is a sentence, not a contract.
+([what stays](personal-data.md#what-stays)) and `errors` (the codes of `blocked`, `gateway_unavailable`,
+`changed_meanwhile`, `internal`) are documented enumerations. A minor release may erase more places, refuse in
+more cases, and change how often the leader passes.
 
 An erasure changes data that is already there: `erased-` and 32 hex digits take the place of the person's id
-in the journal, so in `PrincipalId` and the tag `agentgateway/caller` of the FOCUS views for closed months too, in
-key owners and revisions (`owner` of `kind` `subject`, and with `replace` `actor`, `actor_subject` and
-`created_by`), and in `requester`, `actor`, `decider` and the values of budget rows. Texts then hold
-`[removed]`. Sums per month, cost centre, model, client, gateway and metadata stay equal. The prefix `erased-` is
-reserved: no id of a person may start with it.
+in the journal, so in `PrincipalId` and the tag `agentgateway/caller` of the FOCUS views for closed months too. The
+word `erased` takes it in key owners and revisions (`owner` of `kind` `subject`, and with `replace` `actor`,
+`actor_subject` and `created_by`), and in `requester`, `actor`, `decider` and the values of budget rows, there
+with `-` and the row's id where two rows would be the same. Texts then hold `[removed]`. Costs, calls and tokens
+per month, cost centre, model, client, gateway and metadata stay equal, but where two ids of the person become one,
+the tag `agentgateway/unpriced`, `ChargeDescription` and the `ConsumedQuantity` of uncached input tokens can change
+([sums and late records](personal-data.md#sums-and-late-records)). `erased` and the prefix `erased-` are
+reserved: no id of a person may be or start with them.
 
 The owner actions `POST /me/keys/{name}/rotate`, `POST /me/keys/{name}/revoke-previous`,
 `POST /me/keys/{name}/revoke` and `PATCH /me/keys/{name}` (#96) were added in 0.3.0 and are
@@ -279,7 +283,8 @@ routes and on `GET /me/keys`, whose `owner` shows `subject`, `issuer` and `bound
 The OTLP intake `/v1/logs` follows the OTLP/HTTP specification. The health endpoints and the names
 and labels of the metrics are stable within a major version; new metrics are minor changes, such as
 the gauge `keys_rotation_due` (label `gateway`) of 0.3.0 and the counter `alerts_deferred_total`
-(#177, 0.4.0), and the gauges `person_erasures_open` and `person_erasures_oldest_seconds` (#256, unreleased).
+(#177, 0.4.0), and the gauges `person_erasures_open` and `person_erasures_oldest_seconds` and the counter
+`journal_write_repeats_total` (#256, unreleased).
 
 The check of sender credentials at the intake (ADR-018) is off by default; without
 `journal.intake.auth` an upgrade takes every request as before. Once it is enabled, a request
@@ -428,8 +433,8 @@ or meaning is a major change.
   stays refused. A release before it writes the tables as before and deletes nothing. 024
   (unreleased, #245) the table `person_request` of the exports of people's data by admins
   ([personal-data.md](personal-data.md#answer-a-request)), which no release before it reads or writes. 025 (unreleased, #256)
-  adds the columns of an erasure to it (`erased_id`, `actions`, `ids`, `counts`, `remaining`, `passes`, the times and
-  `error`) and replaces the trigger's function of `budget_audit` again, so that a transaction with the
+  adds the columns of an erasure to it (`erased_id`, `actions`, `own`, `ids`, `counts`, `remaining`, `errors`, `passes` and
+  the times) and replaces the trigger's function of `budget_audit` again, so that a transaction with the
   setting `agentgateway_portal.erasure` can change `actor`, `actor_subject`, `budget_values` and `reason`,
   nothing else.
 - A binary refuses to start on a database whose schema is newer than its own migrations
