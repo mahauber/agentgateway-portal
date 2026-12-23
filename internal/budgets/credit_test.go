@@ -130,6 +130,7 @@ func TestCredit(t *testing.T) {
 		name          string
 		read          ratelimit.Answer
 		beyond        uint32
+		limit         *uint32
 		answer        ratelimit.Answer
 		fail          error
 		pending       int64
@@ -156,6 +157,16 @@ func TestCredit(t *testing.T) {
 		},
 		{
 			name: "refuses a counter answered from the local cache", read: monthly(10000, 0, true), requested: 100, wantErr: ErrCachedCounter,
+		},
+		{
+			name: "takes the largest limit as the counter of a soft key above it", limit: new(uint32(ratelimit.MaxUnits)),
+			answer: monthly(ratelimit.MaxUnits, 0, true), requested: 3000, wantState: RaiseApplied, wantUnits: 3000,
+			wantCounter: ratelimit.MaxUnits, wantAddr: "10.0.0.1:8081",
+		},
+		{
+			name: "reads a soft key below the largest limit", limit: new(uint32(ratelimit.MaxUnits)), beyond: 35000,
+			answer: monthly(ratelimit.MaxUnits, ratelimit.MaxUnits-32000, false), requested: 3000, wantState: RaiseApplied,
+			wantUnits: 3000, wantCounter: 35000, wantRemaining: ratelimit.MaxUnits - 32000, wantAddr: "10.0.0.1:8081",
 		},
 		{
 			name: "subtracts credits still pending", read: monthly(10000, 2000, false), pending: 5000,
@@ -198,7 +209,7 @@ func TestCredit(t *testing.T) {
 			ledger := &fakeLedger{pending: tt.pending}
 			c := Counter{
 				Target: BudgetTarget([]string{"tier", "user"}, []string{"large", "alice"}), Domain: "budgets", Service: svc,
-				Descriptor: ratelimit.Descriptor{Entries: []ratelimit.Entry{{Key: "tier", Value: "large"}, {Key: "user", Value: "alice"}}},
+				Descriptor: ratelimit.Descriptor{Entries: []ratelimit.Entry{{Key: "tier", Value: "large"}, {Key: "user", Value: "alice"}}, MonthlyLimit: tt.limit},
 			}
 
 			got, err := Credit(t.Context(), ledger, c, RaiseInput{Gateway: "default", Month: "2026-12", Actor: admin, Units: tt.requested, Reason: "r", Now: inDecember}, time.Second)

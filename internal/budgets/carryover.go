@@ -217,7 +217,7 @@ func (r counterReader) readAt(ctx context.Context, addr string, left int, list [
 		n, ok := a.Counter()
 		out[i] = n
 
-		if !ok || a.OverLimit {
+		if !ok || beyondLimit(a) {
 			beyond, at = append(beyond, ratelimit.Uncapped(list[i])), append(at, i)
 		}
 	}
@@ -246,8 +246,13 @@ func (r counterReader) readAt(ctx context.Context, addr string, left int, list [
 	return out, nil
 }
 
-// ErrCachedCounter is returned when the rate limit service calls a counter used up also under the
-// largest limit: it answers from its local cache and does not say where the counter stands.
+func beyondLimit(a ratelimit.Answer) bool {
+	return a.OverLimit && *a.Limit < ratelimit.MaxUnits
+}
+
+// ErrCachedCounter is returned when the rate limit service calls a counter beyond a smaller limit used
+// up also under the largest one: it answers from its local cache and does not say where the counter
+// stands.
 var ErrCachedCounter = errors.New("the rate limit service answers a used-up counter from its local cache; it needs LOCAL_CACHE_SIZE_IN_BYTES=0")
 
 func (r counterReader) ask(ctx context.Context, addr string, descriptors []ratelimit.Descriptor) ([]ratelimit.Answer, error) {
