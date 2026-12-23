@@ -583,9 +583,9 @@ export async function requestChecks(r: Omit<BudgetRun, "logToJournal"> & { keys:
       const annToken = await token(r.mint, subject, [], `CC-${run}`);
       const after = (await chat(gateway, annToken, "stub-priced", { prefix: "" })).status;
       const ok =
-        raises.length >= 1 &&
+        raises.length === 1 &&
         raises.every((x) => x.state === "applied" && x.capped && units(x.amount) === units(x.counter)) &&
-        units(raises[0].amount) === units("0.04") &&
+        units(raises[0].amount) > units("0.04") &&
         credited === BigInt(before) * 10n ** 13n &&
         left === 0 &&
         last.status === 409 &&
