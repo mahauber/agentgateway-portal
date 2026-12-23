@@ -578,6 +578,31 @@ async function checks(portal: Portal, gateway: string): Promise<string> {
     ];
   });
 
+  if (!values.release)
+    await check("page Models shows the catalog's prices as charged at last", async () => {
+      const res = await portal.call("GET", "/models/overview");
+      if (res.status !== 200) return [false, `GET /models/overview: HTTP ${res.status} ${res.text.slice(0, 200)}`];
+      type Direction = { per_million: string } | null;
+      const { models } = JSON.parse(res.text) as {
+        models: {
+          name: string;
+          prices: ({ last_state: string } & Record<"input" | "output" | "cache_read" | "cache_write", Direction>)[];
+        }[];
+      };
+      const shown = (name: string) =>
+        (models.find((m) => m.name === name)?.prices ?? [])
+          .map((p) =>
+            [p.last_state, p.input, p.output, p.cache_read, p.cache_write]
+              .map((v) => (typeof v === "string" ? v : (v?.per_million ?? "none")))
+              .join(" "),
+          )
+          .join(", ");
+      return [
+        shown("stub-priced") === "priced 10 20 1 12.5" && shown("stub-unpriced") === "unpriced none none none none",
+        `stub-priced: ${shown("stub-priced")}; stub-unpriced: ${shown("stub-unpriced")}`,
+      ];
+    });
+
   await check("call log lists the key's calls with status and duration", async () => {
     const res = await portal.call("GET", `/calls?key=${main}&model=stub-priced&limit=200`);
     if (res.status !== 200) return [false, `GET /calls: HTTP ${res.status} ${res.text.slice(0, 200)}`];
