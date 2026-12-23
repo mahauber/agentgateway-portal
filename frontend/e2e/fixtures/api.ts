@@ -16,6 +16,7 @@ import type {
   KeyDetail,
   KeyPatch,
   Me,
+  ModelsOverview,
   MyGateway,
   MyKey,
   NewBudgetRequest,
@@ -42,6 +43,7 @@ import {
   STAGING_NAMESPACE,
   stagingKeys,
 } from "./data.ts";
+import { STAGING_MODELS_OVERVIEW } from "./models.ts";
 
 export const TOKEN_REFERENCE =
   "the AgentgatewayPolicy shared/access-log references the AgentgatewayBackend ai-gateway/agentgateway-portal-otlp, which carries this gateway's token for the OTLP intake; it gets the token unless the agentgateway controller runs with AGW_BACKEND_REF_GRANT_MODE=route-and-policy and no ReferenceGrant admits the reference";
@@ -97,7 +99,7 @@ const READ_ROUTES: [RegExp, Role[]][] = [
   [/^\/gateway$/, ["reader"]],
   [/^\/gateways$/, ["reader", "cost_reader"]],
   [/^\/keys(\/[^/]+)?$/, ["reader"]],
-  [/^\/models$/, ["reader"]],
+  [/^\/models(\/overview)?$/, ["reader"]],
   [/^\/usage(\.csv)?$/, ["reader"]],
 ];
 
@@ -140,6 +142,7 @@ export class MockApi {
           ...data,
           namespace: STAGING_NAMESPACE,
           gateway: STAGING_GATEWAY,
+          modelsOverview: STAGING_MODELS_OVERVIEW,
           keys: stagingKeys,
           revokedKeys: () => [],
           revisions: () => [],
@@ -306,6 +309,16 @@ export class MockApi {
     return this.serve(route, request, url, path, method, body);
   }
 
+  private modelsOverview(): ModelsOverview {
+    const overview = this.data.modelsOverview;
+    if (!this.scenario.journalDown) return overview;
+    return {
+      ...overview,
+      prices_available: false,
+      models: overview.models.map((m) => ({ ...m, prices: [], calls: m.routing ? null : "unknown" })),
+    };
+  }
+
   async serve(route: Route, request: Request, url: URL, path: string, method: string, body: unknown) {
     const keyMatch = /^\/keys\/([^/]+)(?:\/(rotate|revoke-previous|revoke|owner\/unbind))?$/.exec(path);
     const name = keyMatch ? decodeURIComponent(keyMatch[1]) : "";
@@ -316,6 +329,7 @@ export class MockApi {
     if (path === "/keys" && method === "GET") return route.fulfill({ json: this.list(withRevoked) });
     if (path === "/keys" && method === "POST") return this.create(route, body as NewKey);
     if (path === "/models") return route.fulfill({ json: this.data.models });
+    if (path === "/models/overview") return route.fulfill({ json: this.modelsOverview() });
     if (path === "/gateway") {
       const gateway = this.scenario.routeOverride
         ? {

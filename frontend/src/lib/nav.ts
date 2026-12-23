@@ -1,6 +1,6 @@
 import type { Access } from "./access";
 
-export type NavKey = "keys" | "budgets" | "usage" | "calls" | "costs" | "alerts" | "audit" | "myUsage";
+export type NavKey = "keys" | "budgets" | "models" | "usage" | "calls" | "costs" | "alerts" | "audit" | "myUsage";
 
 export type NavLink = { key: NavKey; label: string; href: string };
 
@@ -12,6 +12,7 @@ export const NAV: NavGroup[] = [
     links: [
       { key: "keys", label: "Keys", href: "/" },
       { key: "budgets", label: "Budgets", href: "/budgets" },
+      { key: "models", label: "Models", href: "/models" },
     ],
   },
   {

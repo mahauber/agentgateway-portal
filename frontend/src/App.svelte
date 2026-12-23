@@ -19,6 +19,7 @@
   import Costs from "./pages/Costs.svelte";
   import KeyDetail from "./pages/KeyDetail.svelte";
   import KeyList from "./pages/KeyList.svelte";
+  import Models from "./pages/Models.svelte";
   import MyUsage from "./pages/MyUsage.svelte";
   import NotAllowed from "./pages/NotAllowed.svelte";
   import NotFound from "./pages/NotFound.svelte";
@@ -91,6 +92,8 @@
             <KeyDetail name={route.name} {access} />
           {:else if route.page === "budgets"}
             <Budgets {access} />
+          {:else if route.page === "models"}
+            <Models />
           {:else if route.page === "calls"}
             <Calls />
           {:else if route.page === "audit"}
