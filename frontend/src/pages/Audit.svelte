@@ -9,7 +9,7 @@
   import { api } from "../lib/api";
   import { AMOUNT_ACTIONS, amountChange, amountTarget } from "../lib/budgets";
   import { formatRecent, monthLabel, monthOf, recentMonths } from "../lib/format";
-  import { AUDIT_ACTIONS, actionLabel, describe, distinct, repeats, resultLabel, resultTone } from "../lib/keys";
+  import { AUDIT_ACTIONS, actionLabel, actorName, describe, distinct, repeats, resultLabel, resultTone } from "../lib/keys";
   import { gateways } from "../lib/gateways.svelte";
   import { keyPath } from "../lib/links";
   import { Resource } from "../lib/resource.svelte";
@@ -36,7 +36,7 @@
     time: (r) => r.time,
     key: (r) => (isKeyRevision(r) ? r.name : amountTarget(r)),
     action: (r) => (isKeyRevision(r) ? describe(r).title : actionLabel(r.action)),
-    actor: (r) => r.actor,
+    actor: actorName,
     result: (r) => resultLabel(r.result),
   };
   const sort = $derived(parseSort(router.param("sort"), router.param("dir"), Object.keys(sortKeys)));
@@ -67,8 +67,8 @@
   <div>
     <h1>Audit log</h1>
     <div class="sub">
-      {#if gateways.several}<strong>{gateways.label}</strong>{" · "}{/if}Every write to a key, done or refused, kept 13
-      months, and every change of a budget amount in the portal · amounts from Git are in Git's history
+      {#if gateways.several}<strong>{gateways.label}</strong>{" · "}{/if}Every write to a key, done or refused, and
+      every change of a budget in the portal, kept 13 months · amounts from Git are in Git's history
     </div>
   </div>
   <a class="btn" href={api.auditCsvUrl(filter)} download><Download size={16} />Download CSV</a>
@@ -171,7 +171,7 @@
                 <td class="nowrap">{formatRecent(rev.time, now)}</td>
                 <td><a href={gateways.href(keyPath(rev.name))}>{rev.name}</a></td>
                 <td>{d.title}</td>
-                <td>{rev.actor}{#if rev.actor_role === "owner"}{" "}<span class="small nowrap">as owner</span>{/if}</td>
+                <td>{actorName(rev)}{#if rev.actor_role === "owner"}{" "}<span class="small nowrap">as owner</span>{/if}</td>
                 <td>
                   {#if d.detail.length}<Segments parts={d.detail} />{:else if rev.reason}“{rev.reason}”{/if}
                 </td>

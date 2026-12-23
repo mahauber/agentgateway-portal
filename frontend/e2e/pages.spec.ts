@@ -60,6 +60,33 @@ test("the audit log and the key page say when a person acted as owner", async ({
   await expect(revisions.filter({ hasText: "v6" })).toContainText("· admin1 as owner · 10 Dec 2026");
 });
 
+test("the audit log and the key page say that the retention removed a name", async ({ page, api }) => {
+  const name = "opencode-team-alpha";
+  api.revisions = [
+    { name, revision: 1, time: "2026-12-02T08:00:00Z", action: "created", result: "done", reason: "", actor: "" },
+    {
+      name,
+      revision: 2,
+      time: "2026-12-10T08:00:00Z",
+      action: "revoked",
+      result: "done",
+      reason: "",
+      actor: "",
+      actor_role: "owner",
+    },
+  ];
+
+  await page.goto(`/audit?key=${name}`);
+  const by = page.getByRole("region", { name: "Audit log" }).locator("tbody td:nth-child(4)");
+  await expect(by).toHaveText(["name removed as owner", "name removed"]);
+  await expect(page.getByLabel("By").locator("option")).toHaveText(["Everyone"]);
+
+  await page.goto(`/keys/${name}`);
+  await expect(page.getByText("· created on 2 Dec 2026")).toBeVisible();
+  const revisions = page.getByRole("region", { name: "Revisions" }).getByRole("listitem");
+  await expect(revisions.filter({ hasText: "v2" })).toContainText("Revoked · name removed as owner · 10 Dec 2026");
+});
+
 test("the audit log sorts by key and keeps the filters", async ({ page, api }) => {
   await page.goto("/audit?action=created");
   const table = page.getByRole("region", { name: "Audit log" }).getByRole("table");
