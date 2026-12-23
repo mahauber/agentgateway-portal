@@ -29,6 +29,7 @@ const (
 	version      = "v1alpha1"
 	gatewayGroup = "gateway.networking.k8s.io"
 	gatewayKind  = "Gateway"
+	modelKind    = "AgentgatewayModel"
 )
 
 var (
@@ -615,8 +616,11 @@ type model struct {
 		Match      struct {
 			Model string `json:"model"`
 		} `json:"match"`
-		Visibility   string         `json:"visibility"`
-		VirtualModel map[string]any `json:"virtualModel"`
+		Visibility   string        `json:"visibility"`
+		Provider     string        `json:"provider"`
+		BaseURL      string        `json:"baseURL"`
+		Policies     modelPolicies `json:"policies"`
+		VirtualModel *virtualModel `json:"virtualModel"`
 	} `json:"spec"`
 	Status struct {
 		Parents []struct {
@@ -626,10 +630,19 @@ type model struct {
 	} `json:"status"`
 }
 
-// Models lists the public AgentgatewayModels whose parentRefs name the configured Gateway and
-// listener, or the Gateway without a listener, sorted by name. Models that match a wildcard
-// pattern are left out, since a key lists exact names.
-func (c *Checker) Models(ctx context.Context) ([]Model, error) {
+func (m model) name() string {
+	if m.Spec.Match.Model != "" {
+		return m.Spec.Match.Model
+	}
+
+	return m.Metadata.Name
+}
+
+func (m model) resource() string {
+	return m.Metadata.Namespace + "/" + m.Metadata.Name
+}
+
+func (c *Checker) listModels(ctx context.Context) ([]model, error) {
 	list := &unstructured.UnstructuredList{}
 	list.SetGroupVersionKind(modelListKind)
 
@@ -640,20 +653,35 @@ func (c *Checker) Models(ctx context.Context) ([]Model, error) {
 
 	if err := c.r.List(ctx, list, opts...); err != nil {
 		if meta.IsNoMatchError(err) {
-			return []Model{}, nil
+			return nil, nil
 		}
 
 		return nil, fmt.Errorf("gateway: list models: %w", err)
 	}
 
-	out := []Model{}
+	out := make([]model, len(list.Items))
 
 	for i := range list.Items {
-		var m model
-		if err := runtime.DefaultUnstructuredConverter.FromUnstructured(list.Items[i].Object, &m); err != nil {
+		if err := runtime.DefaultUnstructuredConverter.FromUnstructured(list.Items[i].Object, &out[i]); err != nil {
 			return nil, fmt.Errorf("gateway: decode model %s: %w", list.Items[i].GetName(), err)
 		}
+	}
 
+	return out, nil
+}
+
+// Models lists the public AgentgatewayModels whose parentRefs name the configured Gateway and
+// listener, or the Gateway without a listener, sorted by name. Models that match a wildcard
+// pattern are left out, since a key lists exact names.
+func (c *Checker) Models(ctx context.Context) ([]Model, error) {
+	list, err := c.listModels(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	out := []Model{}
+
+	for _, m := range list {
 		if mod, ok := c.offered(m); ok {
 			out = append(out, mod)
 		}
@@ -671,30 +699,30 @@ func (c *Checker) Models(ctx context.Context) ([]Model, error) {
 }
 
 func (c *Checker) offered(m model) (Model, bool) {
-	name := m.Spec.Match.Model
-	if name == "" {
-		name = m.Metadata.Name
-	}
-
-	if m.Spec.Visibility == "Internal" || strings.Contains(name, "*") ||
-		!slices.ContainsFunc(m.Spec.ParentRefs, func(p parentRef) bool { return c.isListener(p, m.Metadata.Namespace) }) {
+	if m.Spec.Visibility == "Internal" || strings.Contains(m.name(), "*") || !c.onListener(m) {
 		return Model{}, false
 	}
 
-	accepted := false
+	return Model{
+		Name:     m.name(),
+		Resource: m.resource(),
+		Virtual:  m.Spec.VirtualModel != nil,
+		Accepted: c.accepted(m),
+	}, true
+}
 
+func (c *Checker) onListener(m model) bool {
+	return slices.ContainsFunc(m.Spec.ParentRefs, func(p parentRef) bool { return c.isListener(p, m.Metadata.Namespace) })
+}
+
+func (c *Checker) accepted(m model) bool {
 	for _, p := range m.Status.Parents {
 		if c.isListener(p.ParentRef, m.Metadata.Namespace) && meta.IsStatusConditionTrue(p.Conditions, "Accepted") {
-			accepted = true
+			return true
 		}
 	}
 
-	return Model{
-		Name:     name,
-		Resource: m.Metadata.Namespace + "/" + m.Metadata.Name,
-		Virtual:  m.Spec.VirtualModel != nil,
-		Accepted: accepted,
-	}, true
+	return false
 }
 
 func (c *Checker) isListener(p parentRef, ns string) bool {

@@ -569,7 +569,17 @@ test("reader1 and costreader1 open the pages of their roles, without an action o
 
   await signIn(page, "reader1");
   await expect(page.getByText("reader1 · reader", { exact: true })).toBeVisible();
-  await expect(links).toHaveText(["Keys", "Budgets", "Usage", "Calls", "Cost data", "Alerts", "Audit log", "My usage"]);
+  await expect(links).toHaveText([
+    "Keys",
+    "Budgets",
+    "Models",
+    "Usage",
+    "Calls",
+    "Cost data",
+    "Alerts",
+    "Audit log",
+    "My usage",
+  ]);
   await open("/", "Virtual keys");
   await expect(page.getByRole("region", { name: "Keys" }).getByRole("row", { name: /e2e-read/ })).toContainText(
     "Active",
@@ -578,6 +588,10 @@ test("reader1 and costreader1 open the pages of their roles, without an action o
   await open("/keys/e2e-read", "e2e-read");
   await expect(page.getByRole("region", { name: "Revisions" })).toContainText("Created");
   await expect(main.getByRole("button", { name: /^(Edit|Rotate|Revoke|Unbind owner|Credit)/ })).toHaveCount(0);
+  await open("/models", "Models");
+  await expect(page.getByRole("rowgroup", { name: "high", exact: true })).toContainText(
+    /OpenAI.*No cost per direction.*Accepted/,
+  );
   const month = lastMonth().from.slice(0, 7);
   await open(`/usage?to=${month}`, "Usage");
   await expect(page.getByRole("region", { name: "Usage by person" })).toContainText("Employee One");
@@ -605,7 +619,8 @@ test("reader1 and costreader1 open the pages of their roles, without an action o
     "CC-1002 · person · employee-sub",
   );
   await openBudgets();
-  for (const path of ["/keys/e2e-read", "/usage", "/calls", "/alerts", "/audit"]) await open(path, "No access");
+  for (const path of ["/keys/e2e-read", "/models", "/usage", "/calls", "/alerts", "/audit"])
+    await open(path, "No access");
   expect(forbidden).toEqual([]);
   await signOut(page);
 

@@ -1,11 +1,13 @@
 const DECIMAL = /^(-?)(\d+)(?:\.(\d+))?$/;
 const MAX_DIGITS = 5;
+const PRICE_DIGITS = 6;
 
 interface Formats {
   code: string;
   digits: number;
   amount: Intl.NumberFormat;
   small: Intl.NumberFormat;
+  price: Intl.NumberFormat;
   zero: string;
   prefixes: string[];
 }
@@ -29,6 +31,11 @@ function formatsOf(code: string): Formats {
       ...options,
       minimumFractionDigits: digits,
       maximumFractionDigits: Math.max(digits, MAX_DIGITS),
+    }),
+    price: new Intl.NumberFormat("en-GB", {
+      ...options,
+      minimumFractionDigits: digits,
+      maximumFractionDigits: Math.max(digits, PRICE_DIGITS),
     }),
     zero: new Intl.NumberFormat("en-GB", { ...options, minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(0),
     prefixes: [...new Set([code, symbol("symbol"), symbol("narrowSymbol")])].sort((a, b) => b.length - a.length),
@@ -61,6 +68,10 @@ export function formatAmount(amount: string | null | undefined): string {
   if (!isAmount(amount)) return amount;
   const format = isBelowSmallestUnit(amount, formats.digits) ? formats.small : formats.amount;
   return format.format(amount as Intl.StringNumericLiteral);
+}
+
+export function formatPrice(amount: string): string {
+  return isAmount(amount) ? formats.price.format(amount as Intl.StringNumericLiteral) : amount;
 }
 
 export function formatZero(): string {

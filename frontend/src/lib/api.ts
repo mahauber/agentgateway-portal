@@ -22,6 +22,7 @@ import type {
   Me,
   Metadata,
   Model,
+  ModelsOverview,
   MyBudgetRequests,
   MyIssued,
   MyKeys,
@@ -137,6 +138,7 @@ export const api = {
   audit: (filter: AuditFilter) => call<AuditRow[]>("GET", withQuery("/audit", filter)),
   auditCsvUrl: (filter: AuditFilter) => withQuery(`${BASE}/audit.csv`, filter),
   models: (gateway?: string) => call<Model[]>("GET", at("/models", gateway)),
+  modelsOverview: (gateway?: string) => call<ModelsOverview>("GET", at("/models/overview", gateway)),
   gateway: (gateway?: string) => call<Gateway>("GET", at("/gateway", gateway)),
   calls: (params: Params) => call<CallList>("GET", withQuery("/calls", params)),
   costSummary: (from: string, to: string, gateway?: string, metadata: Metadata = {}) =>

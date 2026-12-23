@@ -409,6 +409,7 @@ func TestSPA(t *testing.T) {
 		{name: "key", path: "/keys/team-a", expectedStatus: http.StatusOK, expectedBody: "<!doctype html>", expectedCache: "no-cache"},
 		{name: "audit", path: "/audit", expectedStatus: http.StatusOK, expectedBody: "<!doctype html>", expectedCache: "no-cache"},
 		{name: "costs", path: "/costs", expectedStatus: http.StatusOK, expectedBody: "<!doctype html>", expectedCache: "no-cache"},
+		{name: "models", path: "/models", expectedStatus: http.StatusOK, expectedBody: "<!doctype html>", expectedCache: "no-cache"},
 		{name: "calls", path: "/calls", expectedStatus: http.StatusOK, expectedBody: "<!doctype html>", expectedCache: "no-cache"},
 		{name: "usage", path: "/usage", expectedStatus: http.StatusOK, expectedBody: "<!doctype html>", expectedCache: "no-cache"},
 		{name: "my usage", path: "/my-usage", expectedStatus: http.StatusOK, expectedBody: "<!doctype html>", expectedCache: "no-cache"},

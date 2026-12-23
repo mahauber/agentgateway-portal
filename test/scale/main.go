@@ -343,6 +343,11 @@ func measurePortal(ctx context.Context, pool *pgxpool.Pool, store *journal.Store
 
 			return int64(len(d.ByModel)), err
 		}},
+		{"models: prices of calls", "Newest price per model and direction, last 28 days", func(ctx context.Context) (int64, error) {
+			p, err := store.Prices(ctx, usage.DefaultGateway, c.today.Add(-usage.PriceWindow))
+
+			return int64(len(p)), err
+		}},
 		{"My usage: by day and model", "Busiest person by day and model, current month", func(ctx context.Context) (int64, error) {
 			m, err := store.CallerMonth(ctx, usage.Person, busiestPerson, current)
 

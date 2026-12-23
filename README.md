@@ -62,6 +62,9 @@ and chart are named `agentgateway-portal`. The documentation is also published a
   what was sent and tests each channel ([docs/alerts.md](docs/alerts.md)).
 - **Audit log.** Every write to a key, refused and failed ones included, leaves a revision; the
   audit log lists them by month and downloads as CSV. It is kept 13 months by default.
+- **Models at a glance.** A read-only page lists the models of the gateway's listener, what each
+  virtual model fails over to or how it chooses, and the price per 1 million tokens that calls were
+  charged at last ([docs/gateway.md](docs/gateway.md#prices-on-the-page-models)).
 - **Gateway check.** The UI shows whether the AgentgatewayPolicy that reads the keys is accepted
   and attached, which models the configured listener offers, and policies on the listener's
   HTTPRoutes that override the key check or the limits.
@@ -140,6 +143,10 @@ The screenshots show invented sample data. `mise run screenshots` renders them a
 ### Budgets
 
 ![The page Budgets: the tier budget per person with the large tier from Git and the small tier set in the portal, overriding Git's €20.00; the cost centres with a default from Git for every other cost centre and a pot for CC-1001 saved and waiting for the rate limit service; and the organisation budget, all active but the new pot](docs/images/budgets.webp)
+
+### Models
+
+![The page Models: the virtual models high, a failover of three models in order, low, which chooses by a condition, and medium, which splits calls 90 to 10 percent, each target with provider and the price per 1 million tokens of its newest call; below, the concrete models, among them one without a price and one without calls](docs/images/models.webp)
 
 ### Cost data and FOCUS export
 

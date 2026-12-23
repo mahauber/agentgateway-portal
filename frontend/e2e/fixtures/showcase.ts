@@ -26,6 +26,7 @@ import {
   ORGANISATION_BUDGET,
   personBudgets,
 } from "./data.ts";
+import { MODELS_OVERVIEW } from "./models.ts";
 
 const NAMESPACE = "ai-gateway";
 const ADMIN = {
@@ -770,6 +771,7 @@ export const SHOWCASE: Fixtures = {
     virtual: true,
     accepted: true,
   })),
+  modelsOverview: MODELS_OVERVIEW,
   gateway: {
     policy: "agentgateway-portal-keys",
     found: true,

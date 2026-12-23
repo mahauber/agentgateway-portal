@@ -185,6 +185,13 @@ code of every amount; amounts stay decimal strings without a currency in every o
 dimension of `GET /budgets` carries `alerts` (#177), its channel and thresholds, null for a dimension
 that does not alert.
 
+The route `GET /models/overview` (#254, unreleased) is new and open to admins and readers; `GET
+/models` stays the list of names a key may hold. The values of a `routing`'s `kind` (`failover`,
+`weighted`, `conditional`, `callout`), of `calls` (`seen`, `none`, `unclear`, `unknown`) and of
+`last_state` (`priced`, `unsplit`, `unpriced`) are documented enumerations; the texts in `problems`
+follow the gateway's conditions and may change in any release, and so may the length of the window,
+whose first day `since` names.
+
 `GET /me/usage` gains `person_id_missing` (#200, 0.4.0): true when the sign-in carried no
 person id (the claim of `people.idClaim`), with an empty month and no budgets; false otherwise.
 The route reads the person's calls and budgets under that id, which is the subject with the default

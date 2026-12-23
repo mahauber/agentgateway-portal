@@ -44,6 +44,7 @@ import (
 	"github.com/mahauber/agentgateway-portal/internal/keysapi"
 	"github.com/mahauber/agentgateway-portal/internal/kubeconfig"
 	"github.com/mahauber/agentgateway-portal/internal/meapi"
+	"github.com/mahauber/agentgateway-portal/internal/modelsapi"
 	"github.com/mahauber/agentgateway-portal/internal/people"
 	"github.com/mahauber/agentgateway-portal/internal/peopleapi"
 	"github.com/mahauber/agentgateway-portal/internal/redact"
@@ -309,6 +310,7 @@ func start(ctx context.Context, cfg config.Config, log *slog.Logger, p probes) e
 		keys:    keyDeps,
 		costs:   costsapi.New(store, exporter, p.journal, log),
 		calls:   callsapi.New(store, cfg.Calls, log),
+		models:  modelsapi.New(store, modelGateways(gateways), log),
 		alerts:  alertsapi.New(notifier, log),
 		mine:    meapi.New(store, ownGateways(gateways, cfg.Gateways), usagesOf(budgetGateways), log).WithRequests(requests),
 		usage:   usageapi.New(store, usageGateways(gateways), usagesOf(budgetGateways), log),
@@ -367,6 +369,7 @@ type apis struct {
 	keys    keysapi.Deps
 	costs   *costsapi.API
 	calls   *callsapi.API
+	models  *modelsapi.API
 	alerts  *alertsapi.API
 	mine    *meapi.API
 	usage   *usageapi.API
@@ -378,6 +381,7 @@ func (a apis) register(mux *http.ServeMux) {
 	keysapi.Register(mux, a.keys)
 	a.costs.Register(mux)
 	a.calls.Register(mux)
+	a.models.Register(mux)
 	a.alerts.Register(mux)
 	a.mine.Register(mux)
 	a.usage.Register(mux)
@@ -530,6 +534,15 @@ func newGateways(mgr manager.Manager, list []config.Gateway, signIns keys.SignIn
 	}
 
 	return out, clusters, nil
+}
+
+func modelGateways(gateways []keysapi.Gateway) []modelsapi.Gateway {
+	list := make([]modelsapi.Gateway, 0, len(gateways))
+	for _, g := range gateways {
+		list = append(list, modelsapi.Gateway{Name: g.Name, Models: g.Checker})
+	}
+
+	return list
 }
 
 func usageGateways(gateways []keysapi.Gateway) []usageapi.Gateway {

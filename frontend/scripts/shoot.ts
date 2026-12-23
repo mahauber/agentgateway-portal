@@ -15,6 +15,7 @@ const out = resolve(outArg);
 interface Shot {
   path: string;
   scenario?: Scenario;
+  fullPage?: boolean;
   before?: (page: Page) => Promise<void>;
 }
 
@@ -63,7 +64,9 @@ const SHOTS: Record<string, Shot> = {
   },
   "d-audit": { path: "/audit" },
   "d-export": { path: "/costs" },
+  "d-models": { path: "/models", fullPage: true },
   "m-keys": { path: "/" },
+  "m-models": { path: "/models" },
 };
 
 async function shoot(browser: Browser, spec: string): Promise<string[]> {
@@ -97,7 +100,7 @@ async function shoot(browser: Browser, spec: string): Promise<string[]> {
     await shot.before?.(page);
     await page.mouse.move(0, 0);
     const file = `${out}/${name}${variant ? `-${variant}` : ""}.png`;
-    await page.screenshot({ path: file });
+    await page.screenshot({ path: file, fullPage: shot.fullPage });
     console.log(problems.length ? `failed ${file}\n  ${problems.join("\n  ")}` : file);
   } catch (error) {
     problems.push(String(error));
