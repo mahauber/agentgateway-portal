@@ -42,6 +42,9 @@ database from before the upgrade, also where no role is configured.
 
 - A page a person may not open is titled "No access" instead of "Admins only", and Cost data says that
   a tool's token needs the cost reader, reader or admin role (#227).
+- The sidebar's link "Documentation" opens the
+  [documentation site](https://mahauber.github.io/agentgateway-portal/) instead of the README on
+  GitHub.
 
 ### Fixed
 

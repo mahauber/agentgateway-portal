@@ -24,7 +24,7 @@
 
   let { section, page, theme, access }: { section: string; page: string; theme: Theme; access: Access } = $props();
 
-  const DOCS_URL = "https://github.com/mahauber/agentgateway-portal#readme";
+  const DOCS_URL = "https://mahauber.github.io/agentgateway-portal/";
 
   const icons: Record<NavKey, Component<{ size?: number }>> = {
     keys: KeyRound,

@@ -582,7 +582,7 @@ test.describe("with a dark system theme", () => {
 test("the sidebar links to the documentation in a new tab", async ({ page }) => {
   await openKeys(page);
   const docs = page.getByRole("complementary").getByRole("link", { name: "Documentation" });
-  await expect(docs).toHaveAttribute("href", "https://github.com/mahauber/agentgateway-portal#readme");
+  await expect(docs).toHaveAttribute("href", "https://mahauber.github.io/agentgateway-portal/");
   await expect(docs).toHaveAttribute("target", "_blank");
   await expect(docs).toHaveAttribute("rel", "noopener noreferrer");
   await expect(docs).not.toHaveAttribute("title");
