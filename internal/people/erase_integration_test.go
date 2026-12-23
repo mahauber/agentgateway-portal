@@ -820,7 +820,10 @@ func call(at time.Time, id, caller string, kind usage.CallerKind, extra int) jou
 		OccurredAt: at, RequestID: id, CallerKind: kind, CallerID: caller, CallerName: "Name of " + caller, CostCenter: fmt.Sprintf("cc%d", extra%3),
 		Model: fmt.Sprintf("m%d", extra%2), RealModel: "real", InputTokens: 100, OutputTokens: 7, CacheRead: 11, CacheWrite: 13, HTTPStatus: 200,
 		CostEUR: "0.000000000000000000000000000123", Client: "cli", Gateway: []string{"default", "remote"}[extra%2],
-		Split: journal.Split{Input: "0.000000000000000000000000000120", Output: "0.000000000000000000000000000003", CacheRead: "0", CacheWrite: "0"},
+		Split: journal.Split{
+			Input: "0.000000000000000000000000000100", Output: "0.000000000000000000000000000003",
+			CacheRead: "0.000000000000000000000000000007", CacheWrite: "0.000000000000000000000000000013",
+		},
 	}
 
 	switch extra % 4 {
@@ -854,16 +857,21 @@ func TestErasure_mergesIDsAndLateCalls(t *testing.T) {
 	c.Service.now = c.now
 
 	n := 0
-	calls := func(callers map[string]usage.CallerKind) []journal.Entry {
+	calls := func(callers map[string]usage.CallerKind, evenAreOlder bool) []journal.Entry {
 		var out []journal.Entry
 
 		for _, caller := range slices.Sorted(maps.Keys(callers)) {
 			for _, day := range []int{-20, -2, -1, 0} {
 				for range 8 {
 					n++
-					id, kind, _ := strings.Cut(caller, "/")
-					_ = kind
-					out = append(out, call(month.AddDate(0, 0, day).Add(time.Duration(n)*time.Second), fmt.Sprint("r", n), id, callers[caller], n))
+					id, _, _ := strings.Cut(caller, "/")
+
+					second := time.Duration(n) * time.Second
+					if evenAreOlder && n%2 == 0 {
+						second = 0
+					}
+
+					out = append(out, call(month.AddDate(0, 0, day).Add(second), fmt.Sprint("r", n), id, callers[caller], n))
 				}
 			}
 		}
@@ -875,7 +883,7 @@ func TestErasure_mergesIDsAndLateCalls(t *testing.T) {
 		"old-id-1": usage.Person, "old-id-2": usage.Person, "someone": usage.Person,
 		"old-id-1/key": usage.VirtualKey, "old-id-1/agent": usage.Agent, "old-id-2/app": usage.Machine, "old-id-11": usage.Person,
 	}
-	write(t, store, calls(everyone)...)
+	write(t, store, calls(everyone, false)...)
 
 	p := Person{JournalIDs: []string{"old-id-1", "old-id-2"}}
 	others := `SELECT coalesce(string_agg(to_jsonb(d)::text, E'\n' ORDER BY to_jsonb(d)::text), '') FROM journal_daily d
@@ -891,10 +899,15 @@ func TestErasure_mergesIDsAndLateCalls(t *testing.T) {
 	sameTotals(t, pool, before, true)
 
 	late := map[string]usage.CallerKind{"old-id-1": usage.Person, "old-id-2": usage.Person}
-	write(t, store, calls(late)...)
+	write(t, store, calls(late, true)...)
+
+	const newestSQL = `
+SELECT concat_ws(' | ', day, cost_center, model, client, gateway, tags, max(last_call_at)) FROM (
+    SELECT * FROM journal_daily WHERE caller_kind = 'person' AND (caller_id LIKE 'erased-%' OR caller_id LIKE 'old-id-_')) d
+GROUP BY day, cost_center, model, client, gateway, tags ORDER BY 1`
 
 	before = totals(t, pool, true)
-	newest := listOf[string](t, pool, `SELECT max(last_call_at)::text FROM journal_monthly WHERE caller_kind = 'person' AND (caller_id LIKE 'erased-%' OR caller_id LIKE 'old-id-_')`)[0]
+	newest := listOf[string](t, pool, newestSQL)
 
 	c.at = c.at.Add(time.Hour)
 
@@ -904,8 +917,8 @@ func TestErasure_mergesIDsAndLateCalls(t *testing.T) {
 
 	sameTotals(t, pool, before, true)
 
-	if got := listOf[string](t, pool, `SELECT max(last_call_at)::text FROM journal_monthly WHERE caller_id = $1`, e.ErasedID)[0]; got != newest {
-		t.Errorf("the newest call under the random id = %s, want %s", got, newest)
+	if got := listOf[string](t, pool, newestSQL); !slices.Equal(got, newest) {
+		t.Errorf("the newest calls under the random id\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(newest, "\n"))
 	}
 
 	if left := number1(t, pool, `SELECT (SELECT count(*) FROM journal_daily WHERE caller_kind = 'person' AND (caller_id = ANY($1) OR caller_id = $2 AND caller_name IS NOT NULL))
@@ -918,7 +931,7 @@ func TestErasure_mergesIDsAndLateCalls(t *testing.T) {
 		t.Error("the sums of keys, agents, applications or people with a similar id changed")
 	}
 
-	if got := c.toTheEnd(t, e.ID); got.Counts["calls"] != 96+0 && got.Counts["calls"] != 128 {
+	if got := c.toTheEnd(t, e.ID); got.Counts["calls"] != 128 {
 		t.Errorf("calls renamed = %d", got.Counts["calls"])
 	}
 
