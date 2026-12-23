@@ -87,7 +87,7 @@ The revisions `vk-<name>.v<N>`, labelled `agentgateway-portal.dev/revision: "tru
 `reason`, `message`, `count` and `last_time`, are the audit trail; since 0.3.0 `change.before` and
 `change.after` also hold `owner`, `metadata` and `alerts`. A revision without
 `actor_subject`, `actor_issuer`, `count` or `last_time`, as releases before them wrote it, stays
-valid: it names its actor by `actor` alone and stands for one action. Since RFC #221 (unreleased)
+valid: it names its actor by `actor` alone and stands for one action. Since RFC #221 (0.5.0)
 the revision of a person's action holds `actor_role`, `admin` or `owner`; one without it is of the
 background loop or from an earlier release and does not say the role. An earlier release ignores
 the field, and drops it from a refused revision when it counts a further refusal there, so that a
@@ -102,13 +102,13 @@ state fields `rotation_interval_days` and `rotation_due`. So are `owner_bound` a
 RFC #192, since 0.4.0, with the state field `sign_ins` (`[{"subject","issuer","name"}]`). A release before `count` shows a refused revision that
 stands for several refusals as one.
 
-Since RFC #242 (#243, unreleased) a revision is rewritten once: when it is older than
+Since RFC #242 (#243, 0.5.0) a revision is rewritten once: when it is older than
 `keys.auditRetentionMonths`, its name has no Secret any more and it is kept only so that the name
 stays taken. Then `actor` is empty and `actor_subject` and `actor_issuer` are absent unless the actor
 was the background loop, `owner` is absent unless it was a group, `sign_ins` is absent, and `reason`,
 `message` and `purpose` hold `[removed]` where an e-mail address or a subject of the revision stood.
 Every other field stays. An earlier release reads such a revision and shows no name; the UI says
-"name removed", and the API and the CSV carry the empty `actor`. An erasure (#256, unreleased) rewrites the
+"name removed", and the API and the CSV carry the empty `actor`. An erasure (#256, 0.5.0) rewrites the
 revisions that name the person, and the owner, purpose and reason in the key Secrets, at any age, as
 [below](#http-api).
 
@@ -175,7 +175,7 @@ holds, for the person or application the filter names, the budgets everyone in t
 their newest call shares; `budgets` keeps only those of the person or application.
 
 The routes `GET /budgets` and `PUT /budgets/amounts` (#62, 0.4.0) are admin-only, the first also
-open to the roles that read (RFC #221, unreleased, see below). The values of
+open to the roles that read (RFC #221, 0.5.0, see below). The values of
 an amount's `source` (`portal`, `default`) and `state` (`saved`, `active`, `not_confirmed`,
 `not_applied`) and of an entry's `field` (`caller`, `cost_center`, `model`, `tier`,
 `organisation`, empty) are documented enumerations. `GET /audit` and `/audit.csv` return rows of
@@ -187,7 +187,7 @@ code of every amount; amounts stay decimal strings without a currency in every o
 dimension of `GET /budgets` carries `alerts` (#177), its channel and thresholds, null for a dimension
 that does not alert.
 
-The route `GET /models/overview` (#254, unreleased) is new and open to admins and readers; `GET
+The route `GET /models/overview` (#254, 0.5.0) is new and open to admins and readers; `GET
 /models` stays the list of names a key may hold. The values of a `routing`'s `kind` (`failover`,
 `weighted`, `conditional`, `callout`), of `calls` (`seen`, `none`, `unclear`, `unknown`) and of
 `last_state` (`priced`, `unsplit`, `unpriced`) are documented enumerations; the texts in `problems`
@@ -209,9 +209,9 @@ answer `truncated`. `GET /audit` gains the kinds `request`, `decline` and `raise
 `budget_requested`, `request_declined` and `budget_raised`, the results `pending`, `failed` and
 `unknown` for a raise, the field `message` and the fields `target`, `key`, `request_id` and
 `raise_id` of `budget`; a client that reads amounts alone filters by `kind`. `/audit.csv` adds the
-columns `request_id`, `raise_id` and `error` at the end, and `actor_role` (#228, unreleased) after
+columns `request_id`, `raise_id` and `error` at the end, and `actor_role` (#228, 0.5.0) after
 them, empty for budget rows; `GET /audit` and `GET /keys/{name}` show it on revisions. Since #243
-(unreleased) budget rows, requests and raises end after `keys.auditRetentionMonths`
+(0.5.0) budget rows, requests and raises end after `keys.auditRetentionMonths`
 ([budgets.md](budgets.md#retention)): the routes no longer list them, a request's id answers 404, and
 an `Idempotency-Key` of a deleted raise is free again. `GET /gateways` and the `gateways` of
 `GET /me/keys` gain `budgets`. A key in `GET /keys`, `GET /keys/{name}` and `GET /me/keys` gains
@@ -220,7 +220,7 @@ an `Idempotency-Key` of a deleted raise is free again. `GET /gateways` and the `
 `spend_month` stays the journal's sum. The Teams card of an alert carries its text in a
 `RichTextBlock` instead of a `TextBlock`.
 
-With the access log attribute `portal.tier` (#260, RFC #62, unreleased) a person's `budgets` in
+With the access log attribute `portal.tier` (#260, RFC #62, 0.5.0) a person's `budgets` in
 `GET /me/usage` and `GET /usage` hold the budget of the tier of their newest call only, where they held
 one per tier with use. A budget there gains `carried`, what was used in other tiers this month, left out
 without; its `used` and `percent` then go beyond the amount. `GET /audit` and `/audit.csv` gain the kind
@@ -242,7 +242,7 @@ of `/me/usage` accepts the current month and the 12 before it, a range that may 
 release. Opening another route to people who are not admins is a minor change named in
 `CHANGELOG.md`; closing one of these to them needs `/api/v2`.
 
-The roles `reader` and `cost_reader` (RFC #221, ADR-024, unreleased) open the routes that read, those
+The roles `reader` and `cost_reader` (RFC #221, ADR-024, 0.5.0) open the routes that read, those
 [ADR-024](decisions/ADR-024-read-only-roles-beside-admin.md) lists for each, to people and bearer
 tokens that hold them; nobody does until `oidc.roles` names a value, and every other caller gets the
 answers it got before, with another `message` on some 403. `GET /me` gains `roles`, the roles held as a
@@ -251,7 +251,7 @@ another route for one of these, is a minor change named in `CHANGELOG.md`; closi
 needs `/api/v2`. No role but admin writes outside `/me`.
 
 The route `GET /me/export`, open to every signed-in person, and the admin routes
-`POST /people/search` and `POST /people/export` (#245, RFC #242, unreleased) are new
+`POST /people/search` and `POST /people/export` (#245, RFC #242, 0.5.0) are new
 ([personal-data.md](personal-data.md)). The exported document names its version in `format`: 1 gains parts
 and fields only, and a part or field that is removed or changes its meaning raises the number, which is a
 minor change named in `CHANGELOG.md`. The values of `by`, `requester`, `decided_by` and `who` (`self`, `admin`,
@@ -261,13 +261,13 @@ last member of a whole document. The size at which an export answers 507 `too_la
 grow in a minor release.
 
 The admin route `POST /erasures`, and `GET /erasures`, which a reader may call too (#256, RFC #242,
-unreleased), are new ([personal-data.md](personal-data.md#erase-a-person)). `state` (`open`, `done`, `failed`), `actions`
+0.5.0), are new ([personal-data.md](personal-data.md#erase-a-person)). `state` (`open`, `done`, `failed`), `actions`
 (`keep`, `replace`), the `code` of `blocked` (`working_key`, `open_request`) and the names in `counts` (`calls`,
 `daily_sums`, `budget_tiers` and `carry_overs` (#260), `sessions`, `budget_requests`, `raises`, `budget_actions`,
 `alerts`, `person_requests`, `keys`, `key_actions`, `calls_deleted`) and `left`
 ([what stays](personal-data.md#what-stays)) and `errors` (the codes of `blocked`, `gateway_unavailable`,
 `changed_meanwhile`, `internal`) and the `kind` of the preview's `names` (`journal_id`, `sign_in`, `email`) are
-documented enumerations. The optional `names` of `POST /people/export` and `POST /erasures` (#261, unreleased) are
+documented enumerations. The optional `names` of `POST /people/export` and `POST /erasures` (#261, 0.5.0) are
 spellings, no ids: a request without them works. A minor release may erase more places, refuse in
 more cases, and change how often the leader passes.
 
@@ -295,7 +295,7 @@ The OTLP intake `/v1/logs` follows the OTLP/HTTP specification. The health endpo
 and labels of the metrics are stable within a major version; new metrics are minor changes, such as
 the gauge `keys_rotation_due` (label `gateway`) of 0.3.0 and the counter `alerts_deferred_total`
 (#177, 0.4.0), and the gauges `person_erasures_open` and `person_erasures_oldest_seconds` and the counter
-`journal_write_repeats_total` (#256, unreleased).
+`journal_write_repeats_total` (#256, 0.5.0).
 
 The check of sender credentials at the intake (ADR-018) is off by default; without
 `journal.intake.auth` an upgrade takes every request as before. Once it is enabled, a request
@@ -438,16 +438,16 @@ or meaning is a major change.
   and `budget_raise` of requests for more budget and raises at the counter, and in `budget_audit`
   the kinds `request`, `decline` and `raise` and the columns `target_kind`, `request_id`,
   `raise_id`, `result` (`done` by default) and `error`
-  ([budgets.md](budgets.md#requests-and-raises)). 023 (unreleased, #243) replaces the trigger's
+  ([budgets.md](budgets.md#requests-and-raises)). 023 (0.5.0, #243) replaces the trigger's
   function of `budget_audit`, so that the retention can delete rows older than the time it names for
   its transaction in the setting `agentgateway_portal.audit_retention_before`; every other change
   stays refused. A release before it writes the tables as before and deletes nothing. 024
-  (unreleased, #245) the table `person_request` of the exports of people's data by admins
-  ([personal-data.md](personal-data.md#answer-a-request)), which no release before it reads or writes. 025 (unreleased, #256)
+  (0.5.0, #245) the table `person_request` of the exports of people's data by admins
+  ([personal-data.md](personal-data.md#answer-a-request)), which no release before it reads or writes. 025 (0.5.0, #256)
   adds the columns of an erasure to it (`erased_id`, `actions`, `own`, `ids`, `counts`, `remaining`, `errors`, `passes` and
   the times) and replaces the trigger's function of `budget_audit` again, so that a transaction with the
   setting `agentgateway_portal.erasure` can change `actor`, `actor_subject`, `budget_values` and `reason`,
-  nothing else. 026 (unreleased, #260) the column `journal_event.tier`, the tables `journal_tier` of the budget tiers seen
+  nothing else. 026 (0.5.0, #260) the column `journal_event.tier`, the tables `journal_tier` of the budget tiers seen
   this month and `budget_carry_over` of what was carried over between them, and in `budget_audit` the
   kind `carry_over`, for which `units` may be negative ([budgets.md](budgets.md#a-change-of-tier)). A
   release before it records calls without their tier.
@@ -459,7 +459,7 @@ or meaning is a major change.
   `schema_migration` (`internal/auth/migrations`): 001 creates `auth_session`, 002 adds `email`,
   003 the person's groups (`groups`, `text[]`, empty by default), 004 the issuer of the sign-in
   (`issuer`, empty by default; RFC #192), 005 (0.4.0) the person id of the sign-in
-  (`person_id`, empty by default; #200), 006 (unreleased) the roles beside admin (`roles`, `text[]`,
+  (`person_id`, empty by default; #200), 006 (0.5.0) the roles beside admin (`roles`, `text[]`,
   empty by default; RFC #221), of which a name the binary does not know is ignored. They follow the
   same rules: a binary refuses a newer
   session schema, and a session written by the previous release during a rolling upgrade has no
@@ -523,7 +523,7 @@ with `oidc.trustUnverifiedEmail`, missing. An installation whose provider sends 
 claim (Entra ID, AD FS) sets one of the two, or its people are known by subject and issuer only and
 no longer match key owners of the kind `person`. Stored owners do not change.
 
-`oidc.roles` (RFC #221, unreleased; `OIDC_READER_VALUE`, `OIDC_READER_CLAIM`, `OIDC_COST_READER_VALUE`,
+`oidc.roles` (RFC #221, 0.5.0; `OIDC_READER_VALUE`, `OIDC_READER_CLAIM`, `OIDC_COST_READER_VALUE`,
 `OIDC_COST_READER_CLAIM`) gives nobody a role by default: each `value` is empty. `oidc.adminClaim` and
 `oidc.adminValue` keep their meaning; a role's empty `claim` takes `oidc.adminClaim`.
 

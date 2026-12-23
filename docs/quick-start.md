@@ -14,7 +14,7 @@ Create the Secrets with the database URL and the client secret, write the values
 
 ```bash
 helm install agentgateway-portal oci://ghcr.io/mahauber/charts/agentgateway-portal \
-  --version 0.4.1 -n agentgateway-portal -f values.yaml
+  --version 0.5.0 -n agentgateway-portal -f values.yaml
 ```
 
 The chart's [README](../charts/agentgateway-portal/README.md) describes every value and has example

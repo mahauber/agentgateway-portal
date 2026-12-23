@@ -129,7 +129,7 @@ the chart's [README](../charts/agentgateway-portal/README.md#tls-certificates-in
 
    ```bash
    helm install agentgateway-portal oci://ghcr.io/mahauber/charts/agentgateway-portal \
-     --version 0.4.1 -n agentgateway-portal -f values.yaml
+     --version 0.5.0 -n agentgateway-portal -f values.yaml
    ```
 
    To run an image you built yourself (`docker build -t <registry>/agentgateway-portal:<tag> .`),
