@@ -34,6 +34,36 @@ test.describe("for a person without the admin role", () => {
     expect(paths).toEqual(["/me", "/me/budget-requests", "/me/keys", "/me/usage"]);
   });
 
+  test("a person downloads their own data without naming anyone", async ({ page, api }) => {
+    await page.goto("/my-usage");
+    const downloading = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Download my data" }).click();
+    const download = await downloading;
+    expect(download.suggestedFilename()).toBe("my-data-2026-12-11.json");
+    const stream = await download.createReadStream();
+    let text = "";
+    for await (const chunk of stream) text += chunk;
+    expect(JSON.parse(text)).toMatchObject({ format: 1, ids: { journal_ids: [EMPLOYEE.name] } });
+    await expect(page.getByRole("button", { name: "Download my data" })).toBeEnabled();
+    await expect(page).toHaveURL("/my-usage");
+    expect(api.calls.filter((c) => c.path === "/me/export").map((c) => [c.method, c.query.size, c.body])).toEqual([
+      ["GET", 0, undefined],
+    ]);
+  });
+
+  test.describe("while another export runs", () => {
+    test.use({ scenario: { me: EMPLOYEE, exportBusy: true } });
+
+    test("the page says why nothing was downloaded", async ({ page }) => {
+      await page.goto("/my-usage");
+      await page.getByRole("button", { name: "Download my data" }).click();
+      await expect(page.getByRole("alert")).toHaveText(
+        /Your data was not downloaded\.\s*Another export is running\. Try again in a minute\./,
+      );
+      await expect(page.getByRole("button", { name: "Download my data" })).toBeEnabled();
+    });
+  });
+
   test("the month selector reads earlier months and keeps the month in the address", async ({ page, api }) => {
     await page.goto("/my-usage");
     const month = page.getByRole("combobox", { name: "Month" });

@@ -103,6 +103,11 @@ export interface AuditFilter extends Params {
 export const api = {
   me: () => call<Me>("GET", "/me"),
   myUsage: (month?: string) => call<MyUsage>("GET", withQuery("/me/usage", { month })),
+  myData: async (): Promise<{ file: Blob; name: string }> => {
+    const res = await send("GET", "/me/export");
+    const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1];
+    return { file: await res.blob(), name: name ?? "my-data.json" };
+  },
   myKeys: () => call<MyKeys>("GET", "/me/keys"),
   rotateMyKey: (gateway: string, name: string, overlapDays: number, reason: string) =>
     call<MyIssued>("POST", at(`/me${keyUrl(name)}/rotate`, gateway), { overlap_days: overlapDays, reason }),

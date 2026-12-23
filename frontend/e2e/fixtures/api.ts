@@ -69,6 +69,7 @@ export interface Scenario {
   noAlertChannels?: boolean;
   creditUnknown?: boolean;
   ambiguousOwner?: boolean;
+  exportBusy?: boolean;
 }
 
 export interface Recorded {
@@ -252,6 +253,15 @@ export class MockApi {
     const me = this.scenario.me ?? this.data.admin;
     if (me === "signed-out") return error(route, 401, "unauthenticated", "Sign in first.");
     if (path === "/me" && method === "GET") return route.fulfill({ json: me });
+    if (path === "/me/export" && method === "GET") {
+      if (this.scenario.exportBusy) {
+        return error(route, 429, "busy", "Another export is running. Try again in a minute.");
+      }
+      return route.fulfill({
+        json: { format: 1, ids: { journal_ids: [me.name], sign_ins: [], emails: [] } },
+        headers: { "Content-Disposition": 'attachment; filename="my-data-2026-12-11.json"' },
+      });
+    }
     if (path === "/me/usage" && method === "GET") return this.myUsage(route, url.searchParams);
     if (path === "/me/keys" && method === "GET") {
       return route.fulfill({ json: { keys: this.myKeys(me), gateways: this.myGateways() } });
