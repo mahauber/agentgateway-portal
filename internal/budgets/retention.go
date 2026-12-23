@@ -14,9 +14,10 @@ import (
 
 // Trimmed counts the rows a run of Requests.Trim deleted.
 type Trimmed struct {
-	Audit    int64
-	Raises   int64
-	Requests int64
+	Audit      int64
+	Raises     int64
+	Requests   int64
+	CarryOvers int64
 }
 
 const (
@@ -33,6 +34,8 @@ DELETE FROM budget_request r
 WHERE coalesce(r.decided_at, r.created_at) < $1 AND r.month < $2
     AND NOT EXISTS (SELECT FROM budget_raise x WHERE x.request_id = r.id)`
 
+	trimCarryOversSQL = `DELETE FROM budget_carry_over WHERE coalesce(done_at, created_at) < $1 AND month < $2`
+
 	trimAuditSQL = `
 DELETE FROM budget_audit a
 WHERE a.at < $1
@@ -45,8 +48,8 @@ WHERE a.at < $1
         WHERE n.id = a.id AND n.units IS NOT NULL))`
 )
 
-// Trim deletes what is older at now than months: the raises by their outcome, the requests by their
-// decision, or their start while open, and the rows of the audit log. It keeps everything of the
+// Trim deletes what is older at now than months: the raises and the carry-overs by their outcome,
+// the requests by their decision, or their start while open, and the rows of the audit log. It keeps everything of the
 // month of now, a raise still pending, a request with a raise that stays, and the newest row of
 // each amount in force, which Latest reads.
 func (s *Requests) Trim(ctx context.Context, now time.Time, months int) (Trimmed, error) {
@@ -74,6 +77,7 @@ func (s *Requests) Trim(ctx context.Context, now time.Time, months int) (Trimmed
 		}{
 			{"raises", trimRaisesSQL, []any{before, current}, &done.Raises},
 			{"requests", trimRequestsSQL, []any{before, current}, &done.Requests},
+			{"carry-overs", trimCarryOversSQL, []any{before, current}, &done.CarryOvers},
 			{"audit rows", trimAuditSQL, []any{before}, &done.Audit},
 		} {
 			tag, err := tx.Exec(ctx, d.sql, d.args...)
@@ -99,7 +103,7 @@ type Trimmer interface {
 }
 
 // Retention runs on the leader and, every Interval, deletes the rows of the budget audit log, the
-// requests and the raises older than Months (Requests.Trim).
+// requests, the raises and the carry-overs older than Months (Requests.Trim).
 type Retention struct {
 	Requests Trimmer
 	Months   int
@@ -138,6 +142,6 @@ func (r *Retention) RunOnce(ctx context.Context) {
 		r.Logger.ErrorContext(ctx, "budget retention", "error", err)
 	case done != Trimmed{}:
 		r.Logger.InfoContext(ctx, "budget rows beyond the retention deleted",
-			"audit", done.Audit, "requests", done.Requests, "raises", done.Raises)
+			"audit", done.Audit, "requests", done.Requests, "raises", done.Raises, "carry_overs", done.CarryOvers)
 	}
 }

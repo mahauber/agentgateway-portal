@@ -268,6 +268,8 @@ type Words = { one: string; many: string };
 const CHANGES: Record<string, Words> = {
   calls: { one: "call", many: "calls" },
   daily_sums: { one: "daily sum", many: "daily sums" },
+  budget_tiers: { one: "budget tier", many: "budget tiers" },
+  carry_overs: { one: "carry-over between tiers", many: "carry-overs between tiers" },
   sessions: { one: "session", many: "sessions" },
   budget_requests: { one: "budget request", many: "budget requests" },
   raises: { one: "raise", many: "raises" },

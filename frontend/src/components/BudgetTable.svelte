@@ -27,7 +27,12 @@
     <tbody>
       {#each budgets as b (budgetKey(b))}
         <tr>
-          <td>{budgetLabel(b)}{@render note?.(b)}</td>
+          <td>
+            {budgetLabel(b)}{@render note?.(b)}
+            {#if b.carried}
+              <div class="small muted">Tier changed: includes {formatAmount(b.carried)} used in another tier this month</div>
+            {/if}
+          </td>
           <td>
             <Bar percent={b.percent} />
             <span class="small muted">{formatAmount(b.used)}</span>

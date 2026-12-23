@@ -575,6 +575,28 @@ func (e *erasure) eachText(list []string) []string {
 	return out
 }
 
+const (
+	personTiers      = `FROM journal_tier WHERE caller_id = ANY($1)`
+	personCarryOvers = `budget_carry_over WHERE person = ANY($1)`
+
+	eraseCarryOversSQL = `
+UPDATE budget_carry_over
+SET person = CASE WHEN state IN ('pending', 'unknown') THEN $2::text || '-' || id ELSE $2::text END
+WHERE person = ANY($1)`
+)
+
+func (e *erasure) budgetTiers(ctx context.Context) error {
+	ids := e.person().JournalIDs
+
+	if err := e.inBatches(ctx, countBudgetTiers, `SELECT count(*) `+personTiers, []any{ids},
+		execute(math.MaxInt64, `DELETE `+personTiers, ids)); err != nil {
+		return err
+	}
+
+	return e.inBatches(ctx, countCarryOvers, `SELECT count(*) FROM `+personCarryOvers, []any{ids},
+		execute(math.MaxInt64, eraseCarryOversSQL, ids, ErasedPerson))
+}
+
 type step struct {
 	name string
 	run  func(context.Context) error
@@ -584,6 +606,7 @@ func (e *erasure) steps(clusters []cluster) []step {
 	return []step{
 		{"calls", e.calls},
 		{"daily sums", e.dailySums},
+		{"budget tiers", e.budgetTiers},
 		{"sessions", e.sessions},
 		{"alerts", e.alertMessages},
 		{"budget requests", e.budgetRequests},

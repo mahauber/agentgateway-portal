@@ -472,6 +472,28 @@ the people and cost centres), five runs per query, while other work ran in the s
 The full size, 10,000 cost centres, was not run for this; the service gets ten requests of 1,000
 descriptors (`ratelimit.Client.CheckMany`) a minute.
 
+### Change of tier (#260)
+
+Every 15 seconds the leader looks for people whose calls of the month name more than one tier. It reads no
+calls: the journal's write statement keeps one row per caller, gateway and month in `journal_tier`, and a
+partial index holds only the rows with more than one tier. For each such person it asks the rate limit
+service for the counters of the other tiers, in as few requests as the pages, and writes only where
+something is missing.
+
+Measured on 2026-12-23 on the Apple M4 Max with `mise run test:scale -- --ci` (10,000 people with calls this
+month, 100 of them with two tiers), while other work ran on the machine:
+
+| Query | p50 | p95 |
+|---|--:|--:|
+| The people whose tier changed this month (100 rows) | 0.4 ms | 1.1 ms |
+| The leader's round with nothing left to carry over | 3.2 ms | 3.8 ms |
+
+On 100,000 synthetic rows a month, 1,000 of them with two tiers, the first query took 1.1 ms (`EXPLAIN ANALYZE`,
+PostgreSQL 19). A carry-over itself is two transactions and two or three requests to the service, one
+person after the other; a day on which thousands of people change tier at once was not measured. The write
+path showed no cost above the noise of the runs: 24,164 entries a second with a tier on every person's
+call, 22,222 without.
+
 ## Prices of the page Models (issue #254)
 
 The page reads the prices of the last 28 days (`journal.Store.Prices`): one scan of the daily sums of

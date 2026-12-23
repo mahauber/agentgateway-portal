@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { budgetChecks, requestChecks, resetBudgets, waitForSigningKey } from "./budgets-kind.ts";
 import { FOCUS_EXPORT_DUMPS, FOCUS_EXPORT_VALUES, focusExportChecks } from "./focus-export-kind.ts";
-import { personClaimChecks } from "./person-kind.ts";
+import { accessLog, personClaimChecks } from "./person-kind.ts";
 import {
   chat,
   freePort,
@@ -83,7 +83,9 @@ person, that an amount set in the portal applies without a restart of the rate l
 cost centre's pot limits everyone in it and, used up, alerts the webhook channel that budgets.alerts
 names for cost centres once at 80 and once at 100 percent (failed, since the channel's URL answers
 nobody), that the audit log and a hand edit of the amounts show it,
-that the page Usage shows an opened person's tier and use as the rate limit service counts them, and both tiers of a person whose tier changes, and that a change of the rendered ConfigMap is set back;
+that the page Usage shows an opened person's tier and use as the rate limit service counts them, that
+what a person used moves with the tier to the larger one and back, where the next call is refused, that a person back in
+a used-up tier is shown there and calls again after a raise, and that a change of the rendered ConfigMap is set back;
 and budget requests and raises: a request of employee1 on a used-up tier that admin1 grants lets the
 next call pass, a declined request, a credit above the counter that is cut to it until the counter in
 Valkey is at zero, and a granted request on a key of employee1's that got 429. Without --release it also runs a second
@@ -1636,6 +1638,7 @@ async function main(): Promise<number> {
         run,
         perCall: PRICED.total,
         alertChannel: ALERTS.channel,
+        logToJournal: () => accessLog(kind, remoteValues !== undefined, false),
       });
       kind.say("running the checks of budget requests and raises");
       await requestChecks({ kind, portal, check, gateway: people, mint, run, perCall: PRICED.total, keys: gateway });

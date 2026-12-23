@@ -312,15 +312,33 @@ func readCounter(ctx context.Context, c Counter) (int64, string, error) {
 			continue
 		}
 
-		if a.Limit == nil || !a.Monthly {
+		counter, ok := a.Counter()
+		if !ok {
 			return 0, addr, ErrNoCounter
 		}
 
-		if a.OverLimit {
-			return int64(*a.Limit), addr, nil
+		if !beyondLimit(a) {
+			return counter, addr, nil
 		}
 
-		return int64(*a.Limit) - int64(min(a.Remaining, *a.Limit)), addr, nil
+		uncapped := c
+		uncapped.Descriptor = ratelimit.Uncapped(c.Descriptor.Entries)
+
+		if a, err = readOne(ctx, uncapped, addr, len(addrs)-i); err == nil && a.OverLimit {
+			err = ErrCachedCounter
+		}
+
+		if err != nil {
+			errs = append(errs, err)
+
+			continue
+		}
+
+		if counter, ok = a.Counter(); !ok {
+			return 0, addr, ErrNoCounter
+		}
+
+		return counter, addr, nil
 	}
 
 	return 0, "", errors.Join(errs...)

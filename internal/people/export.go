@@ -124,6 +124,7 @@ type document struct {
 	keyActions     []keyActionJSON
 	requests       []requestJSON
 	raises         []raiseJSON
+	carryOvers     []carryOverJSON
 	budgetActions  []budgetActionJSON
 	amounts        []amountJSON
 	counters       []budgets.JSON
@@ -224,7 +225,7 @@ func (s *Service) write(ctx context.Context, p Person, reason string, clusters [
 
 	d.readKeys(clusters)
 
-	if err := d.readLedger(ctx, tx); err != nil {
+	if err := errors.Join(d.readLedger(ctx, tx), d.readCarryOvers(ctx, tx)); err != nil {
 		return err
 	}
 
@@ -337,6 +338,7 @@ func (d *document) stream(ctx context.Context, tx pgx.Tx, w io.Writer) error {
 		{"key_actions", d.keyActions},
 		{"budget_requests", d.requests},
 		{"raises", d.raises},
+		{"carry_overs", d.carryOvers},
 		{"budget_actions", d.budgetActions},
 		{"budget_amounts", d.amounts},
 		{"budget_counters", d.counters},
@@ -346,6 +348,10 @@ func (d *document) stream(ctx context.Context, tx pgx.Tx, w io.Writer) error {
 		if err := errors.Join(enc.WriteToken(jsontext.String(m.name)), json.MarshalEncode(enc, m.value)); err != nil {
 			return err
 		}
+	}
+
+	if err := streamRows[tierJSON](ctx, tx, enc, "budget_tiers", tiersSQL, d.person.JournalIDs); err != nil {
+		return err
 	}
 
 	if err := streamRows[monthJSON](ctx, tx, enc, "monthly_sums", monthlySQL, d.person.JournalIDs); err != nil {

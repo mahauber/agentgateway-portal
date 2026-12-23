@@ -722,6 +722,8 @@ spec:
             expression: 'default(jwt.cost_center, "")'
           - name: portal.caller_name
             expression: 'jwt["preferred_username"]'
+          - name: portal.tier
+            expression: '"budget-large" in default(jwt.groups, []) ? "large" : "small"'
       otlp:
         backendRef:
           kind: Service
@@ -730,4 +732,4 @@ spec:
           port: 4318
         protocol: HTTP
         path: /v1/logs
-        filter: has(llm.requestModel)
+        filter: has(llm.requestModel) || response.code == 429

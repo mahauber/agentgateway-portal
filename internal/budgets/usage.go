@@ -33,6 +33,8 @@ type Usage struct {
 	journal  Journal
 	service  RateLimitClient
 	credit   CreditService
+	carried  CarryReader
+	counters CounterService
 	now      func() time.Time
 
 	discovery cached[Discovery]
@@ -76,7 +78,11 @@ type Budget struct {
 	// Entries are the dimension's entries with the values of the counter.
 	Entries []EntryValue
 	Amount  money.Units
-	Used    money.Units
+	// Used is at most Amount, but beyond it with Carried.
+	Used money.Units
+	// Carried is what the person used in other tiers of the budget this month and Used holds too,
+	// before credits.
+	Carried money.Units
 	// UsedUp reports that the service refuses calls on the counter.
 	UsedUp bool
 
@@ -188,9 +194,10 @@ type Query struct {
 // Answer is what a Query found.
 type Answer struct {
 	// People holds by subject, for each dimension with the entry of the person whose other entries
-	// are a cost centre or a tier, the counter of each tier of the configuration that the person
-	// has used this month, with the cost centre of the person's newest call. A person without use
-	// of a tier this month has no budget of that dimension.
+	// are a cost centre or a tier, the counter of the person's tier with the cost centre of the
+	// person's newest call. The tier is that of the newest call that names one, for the dimensions
+	// of Discovery.PerTier. Otherwise it is each tier of the configuration that the person has used
+	// this month, and a person without use of a tier this month has no budget of that dimension.
 	People map[string][]Budget
 	// Pots holds the counter of each dimension whose only entry is the cost centre, where an amount
 	// applies, for the cost centre of the newest call of Query.PotsOf. Everyone in the cost centre
@@ -205,6 +212,7 @@ type Answer struct {
 
 type target struct {
 	person string
+	tier   string
 	pot    bool
 	field  Field
 	value  string
@@ -227,6 +235,10 @@ func (s *Usage) Ask(ctx context.Context, month time.Time, q Query) (Answer, erro
 	}
 
 	answers, err := s.askAll(ctx, v, qs)
+	if err == nil {
+		err = s.addCarried(ctx, v, month, qs, targets, answers)
+	}
+
 	if err != nil {
 		return Answer{}, err
 	}
@@ -251,7 +263,7 @@ func (a *Answer) add(t target, dim Dimension, b Budget) {
 	case t.pot:
 		a.Pots = append(a.Pots, b)
 	case t.person != "":
-		if b.Used > 0 || b.overLimit || !hasTier(dim) {
+		if b.Used > 0 || b.overLimit || t.tier != "" || !hasTier(dim) {
 			a.People[t.person] = append(a.People[t.person], b)
 		}
 	default:
@@ -322,8 +334,22 @@ func (s *Usage) peopleQuestions(ctx context.Context, v view, month time.Time, q 
 		targets []target
 	)
 
+	perTier := perTierIDs(v.dims)
+
 	for _, subject := range people {
 		for _, dim := range v.dims {
+			tier := ""
+			if perTier[dim.ID()] {
+				tier = facts[subject].Tier
+			}
+
+			if tier != "" {
+				qs = append(qs, question{dim: dim, entries: dim.tierEntries(tier, subject)})
+				targets = append(targets, target{person: subject, tier: tier})
+
+				continue
+			}
+
 			for _, p := range personPaths(v, dim, subject, facts[subject].CostCenter) {
 				qs = append(qs, question{dim: dim, entries: p})
 				targets = append(targets, target{person: subject})
@@ -475,6 +501,84 @@ func (s *Usage) askAll(ctx context.Context, v view, qs []question) ([]*Budget, e
 	return out, nil
 }
 
+func perTierIDs(dims []Dimension) map[string]bool {
+	out := map[string]bool{}
+	for _, dim := range (Discovery{Dimensions: dims}).PerTier() {
+		out[dim.ID()] = true
+	}
+
+	return out
+}
+
+func (s *Usage) addCarried(ctx context.Context, v view, month time.Time, qs []question, targets []target, answers []*Budget) error {
+	var people []string
+
+	ofTier := map[string]int{}
+
+	for i, t := range targets {
+		if t.tier != "" && answers[i] != nil {
+			people = append(people, t.person)
+			ofTier[carryKey(qs[i].dim.Names(), t.person)+"\x1e"+t.tier] = i
+		}
+	}
+
+	if s.carried == nil || len(people) == 0 {
+		return nil
+	}
+
+	sums, err := s.carried.Carried(ctx, s.settings.Gateway, month.Format("2006-01"), uniq(people))
+	if err != nil {
+		return err
+	}
+
+	var (
+		over    []*Budget
+		entries [][]ratelimit.Entry
+	)
+
+	for _, c := range sums {
+		i, ok := ofTier[carryKey(c.Descriptor, c.Person)+"\x1e"+c.Tier]
+		if !ok || c.Units <= 0 {
+			continue
+		}
+
+		if answers[i].Carried, err = s.Amount(c.Units); err != nil {
+			return err
+		}
+
+		if answers[i].overLimit {
+			over = append(over, answers[i])
+			entries = append(entries, qs[i].entries)
+		}
+	}
+
+	return s.readBeyond(ctx, v, over, entries)
+}
+
+func (s *Usage) readBeyond(ctx context.Context, v view, over []*Budget, entries [][]ratelimit.Entry) error {
+	if len(over) == 0 {
+		return nil
+	}
+
+	d, err := s.Discovery(ctx)
+	if err != nil {
+		return err
+	}
+
+	units, _, err := counterReader{service: s.counterService(d), domain: v.domain, addrs: v.addrs}.read(ctx, entries)
+	if err != nil {
+		return err
+	}
+
+	for i, b := range over {
+		if b.Used, err = s.Amount(units[i]); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
 func askAny(ctx context.Context, v view, descriptors [][]ratelimit.Entry) ([]ratelimit.Answer, error) {
 	errs := []error{ErrUnavailable}
 
@@ -562,6 +666,7 @@ type JSON struct {
 	Remaining money.Units  `json:"remaining"`
 	Percent   int          `json:"percent"`
 	UsedUp    bool         `json:"used_up"`
+	Carried   money.Units  `json:"carried,omitzero"`
 }
 
 // JSON returns b as the API shows it.
@@ -569,6 +674,7 @@ func (b Budget) JSON() JSON {
 	return JSON{
 		Gateway: b.Gateway, Dimension: b.Dimension, Entries: b.Entries, Amount: b.Amount, Used: b.Used,
 		Remaining: b.Remaining(), Percent: b.Percent(), UsedUp: b.UsedUp,
+		Carried: min(b.Carried, b.Used),
 	}
 }
 

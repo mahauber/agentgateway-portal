@@ -90,7 +90,7 @@ func entryFor(r *mrand.Rand, callers map[usage.CallerKind][]caller, day time.Tim
 	}
 
 	if kind == usage.Person {
-		e.CallerName = personName(c.n)
+		e.CallerName, e.Tier = personName(c.n), personTier(c.n)
 	}
 
 	if kind == usage.VirtualKey {

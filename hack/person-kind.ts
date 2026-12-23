@@ -36,7 +36,7 @@ async function apply(kind: Kind, name: string, change: (spec: Spec) => void) {
   await kind.kubectlIn(JSON.stringify(object), "apply", "--server-side", "--force-conflicts", "--filename", "-");
 }
 
-function accessLog(kind: Kind, tokenBackend: boolean, person: boolean) {
+export function accessLog(kind: Kind, tokenBackend: boolean, person: boolean) {
   return apply(kind, "people-access-log", (spec) => {
     const log = (spec.frontend as { accessLog: { attributes: { add: { name: string }[] }; otlp: Spec } }).accessLog;
     log.attributes.add = log.attributes.add.filter((a) => a.name !== "portal.person");

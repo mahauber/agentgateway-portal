@@ -12,6 +12,7 @@ type Budget = {
   amount: string;
   used: string;
   used_up: boolean;
+  carried?: string;
 };
 
 type AuditRow = { kind: string; actor: string; reason: string; budget?: { dimension: string; values: string[] } };
@@ -25,6 +26,7 @@ export type BudgetRun = {
   run: string;
   perCall: string;
   alertChannel?: string;
+  logToJournal: () => Promise<void>;
 };
 
 export async function token(
@@ -294,31 +296,7 @@ export async function budgetChecks(r: BudgetRun) {
     return [ok, `ann ${JSON.stringify(a)}; carl ${JSON.stringify(c)}`];
   });
 
-  await check("a person whose tier changes in the month shows the use of both tiers", async () => {
-    const month = new Date().toISOString().slice(0, 7);
-    const dora = `e2e-${run}-dora`;
-    const small = await token(r.mint, dora, [], `CC-${run}`);
-    const large = await token(r.mint, dora, ["budget-large"], `CC-${run}`);
-    const statuses = [
-      (await chat(gateway, small, "stub-priced", { prefix: "" })).status,
-      (await chat(gateway, large, "stub-priced", { prefix: "" })).status,
-    ];
-    const usage = await portal.call(
-      "GET",
-      `/usage?by=person&from=${month}&to=${month}&caller_kind=person&caller=${dora}`,
-    );
-    const page = JSON.parse(usage.text) as { budgets: Budget[] };
-    const tiers = page.budgets
-      .filter((b) => b.dimension === "tier/user")
-      .map((b) => `${b.entries.find((e) => e.name === "tier")?.value}:${b.used}`)
-      .sort();
-    const ok =
-      statuses.every((s) => s === 200) &&
-      tiers.length === 2 &&
-      tiers[0].startsWith("large:") &&
-      tiers[1].startsWith("small:");
-    return [ok, `calls ${statuses.join(",")}; tiers with use ${tiers.join(", ")}`];
-  });
+  await tierChangeCheck(r);
 
   await check("a valid hand edit of the amounts is taken over and audited", async () => {
     const hand = `CC-HAND-${run}`;
@@ -388,6 +366,127 @@ export async function budgetChecks(r: BudgetRun) {
   });
 }
 
+async function tieredPerson(r: BudgetRun, subject: string) {
+  const month = new Date().toISOString().slice(0, 7);
+  const bearers: Record<string, string> = {
+    small: await token(r.mint, subject, [], `CC-${r.run}`),
+    large: await token(r.mint, subject, ["budget-large"], `CC-${r.run}`),
+  };
+  const person = {
+    seen: [] as string[],
+    calls: 0,
+    own: [] as Budget[],
+    async call(tier: string): Promise<number> {
+      const { status } = await chat(r.gateway, bearers[tier], "stub-priced", { prefix: "" });
+      person.seen.push(`${tier} ${status}`);
+      if (status === 200) person.calls++;
+      return status;
+    },
+    async shows(tier: string): Promise<boolean> {
+      const start = Date.now();
+      while (Date.now() - start < 45_000) {
+        const usage = await r.portal.call(
+          "GET",
+          `/usage?by=person&from=${month}&to=${month}&caller_kind=person&caller=${subject}`,
+        );
+        const page = JSON.parse(usage.text) as { budgets: Budget[]; total: { requests: number } };
+        person.own = page.budgets.filter((b) => b.dimension === "tier/user");
+        const [b, ...more] = person.own;
+        const one = b !== undefined && more.length === 0 && b.entries.some((e) => e.name === "tier" && e.value === tier);
+        if (one && page.total.requests > 0 && units(b.used) === units(r.perCall) * BigInt(person.calls)) return true;
+        await sleep(2000);
+      }
+      return false;
+    },
+    async settle(tier: string, wanted = 200): Promise<boolean> {
+      for (let i = 0; i < 3; i++) {
+        if ((await person.call(tier)) !== wanted) return false;
+        if (await person.shows(tier)) return true;
+      }
+      return false;
+    },
+  };
+  return person;
+}
+
+async function tierChangeCheck(r: BudgetRun) {
+  const { portal, check, run, perCall } = r;
+  await r.logToJournal();
+
+  await check("a person whose tier changes keeps one budget for the month, there and back", async () => {
+    const dora = `e2e-${run}-dora`;
+    const person = await tieredPerson(r, dora);
+    const spendMore = async () => {
+      for (let i = 0; i < 5; i++) await person.call("large");
+      return person.shows("large");
+    };
+    const settled =
+      (await person.settle("small")) &&
+      (await person.settle("large")) &&
+      (await spendMore()) &&
+      (await person.settle("small"));
+    const { own, calls } = person;
+    const refused = await person.call("small");
+    const again = await person.call("large");
+    const inValkey = await counter(r.kind, dora);
+    const audit = JSON.parse((await portal.call("GET", "/audit?kind=carry_over")).text) as (AuditRow & {
+      result: string;
+    })[];
+    const mine = audit.filter((a) => a.budget?.values.includes(dora));
+    const ok =
+      settled &&
+      refused === 429 &&
+      again === 200 &&
+      own[0].used_up &&
+      units(own[0].used) > units(own[0].amount) &&
+      units(own[0].carried ?? "0") > 0n &&
+      BigInt(inValkey) * 10n ** 13n === units(perCall) * BigInt(calls) &&
+      mine.length >= 2 &&
+      mine.length <= 3 &&
+      mine.every((a) => a.result === "done" && a.actor === "portal");
+    return [
+      ok,
+      `calls ${person.seen.join(", ")}; own budget ${JSON.stringify(own)}; ${inValkey} units on the counter of small after ${calls} calls; audit ${mine.map((a) => `${a.budget?.values[0]}: ${a.reason}`).join("; ")}`,
+    ];
+  });
+
+  await check("a person back in a used-up tier is shown there after a 429 and calls again after a raise", async () => {
+    const eli = `e2e-${run}-eli`;
+    const person = await tieredPerson(r, eli);
+    if (!(await person.settle("small"))) return [false, `small was never settled: ${person.seen.join(", ")}`];
+    while (person.seen.length < 12 && person.seen.at(-1) !== "small 429") {
+      await person.call("small");
+      await sleep(300);
+    }
+    const moved = await person.settle("large");
+    const back = await person.settle("small", 429);
+    const [shown] = person.own;
+    if (!moved || !back || !shown) {
+      return [false, `calls ${person.seen.join(", ")}; own budget ${JSON.stringify(person.own)}`];
+    }
+    const raise = body<{ raise: Raise }>(
+      await portal.call("POST", "/raises", {
+        target: { kind: "budget", dimension: shown.dimension, values: shown.entries.map((e) => e.value) },
+        amount: "0.04",
+        reason: "kind end-to-end test",
+      }),
+      201,
+      "POST /raises",
+    ).raise;
+    const after = await person.call("small");
+    const ok =
+      shown.used_up &&
+      units(shown.used) > units(shown.amount) &&
+      raise.state === "applied" &&
+      raise.used_up === false &&
+      after === 200;
+    return [
+      ok,
+      `calls ${person.seen.join(", ")}; shown ${JSON.stringify(shown)}; raise of ${raise.amount} leaves ${raise.counter} before, used up ${raise.used_up}`,
+    ];
+  });
+}
+
 type Request = { id: number; state: string; amount: string; decision: string; granted: string | null };
 
 type Raise = {
@@ -450,7 +549,7 @@ async function auditCounts(portal: Portal): Promise<Record<string, number>> {
   return Object.fromEntries(kinds);
 }
 
-export async function requestChecks(r: BudgetRun & { keys: string }) {
+export async function requestChecks(r: Omit<BudgetRun, "logToJournal"> & { keys: string }) {
   const { portal, check, gateway, run } = r;
   const audited = await auditCounts(portal);
   const person = new Portal(portal.base, portal.issuer);
@@ -528,9 +627,9 @@ export async function requestChecks(r: BudgetRun & { keys: string }) {
       const annToken = await token(r.mint, subject, [], `CC-${run}`);
       const after = (await chat(gateway, annToken, "stub-priced", { prefix: "" })).status;
       const ok =
-        raises.length >= 1 &&
+        raises.length === 1 &&
         raises.every((x) => x.state === "applied" && x.capped && units(x.amount) === units(x.counter)) &&
-        units(raises[0].amount) === units("0.04") &&
+        units(raises[0].amount) > units("0.04") &&
         credited === BigInt(before) * 10n ** 13n &&
         left === 0 &&
         last.status === 409 &&

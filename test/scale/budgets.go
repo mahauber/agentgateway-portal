@@ -3,10 +3,12 @@ package main
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -121,7 +123,7 @@ func rankedIDs(ctx context.Context, store *journal.Store, q journal.RankQuery) (
 	return ids, nil
 }
 
-func budgetQueries(ctx context.Context, store *journal.Store, today time.Time, person, address string) ([]portalQuery, error) {
+func budgetQueries(ctx context.Context, pool *pgxpool.Pool, store *journal.Store, today time.Time, person, address string) ([]portalQuery, error) {
 	current := monthOf(today)
 	page := journal.RankQuery{From: current, To: current, Order: journal.MeasureCost, Limit: callPage}
 
@@ -146,6 +148,11 @@ func budgetQueries(ctx context.Context, store *journal.Store, today time.Time, p
 
 			return int64(len(list)), err
 		}},
+		{"budgets: changes of tier", "The people whose calls of the month name more than one budget tier, which the leader reads every 15 seconds", func(ctx context.Context) (int64, error) {
+			list, err := store.TierChanges(ctx, usage.DefaultGateway, current)
+
+			return int64(len(list)), err
+		}},
 	}
 
 	if address == "" {
@@ -158,7 +165,9 @@ func budgetQueries(ctx context.Context, store *journal.Store, today time.Time, p
 	}
 
 	cluster := budgetCluster{rendered: rendered}
-	services := []*budgets.Usage{budgets.NewUsage(budgetSettings(address), cluster, cluster, store, nil).WithClock(func() time.Time { return today })}
+	carried := budgets.NewCarryOvers(pool)
+	services := []*budgets.Usage{budgets.NewUsage(budgetSettings(address), cluster, cluster, store, nil).WithClock(func() time.Time { return today }).WithCarryOvers(carried, nil)}
+	carrier := budgets.NewCarrier(services[0], store, carried, slog.New(slog.DiscardHandler))
 
 	return append(queries,
 		portalQuery{"budgets: page of people with budgets", "Usage, first 50 people by cost and the budgets of each from the rate limit service in one request, current month", func(ctx context.Context) (int64, error) {
@@ -190,6 +199,9 @@ func budgetQueries(ctx context.Context, store *journal.Store, today time.Time, p
 			found, err := services[0].Shared(ctx)
 
 			return int64(len(found)), err
+		}},
+		portalQuery{"budgets: carry-over between tiers", "The leader's round every 15 seconds with nothing left to carry over: the changes of tier, what was carried over and the counters of the other tiers from the rate limit service", func(ctx context.Context) (int64, error) {
+			return 0, carrier.RunOnce(ctx)
 		}},
 	), nil
 }

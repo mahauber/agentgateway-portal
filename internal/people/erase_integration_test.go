@@ -227,6 +227,8 @@ func staysOnPurpose() map[string]string {
 	stays := map[string]string{
 		"legacy": others, "group.purpose": others, "legacy.purpose": content, "purpose": content,
 		"budget_raise.error": "the rate limit service's error", "budget_audit.error": "the rate limit service's error",
+		"budget_audit.carry_over": "the portal's own words", "budget_carry_over.descriptor": "a budget", "budget_carry_over.tier": "a tier",
+		"budget_carry_over.tiers": "tiers", "budget_carry_over.error": "the rate limit service's error",
 		"budget_raise.own": "the reason of an own action", "person_request.reason": "the reason of an own export",
 		"budget_raise.on_the_person": others, "budget_audit.decline": others, "budget_audit.amount": others,
 		"alert.gateway": "where the alert came from", "alert.channel": "where the alert went", "alert.error": "why it failed",
@@ -384,7 +386,7 @@ func TestErasure_complete(t *testing.T) {
 
 			for part, n := range map[string]int{
 				"sessions": 0, "keys": issued, "budget_requests": decided, "budget_counters": 1, "budget_amounts": 1, "alerts": 0,
-				"monthly_sums": 0, "daily_sums": 0, "calls": 0,
+				"monthly_sums": 0, "daily_sums": 0, "calls": 0, "budget_tiers": 0, "carry_overs": 0,
 			} {
 				if got := partOf(t, own, part); len(got) != n {
 					t.Errorf("%s of the export for the erased ids = %v, want %d", part, got, n)
@@ -433,7 +435,7 @@ func TestErasure_stopsAnywhere(t *testing.T) {
 	t.Parallel()
 
 	steps := []string{
-		"begin", "calls", "daily sums", "sessions", "alerts", "budget requests", "own actions", "budget values", "texts", "keys", "revisions", "delete calls",
+		"begin", "calls", "daily sums", "budget tiers", "sessions", "alerts", "budget requests", "own actions", "budget values", "texts", "keys", "revisions", "delete calls",
 	}
 
 	for _, actions := range []Actions{KeepActions, ReplaceActions} {
@@ -1117,6 +1119,59 @@ func TestErasure_besideWriters(t *testing.T) {
 
 	if got := number1(t, pool, `SELECT count(*) FROM journal_event WHERE caller_id = $1`, e.ErasedID); got == 0 || n.Load() < 100 {
 		t.Errorf("%d calls under the random id of %d written: the test does not run beside writers", got, n.Load())
+	}
+}
+
+func TestErasure_budgetTiers(t *testing.T) {
+	t.Parallel()
+
+	pool := freshPool(t)
+	store := journal.New(pool, journal.Retention{EventMonths: 1, DailyMonths: 13})
+	s := New(pool, nil, nil, "EUR", quietLog())
+	now := time.Now().UTC()
+
+	for i, id := range []string{"anna-1", "anna-2", "bob-1"} {
+		c := call(now, fmt.Sprintf("r%d", i), id, usage.Person, 0)
+		c.Tier = "large"
+		write(t, store, c)
+	}
+
+	execAll(t, pool, `INSERT INTO budget_carry_over (gateway, month, descriptor, person, tier, units, counter_units, total_units, state, done_at)
+		SELECT 'default', '2026-12', '{tier,user}', person, 'large', 5, 0, 5, state, CASE WHEN state <> 'pending' THEN now() END
+		FROM (VALUES ('anna-1', 'pending'), ('anna-2', 'unknown'), ('anna-1', 'applied'), ('anna-2', 'applied'), ('bob-1', 'pending')) AS v (person, state)`)
+
+	p := Person{JournalIDs: []string{"anna-1", "anna-2"}}
+
+	preview, err := s.PreviewErasure(t.Context(), p, KeepActions, "Case 2026-114", bob.actor())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := s.StartErasure(t.Context(), p, KeepActions, "Case 2026-114", bob.actor()); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := s.Erase(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	list, err := s.Erasures(t.Context())
+	if err != nil || len(list) != 1 {
+		t.Fatalf("Erasures() = %+v, %v", list, err)
+	}
+
+	for name, counts := range map[string]Counts{"preview": preview.Counts, "erasure": list[0].Counts} {
+		if counts["budget_tiers"] != 2 || counts["carry_overs"] != 4 {
+			t.Errorf("counts of the %s = %v, want 2 budget_tiers and 4 carry_overs", name, counts)
+		}
+	}
+
+	if got := listOf[string](t, pool, `SELECT person FROM budget_carry_over ORDER BY id`); !slices.Equal(got, []string{"erased-1", "erased-2", "erased", "erased", "bob-1"}) {
+		t.Errorf("people of the carry-overs = %q", got)
+	}
+
+	if got := listOf[string](t, pool, `SELECT caller_id FROM journal_tier`); !slices.Equal(got, []string{"bob-1"}) {
+		t.Errorf("people with a tier = %q", got)
 	}
 }
 

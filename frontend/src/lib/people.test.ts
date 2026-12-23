@@ -171,9 +171,11 @@ describe("an erasure in words", () => {
   });
 
   it("names what changed, what stays and what went wrong", () => {
-    expect(changeLines({ keys: 1, daily_sums: 1200, calls: 1, sessions: 0 })).toEqual([
+    expect(changeLines({ keys: 1, daily_sums: 1200, calls: 1, sessions: 0, carry_overs: 2, budget_tiers: 1 })).toEqual([
       "1 call",
       "1,200 daily sums",
+      "1 budget tier",
+      "2 carry-overs between tiers",
       "1 key Secret",
     ]);
     expect(leftLines({ own_actions: 2, new_code: 1 })).toEqual([

@@ -177,6 +177,10 @@ func scale(ctx context.Context, log *slog.Logger, c config) (*report, error) {
 		return nil, err
 	}
 
+	if err := tierCallers(ctx, log, pool, c.today); err != nil {
+		return nil, err
+	}
+
 	capped, err := journal.Open(ctx, url+"&statement_timeout="+strconv.FormatInt(c.timeout.Milliseconds(), 10))
 	if err != nil {
 		return nil, err
@@ -373,7 +377,7 @@ func measurePortal(ctx context.Context, pool *pgxpool.Pool, store *journal.Store
 	queries = append(queries, calls...)
 	queries = append(queries, usageQueries(store, c.today, busiestPerson)...)
 
-	budgetQs, err := budgetQueries(ctx, store, c.today, busiestPerson, c.ratelimit)
+	budgetQs, err := budgetQueries(ctx, pool, store, c.today, busiestPerson, c.ratelimit)
 	if err != nil {
 		return err
 	}

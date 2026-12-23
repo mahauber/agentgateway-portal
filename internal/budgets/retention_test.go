@@ -32,7 +32,7 @@ func TestRetention_RunOnce(t *testing.T) {
 		trimmer trimmer
 		log     string
 	}{
-		"rows deleted":    {trimmer{done: Trimmed{Audit: 3, Raises: 2, Requests: 1}}, "level=INFO msg=\"budget rows beyond the retention deleted\" audit=3 requests=1 raises=2"},
+		"rows deleted":    {trimmer{done: Trimmed{Audit: 3, Raises: 2, Requests: 1, CarryOvers: 4}}, "level=INFO msg=\"budget rows beyond the retention deleted\" audit=3 requests=1 raises=2 carry_overs=4"},
 		"nothing to do":   {trimmer{}, ""},
 		"without a store": {trimmer{err: errors.New("no connection")}, "level=ERROR msg=\"budget retention\" error=\"no connection\""},
 	} {

@@ -126,6 +126,15 @@ describe("amounts", () => {
     expect(amountChange({ ...r, budget: { ...r.budget, previous_amount: "42949.67295", amount: "1234.5" } })).toBe(
       "€42,949.67 → €1,234.50",
     );
+    const carried = {
+      kind: "carry_over",
+      budget: { dimension: "tier/user", values: ["large", "ada"], amount: "4.00", previous_amount: "0.10" },
+    } as AmountRevision;
+    expect(amountChange(carried)).toBe("€4.00 carried over, €0.10 used before");
+    expect(amountChange({ ...carried, budget: { ...carried.budget, amount: "-3.00" } })).toBe(
+      "€3.00 taken off, €0.10 used before",
+    );
+    expect(amountTarget(carried)).toBe("tier/user: large · ada");
     expect(amountTarget(r)).toBe("cost_center: CC-1");
     expect(amountTarget({ ...r, budget: { ...r.budget, values: [] } })).toBe("cost_center: every other cost_center");
     expect(amountTarget({ ...r, budget: { ...r.budget, dimension: "tier/user", values: [] } })).toBe(

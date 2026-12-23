@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"mime"
 	"net/http"
+	"slices"
 	"time"
 
 	logspb "go.opentelemetry.io/proto/otlp/logs/v1"
@@ -22,9 +24,11 @@ const (
 	codeUnavailable     = 14
 )
 
-// Writer records entries and returns how many of them were new.
+// Writer records entries and returns how many of them were new, and moves callers to the budget tier
+// they were seen in without a call to record (Store.SeeTiers).
 type Writer interface {
 	Write(ctx context.Context, entries []Entry) (int, error)
+	SeeTiers(ctx context.Context, seen []TierSighting) (int, error)
 }
 
 // Ingest receives OTLP/HTTP log export requests in protobuf, as the OpenTelemetry Collector's
@@ -90,6 +94,7 @@ func (h *Ingest) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	h.seeTiers(r.Context(), t.seen)
 	h.Metrics.accepted.Add(uint64(inserted))
 	h.Metrics.duplicate.Add(uint64(len(entries) - inserted))
 	h.Metrics.unsplit.Add(t.unsplit)
@@ -135,10 +140,37 @@ type tally struct {
 	observed   uint64
 	unsplit    uint64
 	unpriced   uint64
+	seen       map[tierKey]TierSighting
+}
+
+type tierKey struct {
+	month           month
+	gateway, caller string
+}
+
+func (t *tally) see(s *TierSighting, allowed func(gateway string) bool) {
+	if s == nil || !allowed(s.Gateway) {
+		return
+	}
+
+	key := tierKey{monthOf(s.At), s.Gateway, s.Caller}
+	if old, ok := t.seen[key]; !ok || old.At.Before(s.At) {
+		t.seen[key] = *s
+	}
+}
+
+func (h *Ingest) seeTiers(ctx context.Context, seen map[tierKey]TierSighting) {
+	if len(seen) == 0 {
+		return
+	}
+
+	if _, err := h.Writer.SeeTiers(ctx, slices.Collect(maps.Values(seen))); err != nil {
+		h.Log.ErrorContext(ctx, "budget tiers of refused calls not recorded", "error", err)
+	}
 }
 
 func (h *Ingest) decide(req *logspb.LogsData, window Window, s sender, limited bool) tally {
-	t := tally{entries: []Entry{}, ignored: map[Reason]uint64{}, mismatched: map[string]uint64{}}
+	t := tally{entries: []Entry{}, ignored: map[Reason]uint64{}, mismatched: map[string]uint64{}, seen: map[tierKey]TierSighting{}}
 
 	for _, rl := range req.GetResourceLogs() {
 		for _, sl := range rl.GetScopeLogs() {
@@ -146,6 +178,7 @@ func (h *Ingest) decide(req *logspb.LogsData, window Window, s sender, limited b
 				d := h.Mapping.Decide(rec, rl.GetResource(), window)
 				if d.Reason != "" {
 					t.ignored[d.Reason]++
+					t.see(d.Seen, func(gateway string) bool { return !limited || s.observe || s.allows(gateway) })
 
 					continue
 				}

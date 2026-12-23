@@ -471,9 +471,17 @@ const ACTIONS: Record<string, string> = {
   budget_requested: "More budget requested",
   request_declined: "Request declined",
   budget_raised: "Budget raised",
+  budget_carried_over: "Use carried over",
 };
 
-const BUDGET_ACTIONS = ["amount_set", "amount_removed", "budget_requested", "request_declined", "budget_raised"];
+const BUDGET_ACTIONS = [
+  "amount_set",
+  "amount_removed",
+  "budget_requested",
+  "request_declined",
+  "budget_raised",
+  "budget_carried_over",
+];
 
 export const AUDIT_ACTIONS = Object.keys(ACTIONS).filter((a) => !BUDGET_ACTIONS.includes(a));
 

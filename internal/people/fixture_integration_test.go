@@ -312,6 +312,17 @@ func fillDatabase(t *testing.T, pool *pgxpool.Pool) {
 			"kind": "amount", "target_kind": nil, "request_id": nil, "reason": other.mark("budget_audit.amount"),
 		}))
 
+		add(me, "budget_audit", with(audit, values{
+			"kind": "carry_over", "actor": "portal", "actor_subject": "", "actor_issuer": "", "request_id": nil,
+			"reason": me.mark("budget_audit.carry_over"),
+		}))
+		add(me, "budget_carry_over", values{
+			"gateway": "default", "month": month, "person": me.journalID(), "units": 1, "counter_units": 0, "state": "applied", "done_at": now,
+		})
+		add(me, "journal_tier", values{
+			"month": time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC), "caller_id": me.journalID(),
+		})
+
 		add(carla, "budget_request", with(target, with(actedBy("requester", carla), values{
 			"target_kind": "key", "descriptor": []string{}, "budget_values": []string{me.journalID()}, "units": 1, "state": "open", "decided_at": nil,
 			"decider": "", "decider_subject": "", "decider_issuer": "", "decision": "",

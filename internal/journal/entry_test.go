@@ -354,6 +354,36 @@ func TestMappingDecide_callerName(t *testing.T) {
 	}
 }
 
+func TestMappingDecide_tier(t *testing.T) {
+	t.Parallel()
+
+	tier := func(v string) *commonpb.KeyValue { return str("portal.tier", v) }
+
+	for name, tt := range map[string]struct {
+		rec      *logspb.LogRecord
+		expected string
+	}{
+		"none":            {personCall(), ""},
+		"a person":        {personCall(tier("large")), "large"},
+		"an application":  {personCall(tier("large"), str("caller_kind", "machine")), "large"},
+		"a key":           {keyCall(tier("large")), ""},
+		"an agent":        {agentCall(tier("large")), ""},
+		"not a string":    {personCall(num("portal.tier", 7)), ""},
+		"too long":        {personCall(tier(strings.Repeat("a", 256))), ""},
+		"a control":       {personCall(tier("lar\nge")), ""},
+		"another's value": {personCall(str("tier", "large")), ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got := DefaultMapping().Decide(tt.rec, &resourcepb.Resource{}, testWindow)
+			if got.Reason != "" || got.Entry.Tier != tt.expected {
+				t.Errorf("Decide() = %q with tier %q, want %q", got.Reason, got.Entry.Tier, tt.expected)
+			}
+		})
+	}
+}
+
 func TestMappingDecide_person(t *testing.T) {
 	t.Parallel()
 

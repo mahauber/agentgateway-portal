@@ -281,3 +281,48 @@ test("the audit log lists requests, declines and raises by kind", async ({ page,
   await expect(request).toContainText("More budget requested");
   await expect(request).toContainText("asks for €15.00 more");
 });
+
+test.describe("after a change of tier", () => {
+  test.use({ scenario: { tierChanged: true } });
+
+  test("the pages show one budget with what was used in the other tier, and the audit log the change", async ({
+    page,
+    api,
+  }) => {
+    for (const path of ["/my-usage", "/usage?by=model&caller_kind=person&caller=0b6f3c1e-admin1"]) {
+      await page.goto(path);
+      const row = page.getByRole("region", { name: /udgets this month$/ }).getByRole("row", { name: /Tier small/ });
+      await expect(row).toHaveCount(1);
+      await expect(row).toContainText("Tier changed: includes €30.00 used in another tier this month");
+      await expect(row).toContainText("€31.50");
+      await expect(row).toContainText("126 %");
+      await expect(row).toContainText("Used up");
+    }
+
+    api.amountRevisions.push({
+      kind: "carry_over",
+      time: "2026-12-11T10:00:00Z",
+      actor: "portal",
+      action: "budget_carried_over",
+      result: "done",
+      reason: "used in tier large, counts in tier small too",
+      budget: {
+        dimension: "tier/user",
+        values: ["small", "0b6f3c1e-admin1"],
+        month: "2026-12",
+        amount: "30.00",
+        previous_amount: "1.50",
+        target: "budget",
+      },
+    });
+    await page.goto("/audit");
+    await page.getByLabel("Kind").selectOption({ label: "Changes of tier" });
+    await expect(page).toHaveURL(/kind=carry_over/);
+    const change = page.getByRole("row", { name: /tier\/user: small/ });
+    await expect(change).toContainText("Use carried over");
+    await expect(change).toContainText("portal");
+    await expect(change).toContainText(
+      "€30.00 carried over, €1.50 used before · “used in tier large, counts in tier small too”",
+    );
+  });
+});

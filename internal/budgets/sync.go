@@ -183,7 +183,7 @@ func (s *Syncer) entries(old Status, outcomes []Outcome) map[string]EntryStatus 
 	return out
 }
 
-func serviceOf(settings Settings, d Discovery) RateLimitClient {
+func serviceOf(settings Settings, d Discovery) *ratelimit.Client {
 	return &ratelimit.Client{Target: cmp.Or(settings.RateLimit.Address, d.Service.Address())}
 }
 
