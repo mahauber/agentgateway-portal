@@ -104,7 +104,46 @@ type PriceLoss struct {
 	Unpriced      int64
 }
 
-// Source reports usage from the journal. Month is the first instant of a month in UTC. A gateway
+// PriceWindow is how far back the journal looks for the prices calls were charged at. It fits into
+// the single calls every retention keeps, the current and the previous month.
+const PriceWindow = 27 * 24 * time.Hour
+
+// PriceState says how a call was priced.
+type PriceState string
+
+// The price states of a call: Priced has a cost per token direction, a cost of 0 included; Unsplit
+// has a total cost only; Unpriced has no cost because the model has no price at the gateway.
+const (
+	Priced   PriceState = "priced"
+	Unsplit  PriceState = "unsplit"
+	Unpriced PriceState = "unpriced"
+)
+
+// Price is what one call at At was charged for one million tokens of one direction, a decimal
+// rounded to six digits after the point. InInput is set for cached tokens that cost nothing on
+// their own in a call whose input cost something: they are free, or the gateway charged them as
+// input.
+type Price struct {
+	PerMillion string
+	At         time.Time
+	InInput    bool
+}
+
+// ModelPrice is what the calls of a model, as the caller named it, that one real model served were
+// charged at last. LastState is the state of the newest call. A direction is nil without a call to
+// read its price from; Input is that of the uncached input tokens.
+type ModelPrice struct {
+	Model      string
+	RealModel  string
+	LastCall   time.Time
+	LastState  PriceState
+	Input      *Price
+	Output     *Price
+	CacheRead  *Price
+	CacheWrite *Price
+}
+
+// Source reports usage from the journal.Month is the first instant of a month in UTC. A gateway
 // names the gateway whose calls count; an empty one counts the calls of every gateway.
 type Source interface {
 	Totals(ctx context.Context, gateway string, kind CallerKind, month time.Time) (map[string]Total, error)

@@ -11,7 +11,7 @@ const outline = (...roles: Role[]) =>
 describe("visibleNav", () => {
   it("shows an admin and a reader every section in order, My usage last", () => {
     const every = [
-      ["Access", ["Keys", "Budgets"]],
+      ["Access", ["Keys", "Budgets", "Models"]],
       ["Usage and costs", ["Usage", "Calls", "Cost data"]],
       ["Governance", ["Alerts", "Audit log"]],
       ["Personal", ["My usage"]],

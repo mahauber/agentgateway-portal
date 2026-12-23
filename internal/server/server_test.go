@@ -82,11 +82,15 @@ func newFixture(t *testing.T, hsts time.Duration) *fixture {
 
 			w.WriteHeader(http.StatusOK)
 		})
-		mux.HandleFunc("GET /api/v1/focus", func(_ http.ResponseWriter, r *http.Request) {
-			if d, ok := r.Context().Deadline(); ok {
-				f.deadline = time.Until(d).Round(time.Second)
-			}
-		})
+
+		for _, export := range []string{"GET /api/v1/focus", "GET /api/v1/me/export", "POST /api/v1/people/export"} {
+			mux.HandleFunc(export, func(_ http.ResponseWriter, r *http.Request) {
+				if d, ok := r.Context().Deadline(); ok {
+					f.deadline = time.Until(d).Round(time.Second)
+				}
+			})
+		}
+
 		mux.HandleFunc("GET /api/v1/panic", func(http.ResponseWriter, *http.Request) {
 			panic("the key is vk-secret")
 		})
@@ -238,10 +242,13 @@ func TestHandler_limits(t *testing.T) {
 		t.Errorf("API deadline = %v, want %v", f.deadline, requestDeadline)
 	}
 
-	f.do(t, http.MethodGet, "/api/v1/focus", nil, admin)
+	for method, path := range map[string]string{http.MethodGet: "/api/v1/me/export", http.MethodPost: "/api/v1/people/export", http.MethodHead: "/api/v1/focus"} {
+		f.deadline = 0
+		f.do(t, method, path, nil, admin)
 
-	if f.deadline != exportDeadline {
-		t.Errorf("export deadline = %v, want %v", f.deadline, exportDeadline)
+		if f.deadline != exportDeadline {
+			t.Errorf("deadline of %s %s = %v, want %v", method, path, f.deadline, exportDeadline)
+		}
 	}
 }
 
@@ -402,6 +409,7 @@ func TestSPA(t *testing.T) {
 		{name: "key", path: "/keys/team-a", expectedStatus: http.StatusOK, expectedBody: "<!doctype html>", expectedCache: "no-cache"},
 		{name: "audit", path: "/audit", expectedStatus: http.StatusOK, expectedBody: "<!doctype html>", expectedCache: "no-cache"},
 		{name: "costs", path: "/costs", expectedStatus: http.StatusOK, expectedBody: "<!doctype html>", expectedCache: "no-cache"},
+		{name: "models", path: "/models", expectedStatus: http.StatusOK, expectedBody: "<!doctype html>", expectedCache: "no-cache"},
 		{name: "calls", path: "/calls", expectedStatus: http.StatusOK, expectedBody: "<!doctype html>", expectedCache: "no-cache"},
 		{name: "usage", path: "/usage", expectedStatus: http.StatusOK, expectedBody: "<!doctype html>", expectedCache: "no-cache"},
 		{name: "my usage", path: "/my-usage", expectedStatus: http.StatusOK, expectedBody: "<!doctype html>", expectedCache: "no-cache"},

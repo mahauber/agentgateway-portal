@@ -78,7 +78,7 @@ exact row count would need code in the portal.
   upload, and at Google also delete, because replacing an object needs it there. The RFC expected
   write and list to be enough.
 - A run reaches back 12 months at most, because the portal deletes daily sums after 13 months day by
-  day, and 11 on 30 and 31 March and 1 April.
+  day; with a portal up to 0.4.1, 11 on 30 and 31 March and 1 April.
 - The bucket is a copy of personal data outside the portal's retention. Re-pricing
   ([#94](https://github.com/mahauber/agentgateway-portal/issues/94)) and erasure
   ([#100](https://github.com/mahauber/agentgateway-portal/issues/100)) must tell the operator to run
