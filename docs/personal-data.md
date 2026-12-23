@@ -61,7 +61,9 @@ as a rule. The last member is `"complete": true`: a file without it was cut shor
 - An owner who is only an e-mail address counts as the person unless the key's owner is
   [ambiguous](design.md#key-storage). Past revisions that name only the address are left out when the portal
   has seen the address with a sign-in that is not among the ids: in a session, a binding, a key someone
-  created for themselves, or an action as the key's owner. Revisions without `actor_role` do not say whether an
+  created for themselves, an action or a budget request as the key's owner, or an action by someone with the
+  name recorded for the owner. `notes` says when something was left out for that reason. The name recorded for
+  an own key reads `[removed]` unless it is a name of the person's sign-ins, calls or actions. Revisions without `actor_role` do not say whether an
   admin or the owner acted, so there every rotation or revocation by someone else counts. An address that was
   given to a new person without any such trace is not noticed: check `key_actions` when addresses are reused.
 
@@ -72,20 +74,27 @@ service does not answer, the export answers 503 and names the gateway if it is o
 while the file is sent, the download fails.
 
 **Limits.** The portal builds the whole file in its memory before it sends anything. Per pod it builds one at a
-time for people themselves and one for admins, so neither waits for the other; the next one gets 429 with
-`Retry-After: 60`. A client has 15 minutes to fetch the file. The files being sent may take 32 MiB of memory of
-each kind, compressed: more than a thousand usual ones, or two of the largest. With the ones being built, exports take at
-most 96 MiB of a pod's memory.
+time for people themselves and one for admins, so neither waits for the other. Each person, and each admin, has
+one export at a time, and at most 32 of each kind are built or sent at once, or three of the largest. Beyond
+that the answer is 429 with `Retry-After: 60`. A client has 15 minutes to fetch the file; one that takes
+nothing for 45 seconds is cut off.
+
+The files take at most 96 MiB of a pod's memory, compressed, and their buffers up to 15 MiB more. Until the
+garbage is collected the heap can hold about twice that for a moment (183 MiB at most, measured with six of the
+largest files stalled); `GOMEMLIMIT`, which the chart sets, keeps it within the pod's limit. Reading the keys
+and revisions of the gateways for an export takes memory as on the page Audit log.
 
 A file may have 16 MiB compressed, about half a million calls (100,000 calls had 36 MiB as JSON and 3.2 MiB
-compressed). A larger one answers 507 `too_large` and nothing is exported. Read the calls from the
-database then, and export the rest once the retention has removed them:
+compressed). A larger one answers 507 `too_large` and nothing is exported. An admin still gets the sessions,
+keys and actions by exporting without `journal_ids`; the sums, budget amounts and counters are then missing
+too. Read the calls from the database:
 
 ```sql
 \copy (SELECT * FROM journal_event WHERE caller_kind = 'person' AND caller_id = '9b1d…') TO 'calls.csv' CSV HEADER
 ```
 
-Search and export need a database with the encoding UTF8, whatever its locale.
+Search and export need PostgreSQL 17 or later and a database with the encoding UTF8, whatever its locale; on
+another they answer 501 `unsupported_database`.
 
 ## Answer a request
 
