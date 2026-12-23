@@ -24,10 +24,19 @@ database from before the upgrade, also where no role is configured.
   alerts and costs. A cost reader reads `/gateways`, `/costs/summary`, `/focus`, `/focus/preview` and
   `/budgets`. Both hold for sessions and for the bearer tokens of tools, so a job that fetches the
   FOCUS export no longer needs the admin role. Neither writes anything. Without a value, the default,
-  nobody holds a role and every route answers as before. People get a role at their next sign-in. The
-  UI still shows both My usage only.
+  nobody holds a role and every route answers as before. People get a role at their next sign-in.
+- The UI for these roles (#227, step 3 of RFC #221). A reader sees every page, a cost reader Budgets
+  without the requests, Cost data and My usage; neither sees a button that changes something, but on
+  My usage for their own keys and budgets. For a cost reader Cost data offers no cost centres to
+  choose from and no filters by key metadata, because both come from the key list. The header names
+  every role a person holds.
 - `GET /api/v1/me` answers `roles`, the roles the person holds, and the log line `signed in` names
   them.
+
+### Changed
+
+- A page a person may not open is titled "No access" instead of "Admins only", and Cost data says that
+  a tool's token needs the cost reader, reader or admin role (#227).
 
 ## [0.4.1] - 2026-12-23
 

@@ -709,8 +709,25 @@ open. Usage offers "Credit" on each budget of an opened person, application or c
 shared pot of an opened person's cost centre among them, on the organisation budget and on a model's
 budget in the Budget column, each for the budget it names, and the key page "Credit" for a key with a monthly budget on such a gateway: a dialog with an amount and a
 reason that afterwards says what was credited and, when the counter cut it, why. Nothing of the
-admin's edit form shows there. An admin's key names link to the key page. A person who is not an admin, a reader or cost reader included until step 3 of RFC #221, sees the sidebar with My usage alone and My usage on `/`;
-any admin page says it is for admins and links to My usage, without calling an admin route. With more than one gateway, a
+admin's edit form shows there. The key names link to the key page for whoever may open it.
+
+What a person sees follows from `roles` of `GET /me` (`accessOf` in `frontend/src/lib/access.ts`); the
+server refuses regardless:
+
+| Page | reader | cost reader | no role |
+|---|---|---|---|
+| Keys (`/`), key page | without New key, Edit, Rotate, Revoke, Revoke previous key, Unbind owner and Credit | – | – |
+| Budgets | without Set amount, change, remove, Grant and Decline | the amounts only, without the card "Requests" | – |
+| Usage | without Credit | – | – |
+| Calls, Audit log | as an admin | – | – |
+| Cost data | as an admin | without suggested cost centres and without metadata filters, which come from the key list | – |
+| Alerts | without Send test | – | – |
+| My usage | with its actions | with its actions | with its actions |
+
+An admin sees every page with every action, and a person with both roles what a reader sees. The
+sidebar lists the pages a person may open; `/` is My usage for whoever may not open Keys. Any other
+address says "No access" and links to My usage, without calling a route of that page. The header names the roles
+beside the person's name. With more than one gateway, for everyone with a role, a
 gateway switch in kagent's look sits at the top of the sidebar; the key list, the key detail, the
 dialogs and the audit log follow it, and the address keeps it as `gateway=<name>` (left out for the
 default gateway). The call log and the cost data page filter by gateway, all gateways by default;

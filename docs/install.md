@@ -167,8 +167,13 @@ oidc:
 A role without a `value` is held by nobody, which is the default. `claim` is a dotted path and
 defaults to `oidc.adminClaim`. The value matches exactly, case and every `/` included, a claim that is
 a string or an entry of one that is a list. A person with several matching values holds all those
-roles, so the same value for two roles gives both. The page My usage is all the browser shows a reader or
-cost reader for now; the API and tools with a bearer token use the roles.
+roles, so the same value for two roles gives both.
+
+The browser shows a reader every page and a cost reader Budgets (the amounts, not the requests), Cost
+data and My usage, in both cases without the buttons that change something. My usage keeps its
+actions for the person's own keys and budgets. For a cost reader Cost data has no filters by key
+metadata and suggests no cost centres, because both come from the key list. The same roles hold for the
+API and for tools with a bearer token.
 
 Both roles show personal data to more people than the admins. Clear with whoever is responsible for
 data protection who gets them.

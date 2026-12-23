@@ -1,3 +1,5 @@
+import type { Access } from "./access";
+
 export const PRODUCT = "Portal for agentgateway";
 
 export type Route =
@@ -57,10 +59,9 @@ export function navSection(route: Route): string {
   return route.page === "key" ? "keys" : route.page;
 }
 
-export function visiblePage(route: Route, admin: boolean): Route["page"] | "notAllowed" {
-  if (admin) return route.page;
-  if (route.page === "keys" || route.page === "myUsage") return "myUsage";
-  return "notAllowed";
+export function visiblePage(route: Route, access: Access): Route["page"] | "notAllowed" {
+  if (access.opens(route.page)) return route.page;
+  return route.page === "keys" ? "myUsage" : "notAllowed";
 }
 
 export function documentTitle(page: string): string {

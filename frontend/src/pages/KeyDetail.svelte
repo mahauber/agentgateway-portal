@@ -20,6 +20,7 @@
   import SortHeader from "../components/SortHeader.svelte";
   import Status from "../components/Status.svelte";
   import Tone from "../components/Tone.svelte";
+  import type { Access } from "../lib/access";
   import { alertsSummary } from "../lib/alerts";
   import { api } from "../lib/api";
   import {
@@ -68,7 +69,7 @@
   import { nextSort, parseSort, type SortKeys, sortParams, sortRows } from "../lib/sort";
   import type { Call, CallList, Gateway, KeyDetail, KeyList, ModelUsage } from "../lib/types";
 
-  let { name }: { name: string } = $props();
+  let { name, access }: { name: string; access: Access } = $props();
 
   const RECENT_CALLS = 10;
   const now = new Date();
@@ -158,7 +159,7 @@
     {/if}
   </div>
   <div class="row">
-    {#if key?.managed && !gone && list.data}
+    {#if access.write && key?.managed && !gone && list.data}
       <button type="button" class="btn" onclick={() => (dialog = "edit")}><Pencil size={16} />Edit</button>
       <button type="button" class="btn" onclick={() => (dialog = "rotate")}><RotateCw size={16} />Rotate</button>
       {#if previous}
@@ -171,7 +172,7 @@
       {/if}
       <button type="button" class="btn bad" onclick={() => (dialog = "revoke")}><Ban size={16} />Revoke</button>
     {/if}
-    {#if key && !gone && key.monthly_budget && budgetsOn}
+    {#if access.write && key && !gone && key.monthly_budget && budgetsOn}
       <button type="button" class="btn" onclick={() => (dialog = "credit")}><HandCoins size={16} />Credit</button>
     {/if}
     <a class="btn" href={gateways.href("/")}><ArrowLeft size={16} />All keys</a>
@@ -222,7 +223,9 @@
   {#if rotation}
     <div class="card notice" role="status">
       <strong>{key.name} {rotation.text}</strong>
-      <span>Rotate it with an overlap, give the new key to its users, then revoke the previous key.</span>
+      {#if access.write}
+        <span>Rotate it with an overlap, give the new key to its users, then revoke the previous key.</span>
+      {/if}
     </div>
   {/if}
 
@@ -231,7 +234,7 @@
       <strong>{key.name} {ambiguous.text}</strong>
       <span
         >Nobody matches the owner by its e-mail address now: the key is missing from My usage and only admins act on it.
-        Check who owns the key and edit the owner, for example to the owner's subject.</span
+        {#if access.write}Check who owns the key and edit the owner, for example to the owner's subject.{/if}</span
       >
     </div>
   {/if}
@@ -239,11 +242,13 @@
   {#if lifetime}
     <div class="card notice" role="status">
       <strong>{key.name} {lifetime.text}</strong>
-      <span>
-        {key.managed
-          ? "Edit the key and choose an expiry within the limit."
-          : "It was not created in the portal; change its expiry where it was written."}
-      </span>
+      {#if access.write}
+        <span>
+          {key.managed
+            ? "Edit the key and choose an expiry within the limit."
+            : "It was not created in the portal; change its expiry where it was written."}
+        </span>
+      {/if}
     </div>
   {/if}
 

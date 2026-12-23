@@ -92,8 +92,9 @@ a second purpose.
   for admin: a changed `value` or `claim` counts for new sign-ins only.
 - Every new route that reads needs a decision per role; until then it is for admins only.
 - Reading leaves no trace of who read what.
-- Until the UI follows (step 3 of the RFC), a person with a role sees My usage alone in the browser
-  and reaches the other routes with a session or a token only.
+- The UI derives the pages and actions it shows from `roles` of `GET /me`; the server refuses
+  regardless. A cost reader gets no key list, so Cost data offers them neither cost centres to choose
+  from nor filters by key metadata; the API still accepts both.
 
 ## Migration
 

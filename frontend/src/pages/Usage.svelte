@@ -8,6 +8,7 @@
   import CreditDialog from "../components/CreditDialog.svelte";
   import SortHeader from "../components/SortHeader.svelte";
   import Status from "../components/Status.svelte";
+  import type { Access } from "../lib/access";
   import { api, errorMessage } from "../lib/api";
   import { budgetLabel, isCostCentrePot, tightest } from "../lib/budgets";
   import { formatCount, formatRecent, formatTokens, monthLabel } from "../lib/format";
@@ -39,6 +40,8 @@
     type UsageFilter,
     validRange,
   } from "../lib/usage";
+
+  let { access }: { access: Access } = $props();
 
   const PAGE = 50;
   const BLOCKS = "Used up · blocks calls";
@@ -253,7 +256,7 @@
         <div class="small muted">{formatAmount(org.used)} of {formatAmount(org.amount)} · {formatAmount(org.remaining)} left</div>
         {#if org.used_up}<div class="small tone-bad">{BLOCKS}</div>{/if}
       </div>
-      {@render credit(org)}
+      {#if access.write}{@render credit(org)}{/if}
     </section>
   {/each}
   {@const opened = [...table.budgets, ...table.shared_budgets]}
@@ -265,7 +268,7 @@
           <p class="muted none" role="status">Budget not available right now.</p>
         {/if}
         {#if opened.length}
-          <BudgetTable budgets={opened} action={credit} usedUp={BLOCKS}>
+          <BudgetTable budgets={opened} action={access.write ? credit : undefined} usedUp={BLOCKS}>
             {#snippet note(b)}
               {#if gateways.several}<div class="small muted">{gatewayLabel(gateways.list, b.gateway)}</div>{/if}
               {#if isCostCentrePot(b.entries)}<div class="small muted">Shared: counts everyone in the cost centre</div>{/if}
@@ -354,7 +357,7 @@
                       {formatAmount(b.used)} of {formatAmount(b.amount)} · {budgetLabel(b)}{#if row.budgets.length > 1}{" "}(+{row.budgets.length - 1}){/if}
                     </div>
                     {#if b.used_up}<div class="small tone-bad">Used up</div>{/if}
-                    {#if filter.by === "model"}{@render credit(b)}{/if}
+                    {#if access.write && filter.by === "model"}{@render credit(b)}{/if}
                   {:else if table.budgets_unavailable && row.id}
                     <span class="small muted">Not available right now</span>
                   {:else}

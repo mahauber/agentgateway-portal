@@ -187,8 +187,8 @@ name. The form also takes thresholds of the key's own, such as `50, 90`; empty t
 its alerts then fail as "not configured" on the alerts page.
 
 The page **Alerts** lists the channels by name and type with a button that sends a test message,
-and the newest 200 alerts and tests, sent or failed, with the number of tries. It is for admins
-only, like every page of the portal.
+and the newest 200 alerts and tests, sent or failed, with the number of tries. It is open to
+admins and readers; only an admin sees the button.
 
 ## Slack
 

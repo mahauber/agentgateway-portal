@@ -1,6 +1,8 @@
+import type { Access } from "./access";
+
 export type NavKey = "keys" | "budgets" | "usage" | "calls" | "costs" | "alerts" | "audit" | "myUsage";
 
-export type NavLink = { key: NavKey; label: string; href: string; everyone?: boolean };
+export type NavLink = { key: NavKey; label: string; href: string };
 
 export type NavGroup = { label: string; links: NavLink[] };
 
@@ -27,11 +29,11 @@ export const NAV: NavGroup[] = [
       { key: "audit", label: "Audit log", href: "/audit" },
     ],
   },
-  { label: "Personal", links: [{ key: "myUsage", label: "My usage", href: "/my-usage", everyone: true }] },
+  { label: "Personal", links: [{ key: "myUsage", label: "My usage", href: "/my-usage" }] },
 ];
 
-export function visibleNav(admin: boolean): NavGroup[] {
-  return NAV.map((group) => ({ ...group, links: group.links.filter((link) => admin || link.everyone) })).filter(
+export function visibleNav(access: Access): NavGroup[] {
+  return NAV.map((group) => ({ ...group, links: group.links.filter((link) => access.opens(link.key)) })).filter(
     (group) => group.links.length > 0,
   );
 }
