@@ -14,7 +14,8 @@ changed between the merge base of <base> and <head> (default HEAD), in the forma
 - LICENSE and issue templates set nothing.
 - frontend/ sets frontend; frontend/public/icon.svg, the site's logo and favicon, sets docs too.
 - charts/ (README.md.gotmpl too, unlike the README.md that helm-docs generates from it),
-  hack/validate-chart.sh, hack/crd-schemas.ts, hack/test-kind.ts and hack/kind.ts set chart.
+  hack/validate-chart.sh, hack/crd-schemas.ts, hack/test-kind.ts, hack/kind.ts, focus-export/,
+  hack/focus-export-kind.ts and test/kind/focus-export/ set chart, which runs the kind test.
 - superset/, hack/superset-*.ts and test/kind/superset*.yaml set superset.
 - internal/focus/, the FOCUS views and their migrations, sets go and superset.
 - test/versions/ sets go, chart and superset: it holds the images and the envtest minor every Go,
@@ -61,6 +62,7 @@ main() {
         ;;
       frontend/*) frontend=true ;;
       charts/* | hack/validate-chart.sh | hack/crd-schemas.ts | hack/test-kind.ts | hack/kind.ts) chart=true ;;
+      focus-export/* | hack/focus-export-kind.ts | test/kind/focus-export/*) chart=true ;;
       superset/* | hack/superset-*.ts | test/kind/superset*.yaml) superset=true ;;
       internal/focus/*)
         go=true
