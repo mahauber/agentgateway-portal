@@ -61,6 +61,14 @@ export function portalClient(portalURL: string): Client {
   return { redirectURIs: [`${portalURL}/auth/callback`], postLogoutRedirectURIs: [`${portalURL}/`] };
 }
 
+function since(version: string, release: string | undefined): boolean {
+  return !release || Bun.semver.order(release, `${version}-0`) >= 0;
+}
+
+export function backendRefGrantMode(release: string | undefined): "route-and-policy" | undefined {
+  return since("0.4.0", release) ? "route-and-policy" : undefined;
+}
+
 function splitImageRef(image: string): { repository: string; tag: string } {
   const at = image.lastIndexOf(":");
   return { repository: image.slice(0, at), tag: image.slice(at + 1) };
@@ -268,7 +276,7 @@ export class Kind {
   constructor(
     readonly cluster: string,
     readonly tag: string,
-    readonly backendRefGrantMode?: "route-and-policy",
+    readonly release?: string,
   ) {
     this.work = join(tmpdir(), `agp-kind-${cluster}`);
     this.kubeconfig = join(this.work, "kubeconfig");
@@ -378,7 +386,8 @@ export class Kind {
     await this.must(["kind", "load", "docker-image", image, "--name", this.cluster]);
   }
 
-  async portalSource(release: string | undefined): Promise<PortalSource> {
+  async portalSource(): Promise<PortalSource> {
+    const release = this.release;
     if (!release) {
       const image = await this.buildImage("agentgateway-portal", "Dockerfile");
       const [repository, tag] = image.split(":");
@@ -392,7 +401,12 @@ export class Kind {
     const { chart, image } = await this.verifyRelease(release);
     return {
       chart: `oci://${chart}`,
-      sets: [`image.repository=${RELEASE_IMAGE}`, `image.tag=${release}`, `image.digest=${image.split("@")[1]}`],
+      sets: [
+        `image.repository=${RELEASE_IMAGE}`,
+        `image.tag=${release}`,
+        `image.digest=${image.split("@")[1]}`,
+        ...(since("0.4.0", release) ? [`currency=${CURRENCY}`] : []),
+      ],
       describe: `release ${release} (${image}, chart ${chart})`,
     };
   }
@@ -487,7 +501,10 @@ export class Kind {
   }
 
   async installController(version: string) {
-    this.say(`installing the agentgateway controller ${version}`);
+    const grantMode = backendRefGrantMode(this.release);
+    this.say(
+      `installing the agentgateway controller ${version} with AGW_BACKEND_REF_GRANT_MODE ${grantMode ?? "at its default"}`,
+    );
     await this.helm(
       "upgrade",
       "--install",
@@ -503,9 +520,7 @@ export class Kind {
       "podSecurityContext.seccompProfile.type=RuntimeDefault",
       "--set-string",
       "resources.limits.memory=512Mi",
-      ...(this.backendRefGrantMode
-        ? ["--set-string", `controller.extraEnv.AGW_BACKEND_REF_GRANT_MODE=${this.backendRefGrantMode}`]
-        : []),
+      ...(grantMode ? ["--set-string", `controller.extraEnv.AGW_BACKEND_REF_GRANT_MODE=${grantMode}`] : []),
       "--wait",
       "--timeout",
       "5m",

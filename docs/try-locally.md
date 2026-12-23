@@ -6,7 +6,7 @@ calls a real model, and a test OpenID provider:
 
 ```bash
 mise trust && mise install
-mise run demo -- --release 0.3.0
+mise run demo -- --release 0.4.0
 ```
 
 `--release` installs the published chart and image of that version after verifying both with
@@ -31,7 +31,9 @@ rows. Superset pulls about 700 MB of image and needs about 1 GiB more memory; on
 from before port 31083 was mapped, run `mise run demo:down` first.
 
 The screenshots below are taken from `mise run demo -- --release 0.3.0 --superset`, the published
-release against a real agentgateway, in the dark theme; the ones under
+release 0.3.0 against a real agentgateway, in the dark theme. Since 0.4.0 the portal has another
+logo, a sidebar in sections with the page Budgets, and My usage in place of Mine, so the demo of
+0.4.0 looks different. The ones under
 [Screenshots](https://github.com/mahauber/agentgateway-portal#screenshots) in the README are
 rendered from fixtures by `mise run screenshots`.
 
