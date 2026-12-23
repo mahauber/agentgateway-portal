@@ -300,4 +300,62 @@ func TestCreditRefusesNothing(t *testing.T) {
 	if _, err := (&Client{}).Credit(t.Context(), "127.0.0.1:1", "budgets", Descriptor{}, 0); err == nil {
 		t.Fatal("Credit(0) succeeded")
 	}
+
+	if _, err := (&Client{}).Debit(t.Context(), "127.0.0.1:1", "budgets", Descriptor{}, 0); err == nil {
+		t.Fatal("Debit(0) succeeded")
+	}
+}
+
+func TestDebitAndReadBeyondTheLimit(t *testing.T) {
+	t.Parallel()
+
+	f := &fakeService{echo: true}
+	addr := serve(t, f)
+	c := &Client{Target: addr}
+	d := Uncapped([]Entry{{"tier", "small"}, {"user", "7"}})
+
+	if _, err := c.Debit(t.Context(), addr, "budgets", d, 4000); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := c.ReadMany(t.Context(), addr, "budgets", []Descriptor{d, {Entries: []Entry{{"user", "1"}}}}); err != nil {
+		t.Fatal(err)
+	}
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	debit, read, plain := f.reqs[0].GetDescriptors()[0], f.reqs[1].GetDescriptors()[0], f.reqs[1].GetDescriptors()[1]
+	if debit.GetHitsAddend().GetValue() != 4000 || debit.GetIsNegativeHits() || debit.GetLimit().GetRequestsPerUnit() != MaxUnits {
+		t.Errorf("debit = %v", debit)
+	}
+
+	if read.GetHitsAddend() == nil || read.GetHitsAddend().GetValue() != 0 || read.GetLimit().GetUnit().String() != "MONTH" {
+		t.Errorf("read = %v, want no hits and the monthly override", read)
+	}
+
+	if plain.GetLimit() != nil {
+		t.Errorf("read without an override = %v", plain)
+	}
+}
+
+func TestAnswerCounter(t *testing.T) {
+	t.Parallel()
+
+	limit := uint32(100)
+
+	for name, tt := range map[string]struct {
+		answer Answer
+		want   int64
+		ok     bool
+	}{
+		"below the limit": {Answer{Limit: &limit, Monthly: true, Remaining: 30}, 70, true},
+		"above the limit": {Answer{Limit: &limit, Monthly: true, OverLimit: true}, 100, true},
+		"no limit":        {Answer{Remaining: 30}, 0, false},
+		"by the minute":   {Answer{Limit: &limit, Remaining: 30}, 0, false},
+	} {
+		if got, ok := tt.answer.Counter(); got != tt.want || ok != tt.ok {
+			t.Errorf("%s: Counter() = %d, %t; want %d, %t", name, got, ok, tt.want, tt.ok)
+		}
+	}
 }

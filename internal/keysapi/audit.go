@@ -22,26 +22,29 @@ var monthPattern = regexp.MustCompile(`^[0-9]{4}-(0[1-9]|1[0-2])$`)
 
 // The kinds of rows of the audit log.
 const (
-	KindKey     = "key"
-	KindAmount  = string(budgets.KindAmount)
-	KindRequest = string(budgets.KindRequest)
-	KindDecline = string(budgets.KindDecline)
-	KindRaise   = string(budgets.KindRaise)
+	KindKey       = "key"
+	KindAmount    = string(budgets.KindAmount)
+	KindRequest   = string(budgets.KindRequest)
+	KindDecline   = string(budgets.KindDecline)
+	KindRaise     = string(budgets.KindRaise)
+	KindCarryOver = string(budgets.KindCarryOver)
 )
 
 // The actions of budget rows.
 const (
-	ActionAmountSet       = "amount_set"
-	ActionAmountRemoved   = "amount_removed"
-	ActionBudgetRequested = "budget_requested"
-	ActionRequestDeclined = "request_declined"
-	ActionBudgetRaised    = "budget_raised"
+	ActionAmountSet         = "amount_set"
+	ActionAmountRemoved     = "amount_removed"
+	ActionBudgetRequested   = "budget_requested"
+	ActionRequestDeclined   = "request_declined"
+	ActionBudgetRaised      = "budget_raised"
+	ActionBudgetCarriedOver = "budget_carried_over"
 )
 
-var budgetKinds = []string{KindAmount, KindRequest, KindDecline, KindRaise}
+var budgetKinds = []string{KindAmount, KindRequest, KindDecline, KindRaise, KindCarryOver}
 
 var budgetActions = map[budgets.Kind]string{
 	budgets.KindRequest: ActionBudgetRequested, budgets.KindDecline: ActionRequestDeclined, budgets.KindRaise: ActionBudgetRaised,
+	budgets.KindCarryOver: ActionBudgetCarriedOver,
 }
 
 // BudgetAudit lists the rows of the budget audit log; *budgets.AuditLog is one.
@@ -118,7 +121,7 @@ func actionOf(r budgets.AuditRow) string {
 	return ActionAmountSet
 }
 
-// ResultUnknown is the result of a raise whose credit was sent without an answer.
+// ResultUnknown is the result of a raise or a carry-over that was sent without an answer.
 const ResultUnknown keys.Result = "unknown"
 
 func resultOf(r budgets.AuditRow) keys.Result {
@@ -176,7 +179,7 @@ func (h *handler) auditRows(w http.ResponseWriter, r *http.Request) ([]auditRow,
 
 		return nil, false
 	case kind != "" && kind != KindKey && !slices.Contains(budgetKinds, kind):
-		h.fail(w, r, &requestError{msg: "kind must be key, amount, request, decline or raise"})
+		h.fail(w, r, &requestError{msg: "kind must be key, amount, request, decline, raise or carry_over"})
 
 		return nil, false
 	}

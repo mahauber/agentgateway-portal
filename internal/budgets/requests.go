@@ -614,23 +614,25 @@ func scanRaise(row pgx.CollectableRow) (Raise, error) {
 	return x, err
 }
 
-func recordRaise(ctx context.Context, tx pgx.Tx, x Raise) error {
-	result := ResultDone
-
-	switch x.State {
+func resultOf(state RaiseState) string {
+	switch state {
 	case RaisePending:
-		result = ResultPending
+		return ResultPending
 	case RaiseFailed:
-		result = ResultFailed
+		return ResultFailed
 	case RaiseUnknown:
-		result = ResultUnknown
+		return ResultUnknown
 	case RaiseApplied:
 	}
 
+	return ResultDone
+}
+
+func recordRaise(ctx context.Context, tx pgx.Tx, x Raise) error {
 	_, err := record(ctx, tx, AuditRow{
 		Gateway: x.Gateway, Kind: KindRaise, Actor: x.Actor, Descriptor: x.Target.Descriptor, Values: x.Target.Values,
 		Month: x.Month, Units: &x.Units, PreviousUnits: &x.Counter, Reason: x.Reason, TargetKind: x.Target.Kind,
-		RequestID: x.RequestID, RaiseID: &x.ID, Result: result, Error: x.Error,
+		RequestID: x.RequestID, RaiseID: &x.ID, Result: resultOf(x.State), Error: x.Error,
 	})
 
 	return err

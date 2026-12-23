@@ -7,6 +7,9 @@ const sumColumns = `
     output_tokens, cache_read_tokens, cache_write_tokens, cost_eur::text, last_call_at`
 
 const (
+	tiersSQL = `SELECT month::text, caller_id, gateway, tier, tiers, last_call_at
+FROM journal_tier WHERE caller_id = ANY($1) ORDER BY month, caller_id, gateway`
+
 	monthlySQL = `SELECT month::text, ` + sumColumns + `
 FROM journal_monthly WHERE caller_kind = 'person' AND caller_id = ANY($1)
 ORDER BY month, caller_id, cost_center, model, real_model, client, gateway, tags`
@@ -17,10 +20,19 @@ ORDER BY day, caller_id, cost_center, model, real_model, client, gateway, tags`
 
 	callsSQL = `
 SELECT occurred_at, request_id, caller_id, caller_name, cost_center, model, real_model, client, gateway, input_tokens,
-    output_tokens, cache_read_tokens, cache_write_tokens, cost_eur::text, unpriced, http_status, duration_ms
+    output_tokens, cache_read_tokens, cache_write_tokens, cost_eur::text, unpriced, http_status, duration_ms, tier
 FROM journal_event WHERE caller_kind = 'person' AND caller_id = ANY($1)
 ORDER BY occurred_at, request_id`
 )
+
+type tierJSON struct {
+	Month     string    `json:"month"`
+	JournalID string    `json:"journal_id"`
+	Gateway   string    `json:"gateway"`
+	Tier      string    `json:"tier"`
+	Tiers     []string  `json:"tiers"`
+	LastCall  time.Time `json:"last_call"`
+}
 
 type sumsJSON struct {
 	JournalID        string     `json:"journal_id"`
@@ -68,4 +80,5 @@ type callJSON struct {
 	Unpriced         bool      `json:"unpriced"`
 	HTTPStatus       *int16    `json:"http_status"`
 	DurationMS       *int32    `json:"duration_ms"`
+	Tier             *string   `json:"tier"`
 }

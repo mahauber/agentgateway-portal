@@ -15,20 +15,23 @@ import (
 type Kind string
 
 // The kinds of rows. KindAmount is a change of an amount made through the portal, KindRequest a
-// person's request for more budget, KindDecline an admin's decline of a request and KindRaise a
-// credit at the counter, granted for a request or not.
+// person's request for more budget, KindDecline an admin's decline of a request, KindRaise a credit
+// at the counter, granted for a request or not, and KindCarryOver what the portal added to the counter
+// of a person's budget tier because the person used it in another tier.
 const (
-	KindAmount  Kind = "amount"
-	KindRequest Kind = "request"
-	KindDecline Kind = "decline"
-	KindRaise   Kind = "raise"
+	KindAmount    Kind = "amount"
+	KindRequest   Kind = "request"
+	KindDecline   Kind = "decline"
+	KindRaise     Kind = "raise"
+	KindCarryOver Kind = "carry_over"
 )
 
 // Kinds lists every Kind.
-var Kinds = []Kind{KindAmount, KindRequest, KindDecline, KindRaise}
+var Kinds = []Kind{KindAmount, KindRequest, KindDecline, KindRaise, KindCarryOver}
 
-// The results of a row: every row but those of raises is done. A raise has a row pending when its
-// cap is checked and one done, failed or unknown with its outcome.
+// The results of a row: every row but those of raises and carry-overs is done. A raise has a row
+// pending when its cap is checked and one done, failed or unknown with its outcome. A carry-over has
+// one with its outcome, and one more once an unknown outcome is settled.
 const (
 	ResultDone    = "done"
 	ResultFailed  = "failed"
@@ -39,7 +42,8 @@ const (
 // AuditRow is one row of the budget audit log: who changed which budget of which gateway, for
 // which month, from what to what, and why. Units and PreviousUnits are nil for no amount. A row of
 // a request, a decline or a raise names its Target; Units is the amount asked for, declined or
-// credited, and PreviousUnits of a raise is the counter before the credit.
+// credited, and PreviousUnits of a raise is the counter before the credit. Units of a carry-over is
+// what was added to the counter, negative for what was taken off, and PreviousUnits the counter before.
 type AuditRow struct {
 	ID            int64
 	At            time.Time

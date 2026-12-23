@@ -108,7 +108,7 @@ func checkKindKey(t *testing.T, s *server) {
 		}
 	}
 
-	expect(t, "bad kind", s.admin(t, http.MethodGet, "/api/v1/audit?kind=carry_over", "", nil).Code, http.StatusBadRequest)
+	expect(t, "bad kind", s.admin(t, http.MethodGet, "/api/v1/audit?kind=other", "", nil).Code, http.StatusBadRequest)
 
 	body := s.admin(t, http.MethodGet, "/api/v1/audit.csv?kind=amount", "", nil).Body.String()
 	if !strings.Contains(body, ",admin2,amount_set,done,finance plan,,sub-admin2,,1,,amount,cost_center,'=CC-1,2026-12,50.00,0.0025,,,,\n") {
@@ -156,6 +156,32 @@ func TestAudit_requestsAndRaises(t *testing.T) {
 	body := s.admin(t, http.MethodGet, "/api/v1/audit.csv?kind=raise", "", nil).Body.String()
 	if !strings.Contains(body, ",ci-nightly,,admin1,budget_raised,failed,release,,,,1,,raise,,ci-nightly,2026-12,3.00,9.00,,8,deadline exceeded,\n") {
 		t.Fatalf("csv = %s", body)
+	}
+}
+
+func TestAudit_carryOvers(t *testing.T) {
+	t.Parallel()
+
+	s := newServer(t)
+	row := budgets.AuditRow{
+		At: testNow.Add(time.Hour), Gateway: "default", Kind: budgets.KindCarryOver, Actor: budgets.Portal, TargetKind: budgets.TargetBudget,
+		Descriptor: []string{"tier", "user"}, Values: []string{"large", "sub-alice"}, Month: "2026-12", Units: new(int64(400_000)),
+		PreviousUnits: new(int64(10_000)), Reason: "used in tier small, counts in tier large too", Result: budgets.ResultDone,
+	}
+	back := row
+	back.At, back.Units, back.Result, back.Error = row.At.Add(-time.Minute), new(int64(-300_000)), budgets.ResultUnknown, "deadline exceeded"
+	s.budgets.rows = []budgets.AuditRow{row, back}
+
+	rows := decodeBody[[]map[string]any](t, s.admin(t, http.MethodGet, "/api/v1/audit?kind=carry_over", "", nil))
+	if len(rows) != 2 || rows[0]["action"] != "budget_carried_over" || rows[0]["actor"] != "portal" || rows[0]["result"] != "done" ||
+		rows[1]["result"] != "unknown" || rows[1]["message"] != "deadline exceeded" {
+		t.Fatalf("rows = %v", rows)
+	}
+
+	for i, amount := range []string{"4.00", "-3.00"} {
+		if b, ok := rows[i]["budget"].(map[string]any); !ok || b["amount"] != amount || b["previous_amount"] != "0.10" || b["target"] != "budget" {
+			t.Errorf("budget of row %d = %v, want %s", i, rows[i]["budget"], amount)
+		}
 	}
 }
 

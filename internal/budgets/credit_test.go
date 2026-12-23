@@ -26,6 +26,7 @@ type fakeCredit struct {
 	addrs   []string
 	down    map[string]bool
 	read    ratelimit.Answer
+	beyond  uint32
 	answer  ratelimit.Answer
 	fail    error
 	reads   []string
@@ -34,13 +35,17 @@ type fakeCredit struct {
 
 func (f *fakeCredit) Addresses(context.Context) ([]string, error) { return f.addrs, nil }
 
-func (f *fakeCredit) Read(_ context.Context, addr, _ string, _ ratelimit.Descriptor) (ratelimit.Answer, error) {
+func (f *fakeCredit) Read(_ context.Context, addr, _ string, d ratelimit.Descriptor) (ratelimit.Answer, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
 	f.reads = append(f.reads, addr)
 	if f.down[addr] {
 		return ratelimit.Answer{}, errors.New("connection refused")
+	}
+
+	if d.MonthlyLimit != nil && *d.MonthlyLimit == ratelimit.MaxUnits {
+		return monthly(ratelimit.MaxUnits, ratelimit.MaxUnits-f.beyond, false), nil
 	}
 
 	return f.read, nil
@@ -120,6 +125,7 @@ func TestCredit(t *testing.T) {
 	tests := []struct {
 		name          string
 		read          ratelimit.Answer
+		beyond        uint32
 		answer        ratelimit.Answer
 		fail          error
 		pending       int64
@@ -141,8 +147,8 @@ func TestCredit(t *testing.T) {
 			requested: 9000, wantState: RaiseApplied, wantUnits: 6000, wantCounter: 6000, wantRemaining: 10000, wantAddr: "10.0.0.1:8081",
 		},
 		{
-			name: "takes an overspent counter as the limit", read: monthly(10000, 0, true), answer: monthly(10000, 10000, false),
-			requested: 50000, wantState: RaiseApplied, wantUnits: 10000, wantCounter: 10000, wantRemaining: 10000, wantAddr: "10.0.0.1:8081",
+			name: "caps at a counter far above the limit", read: monthly(10000, 0, true), beyond: 35000, answer: monthly(10000, 10000, false),
+			requested: 50000, wantState: RaiseApplied, wantUnits: 35000, wantCounter: 35000, wantRemaining: 10000, wantAddr: "10.0.0.1:8081",
 		},
 		{
 			name: "subtracts credits still pending", read: monthly(10000, 2000, false), pending: 5000,
@@ -181,7 +187,7 @@ func TestCredit(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			svc := &fakeCredit{addrs: []string{"10.0.0.1:8081", "10.0.0.2:8081"}, down: tt.down, read: tt.read, answer: tt.answer, fail: tt.fail}
+			svc := &fakeCredit{addrs: []string{"10.0.0.1:8081", "10.0.0.2:8081"}, down: tt.down, read: tt.read, beyond: tt.beyond, answer: tt.answer, fail: tt.fail}
 			ledger := &fakeLedger{pending: tt.pending}
 			c := Counter{
 				Target: BudgetTarget([]string{"tier", "user"}, []string{"large", "alice"}), Domain: "budgets", Service: svc,

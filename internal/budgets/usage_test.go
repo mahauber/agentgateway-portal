@@ -231,6 +231,59 @@ func TestPersonBudgetsShowEveryTierWithUse(t *testing.T) {
 	}
 }
 
+type fixedCarried []Carried
+
+func (f fixedCarried) Carried(_ context.Context, _, _ string, people []string) ([]Carried, error) {
+	return slices.DeleteFunc(slices.Clone(f), func(c Carried) bool { return !slices.Contains(people, c.Person) }), nil
+}
+
+func TestPersonBudgetsShowOneAfterATierChange(t *testing.T) {
+	t.Parallel()
+
+	const unit = unitsPerCurrencyUnit
+
+	for name, tt := range map[string]struct {
+		small, large           uint32
+		tier                   string
+		carried                int64
+		used, carry, remaining string
+		percent                int
+		usedUp                 bool
+	}{
+		"before the carry-over":        {small: 4 * unit, tier: "large", used: "0", carry: "0", remaining: "20"},
+		"after it":                     {small: 4 * unit, large: 5 * unit, tier: "large", carried: 4 * unit, used: "5", carry: "4", remaining: "15", percent: 25},
+		"down beyond the amount":       {large: 12 * unit, small: 13 * unit, tier: "small", carried: 12 * unit, used: "13", carry: "12", remaining: "0", percent: 260, usedUp: true},
+		"credited below what came":     {large: 12 * unit, small: 2 * unit, tier: "small", carried: 12 * unit, used: "2", carry: "2", remaining: "3", percent: 40},
+		"over the limit, none carried": {large: 30 * unit, tier: "large", used: "20", carry: "0", remaining: "0", percent: 100, usedUp: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			store := newCounterStore()
+			store.add("small", "sub-ada", int64(tt.small))
+			store.add("large", "sub-ada", int64(tt.large))
+
+			u := usageService(t, &fakeService{used: map[string]uint32{"tier=small,user=sub-ada": tt.small, "tier=large,user=sub-ada": tt.large}}).
+				WithCarryOvers(fixedCarried{{Descriptor: tierUser, Person: "sub-ada", Tier: tt.tier, Units: tt.carried}}, store)
+			u.journal = fakeJournal{facts: map[string]journal.CallerFacts{"sub-ada": {Tier: tt.tier}}}
+
+			got, err := u.PersonBudgets(t.Context(), december, "sub-ada")
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if !slices.Equal(dimensions(got), []string{"tier/user:" + tt.tier}) {
+				t.Fatalf("PersonBudgets() = %v, want the current tier alone", dimensions(got))
+			}
+
+			b := got[0].JSON()
+			if b.Used != parsed(t, tt.used) || b.Carried != parsed(t, tt.carry) || b.Remaining != parsed(t, tt.remaining) || b.Percent != tt.percent || b.UsedUp != tt.usedUp {
+				t.Errorf("budget = %+v, want %+v", b, tt)
+			}
+		})
+	}
+}
+
 func TestPersonBudgetsWithoutACounter(t *testing.T) {
 	t.Parallel()
 

@@ -86,6 +86,9 @@ type Entry struct {
 	// CallerName is the name of the caller its token gave, empty when the record carried none that
 	// could be a name.
 	CallerName string
+	// Tier is the budget tier the gateway counted a person's or application's call on, empty when
+	// the record does not say.
+	Tier string
 }
 
 // Split is the cost of one call per token direction, as decimal strings. Input holds what the
@@ -171,10 +174,7 @@ func (m Mapping) Decide(rec *logspb.LogRecord, res *resourcepb.Resource, window 
 		e.RealModel = model
 	}
 
-	e.Client = ClientAgent
-	if kind != usage.Agent {
-		e.Client = ClientName(userAgent(attrs, m.UserAgent))
-	}
+	e.Client, e.Tier = m.clientAndTier(kind, attrs)
 
 	if e.OccurredAt.Before(window.Start) || !e.OccurredAt.Before(window.End) {
 		return Decision{Reason: ReasonOutOfRange}
@@ -190,6 +190,18 @@ func (m Mapping) Decide(rec *logspb.LogRecord, res *resourcepb.Resource, window 
 	e.Split = split
 
 	return Decision{Entry: e, Unsplit: !ok}
+}
+
+func (m Mapping) clientAndTier(kind usage.CallerKind, attrs map[string]*commonpb.AnyValue) (client, tier string) {
+	switch kind {
+	case usage.Agent:
+		return ClientAgent, ""
+	case usage.Person, usage.Machine:
+		tier = label(attrs, m.Tier)
+	case usage.VirtualKey:
+	}
+
+	return ClientName(userAgent(attrs, m.UserAgent)), tier
 }
 
 func refusal(e Entry, errs ...error) Reason {
@@ -237,7 +249,7 @@ func (m Mapping) entry(rec *logspb.LogRecord, res *resourcepb.Resource, attrs ma
 
 	return Entry{
 		Tags:         m.tags(attrs),
-		CallerName:   callerName(attrs, m.CallerName),
+		CallerName:   label(attrs, m.CallerName),
 		Duration:     took,
 		HasDuration:  timed,
 		OccurredAt:   at,
@@ -305,7 +317,7 @@ func (m Mapping) tags(attrs map[string]*commonpb.AnyValue) map[string]string {
 	return out
 }
 
-func callerName(attrs map[string]*commonpb.AnyValue, names []string) string {
+func label(attrs map[string]*commonpb.AnyValue, names []string) string {
 	s, err := text(attrs, names)
 	if err != nil || strings.IndexFunc(s, unicode.IsControl) >= 0 || strings.TrimSpace(s) == "" {
 		return ""

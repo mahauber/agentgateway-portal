@@ -12,13 +12,16 @@ const callerFactsSQL = `
 SELECT c.id,
     coalesce((SELECT m.cost_center FROM journal_monthly m
         WHERE m.caller_kind IN ('person', 'machine') AND m.caller_id = c.id AND m.month = $2::date AND m.gateway = $3
-        ORDER BY m.last_call_at DESC NULLS LAST LIMIT 1), '')
-FROM unnest($1::text[]) AS c (id)`
+        ORDER BY m.last_call_at DESC NULLS LAST LIMIT 1), ''),
+    coalesce(t.tier, '')
+FROM unnest($1::text[]) AS c (id)
+LEFT JOIN journal_tier t ON t.month = $2::date AND t.gateway = $3 AND t.caller_id = c.id`
 
 // CallerFacts is what the journal knows of a person or machine in a month: the cost centre of its
-// newest call, empty when unknown.
+// newest call and the budget tier of its newest call that names one, each empty when unknown.
 type CallerFacts struct {
 	CostCenter string
+	Tier       string
 }
 
 // CallerFacts returns the facts of each of the callers, people or machines, through gateway in the
@@ -39,7 +42,7 @@ func (s *Store) CallerFacts(ctx context.Context, gateway string, month time.Time
 			f  CallerFacts
 		)
 
-		if err := r.Scan(&id, &f.CostCenter); err != nil {
+		if err := r.Scan(&id, &f.CostCenter, &f.Tier); err != nil {
 			return struct{}{}, err
 		}
 
@@ -49,6 +52,37 @@ func (s *Store) CallerFacts(ctx context.Context, gateway string, month time.Time
 	})
 	if err != nil {
 		return nil, fmt.Errorf("journal: caller facts: %w", err)
+	}
+
+	return out, nil
+}
+
+const tierChangesSQL = `
+SELECT caller_id, tier, tiers FROM journal_tier
+WHERE month = $1::date AND gateway = $2 AND cardinality(tiers) > 1
+ORDER BY caller_id`
+
+// TierChange is a person or application whose calls of a month name more than one budget tier: the
+// tier of the newest call and all of them, sorted.
+type TierChange struct {
+	Caller string
+	Tier   string
+	Tiers  []string
+}
+
+// TierChanges returns the callers through gateway whose calls of the month that starts at month
+// name more than one budget tier, sorted.
+func (s *Store) TierChanges(ctx context.Context, gateway string, month time.Time) ([]TierChange, error) {
+	start, _ := monthDays(month)
+
+	rows, err := s.pool.Query(ctx, tierChangesSQL, start, gateway)
+	if err != nil {
+		return nil, fmt.Errorf("journal: tier changes: %w", err)
+	}
+
+	out, err := pgx.CollectRows(rows, pgx.RowToStructByPos[TierChange])
+	if err != nil {
+		return nil, fmt.Errorf("journal: tier changes: %w", err)
 	}
 
 	return out, nil

@@ -60,7 +60,7 @@ func leftOut(m marked) []string {
 	for _, path := range []string{
 		"auth_session.id_token",
 		"journal_event.tags", "journal_daily.tags", "journal_monthly.tags",
-		"budget_raise.error", "budget_audit.error",
+		"budget_raise.error", "budget_audit.error", "budget_carry_over.error",
 		"alert.channel", "alert.error", "alert.real_model",
 		"legacy", "group.purpose",
 	} {
@@ -155,7 +155,7 @@ func checkParts(t *testing.T, export string) {
 	t.Helper()
 
 	for name, expected := range map[string]int{
-		"sessions": 1, "keys": 6, "budget_requests": 2, "raises": 6, "budget_actions": 5, "budget_amounts": 1, "budget_counters": 1,
+		"sessions": 1, "keys": 6, "budget_requests": 2, "raises": 6, "budget_actions": 6, "carry_overs": 1, "budget_tiers": 1, "budget_amounts": 1, "budget_counters": 1,
 		"alerts": 1, "person_requests": 1, "monthly_sums": 2, "daily_sums": 1, "calls": 1,
 	} {
 		if got := partOf(t, export, name); len(got) != expected {

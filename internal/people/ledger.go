@@ -150,6 +150,38 @@ type raiseJSON struct {
 	Done           *time.Time         `json:"done_at,omitzero"`
 }
 
+const carryOversSQL = `
+SELECT id, created_at, gateway, month, person, descriptor, tier, units, state, done_at
+FROM budget_carry_over WHERE person = ANY($1)
+ORDER BY id`
+
+type carryOverRow struct {
+	ID         int64
+	Created    time.Time
+	Gateway    string
+	Month      string
+	Person     string
+	Descriptor []string
+	Tier       string
+	Units      int64
+	State      budgets.RaiseState
+	Done       *time.Time
+}
+
+type carryOverJSON struct {
+	ID        int64              `json:"id"`
+	Gateway   string             `json:"gateway"`
+	Month     string             `json:"month"`
+	Created   time.Time          `json:"created"`
+	JournalID string             `json:"journal_id"`
+	Dimension string             `json:"dimension"`
+	Tier      string             `json:"tier"`
+	Units     int64              `json:"units"`
+	Amount    *money.Units       `json:"amount,omitzero"`
+	State     budgets.RaiseState `json:"state"`
+	Done      *time.Time         `json:"done_at,omitzero"`
+}
+
 const auditSQL = `
 SELECT id, at, gateway, kind, actor, actor_subject, actor_issuer, coalesce(target_kind, 'budget'), descriptor,
     budget_values, month, units, previous_units, reason, request_id, raise_id, result
@@ -256,7 +288,7 @@ WITH known (term) AS (
     UNION SELECT unnest(ARRAY[subject, name, email, person_id]) FROM auth_session
     UNION SELECT unnest(ARRAY[requester, requester_subject, decider, decider_subject]) FROM budget_request
     UNION SELECT unnest(ARRAY[actor, actor_subject]) FROM budget_raise
-    UNION SELECT unnest(ARRAY[actor, actor_subject]) FROM budget_audit
+    UNION SELECT unnest(ARRAY[actor, actor_subject]) FROM budget_audit WHERE kind <> 'carry_over'
     UNION SELECT unnest(ARRAY[actor, actor_subject]) FROM person_request
 )
 SELECT term FROM known WHERE term <> '' AND position(lower(term` + unicodeRules + `) IN ` + lowerText + `) > 0`
@@ -424,6 +456,23 @@ func (d *document) readLedger(ctx context.Context, tx pgx.Tx) error {
 	return nil
 }
 
+func (d *document) readCarryOvers(ctx context.Context, tx pgx.Tx) error {
+	rows, err := collect[carryOverRow](ctx, tx, "carry-overs", carryOversSQL, d.person.JournalIDs)
+	if err != nil {
+		return err
+	}
+
+	for _, r := range rows {
+		d.carryOvers = append(d.carryOvers, carryOverJSON{
+			ID: r.ID, Gateway: r.Gateway, Month: r.Month, Created: r.Created.UTC(), JournalID: r.Person,
+			Dimension: budgets.DimensionID(r.Descriptor), Tier: r.Tier, Units: r.Units, Amount: d.amount(r.Gateway, r.Units),
+			State: r.State, Done: utc(r.Done),
+		})
+	}
+
+	return nil
+}
+
 func (d *document) removeOthers(ctx context.Context, tx pgx.Tx) error {
 	known, err := collect[struct{ Term string }](ctx, tx, "names", knownSQL, d.words.joined())
 	if err != nil {
@@ -526,11 +575,13 @@ func (d *document) addAudit(r auditRow, mine []int64) {
 		out.By, out.ByName, out.Reason = partySelf, d.words.keep(r.Actor), d.words.keep(r.Reason)
 	case r.Kind == budgets.KindRequest:
 		out.By = partyOther
+	case r.Kind == budgets.KindCarryOver:
+		out.By, out.Reason = partyPortal, d.words.keep(r.Reason)
 	case r.ActorSubject == "" && r.Actor == budgets.Outside.Name:
 		out.By = partyOutside
 	}
 
-	out.ReasonWithheld = !own && r.Reason != ""
+	out.ReasonWithheld = out.Reason == nil && r.Reason != ""
 	d.budgetActions = append(d.budgetActions, out)
 }
 

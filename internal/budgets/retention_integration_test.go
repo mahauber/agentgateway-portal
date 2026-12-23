@@ -52,12 +52,25 @@ INSERT INTO budget_raise (created_at, gateway, month, actor, target_kind, descri
         ('2027-01-15 11:00', '2027-01', 'own', 'finished within the retention', 'applied', '2027-01-15 13:00'),
         ('2027-01-03', '2027-01', 'r5', 'still pending', 'pending', NULL),
         ('2028-02-02', '2028-02', 'own', 'of this month', 'applied', '2028-02-02')
-    ) AS v (at, month, target, reason, state, done)`
+    ) AS v (at, month, target, reason, state, done);
+
+INSERT INTO budget_carry_over (created_at, gateway, month, descriptor, person, tier, units, counter_units, state, done_at) VALUES
+    ('2027-01-03', 'default', '2027-01', '{tier,user}', 'too old', 'large', 5, 0, 'applied', '2027-01-03'),
+    ('2027-01-03', 'default', '2027-01', '{tier,user}', 'too old and pending', 'large', 5, 0, 'pending', NULL),
+    ('2027-01-15 11:00', 'default', '2027-01', '{tier,user}', 'finished within the retention', 'large', 5, 0, 'unknown', '2027-01-15 13:00'),
+    ('2027-01-03', 'default', '2028-02', '{tier,user}', 'of this month', 'large', 5, 0, 'applied', '2027-01-03')`
+
+const carryOvers = "budget_carry_over"
 
 func reasonsOf(t *testing.T, pool *pgxpool.Pool, table string) []string {
 	t.Helper()
 
-	rows, err := pool.Query(t.Context(), "SELECT reason FROM "+pgx.Identifier{table}.Sanitize()+" ORDER BY id")
+	column := "reason"
+	if table == carryOvers {
+		column = "person"
+	}
+
+	rows, err := pool.Query(t.Context(), "SELECT "+column+" FROM "+pgx.Identifier{table}.Sanitize()+" ORDER BY id")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +153,7 @@ func TestRequests_Trim(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if want := (Trimmed{Audit: 7, Raises: 4, Requests: 3}); done != want {
+	if want := (Trimmed{Audit: 7, Raises: 4, Requests: 3, CarryOvers: 2}); done != want {
 		t.Errorf("Trim() = %+v, want %+v", done, want)
 	}
 
@@ -151,6 +164,7 @@ func TestRequests_Trim(t *testing.T) {
 		},
 		"budget_request": {"decided within the retention", "its raise is pending", "open this month"},
 		"budget_raise":   {"finished within the retention", "still pending", "of this month"},
+		carryOvers:       {"finished within the retention", "of this month"},
 	}
 	expectReasons(t, pool, left)
 
@@ -223,9 +237,10 @@ func TestRequests_Trim_atOnce(t *testing.T) {
 		}
 
 		sum.Audit, sum.Raises, sum.Requests = sum.Audit+done[i].Audit, sum.Raises+done[i].Raises, sum.Requests+done[i].Requests
+		sum.CarryOvers += done[i].CarryOvers
 	}
 
-	if want := (Trimmed{Audit: 7, Raises: 4, Requests: 3}); sum != want {
+	if want := (Trimmed{Audit: 7, Raises: 4, Requests: 3, CarryOvers: 2}); sum != want {
 		t.Errorf("deleted by all runs = %+v, want %+v", sum, want)
 	}
 }

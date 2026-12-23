@@ -88,6 +88,16 @@ func (c *Client) Check(ctx context.Context, addr, domain string, entries []Entry
 // counting, over one connection in as few requests as MaxDescriptorsPerRequest and MaxRequestBytes
 // allow, each within the timeout; the answers are in the order of descriptors.
 func (c *Client) CheckMany(ctx context.Context, addr, domain string, descriptors [][]Entry) ([]Answer, error) {
+	list := make([]Descriptor, 0, len(descriptors))
+	for _, entries := range descriptors {
+		list = append(list, Descriptor{Entries: entries})
+	}
+
+	return c.ReadMany(ctx, addr, domain, list)
+}
+
+// ReadMany asks as CheckMany does for descriptors that may carry a limit override.
+func (c *Client) ReadMany(ctx context.Context, addr, domain string, descriptors []Descriptor) ([]Answer, error) {
 	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
 		return nil, fmt.Errorf("ratelimit: connect %s: %w", addr, err)
@@ -110,19 +120,15 @@ func (c *Client) CheckMany(ctx context.Context, addr, domain string, descriptors
 	return out, nil
 }
 
-func requests(domain string, descriptors [][]Entry) []*rlsv3.RateLimitRequest {
+func requests(domain string, descriptors []Descriptor) []*rlsv3.RateLimitRequest {
 	var (
 		out  []*rlsv3.RateLimitRequest
 		req  *rlsv3.RateLimitRequest
 		size int
 	)
 
-	for _, entries := range descriptors {
-		d := &ratelimitv3.RateLimitDescriptor{HitsAddend: wrapperspb.UInt64(0)}
-		for _, e := range entries {
-			d.Entries = append(d.Entries, &ratelimitv3.RateLimitDescriptor_Entry{Key: e.Key, Value: e.Value})
-		}
-
+	for _, asked := range descriptors {
+		d := asked.proto(0, false)
 		n := protowire.SizeBytes(proto.Size(d)) + protowire.SizeTag(2)
 
 		if req == nil || len(req.Descriptors) == MaxDescriptorsPerRequest || size+n > MaxRequestBytes {
@@ -144,6 +150,26 @@ type Descriptor struct {
 	Entries []Entry
 	// MonthlyLimit is the requests per month of the limit override, nil for none.
 	MonthlyLimit *uint32
+}
+
+// Uncapped returns the descriptor with entries and the largest limit as its override. The counter is
+// the one of the entries without an override, since its key does not hold the limit, but the answer
+// tells how far it stands also beyond the configured limit (Answer.Counter).
+func Uncapped(entries []Entry) Descriptor {
+	return Descriptor{Entries: entries, MonthlyLimit: new(uint32(MaxUnits))}
+}
+
+// Counter is where the counter stands: the limit less what remains, and the limit for a counter
+// above it. It reports false for an answer without a monthly limit.
+func (a Answer) Counter() (int64, bool) {
+	switch {
+	case a.Limit == nil || !a.Monthly:
+		return 0, false
+	case a.OverLimit:
+		return int64(*a.Limit), true
+	}
+
+	return int64(*a.Limit) - int64(min(a.Remaining, *a.Limit)), true
 }
 
 func (d Descriptor) proto(hits uint64, negative bool) *ratelimitv3.RateLimitDescriptor {
@@ -173,6 +199,16 @@ func (c *Client) Credit(ctx context.Context, addr, domain string, d Descriptor, 
 	}
 
 	return c.one(ctx, addr, domain, d.proto(units, true))
+}
+
+// Debit raises the counter of d in domain by units at the service at addr, as a call of that cost
+// does.
+func (c *Client) Debit(ctx context.Context, addr, domain string, d Descriptor, units uint64) (Answer, error) {
+	if units == 0 {
+		return Answer{}, errors.New("ratelimit: a debit of 0 units")
+	}
+
+	return c.one(ctx, addr, domain, d.proto(units, false))
 }
 
 func (c *Client) one(ctx context.Context, addr, domain string, d *ratelimitv3.RateLimitDescriptor) (Answer, error) {

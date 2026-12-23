@@ -278,7 +278,7 @@ func start(ctx context.Context, cfg config.Config, log *slog.Logger, p probes) e
 	budgetLog := budgets.NewAuditLog(pool)
 	requests := budgets.NewRequests(pool)
 
-	budgetGateways, err := newBudgets(mgr, cfg, gateways, store, budgetLog, requests, log)
+	budgetGateways, err := newBudgets(mgr, cfg, gateways, store, budgetLog, requests, budgets.NewCarryOvers(pool), log)
 	if err != nil {
 		return err
 	}
@@ -413,7 +413,7 @@ const (
 )
 
 func newBudgets(mgr manager.Manager, cfg config.Config, gateways []keysapi.Gateway, j *journal.Store, audit *budgets.AuditLog,
-	requests *budgets.Requests, log *slog.Logger,
+	requests *budgets.Requests, carryOvers *budgets.CarryOvers, log *slog.Logger,
 ) ([]budgetsapi.Gateway, error) {
 	out := make([]budgetsapi.Gateway, 0, len(cfg.Budgets))
 
@@ -437,9 +437,17 @@ func newBudgets(mgr manager.Manager, cfg config.Config, gateways []keysapi.Gatew
 			return nil, fmt.Errorf("manager: %w", err)
 		}
 
-		out = append(out, budgetsapi.Gateway{
-			Name: s.Gateway, Store: store, Usage: budgets.NewUsage(s, mgr.GetAPIReader(), mgr.GetAPIReader(), j, nil), Keys: keySvc,
-		})
+		u := budgets.NewUsage(s, mgr.GetAPIReader(), mgr.GetAPIReader(), j, nil).WithCarryOvers(carryOvers, nil)
+		carrier := &budgets.Carrier{
+			Usage: u, Journal: j, Ledger: carryOvers, Interval: budgetSyncInterval, Timeout: budgetsapi.WriteTimeout,
+			After: 2 * budgetsapi.WriteTimeout, Logger: log.With("component", "budgets", "gateway", s.Gateway),
+		}
+
+		if err := mgr.Add(carrier); err != nil {
+			return nil, fmt.Errorf("manager: %w", err)
+		}
+
+		out = append(out, budgetsapi.Gateway{Name: s.Gateway, Store: store, Usage: u, Keys: keySvc})
 	}
 
 	sweeper := &budgets.RaiseSweeper{

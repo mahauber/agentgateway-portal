@@ -25,29 +25,29 @@ WITH incoming AS (
         $1::timestamptz[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[],
         $8::bigint[], $9::bigint[], $10::text[], $11::bigint[], $12::text[], $13::bigint[], $14::bigint[],
         $15::text[], $16::text[], $17::text[], $18::text[], $19::boolean[], $20::bigint[], $21::text[],
-        $22::text[], $23::text[]
+        $22::text[], $23::text[], $24::text[]
     ) AS i (occurred_at, request_id, caller_kind, caller_id, cost_center, model, real_model,
             input_tokens, output_tokens, cost_eur, http_status, client, cache_read_tokens, cache_write_tokens,
             cost_input_eur, cost_output_eur, cost_cache_read_eur, cost_cache_write_eur, unpriced, duration_ms, gateway,
-            tags, caller_name)
+            tags, caller_name, tier)
 ),
 inserted AS (
     INSERT INTO journal_event (occurred_at, input_tokens, output_tokens, http_status, request_id,
         caller_kind, caller_id, cost_center, model, real_model, cost_eur, client, cache_read_tokens, cache_write_tokens,
         cost_input_eur, cost_output_eur, cost_cache_read_eur, cost_cache_write_eur, unpriced, duration_ms, gateway, tags,
-        caller_name)
+        caller_name, tier)
     SELECT occurred_at, input_tokens, output_tokens, nullif(http_status, 0)::smallint, request_id,
         caller_kind, caller_id, cost_center, model, real_model, cost_eur::numeric, client,
         cache_read_tokens, cache_write_tokens, cost_input_eur::numeric, cost_output_eur::numeric,
         cost_cache_read_eur::numeric, cost_cache_write_eur::numeric, unpriced, duration_ms, gateway, tags::jsonb,
-        caller_name
+        caller_name, tier
     FROM incoming
     ORDER BY occurred_at, request_id
     ON CONFLICT DO NOTHING
     RETURNING occurred_at, request_id, caller_kind, caller_id, cost_center, model, real_model, client, gateway,
         input_tokens, output_tokens, cost_eur, cache_read_tokens, cache_write_tokens,
         cost_input_eur, cost_output_eur, cost_cache_read_eur, cost_cache_write_eur, unpriced,
-        coalesce(tags, '{}') AS tags, caller_name
+        coalesce(tags, '{}') AS tags, caller_name, tier
 ),
 summed AS (
     INSERT INTO journal_daily AS d (caller_kind, caller_id, day, cost_center, model, real_model,
@@ -78,6 +78,21 @@ summed AS (
         caller_name = CASE
             WHEN excluded.caller_name IS NOT NULL AND (d.last_call_at IS NULL OR excluded.last_call_at >= d.last_call_at)
             THEN excluded.caller_name ELSE d.caller_name END
+),
+tiered AS (
+    INSERT INTO journal_tier AS t (month, gateway, caller_id, tier, tiers, last_call_at)
+    SELECT date_trunc('month', occurred_at AT TIME ZONE 'UTC')::date, gateway, caller_id,
+        (array_agg(tier ORDER BY occurred_at DESC, request_id DESC))[1], array_agg(DISTINCT tier ORDER BY tier),
+        max(occurred_at)
+    FROM inserted
+    WHERE tier IS NOT NULL
+    GROUP BY 1, 2, 3
+    ORDER BY 1, 2, 3
+    ON CONFLICT (month, gateway, caller_id) DO UPDATE SET
+        tier = CASE WHEN excluded.last_call_at >= t.last_call_at THEN excluded.tier ELSE t.tier END,
+        tiers = CASE WHEN t.tiers @> excluded.tiers THEN t.tiers
+            ELSE ARRAY(SELECT DISTINCT unnest(t.tiers || excluded.tiers) ORDER BY 1) END,
+        last_call_at = greatest(t.last_call_at, excluded.last_call_at)
 )
 SELECT count(*) FROM inserted`
 
@@ -147,9 +162,10 @@ func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
 // with an empty Split is recorded with a cost of zero in every direction, and an unpriced entry
 // counts in the daily sum's unpriced_requests. An entry without HasDuration is recorded without a
 // duration. Entries with different Tags go into different daily sums. Each daily sum keeps the time
-// of its newest call and the newest CallerName among its calls, which its monthly sum follows. A
-// statement that Postgres ends because of a deadlock is repeated and counted (WithMetrics). It returns how many entries were
-// new; the rest were already recorded.
+// of its newest call and the newest CallerName among its calls, which its monthly sum follows. A new
+// entry with a Tier moves the caller's row of its month in journal_tier: the tier of the newest call
+// and every tier seen. A statement that Postgres ends because of a deadlock is repeated and counted
+// (WithMetrics). It returns how many entries were new; the rest were already recorded.
 func (s *Store) Write(ctx context.Context, entries []Entry) (int, error) {
 	n := len(entries)
 	at := make([]time.Time, n)
@@ -159,11 +175,15 @@ func (s *Store) Write(ctx context.Context, entries []Entry) (int, error) {
 	client, cacheRead, cacheWrite := make([]string, n), make([]int64, n), make([]int64, n)
 	costIn, costOut, costRead, costWrite := make([]string, n), make([]string, n), make([]string, n), make([]string, n)
 	unpriced, gateway := make([]bool, n), make([]string, n)
-	took, tags, name := make([]*int64, n), make([]*string, n), make([]*string, n)
+	took, tags, name, tier := make([]*int64, n), make([]*string, n), make([]*string, n), make([]*string, n)
 
 	for i, e := range entries {
 		if e.CallerName != "" {
 			name[i] = &e.CallerName
+		}
+
+		if e.Tier != "" {
+			tier[i] = &e.Tier
 		}
 
 		at[i], id[i], kind[i], caller[i] = e.OccurredAt, e.RequestID, string(e.CallerKind), e.CallerID
@@ -195,7 +215,7 @@ func (s *Store) Write(ctx context.Context, entries []Entry) (int, error) {
 
 		err := s.pool.QueryRow(ctx, writeSQL,
 			at, id, kind, caller, cc, model, realModel, in, out, cost, status, client, cacheRead, cacheWrite,
-			costIn, costOut, costRead, costWrite, unpriced, took, gateway, tags, name,
+			costIn, costOut, costRead, costWrite, unpriced, took, gateway, tags, name, tier,
 		).Scan(&inserted)
 		if err == nil {
 			return inserted, nil

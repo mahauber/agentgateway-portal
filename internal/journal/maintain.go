@@ -104,7 +104,17 @@ func (r Retention) EventsKeptFrom(now time.Time) time.Time {
 	return (monthOf(now) - month(r.EventMonths)).start()
 }
 
-// KeepMaintained runs Maintain every hour until ctx is cancelled and logs what each run changed.
+// TrimTiers deletes the budget tiers of callers in months before the one of now, which nothing reads.
+func (s *Store) TrimTiers(ctx context.Context, now time.Time) error {
+	if _, err := s.pool.Exec(ctx, "DELETE FROM journal_tier WHERE month < $1::date", monthOf(now).start().Format(time.DateOnly)); err != nil {
+		return fmt.Errorf("journal: delete tiers of past months: %w", err)
+	}
+
+	return nil
+}
+
+// KeepMaintained runs Maintain and TrimTiers every hour until ctx is cancelled and logs what each run
+// of Maintain changed.
 func (s *Store) KeepMaintained(ctx context.Context, log *slog.Logger) {
 	ticker := time.NewTicker(maintenanceEvery)
 	defer ticker.Stop()
@@ -114,6 +124,10 @@ func (s *Store) KeepMaintained(ctx context.Context, log *slog.Logger) {
 		case <-ctx.Done():
 			return
 		case now := <-ticker.C:
+			if err := s.TrimTiers(ctx, now); err != nil {
+				log.Error("maintenance failed", "error", err)
+			}
+
 			done, err := s.Maintain(ctx, now)
 			if err != nil {
 				log.Error("maintenance failed", "error", err)

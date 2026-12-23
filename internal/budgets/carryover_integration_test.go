@@ -1,0 +1,276 @@
+//go:build integration
+
+package budgets
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"slices"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/mahauber/agentgateway-portal/internal/identity"
+	"github.com/mahauber/agentgateway-portal/internal/journal"
+	"github.com/mahauber/agentgateway-portal/internal/usage"
+)
+
+func adding(units, counter int64) func(context.Context, map[string]int64) (int64, int64, error) {
+	return func(context.Context, map[string]int64) (int64, int64, error) { return units, counter, nil }
+}
+
+func TestCarryOvers(t *testing.T) {
+	t.Parallel()
+
+	pool := freshPool(t)
+	s, log := NewCarryOvers(pool), NewAuditLog(pool)
+	ctx := t.Context()
+	x := CarryOver{Gateway: "default", Month: "2026-12", Descriptor: tierUser, Person: "sub-ada", Tier: "large"}
+
+	begin := func(x CarryOver, units int64) (CarryOver, bool) {
+		t.Helper()
+
+		got, ok, err := s.Begin(ctx, x, adding(units, 7))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		got.Values, got.Reason = []string{x.Tier, x.Person}, "used in tier small"
+
+		return got, ok
+	}
+
+	finish := func(x CarryOver, state RaiseState, cause error, want bool) {
+		t.Helper()
+
+		if ok, err := s.Finish(ctx, x, state, cause); err != nil || ok != want {
+			t.Fatalf("Finish(%s) = %t, %v; want %t", state, ok, err, want)
+		}
+	}
+
+	if _, ok := begin(x, 0); ok {
+		t.Fatal("a carry-over of nothing began")
+	}
+
+	first, ok := begin(x, 400)
+	if !ok || first.ID == 0 || first.State != RaisePending || first.Units != 400 || first.Counter != 7 {
+		t.Fatalf("Begin() = %+v, %t", first, ok)
+	}
+
+	small := x
+	small.Tier = "small"
+
+	if _, ok := begin(small, 5); ok {
+		t.Fatal("a second carry-over began beside a pending one")
+	}
+
+	finish(first, RaiseUnknown, errors.New("deadline exceeded"), true)
+
+	if _, ok := begin(small, 5); ok {
+		t.Fatal("a second carry-over began beside an unknown one")
+	}
+
+	for month, n := range map[string]int{"2026-12": 1, "2027-01": 0} {
+		if open, err := s.Unsettled(ctx, "default", month, 0); err != nil || len(open) != n {
+			t.Errorf("Unsettled(%s) = %+v, %v; want %d", month, open, err, n)
+		}
+	}
+
+	if open, err := s.Unsettled(ctx, "default", "2026-12", time.Hour); err != nil || len(open) != 0 {
+		t.Errorf("Unsettled(an hour ago) = %+v, %v", open, err)
+	}
+
+	finish(first, RaiseApplied, nil, true)
+	finish(first, RaiseFailed, ErrNotTaken, false)
+
+	back, ok := begin(small, -30)
+	if !ok {
+		t.Fatal("no carry-over after the settled one")
+	}
+
+	finish(back, RaiseApplied, nil, true)
+
+	if _, _, err := s.Begin(ctx, x, func(_ context.Context, carried map[string]int64) (int64, int64, error) {
+		if len(carried) != 2 || carried["large"] != 400 || carried["small"] != -30 {
+			t.Errorf("carried = %v", carried)
+		}
+
+		return 0, 0, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	checkCarried(t, s)
+	checkCarryAudit(t, log)
+
+	late := x
+	late.Month = "2026-11"
+
+	if _, ok := begin(late, 5); !ok {
+		t.Fatal("no carry-over of another month")
+	}
+
+	if open, err := s.Unsettled(ctx, "default", "2026-12", 0); err != nil || len(open) != 1 || open[0].Month != "2026-11" || open[0].Person != "sub-ada" {
+		t.Errorf("Unsettled() = %+v, %v; want the one of November", open, err)
+	}
+}
+
+func checkCarried(t *testing.T, s *CarryOvers) {
+	t.Helper()
+
+	for name, tt := range map[string]struct {
+		month  string
+		people []string
+		want   int
+	}{
+		"everyone": {"2026-12", nil, 2}, "the person": {"2026-12", []string{"sub-ada", "sub-bob"}, 2},
+		"another": {"2026-12", []string{"sub-bob"}, 0}, "another month": {"2026-11", nil, 0},
+	} {
+		if got, err := s.Carried(t.Context(), "default", tt.month, tt.people); err != nil || len(got) != tt.want {
+			t.Errorf("Carried(%s) = %+v, %v; want %d", name, got, err, tt.want)
+		}
+	}
+}
+
+func checkCarryAudit(t *testing.T, log *AuditLog) {
+	t.Helper()
+
+	rows, err := log.List(t.Context(), AuditFilter{Gateway: "default", Kind: KindCarryOver})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var got []string
+
+	for _, r := range rows {
+		got = append(got, r.Result)
+
+		if r.Actor.Name != Portal.Name || r.TargetKind != TargetBudget || r.Reason != "used in tier small" || *r.PreviousUnits != 7 || len(r.Values) != 2 {
+			t.Errorf("audit row = %+v", r)
+		}
+	}
+
+	if !slices.Equal(got, []string{ResultDone, ResultDone, ResultUnknown}) || *rows[0].Units != -30 || *rows[1].Units != 400 {
+		t.Errorf("results = %v", got)
+	}
+}
+
+func TestCarryOvers_creditedSince(t *testing.T) {
+	t.Parallel()
+
+	pool := freshPool(t)
+	s, requests := NewCarryOvers(pool), NewRequests(pool)
+	ctx := t.Context()
+	admin := identity.Actor{Name: "admin1", Subject: "sub-admin1"}
+
+	raise := func(tier string, units int64, state RaiseState) {
+		t.Helper()
+
+		r, err := requests.BeginRaise(ctx, Raise{
+			Gateway: "default", Month: "2026-12", Actor: admin, Target: BudgetTarget(tierUser, []string{tier, "sub-ada"}), Requested: units, Reason: "r",
+		}, counterAt(100_000))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if state == RaisePending {
+			return
+		}
+
+		if _, err := requests.FinishRaise(ctx, r, state, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	raise("large", 1, RaiseApplied)
+	raise("large", 10, RaiseUnknown)
+
+	x, _, err := s.Begin(ctx, CarryOver{Gateway: "default", Month: "2026-12", Descriptor: tierUser, Person: "sub-ada", Tier: "large"}, adding(5, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	x.Values = []string{"large", "sub-ada"}
+
+	raise("large", 100, RaiseApplied)
+	raise("large", 1000, RaisePending)
+	raise("large", 10_000, RaiseFailed)
+	raise("small", 7, RaiseApplied)
+
+	if got, err := s.CreditedSince(ctx, x); err != nil || got != 1110 {
+		t.Errorf("CreditedSince() = %d, %v; want 1110 without the credit before it, the failed one and the other tier's", got, err)
+	}
+}
+
+func TestCarrier_onPostgres(t *testing.T) {
+	t.Parallel()
+
+	pool := freshPool(t)
+	ledger, store, ctx := NewCarryOvers(pool), newCounterStore(), t.Context()
+	j := journal.New(pool, journal.Retention{EventMonths: 1, DailyMonths: 13})
+	now := december.Add(72 * time.Hour)
+
+	if _, err := j.Maintain(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+
+	people := []string{"sub-a", "sub-b", "sub-c", "sub-d", "sub-e", "sub-f"}
+	want := map[string]int64{}
+
+	call := func(n int, tier string, units int64) {
+		t.Helper()
+
+		var batch []journal.Entry
+
+		for _, p := range people {
+			store.add(tier, p, units)
+			want[p] += units
+			batch = append(batch, journal.Entry{
+				OccurredAt: now.Add(time.Duration(n) * time.Minute), RequestID: p, CallerKind: usage.Person, CallerID: p, Model: "low", RealModel: "low",
+				CostEUR: "0.01", HTTPStatus: 200, Client: "c", Tier: tier,
+			})
+		}
+
+		if _, err := j.Write(ctx, batch); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	leaders := func() {
+		t.Helper()
+
+		var wg sync.WaitGroup
+
+		for range 5 {
+			u := usageService(t, &fakeService{}).WithCarryOvers(ledger, store)
+			c := &Carrier{Usage: u, Journal: j, Ledger: ledger, Timeout: time.Minute, After: time.Hour, Logger: slog.New(slog.DiscardHandler)}
+
+			wg.Go(func() {
+				if err := c.RunOnce(ctx); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+
+		wg.Wait()
+	}
+
+	for i, step := range []struct {
+		tier  string
+		units int64
+	}{{"small", 400}, {"large", 300}, {"small", 50}, {"large", 0}, {"small", 1}} {
+		call(i, step.tier, step.units)
+		leaders()
+
+		for _, p := range people {
+			if got := store.at(step.tier, p); got != want[p] {
+				t.Fatalf("step %d: counter of %s for %s = %d, want %d", i, step.tier, p, got, want[p])
+			}
+		}
+	}
+
+	if n := len(store.writes); n != 3*len(people) {
+		t.Errorf("%d debits for %d people, want one each for the 3 changes with use to move", n, len(people))
+	}
+}
