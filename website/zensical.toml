@@ -31,6 +31,7 @@ nav = [
   ] },
   { "Budgets" = "docs/budgets.md" },
   { "Alerts" = "docs/alerts.md" },
+  { "FOCUS export to object storage" = "docs/focus-export.md" },
   { "Superset" = "docs/superset.md" },
   { "Scale and sizing" = "docs/scale.md" },
   { "Security and verification" = "SECURITY.md" },

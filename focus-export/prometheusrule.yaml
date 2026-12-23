@@ -1,0 +1,45 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: focus-export
+  labels:
+    app.kubernetes.io/name: focus-export
+spec:
+  groups:
+    - name: focus-export
+      rules:
+        - alert: FocusExportFailed
+          expr: |-
+            max by (namespace) (
+              max by (namespace, job_name) (kube_job_status_start_time{job_name=~"focus-export-.+"})
+              * on (namespace, job_name)
+              max by (namespace, job_name) (kube_job_failed{job_name=~"focus-export-.+", condition="true"} == 1)
+            )
+            > on (namespace)
+            max by (namespace) (
+              kube_cronjob_status_last_successful_time{cronjob="focus-export"}
+              or kube_cronjob_created{cronjob="focus-export"}
+            )
+          labels:
+            severity: warning
+          annotations:
+            summary: The newest FOCUS export failed.
+            description: >-
+              A Job of the CronJob focus-export in {{ $labels.namespace }} failed and none succeeded
+              since. The files in the object storage are those of the last successful run. The log of
+              the Job's pods names the reason.
+        - alert: FocusExportOverdue
+          expr: |-
+            time()
+            - max by (namespace) (
+              kube_cronjob_status_last_successful_time{cronjob="focus-export"}
+              or kube_cronjob_created{cronjob="focus-export"}
+            )
+            > 36 * 3600
+          labels:
+            severity: warning
+          annotations:
+            summary: No FOCUS export succeeded for 36 hours.
+            description: >-
+              The CronJob focus-export in {{ $labels.namespace }} had no successful run for 36 hours.
+              Check that it is not suspended and that its Jobs start and finish.

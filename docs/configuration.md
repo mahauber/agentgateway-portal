@@ -79,3 +79,6 @@ value of the cost reader, reader or admin role:
 curl -H "Authorization: Bearer $TOKEN" -o focus.parquet \
   "https://portal.example.org/api/v1/focus?from=2026-11-01&to=2026-11-30&format=parquet"
 ```
+
+[focus-export.md](focus-export.md) has a CronJob that does this every night and uploads the files to
+object storage.

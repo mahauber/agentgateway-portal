@@ -86,6 +86,12 @@ repos:
         entry: bash -c 'assets="$(setup-envtest use -p path "$(hack/versions.sh envtest)")" && KUBEBUILDER_ASSETS="$assets" exec go test -race ./test/chart/...'
         files: ^(charts/|internal/gateway/testdata/crds/)
         pass_filenames: false
+      - id: focus-export-test
+        name: go test focus-export
+        language: system
+        entry: go test -race ./test/focusexport/...
+        files: ^focus-export/
+        pass_filenames: false
       - id: govulncheck
         name: govulncheck
         language: system

@@ -46,6 +46,10 @@ the envtest version is the minor of the kind node (`1.37.x`).
 - Superset and Bun, used only by `mise run test:kind -- --superset`, are the stages `superset` and
   `bun` of `test/versions/Dockerfile`; Dependabot proposes new tags of them like of the others,
   keeping the suffixes `-dev` and `-distroless`, and the pull request runs the job `kind-superset`.
+- curl and rclone, the images of the example CronJob ([focus-export.md](focus-export.md)), are the
+  stages `curl` and `rclone` and stand in `focus-export/cronjob.yaml` too; a test fails when the two
+  differ. Dependabot is set up to move both files in one pull request, which runs the kind test. Name
+  the new versions in `CHANGELOG.md`, since operators copy the file.
 - A new Superset Kubernetes Operator release: move the chart digest and the operator image digest
   in `SUPERSET` of `hack/superset-kind.ts` by hand, since Dependabot does not read that file, run
   `mise run test:kind -- --superset`, then change the tables above.

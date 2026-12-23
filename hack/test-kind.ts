@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { budgetChecks, requestChecks, resetBudgets, waitForSigningKey } from "./budgets-kind.ts";
+import { FOCUS_EXPORT_DUMPS, FOCUS_EXPORT_VALUES, focusExportChecks } from "./focus-export-kind.ts";
 import { personClaimChecks } from "./person-kind.ts";
 import {
   chat,
@@ -14,6 +15,7 @@ import {
   otlpBody,
   otlpRecord,
   Portal,
+  parseCSV,
   portalClient,
   root,
   settle,
@@ -95,7 +97,13 @@ Without --release it then checks the claim that names people with a token of adm
 differs from the portal's sign-in, as Entra ID issues it per app registration, and the same oid:
 without people.idClaim admin2's My usage month is empty although the journal has the call; after
 the people listener's access log adds portal.person and its budget policy reads that claim, and the
-portal is upgraded with people.idClaim=oid, My usage shows admin2's calls and own tier budget.
+portal is upgraded with people.idClaim=oid, My usage shows admin2's calls and own tier budget. Last it
+applies focus-export/ through the overlay test/kind/focus-export in a namespace that enforces the Pod
+Security level restricted, with rclone serve s3 as the object storage and the provider's client
+focus-export, starts Jobs from the CronJob and checks that both months arrive as Parquet with the
+checksums of their manifests, that the CSV has the rows GET /costs/summary counts, that a second run
+replaces the files and brings a late call of the previous month, that a client without the cost
+reader role fails the Job and changes no file, and that no secret or token is in the logs or the storage.
 With --second-cluster that gateway runs in a second kind cluster <name>-2 (default agp-e2e-2), whose
 API server the portal reaches over the kind network, and which sends its access log to a NodePort of
 the portal's OTLP port; the second cluster is created, reused and deleted like the first. With --superset it also installs the Superset
@@ -182,36 +190,6 @@ async function nextMinute() {
 
 function times(decimal: string, n: number): bigint {
   return units(decimal) * BigInt(n);
-}
-
-function parseCSV(text: string): Record<string, string>[] {
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let field = "";
-  let quoted = false;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (quoted) {
-      if (c === '"' && text[i + 1] === '"') {
-        field += '"';
-        i++;
-      } else if (c === '"') quoted = false;
-      else field += c;
-    } else if (c === '"') quoted = true;
-    else if (c === ",") {
-      row.push(field);
-      field = "";
-    } else if (c === "\n" || c === "\r") {
-      if (c === "\r" && text[i + 1] === "\n") i++;
-      row.push(field);
-      rows.push(row);
-      row = [];
-      field = "";
-    } else field += c;
-  }
-  if (field !== "" || row.length > 0) rows.push([...row, field]);
-  const [header, ...body] = rows;
-  return body.map((r) => Object.fromEntries(header.map((h, i) => [h, r[i] ?? ""])));
 }
 
 type Check = { name: string; ok: boolean; detail: string };
@@ -1013,8 +991,8 @@ async function senderToken(cluster: Kind, namespace: string): Promise<string> {
   return Buffer.from(data, "base64").toString("utf8");
 }
 
-function intakeCall(caller: string, gateway: string): number[] {
-  return otlpRecord(new Date(Date.now() - 60_000), {
+function intakeCall(caller: string, gateway: string, at = new Date(Date.now() - 60_000)): number[] {
+  return otlpRecord(at, {
     caller_kind: "virtual_key",
     virtual_key: caller,
     "http.response.status_code": 200,
@@ -1348,6 +1326,18 @@ async function intakeChecks(portal: Portal, gateway: string, remoteGateway: stri
   if (!second) await grantChecks(remoteGateway);
 }
 
+async function lateCall(run: string): Promise<string> {
+  const now = new Date();
+  const at = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 15, 12));
+  const caller = `e2e-${run}-late`;
+  const intake = await kind.forward("agentgateway-portal", "agentgateway-portal-otlp", 4318, await freePort());
+  const res = await exportTo(intake, await senderToken(kind, "ai-gateway"), [intakeCall(caller, "default", at)]);
+  if (res.status !== 200 || res.rejected !== 0 || (await gatewaysOf(caller, 1)).length !== 1) {
+    throw new Error(`the late call was not recorded: HTTP ${res.status}, ${res.rejected} rejected`);
+  }
+  return at.toISOString().slice(0, 7);
+}
+
 const ACCESS_LOG_POLICY = "agentgateway-portal-keys-access-log";
 const OWN_BACKEND = { backendRef: { namespace: null }, filter: "has(llm.requestModel)" };
 
@@ -1588,7 +1578,8 @@ async function main(): Promise<number> {
         `http://127.0.0.1:${portalPort}`,
         IN_CLUSTER_ISSUER,
         sets,
-        remoteValues && ((cidrs) => JSON.stringify({ ...JSON.parse(remoteValues(cidrs)), ...alertValues })),
+        remoteValues &&
+          ((cidrs) => JSON.stringify({ ...JSON.parse(remoteValues(cidrs)), ...alertValues, ...FOCUS_EXPORT_VALUES })),
       );
     await installPortal([]);
     const portalURL = await kind.forward("agentgateway-portal", "agentgateway-portal", 8080, portalPort);
@@ -1646,6 +1637,8 @@ async function main(): Promise<number> {
           await kind.forward("agentgateway-portal", "agentgateway-portal", 8080, portalPort);
         },
       });
+      kind.say("running the checks of the FOCUS export CronJob");
+      await focusExportChecks({ kind, portal, check, run, lateCall: () => lateCall(run) });
     }
     if (superset) {
       kind.say("waiting for Superset");
@@ -1685,7 +1678,11 @@ async function main(): Promise<number> {
               ],
             ],
           ];
-      await kind.collectLogs(logs, [...(values.superset ? SUPERSET_DUMPS : []), ...remoteDumps]);
+      await kind.collectLogs(logs, [
+        ...(values.superset ? SUPERSET_DUMPS : []),
+        ...(values.release ? [] : FOCUS_EXPORT_DUMPS),
+        ...remoteDumps,
+      ]);
       if (second) await second.collectLogs(`${logs}-2`);
     }
   } finally {

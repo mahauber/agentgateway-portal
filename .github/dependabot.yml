@@ -48,7 +48,9 @@ updates:
         patterns:
           - "*"
   - package-ecosystem: "docker"
-    directory: "/test/versions"
+    directories:
+      - "/test/versions"
+      - "/focus-export"
     schedule:
       interval: "weekly"
       day: "sunday"
@@ -65,3 +67,8 @@ updates:
       agentgateway:
         patterns:
           - "agentgateway/*"
+      focus-export:
+        group-by: dependency-name
+        patterns:
+          - "curlimages/curl"
+          - "rclone/rclone"
