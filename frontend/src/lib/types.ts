@@ -808,3 +808,91 @@ export interface NewRaise {
   reason: string;
   request_id?: number;
 }
+
+export interface PersonSignIn {
+  subject: string;
+  issuer: string;
+}
+
+export interface PersonIds {
+  journal_ids: string[];
+  sign_ins: PersonSignIn[];
+  emails: string[];
+  names: string[];
+}
+
+export interface FoundJournalId {
+  id: string;
+  name: string;
+  first_month: string;
+  last_month: string;
+  calls: number;
+}
+
+export interface FoundSignIn extends PersonSignIn {
+  name: string;
+  email: string;
+  journal_id: string;
+}
+
+export interface FoundOwner {
+  kind: ContactKind;
+  email?: string;
+  subject?: string;
+  issuer?: string;
+  name?: string;
+  names?: string[];
+  keys: string[];
+}
+
+export interface PeopleFound {
+  journal_ids: FoundJournalId[];
+  sign_ins: FoundSignIn[];
+  owners: FoundOwner[];
+  truncated: boolean;
+}
+
+export type ErasureActions = "keep" | "replace";
+
+export type ErasureCounts = Record<string, number>;
+
+export interface ErasureBlocker {
+  code: "working_key" | "open_request";
+  gateway: string;
+  key?: string;
+  request?: number;
+}
+
+export interface ErasurePreview {
+  counts: ErasureCounts;
+  left: ErasureCounts;
+  blocked: ErasureBlocker[];
+  unknown: Omit<PersonIds, "names">;
+  by_address: { gateway: string; key: string }[];
+  names: NamedId[];
+}
+
+export interface NamedId {
+  kind: "journal_id" | "sign_in" | "email";
+  id: string;
+  issuer?: string;
+  names: string[];
+}
+
+export interface Erasure {
+  id: number;
+  created: string;
+  by: { name: string; subject: string };
+  reason: string;
+  state: "open" | "done" | "failed";
+  actions: ErasureActions;
+  erased_id?: string;
+  counts: ErasureCounts;
+  left: ErasureCounts;
+  passes: number;
+  first_pass_at: string | null;
+  last_pass_at: string | null;
+  next_pass_at: string | null;
+  done_at: string | null;
+  errors: ErasureCounts;
+}

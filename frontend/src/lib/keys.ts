@@ -1,6 +1,7 @@
 import { addDays, formatDate, formatDayMonth, formatTokens, monthName, nextMonthStart } from "./format";
 import { contactLabel, isBound, metadataText } from "./metadata";
 import { compareAmounts, formatAmount } from "./money";
+import { personName } from "./people";
 import type {
   BudgetMode,
   Contact,
@@ -568,7 +569,7 @@ export function createdBy(revisions: Revision[]): Revision | null {
 }
 
 export function actorName(row: { actor: string }): string {
-  return row.actor || "name removed";
+  return personName(row.actor) || "name removed";
 }
 
 export function repeats(rev: Revision): number {

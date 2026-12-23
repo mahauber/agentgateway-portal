@@ -13,7 +13,7 @@ describe("visibleNav", () => {
     const every = [
       ["Access", ["Keys", "Budgets", "Models"]],
       ["Usage and costs", ["Usage", "Calls", "Cost data"]],
-      ["Governance", ["Alerts", "Audit log"]],
+      ["Governance", ["Alerts", "Audit log", "Personal data"]],
       ["Personal", ["My usage"]],
     ];
     expect(outline("admin")).toEqual(every);

@@ -9,6 +9,10 @@ export function withQuery(path: string, params: Params): string {
   return text ? `${path}?${text}` : path;
 }
 
+export function personalDataDocs(section = ""): string {
+  return `https://mahauber.github.io/agentgateway-portal/docs/personal-data/${section ? `#${section}` : ""}`;
+}
+
 const LOGIN_PATH = "/auth/login";
 
 export function loginPath(current: { pathname: string; search: string }): string {
