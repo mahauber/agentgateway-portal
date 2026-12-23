@@ -2,6 +2,7 @@
   import Activity from "@lucide/svelte/icons/activity";
   import Bell from "@lucide/svelte/icons/bell";
   import BookOpen from "@lucide/svelte/icons/book-open";
+  import Boxes from "@lucide/svelte/icons/boxes";
   import ChartBar from "@lucide/svelte/icons/chart-bar";
   import Coins from "@lucide/svelte/icons/coins";
   import ExternalLink from "@lucide/svelte/icons/external-link";
@@ -29,6 +30,7 @@
   const icons: Record<NavKey, Component<{ size?: number }>> = {
     keys: KeyRound,
     budgets: Wallet,
+    models: Boxes,
     usage: ChartBar,
     calls: Activity,
     costs: Coins,

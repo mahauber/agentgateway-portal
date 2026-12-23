@@ -53,14 +53,18 @@ and chart are named `agentgateway-portal`. The documentation is also published a
   An example CronJob uploads each month's file to S3, Google Cloud Storage or Azure Blob every night
   ([docs/focus-export.md](docs/focus-export.md)).
   BI tools read the FOCUS views through a read-only role; a cost dashboard for Apache Superset
-  comes as code ([docs/superset.md](docs/superset.md)).
+  comes as code ([docs/superset.md](docs/superset.md)). The costs are
+  [estimates from the gateway's price catalog, not the provider's invoice](docs/gateway.md#estimates-not-the-invoice).
 - **Alerts.** A key can name a channel, a signed webhook, Slack or Microsoft Teams, that hears
   once a month when its spend crosses a share of its budget, when it is about to expire, when its
   rotation falls due, and when the previous value of a rotation stops working; a model that lost its price goes to an admin
   channel. Channels come from the chart values with their URLs in Secrets; the alerts page lists
   what was sent and tests each channel ([docs/alerts.md](docs/alerts.md)).
 - **Audit log.** Every write to a key, refused and failed ones included, leaves a revision; the
-  audit log lists them by month and downloads as CSV.
+  audit log lists them by month and downloads as CSV. It is kept 13 months by default.
+- **Models at a glance.** A read-only page lists the models of the gateway's listener, what each
+  virtual model fails over to or how it chooses, and the price per 1 million tokens that calls were
+  charged at last ([docs/gateway.md](docs/gateway.md#prices-on-the-page-models)).
 - **Gateway check.** The UI shows whether the AgentgatewayPolicy that reads the keys is accepted
   and attached, which models the configured listener offers, and policies on the listener's
   HTTPRoutes that override the key check or the limits.
@@ -139,6 +143,10 @@ The screenshots show invented sample data. `mise run screenshots` renders them a
 ### Budgets
 
 ![The page Budgets: the tier budget per person with the large tier from Git and the small tier set in the portal, overriding Git's €20.00; the cost centres with a default from Git for every other cost centre and a pot for CC-1001 saved and waiting for the rate limit service; and the organisation budget, all active but the new pot](docs/images/budgets.webp)
+
+### Models
+
+![The page Models: the virtual models high, a failover of three models in order, low, which chooses by a condition, and medium, which splits calls 90 to 10 percent, each target with provider and the price per 1 million tokens of its newest call; below, the concrete models, among them one without a price and one without calls](docs/images/models.webp)
 
 ### Cost data and FOCUS export
 
@@ -234,6 +242,8 @@ The site <https://mahauber.github.io/agentgateway-portal/> shows these pages, bu
 - [docs/remote-gateways.md](docs/remote-gateways.md): one portal for several gateways and clusters
 - [docs/alerts.md](docs/alerts.md): alert channels and rules, the signed webhook, Slack and Teams
 - [docs/budgets.md](docs/budgets.md): budgets beyond keys, their amounts and the rate limit service's setup
+- [docs/personal-data.md](docs/personal-data.md): what the portal holds about a person, and how to
+  answer a request for it
 - [docs/compatibility.md](docs/compatibility.md): what stays stable between releases
 - [docs/supported-versions.md](docs/supported-versions.md): agentgateway, Kubernetes and
   PostgreSQL versions

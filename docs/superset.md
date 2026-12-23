@@ -36,6 +36,9 @@ first day lies in it. The dataset `usage_monthly` offers the metrics `cost` (`SU
 (`SUM(input_tokens + output_tokens)`), `calls` and `unpriced_calls`, every column of the view, and
 the calculated column `key_metadata` (`tags::text`).
 
+The costs are estimates from the gateway's price catalog. A chart that adds them to the provider's bill
+counts the same calls twice ([gateway.md](gateway.md#estimates-not-the-invoice)).
+
 `tags` holds a key's metadata as one `jsonb` object of names to values, `{}` for calls without any,
 and is part of the monthly sums' key. A filter in Superset compares a column with the values picked
 (`IN`), so the filter Key metadata works on `key_metadata`, each set of metadata as JSON text such as

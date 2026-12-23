@@ -192,7 +192,9 @@ data protection who gets them.
   no `groups` claim and so no role.
 - **Tools**: a bearer token (`oidc.bearerAudience`) needs the value in the same claim of the access
   token. Give a job that fetches the FOCUS export the cost reader's value rather than the admin's;
-  [focus-export.md](focus-export.md) has such a job, which uploads the files to object storage.
+  [focus-export.md](focus-export.md) has such a job, which uploads the files to object storage. Do not
+  add its costs to the provider's bill: they are
+  [estimates of the same calls](gateway.md#estimates-not-the-invoice).
 - **Tools with Entra ID**: the app role belongs to the app registration that is the token's audience,
   which must not be the portal's own client. Set `requestedAccessTokenVersion` to `2` in its manifest,
   because the default gives v1.0 tokens, whose issuer is not the portal's, and set

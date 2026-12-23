@@ -22,6 +22,7 @@ import type {
   Me,
   Metadata,
   Model,
+  ModelsOverview,
   MyBudgetRequests,
   MyIssued,
   MyKeys,
@@ -103,6 +104,11 @@ export interface AuditFilter extends Params {
 export const api = {
   me: () => call<Me>("GET", "/me"),
   myUsage: (month?: string) => call<MyUsage>("GET", withQuery("/me/usage", { month })),
+  myData: async (): Promise<{ file: Blob; name: string }> => {
+    const res = await send("GET", "/me/export");
+    const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1];
+    return { file: await res.blob(), name: name ?? "my-data.json" };
+  },
   myKeys: () => call<MyKeys>("GET", "/me/keys"),
   rotateMyKey: (gateway: string, name: string, overlapDays: number, reason: string) =>
     call<MyIssued>("POST", at(`/me${keyUrl(name)}/rotate`, gateway), { overlap_days: overlapDays, reason }),
@@ -132,6 +138,7 @@ export const api = {
   audit: (filter: AuditFilter) => call<AuditRow[]>("GET", withQuery("/audit", filter)),
   auditCsvUrl: (filter: AuditFilter) => withQuery(`${BASE}/audit.csv`, filter),
   models: (gateway?: string) => call<Model[]>("GET", at("/models", gateway)),
+  modelsOverview: (gateway?: string) => call<ModelsOverview>("GET", at("/models/overview", gateway)),
   gateway: (gateway?: string) => call<Gateway>("GET", at("/gateway", gateway)),
   calls: (params: Params) => call<CallList>("GET", withQuery("/calls", params)),
   costSummary: (from: string, to: string, gateway?: string, metadata: Metadata = {}) =>

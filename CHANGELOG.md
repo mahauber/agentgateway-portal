@@ -12,8 +12,8 @@ without it.
 ## [Unreleased]
 
 Back up the database before the upgrade ([docs/scale.md](docs/scale.md#backup)): session migration
-006 is new, and a binary refuses a schema newer than its own, so a downgrade to 0.4.1 needs the
-database from before the upgrade, also where no role is configured.
+006 and journal migrations 023 and 024 are new, and a binary refuses a schema newer than its own, so a
+downgrade to 0.4.1 needs the database from before the upgrade, also where no role is configured.
 
 ### Added
 
@@ -44,6 +44,22 @@ database from before the upgrade, also where no role is configured.
   Parquet or CSV file per month with a manifest, the running and the previous month replaced by each
   run. It runs beside the portal with a token of the cost reader; the portal and the chart stay as
   they are.
+- Answers to "what do you hold about me" (#245, RFC #242, step 2,
+  [docs/personal-data.md](docs/personal-data.md)). Every signed-in person downloads their own data on
+  My usage (`GET /api/v1/me/export`), also with a bearer token. An admin searches for a person's ids
+  (`POST /api/v1/people/search`) and exports the ids they confirm (`POST /api/v1/people/export`), which is
+  recorded with who, when and why. Both give one JSON file with the person's calls, sums, sessions, keys,
+  actions, budget requests and alerts from every gateway; other people appear by role only. A file holds up
+  to about half a million calls. Exports take up to about 110 MiB of a pod's memory, and for a moment twice
+  that; `GOMEMLIMIT` keeps it within the pod's limit. They need a database with the encoding UTF8. The new page also lists
+  what the portal stores about people and for how long.
+- The page Models under Access, for admins and readers (#254): every model on the gateway's listener
+  with its provider, upstream name and status, what a virtual model fails over to or how it chooses
+  otherwise, and the price per 1 million tokens and direction that calls were charged at last, with
+  the day. Models without a price and without calls say so. The page is read-only and stores nothing:
+  models and prices stay in Git, and the prices are read from the last 28 days of the journal
+  ([docs/gateway.md](docs/gateway.md#prices-on-the-page-models)). The new route is
+  `GET /api/v1/models/overview`; there is no migration and no new permission in the cluster.
 
 ### Changed
 
@@ -56,12 +72,31 @@ database from before the upgrade, also where no role is configured.
   instead of 152 MiB, in about the same time and memory ([docs/scale.md](docs/scale.md)). Columns,
   types and values stay the same, and the CSV export is unchanged; a tool that reads Parquet needs
   Snappy support.
+- `keys.auditRetentionMonths` (`AUDIT_RETENTION_MONTHS`, default 13) now also ends the rows of the
+  budget audit log, budget requests and raises, which were kept for good (#243, RFC #242, step 1).
+  Everything of the current month stays, and so does the newest row of each amount in force
+  ([docs/budgets.md](docs/budgets.md#retention)). To keep them longer, raise the setting before the
+  upgrade: what is deleted is only in the backup.
+- The last revisions of a key without a Secret, which stay so that its name is not used again, lose
+  the people in them after the same time (#243, RFC #242): the actor, owners that are people, the
+  sign-ins, and e-mail addresses in reason, message and purpose. The audit log and the key page show
+  "name removed", the API and the CSV an empty `actor`. A key that still has a Secret keeps its
+  names. This cannot be undone, and it applies to old revisions at the first run after the upgrade
+  ([docs/compatibility.md](docs/compatibility.md#revision-configmaps)).
+- The documentation says that the costs, `BilledCost` of the FOCUS export included, are estimates from
+  the gateway's price catalog and not the provider's invoice, and that a report with both counts the
+  same calls twice (#253, [docs/gateway.md](docs/gateway.md#estimates-not-the-invoice)).
 
 ### Fixed
 
 - The key list fits a window 1440 pixels wide again (#238): the line that says when an owner was bound to a
   sign-in, and long owner names, wrap instead of widening the table beyond its card. A long owner
   name now shows in full instead of being cut off.
+- A retention in months no longer deletes up to three days too early on the last days of some months
+  (#252). On 31 March 2027 the default of 13 months reached back to 3 March 2026 only, now to
+  28 February 2026. This concerns the daily sums (`journal.dailyRetentionMonths`), and with them the
+  cost data and the FOCUS export, key revisions, budget rows (`keys.auditRetentionMonths`) and the
+  alert history (`alerts.retentionMonths`).
 
 ## [0.4.1] - 2026-12-23
 

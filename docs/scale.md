@@ -472,6 +472,18 @@ the people and cost centres), five runs per query, while other work ran in the s
 The full size, 10,000 cost centres, was not run for this; the service gets ten requests of 1,000
 descriptors (`ratelimit.Client.CheckMany`) a minute.
 
+## Prices of the page Models (issue #254)
+
+The page reads the prices of the last 28 days (`journal.Store.Prices`): one scan of the daily sums of
+those days finds, per model, upstream model and token direction, when the newest call with such
+tokens was, and the index `journal_event_model` then leads to that single call. Measured on
+2026-12-23 on the Apple M4 Max on a throwaway Postgres with the limits and settings of the setup
+above, holding only 28 days of synthetic rows: 840,000 daily sums and 2.8 million calls of six models,
+one of them virtual with a target that one call in 20,000 reached until two weeks before. Eight runs
+took 77 to 118 ms, all but a few milliseconds of it the scan. At the full size the same days hold
+about 1.8 million daily sums among those of 13 months; expect two to three times as long there, not
+measured. `mise run test:scale` measures the query as "models: prices of calls".
+
 ## Compression of the Parquet export
 
 The Parquet export compresses every column with Snappy. Measured on 2026-12-23 on the Apple M4 Max

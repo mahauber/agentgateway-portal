@@ -528,16 +528,23 @@ export function describe(rev: Revision): Described {
     case "owner_bound":
       return {
         title: "Owner bound",
-        detail: [`${contactLabel(after.owner)} to the sign-in of ${signInText(after.sign_ins?.[0])}`],
+        detail: after.owner
+          ? [`${contactLabel(after.owner)} to the sign-in of ${signInText(after.sign_ins?.[0])}`]
+          : [],
       };
     case "owner_unbound":
-      return { title: "Owner unbound", detail: [`${contactLabel(before.owner)} matches by e-mail address again`] };
+      return {
+        title: "Owner unbound",
+        detail: before.owner ? [`${contactLabel(before.owner)} matches by e-mail address again`] : [],
+      };
     case "owner_ambiguous":
       return {
         title: "Owner ambiguous",
-        detail: [
-          `${after.owner?.email ?? contactLabel(after.owner)} signed in as ${(after.sign_ins ?? []).map(signInText).join(", ")}`,
-        ],
+        detail: after.owner
+          ? [
+              `${after.owner.email ?? contactLabel(after.owner)} signed in as ${(after.sign_ins ?? []).map(signInText).join(", ")}`,
+            ]
+          : [],
       };
     case "removed":
       return {
@@ -558,6 +565,10 @@ export function issuedAt(revisions: Revision[]): string | null {
 
 export function createdBy(revisions: Revision[]): Revision | null {
   return revisions.find((r) => r.action === "created" && r.result === "done") ?? null;
+}
+
+export function actorName(row: { actor: string }): string {
+  return row.actor || "name removed";
 }
 
 export function repeats(rev: Revision): number {

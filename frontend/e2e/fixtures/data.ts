@@ -17,6 +17,7 @@ import type {
   KeyLimits,
   Me,
   Model,
+  ModelsOverview,
   ModelUsage,
   MyDay,
   MyUsage,
@@ -24,6 +25,7 @@ import type {
   Revision,
   Usage,
 } from "../../src/lib/types.ts";
+import { MODELS_OVERVIEW } from "./models.ts";
 
 export interface Fixtures {
   now: string;
@@ -31,6 +33,7 @@ export interface Fixtures {
   admin: Me;
   limits: KeyLimits;
   models: Model[];
+  modelsOverview: ModelsOverview;
   gateway: Gateway;
   routeOverride: string;
   keys: () => Key[];
@@ -1237,6 +1240,7 @@ export const FIXTURES: Fixtures = {
   admin: ADMIN,
   limits: LIMITS,
   models: MODELS,
+  modelsOverview: MODELS_OVERVIEW,
   gateway: GATEWAY,
   routeOverride: ROUTE_OVERRIDE,
   keys,

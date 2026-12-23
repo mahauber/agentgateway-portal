@@ -22,7 +22,8 @@ Two jobs:
 
 Beside them, every signed-in person reads their own usage, budgets and keys on the page **My usage** (RFC #48,
 [ADR-014](decisions/ADR-014-mine-a-read-only-page-for-every-signed-in-person.md)); besides the
-owner's actions on their keys it changes nothing.
+owner's actions on their keys it changes nothing. There they also download everything the portal holds
+about them; an admin exports that for anyone (RFC #242, [personal-data.md](personal-data.md)).
 
 Admins also set the monthly amounts of budgets beyond keys, of people per tier or cost centre, of
 cost centres, models and the organisation, which the gateway's policies name as rate limit
@@ -64,7 +65,8 @@ history, and signed commits.
 - **controller-runtime** for a cached client (restricted to the keys namespace) and the
   leader-only runnables, elected by a Lease in the default gateway's keys namespace: the key
   cleanup loop of each gateway, the journal maintenance (partitions and retention), the alerts
-  ([alerts.md](alerts.md)) and the render of each gateway's budgets ([budgets.md](budgets.md)). A gateway
+  ([alerts.md](alerts.md)), the render of each gateway's budgets and the retention of the budget
+  rows ([budgets.md](budgets.md)). A gateway
   in another cluster gets a `cluster.Cluster` of its own, reached through a kubeconfig.
 - Generic **OIDC** sign-in (authorization code flow with PKCE, state and nonce); admin from a
   configurable claim (dotted path and value) of the ID token, the read-only roles `reader` and
@@ -263,7 +265,8 @@ Name `vk-<name>.v<N>`; no selector label, no hash.
   revision shows its `actor` alone. `actor_role` is the role the person acted in: `owner` on the
   owner actions under `/me/keys/{name}`, also when the person is an admin, `admin` on every other
   route. It is missing in revisions of the background loop and in those from before it was
-  recorded. `count` and `last_time` are set on refused revisions only, see below.
+  recorded. `actor` is empty once the background loop removed the people from the revision, see
+  there. `count` and `last_time` are set on refused revisions only, see below.
   `previous_revoked` records a revoke of the previous key: `change.before` and `change.after` hold
   the newest `generation` and `old_key_expires`, the latest expiry of the older generations before
   and now after. `rotation_due` (actor `system`, result `done`) records that the rotation of a
@@ -302,7 +305,13 @@ Runs on the leader only:
   it (revisions `owner_bound` and `owner_ambiguous`, actor `portal`; see Key Secret, Owner
   binding); the sessions are read only while a key has a person owner that is not bound;
 - trim revisions older than `keys.auditRetentionMonths` (default 13 months), but keep the newest
-  revision and the newest `done` revision of each name, so that a revoked name stays taken.
+  revision and the newest `done` revision of each name, so that a revoked name stays taken;
+- remove the people from those kept revisions once they are older than that and the name has no
+  Secret (managed or not): the actor with subject and issuer unless it is `system` or `portal`, an
+  owner that is a person or a subject, the sign-ins, and e-mail addresses and the revision's subjects
+  inside `reason`, `message` and `purpose`, which then read `[removed]` (RFC #242). A group owner,
+  `actor_role` and what was done and when stay. Names in free text, in the key name, the cost centre
+  and the metadata stay too. A key that still has a Secret keeps its people.
 
 Each of these write sequences, once its first write is made, runs to the end within 30 seconds,
 also when the leader shuts down or loses its lease in between.
@@ -310,7 +319,10 @@ also when the leader shuts down or loses its lease in between.
 The leader also evaluates the alert rules once a minute and sends each alert at most once per key
 or model, rule, threshold and month, recording sent and failed alerts in the table `alert`
 (migration 017), and deletes the rows whose latest try is older than `alerts.retentionMonths`
-(default 13); see [alerts.md](alerts.md).
+(default 13); see [alerts.md](alerts.md). Every hour it deletes the rows of the budget audit log, the
+budget requests and the raises older than `keys.auditRetentionMonths`, but for those of the current
+month and the newest row of each amount in force; see [budgets.md](budgets.md#retention). The records
+of person exports end after the same time.
 
 Limits configured in the values: `keys.maxLifetime` (default 8760h), `keys.maxMonthlyBudget`
 (in `currency`; empty, the default, sets no upper limit), `keys.defaultMonthlyBudget` (in `currency`, default 500,
@@ -485,8 +497,8 @@ JSON file `GATEWAYS_FILE`.
 
 ## API
 
-JSON under `/api/v1`, admin only but for `GET /me`, `GET /me/usage` and `GET /me/keys`, which
-every signed-in person may read, and the owner actions `POST /me/keys/{name}/rotate`,
+JSON under `/api/v1`, admin only but for `GET /me`, `GET /me/usage`, `GET /me/keys` and
+`GET /me/export`, which every signed-in person may read, and the owner actions `POST /me/keys/{name}/rotate`,
 `POST /me/keys/{name}/revoke-previous`, `POST /me/keys/{name}/revoke` and
 `PATCH /me/keys/{name}`, which every signed-in person may send for the keys they own, and
 `GET` and `POST /me/budget-requests`, a person's own requests for more budget, and but for the two
@@ -520,6 +532,9 @@ name of a gateway; without it the default gateway answers, and an unknown name a
 | `POST /raises` | `{target?, amount?, reason, request_id?}`, `gateway`, optional header `Idempotency-Key` (1 to 128 of `A-Za-z0-9_-`) | 201 `{raise}`: `{id, gateway, month, created, actor, target, requested, amount, counter, capped, reason, request_id, state, error, remaining, used_up, done_at}`, `amount` the credit, at most `counter` (the counter before it less credits still pending or unknown), `capped` when that is less than `requested`, `state` `applied`; with `request_id` the request's target and amount (`amount` less needs a reason, more answers 400) and the request is granted; 200 with the first raise for a repeated `Idempotency-Key`, crediting nothing; 502 `credit_failed` with `raise` in state `failed` when nothing was credited (an answer without a limit, or the month ended before the credit was sent); 502 `credit_unknown` with `raise` in state `unknown` when the call failed after the credit may have been sent; 409 `nothing_to_credit` when the counter is at zero, `no_counter` when the service has no monthly limit for the descriptor, `key_policy` when the key policy names no key budget the portal can send, `conflict` or `expired` as for decline; 404 for an unknown key or request; 503 when the service does not answer |
 | `GET /me/budget-requests` | | `{requests: [request], truncated}`: the person's requests of the current month and the 12 before it, the newest 500, in the shape of `GET /budget-requests` but with the deciding admin's name only, without the subject, and without the `error` of a raise, on the gateways whose budgets the portal controls |
 | `POST /me/budget-requests` | `{target, amount, reason}`, `gateway` | 201 `{request}` and a row of the audit log; `target` one of the person's own budgets of the current month as `GET /me/usage` lists them (with the person's entry) or `{kind: "key", key}` of a key the person owns with a monthly budget that has not expired; 404 `not_found` for anything else, 404 `budgets_off` for a gateway whose budgets the portal does not control, 409 `conflict` while an open request of the month names the same counter, 400 for a missing reason or an amount not above 0 or above the largest counter |
+| `POST /people/search` | `{text}`, 2 to 254 characters | `{journal_ids: [{id, name, first_month, last_month, calls}], sign_ins: [{subject, issuer, name, email, journal_id}], owners: [{kind, email, subject, issuer, name, keys}], truncated}`, at most 50 of each; 503 `unavailable` naming a gateway that cannot be read |
+| `POST /people/export` | `{journal_ids, sign_ins: [{subject, issuer}], emails, reason}`, at least one id and at most 20 of each kind | the document of "Export of a person" below as a download, and a row of `person_request`; 400 without an id or a reason; 429 `busy` with `Retry-After` while another admin's export is built on the pod or an own one is still sent; 501 `unsupported_database`, as for the search; 503 `unavailable` naming a gateway that cannot be read; 507 `too_large` |
+| `GET /me/export` | | the same document for the ids of the sign-in, without a row; 429 while another person's own export is built on the pod or one's own is still sent; 501, 503 and 507 as above |
 | `GET /me/usage?month=` | `month` (`YYYY-MM`, the current month in UTC or one of the 12 before it, 13 in all, as the admin view of #138; default the current month, anything else 400 `invalid_request`) | the calls whose journal caller is the person's id (caller kind `person`), the claim of `people.idClaim` at sign-in (the subject by default), through every gateway in that month: `{month, months, spend, calls, unpriced_calls, tokens_in, tokens_out, cache_read, cache_write, by_model[{model, calls, tokens, cost, unpriced_calls}], by_day[{day, calls, tokens, cost, unpriced_calls, by_model[]}]}`; `months` lists the months that may be asked for, newest first; `by_model` the most expensive first, `by_day` the days with calls, oldest first; `model` as the caller named it; costs the journal's exact sums rounded to 0.00001; 503 `unavailable` when the journal cannot be read. `budgets`: the person's budgets of the current month on every gateway whose budgets the portal controls, as the rate limit service counts them, `[{gateway, dimension, entries: [{name, label, field, value}], amount, used, remaining, percent, used_up}]`, a tier budget only for a tier with use this month, empty for another month; `budgets_unavailable` true, with `budgets` empty, when the service does not answer; `person_id_missing` true, with a month without calls and `budgets` empty, when the sign-in carried no person id |
 | `GET /me/keys` | | `{keys: [{gateway, name, owner, status, purpose, cost_center, models, monthly_budget, budget_mode, spend_month, credited_month, calls_month, used_percent, last_call, expires, rotation_due, rotation_due_at, managed, alerts, previous_expires, resource_version}], gateways: [{name, base_url, rotation_overlaps, alert_channels, budgets}]}`: the keys with a Secret on every gateway, the default first, that the person owns (see Key Secret, Owner), in the meaning of `GET /keys`; `spend_month`, `calls_month`, `used_percent` and `last_call` null when the journal cannot be read; `alerts` as in `GET /keys`; `previous_expires` the latest expiry of an older generation that still works, null without one; `resource_version` empty for a key not from the portal; `gateways` lists every gateway with its OpenAI base URL (absent without one), the overlaps a rotation may choose and the alert channels a key may choose; 503 `unavailable` when the keys of a gateway cannot be read |
 | `POST /me/keys/{name}/rotate` | `{overlap_days?, reason}`, as `POST /keys/{name}/rotate` | `{key, secret}`, `key` in the shape of `GET /me/keys` |
@@ -538,6 +553,7 @@ name of a gateway; without it the default gateway answers, and an unknown name a
 | `GET /audit?kind=&month=YYYY-MM&action=&actor=&key=` | | revisions (`kind` `key`), changes of budget amounts (`kind` `amount`), requests for more budget (`request`), declines (`decline`) and raises (`raise`), newest first; a revision with its key `name` and the fields of `revision.json`, a budget row with `time`, `actor`, `actor_subject`, `actor_issuer`, `action` (`amount_set`, `amount_removed`, `budget_requested`, `request_declined` or `budget_raised`), `result` (`done`; for a raise `pending` when its cap is checked, then `done`, `failed` when nothing was credited or `unknown` when the outcome is not known), `reason`, `message` (the error of a failed raise) and `budget: {dimension, values, month, amount, previous_amount, target, key, request_id, raise_id}` (for a raise `amount` the credit and `previous_amount` the counter before it, `target` `budget` or `key`); `kind` keeps one of them; `key` keeps revisions and the budget rows of keys whose name contains it; `actor` matches the display name |
 | `GET /audit.csv` | same filters | revisions as CSV with the columns `time`, `key`, `revision`, `actor`, `action`, `result`, `reason`, `change`, `actor_subject`, `actor_issuer`, `count` (1 for a single action), `last_time`, `kind`, `budget`, `values` (joined by `/`), `month`, `amount`, `previous_amount`, `request_id`, `raise_id`, `error` and `actor_role` (empty for budget rows); a budget row of a key has the key's name in `key` |
 | `GET /models` | | offered models `[{name, resource, virtual, accepted}]` (see Gateway side) |
+| `GET /models/overview` | `gateway` | the page Models: `{since, prices_available, models: [{name, resource, on_listener, internal, pattern, accepted, problems, provider, host, upstream_model, upstream_computed, routing: {kind, targets: [{model, resource, priority, weight, when}]}, calls, prices: [{upstream_model, last_call, last_state, input, output, cache_read, cache_write}]}]}` (see Models overview); 503 `unavailable` when the gateway's models cannot be read |
 | `GET /alerts` | | `{channels: [{name, type, admin}], alerts: [{id, rule, gateway, key, model, real_model, budget, value, request_id, threshold, month, channel, status, attempts, error, message, first_at, last_at}]}`: the channels by name and type (`webhook`, `slack`, `teams`), never their URLs; the newest 200 alerts and test messages, the latest try first, `status` `sent` or `failed`, `budget` and `value` the budget beyond keys and its cost centre or model (`value` null for the organisation), `request_id` the request of a `budget_request` alert, fields that do not apply null ([alerts.md](alerts.md)) |
 | `POST /alerts/channels/{name}/test` | | sends a test message to the channel and records it: 200 `{alert}` whether it was sent or failed; 404 `unknown_channel` |
 | `GET /gateway` | | policy status: `policy`, `found`, `accepted`, `attached`, `message`, `gateway`, `listener`, `selector`, `selector_matches`, `key_entries`, `budget_descriptor`, `budget_mode_warnings` (an offered mode that no descriptor of the policy reads: `apiKey.budget_mode` for soft and throttle, `apiKey.throttle_requests_per_minute` for throttle), `checked_at`, `base_url`, `ancestors[]`, `intake_warning` (only while the OTLP intake does not enforce sender credentials and more than one gateway is configured), `token_reference_warnings` (AgentgatewayPolicies of other namespaces that reference the backend carrying the gateway's token for the OTLP intake) |
@@ -562,6 +578,30 @@ answers `person_id_missing` instead of a month that only looks empty. The person
 budget requests use the same id; key owners, the audit and the sessions keep the subject. The calls of keys, applications and agents are not a person's
 usage; a person's keys show on `GET /me/keys` instead. A group owner matches when its value is
 one of the values the groups claim carries (see Key Secret, Owner).
+
+**Export of a person.** (RFC #242, #245, [personal-data.md](personal-data.md)) One JSON object with `format`,
+`created`, `currency`, `ids`, `notes`, `incomplete` and one list per place that holds people: `sessions`, `keys`,
+`key_actions`, `budget_requests`, `raises`, `budget_actions`, `budget_amounts`, `budget_counters`, `alerts`,
+`person_requests`, `monthly_sums`, `daily_sums` and `calls`. `/me/export` takes the ids from the actor alone:
+the person id for calls and budget values, subject and issuer for sessions, actions and requests, and for
+owners the rule of My usage (`identity.Contact.Includes`) without the person's groups. An admin's export
+follows the same rules with the ids of the body. Other people appear by role. A text by someone else is
+withheld unless My usage shows it to the person, and in the texts shown the names, ids and e-mail addresses
+of other people the portal knows read `[removed]`. An owner that is only an e-mail address counts in past
+revisions while nothing shows another sign-in with it: a session, a binding, a key someone created for
+themselves, an action as the key's owner (before roles were recorded, any action an owner may take), a
+request for more budget on the key, or an action by someone with the owner's recorded name.
+Every gateway is read and the whole document, from one snapshot of the database, is built in memory,
+compressed with gzip, before the first byte. The transaction ends before that, after a minute at the
+latest, so that no slow client keeps its locks: they would hold up the monthly maintenance of the
+partitions and every journal write behind it. A document of more than 16 MiB compressed, about half a
+million calls, answers 507 `too_large`. A failure while sending aborts the connection, and `"complete": true`
+is the last member of a whole document. Per pod and kind, for people themselves and for admins, one export
+is built at a time, each person has one built or sent, and there are at most 32 of them, together no more than
+48 MiB with 16 MiB reserved for the one being built; beyond that the answer is 429 before anything is read.
+The client has the 15 minutes of the FOCUS export, and is cut off when it takes nothing for 45 seconds. An admin's export is
+recorded in `person_request` before its first byte with who, when, the reason and its outcome, never with
+the ids, and the leader deletes the record after `keys.auditRetentionMonths`.
 
 **Owner actions.** The routes under `/me/keys/{name}` take the same path as an admin's action
 through the key service, with one more check: the service takes the action only when the owner of
@@ -598,6 +638,31 @@ unpriced_calls}` in the cost summary and `{model, real_model, last_priced, first
 unpriced_calls}` in a key's `usage`, which looks at the key's gateway only: the time of that last call with a price, the first call without one after it,
 and how many followed; the newest loss comes first, an empty list means none. A model priced at
 0 has a price and never appears, nor does a model that never had a price in those 7 days.
+
+**Models overview.** `GET /models/overview` returns every AgentgatewayModel on the listener, internal
+ones and wildcard patterns (`pattern`) included, and those a virtual model of the listener names
+although they are attached elsewhere (`on_listener` false). It is a list of allowed fields: a model's
+policies, credentials, headers, the path and user info of its base URL (`host` is all that shows)
+and the messages of its status never leave the server. `problems` names the conditions `Accepted`
+and `ResolvedRefs` that are not true, with their reason. `upstream_model` is the name the provider
+is asked for: the model's own, or the text a transformation of the field `model` sets; it is empty
+for a pattern, and with `upstream_computed` when that transformation is more than a quoted name.
+`routing`, null for a concrete model, has the `kind` `failover`, `weighted`, `conditional` or
+`callout` and the targets in the order the gateway tries them: `priority` of a failover, `weight`
+of a weighted choice, else null, and `when`, a condition's CEL expression as it stands in Git, empty
+for the last target; a callout has its fallback as the only target, and neither its URL nor its
+expressions show. A target's `resource` is empty when no such model exists.
+`prices` are what the journal saw, never a copy of the catalog: per name the provider was asked for,
+the newest call since `since` (28 days, today included) with `last_state` `priced`, `unsplit` (a
+total cost only) or `unpriced`, and per direction `{per_million, at, in_input}` of the newest call
+with tokens and a cost of that direction, null without one: that call's cost divided by its tokens,
+per one million tokens in `CURRENCY`, a decimal string with at most six digits after the point.
+`input` counts the uncached tokens; `in_input` marks cached tokens that cost nothing on their own in
+a call whose input cost something, because the gateway charges them as input when the catalog has no
+rate for them. `calls` of a concrete model is `seen`, `none`, `unclear` (a virtual model's calls were
+served under a name that does not tell its targets apart, this model among them) or `unknown` (the
+journal could not be read; `prices_available` is then false and the models are answered all the
+same); null for a virtual model, whose `prices` hold only such calls that belong to no target.
 
 **Call log.** `GET /calls` returns the journal's single calls in the range, `from` included and
 `to` excluded, ordered by time and then by request identity, one page of `limit` calls. Each call:
@@ -723,6 +788,7 @@ server refuses regardless:
 |---|---|---|---|
 | Keys (`/`), key page | without New key, Edit, Rotate, Revoke, Revoke previous key, Unbind owner and Credit | – | – |
 | Budgets | without Set amount, change, remove, Grant and Decline | the amounts only, without the card "Requests" | – |
+| Models | as an admin | – | – |
 | Usage | without Credit | – | – |
 | Calls, Audit log | as an admin | – | – |
 | Cost data | as an admin | without suggested cost centres and without metadata filters, which come from the key list | – |
@@ -734,7 +800,7 @@ sidebar lists the pages a person may open; `/` is My usage for whoever may not o
 address says "No access" and links to My usage, without calling a route of that page. The header names the roles
 beside the person's name. With more than one gateway, for everyone with a role, a
 gateway switch in kagent's look sits at the top of the sidebar; the key list, the key detail, the
-dialogs and the audit log follow it, and the address keeps it as `gateway=<name>` (left out for the
+dialogs, the pages Budgets and Models and the audit log follow it, and the address keeps it as `gateway=<name>` (left out for the
 default gateway). The call log and the cost data page filter by gateway, all gateways by default;
 the call log then shows each call's gateway, the cost data page the spend per gateway. With one
 gateway nothing of this shows. The cost
@@ -772,7 +838,18 @@ the values or "Every other" and the first entry's label (such as "Every other co
 or Git), this month's use of a pot, and the state with how many replicas of the rate limit service have not
 loaded the amount yet (their answers in a tooltip); Set
 amount, Change and Remove (portal amounts only) open a dialog with the values, the amount and a
-reason. Usage shows the organisation budget above the chart, the tightest budget of the
+reason. The page Models, under Access after Budgets, is read-only: one table with, first, each virtual
+model, how it chooses (Failover, Weighted, Conditional or Callout) and below it its targets in
+order, numbered by priority, with their share of the calls or with their condition; then the
+concrete models. Each target and concrete model shows its provider, the upstream name when it
+differs, the host of its base URL, the last price of input, output, cache read and cache write per
+one million tokens and the day of the call it comes from; a direction from another day names that
+day below its price. "No price", "No cost per direction", "No calls since" with the first day of the
+window and "Calls cannot be told apart" stand in place of prices, and a model whose newest call had
+no price says so beside its last one. Internal models, patterns and models of another listener are
+marked, a pattern lists the names called below it, six at first, and the status names what the
+gateway did not accept. When the journal cannot be read the models still show, with a notice.
+Usage shows the organisation budget above the chart, the tightest budget of the
 current month of each person, application, cost centre or model in the Budget column ("Not
 available right now" when the service does not answer), and the card "Budgets this month" for an opened person,
 application or cost centre. For a person or application that card also lists the pot of the cost
@@ -792,7 +869,7 @@ system prefers until the person picks one with the theme toggle (the choice alon
 (`@lucide/svelte`). The shell is kagent's: a sticky full-width header of 56 px with the logo, the
 name, the person and sign-out; below it a sticky sidebar on the left with the pages and their icons
 (240 px, the current page highlighted, its background down to the end of the page) in sections
-with a heading each, as `frontend/src/lib/nav.ts` lists them: Access (Keys, Budgets), Usage and costs
+with a heading each, as `frontend/src/lib/nav.ts` lists them: Access (Keys, Budgets, Models), Usage and costs
 (Usage, Calls, Cost data), Governance (Alerts, Audit log) and Personal (My usage), and in its
 footer a link to the documentation in a new tab, the theme toggle and the Collapse button; it
 collapses to a 68 px rail of icons below 992 px and by that button, the headings hidden there and

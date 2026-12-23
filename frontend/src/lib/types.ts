@@ -418,6 +418,58 @@ export interface Model {
   accepted: boolean;
 }
 
+export interface TokenPrice {
+  per_million: string;
+  at: string;
+  in_input: boolean;
+}
+
+export interface ModelPrice {
+  upstream_model: string;
+  last_call: string;
+  last_state: "priced" | "unsplit" | "unpriced";
+  input: TokenPrice | null;
+  output: TokenPrice | null;
+  cache_read: TokenPrice | null;
+  cache_write: TokenPrice | null;
+}
+
+export interface RoutingTarget {
+  model: string;
+  resource: string;
+  priority: number | null;
+  weight: number | null;
+  when: string;
+}
+
+export interface Routing {
+  kind: "failover" | "weighted" | "conditional" | "callout";
+  targets: RoutingTarget[];
+}
+
+export interface ListenerModel {
+  name: string;
+  resource: string;
+  on_listener: boolean;
+  internal: boolean;
+  pattern: boolean;
+  accepted: boolean;
+  problems: string[];
+  provider: string;
+  host: string;
+  upstream_model: string;
+  upstream_computed: boolean;
+  routing: Routing | null;
+  calls: "seen" | "none" | "unclear" | "unknown" | null;
+  prices: ModelPrice[];
+}
+
+export interface ModelsOverview {
+  since: string;
+  prices_available: boolean;
+  models: ListenerModel[];
+}
+
 export interface Condition {
   type: string;
   status: string;

@@ -78,17 +78,30 @@ func (s *Service) now() time.Time {
 
 // List returns every key in the namespace that carries the selector label, sorted by name.
 func (s *Service) List(ctx context.Context) ([]Key, error) {
+	secrets, err := s.listSecrets(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	return s.keysOf(secrets), nil
+}
+
+func (s *Service) listSecrets(ctx context.Context) ([]corev1.Secret, error) {
 	var list corev1.SecretList
 	if err := s.r.List(ctx, &list, client.InNamespace(s.opts.Namespace), client.MatchingLabels{s.opts.SelectorKey: s.opts.SelectorValue}); err != nil {
 		return nil, fmt.Errorf("keys: list secrets: %w", err)
 	}
 
+	return list.Items, nil
+}
+
+func (s *Service) keysOf(secrets []corev1.Secret) []Key {
 	managed := map[string][]generation{}
 
 	var out []Key
 
-	for i := range list.Items {
-		obj := &list.Items[i]
+	for i := range secrets {
+		obj := &secrets[i]
 		if isManaged(obj) {
 			if g, err := parseManaged(obj); err == nil {
 				managed[g.meta.Name] = append(managed[g.meta.Name], g)
@@ -120,7 +133,7 @@ func (s *Service) List(ctx context.Context) ([]Key, error) {
 		return strings.Compare(a.Newest().Secret, b.Newest().Secret)
 	})
 
-	return out, nil
+	return out
 }
 
 // Get returns a key and its revisions, newest first. A name without a managed Secret returns

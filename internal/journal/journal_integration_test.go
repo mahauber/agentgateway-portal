@@ -624,6 +624,39 @@ func TestJournalMaintain_retention(t *testing.T) {
 	monthlyMatchesDaily(t, pool)
 }
 
+func TestJournalMaintain_retentionAtMonthEnd(t *testing.T) {
+	t.Parallel()
+
+	j, pool := openJournal(t, Retention{EventMonths: 13, DailyMonths: 13}, time.Date(2026, time.March, 5, 12, 0, 0, 0, time.UTC))
+	ctx := t.Context()
+
+	batch := []Entry{
+		entryAt(time.Date(2026, time.February, 27, 12, 0, 0, 0, time.UTC), "february-27", "hr", "spark-base", "1"),
+		entryAt(time.Date(2026, time.February, 28, 12, 0, 0, 0, time.UTC), "february-28", "hr", "spark-base", "1"),
+		entryAt(time.Date(2026, time.March, 1, 12, 0, 0, 0, time.UTC), "march-1", "hr", "spark-base", "1"),
+		entryAt(time.Date(2026, time.March, 2, 12, 0, 0, 0, time.UTC), "march-2", "hr", "spark-base", "1"),
+	}
+
+	if n, err := j.Write(ctx, batch); err != nil || n != len(batch) {
+		t.Fatalf("write: %d new, %v", n, err)
+	}
+
+	done, err := j.Maintain(ctx, time.Date(2027, time.March, 31, 12, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if done.DeletedDays != 1 {
+		t.Errorf("deleted %d daily sums, want 1: February 27", done.DeletedDays)
+	}
+
+	if day := scalar[time.Time](t, pool, "SELECT min(day) FROM journal_daily"); !day.Equal(time.Date(2026, time.February, 28, 0, 0, 0, 0, time.UTC)) {
+		t.Errorf("oldest daily sum is %v, want 2026-02-28", day)
+	}
+
+	monthlyMatchesDaily(t, pool)
+}
+
 func TestIngest_endToEnd(t *testing.T) {
 	t.Parallel()
 
