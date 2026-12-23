@@ -45,6 +45,15 @@ async function newKey(page: Page) {
   await dialog.getByRole("group", { name: "Rotation reminder" }).getByRole("button", { name: "90 days" }).click();
 }
 
+async function confirmPerson(page: Page) {
+  await page.getByLabel("Name, e-mail address or id").fill("linden");
+  await page.getByRole("button", { name: "Search" }).click();
+  const group = page.getByRole("region", { name: "Find the person" }).locator("fieldset").first();
+  for (const kind of [/Journal id/, /Sign-in/, /E-mail address/, /^Linden, Mara$/]) {
+    await group.getByRole("checkbox", { name: kind }).check();
+  }
+}
+
 const SHOTS: Shot[] = [
   { name: "keys", path: "/", fullPage: true },
   { name: "new-key", path: "/", before: newKey },
@@ -87,6 +96,16 @@ const SHOTS: Shot[] = [
   { name: "budgets", path: "/budgets", fullPage: true },
   { name: "models", path: "/models", fullPage: true },
   { name: "audit", path: "/audit", fullPage: true },
+  { name: "personal-data", path: "/personal-data", fullPage: true, before: confirmPerson },
+  {
+    name: "erase-person",
+    path: "/personal-data",
+    before: async (page) => {
+      await confirmPerson(page);
+      await page.getByRole("button", { name: "Erase…" }).click();
+      await page.getByRole("dialog").getByLabel("Reason").waitFor();
+    },
+  },
   { name: "my-usage", path: "/my-usage", scenario: { me: SHOWCASE_PERSON }, fullPage: true },
   { name: "gateway-check", path: "/", scenario: { empty: true } },
   { name: "gateway-switch", path: "/", scenario: { gateways: true } },

@@ -1,6 +1,6 @@
 <script lang="ts">
   import X from "@lucide/svelte/icons/x";
-  import { candidateKey, KIND_LABELS, refsOf, withoutId, withoutName } from "../lib/people";
+  import { candidateKey, KIND_LABELS, quoted, refsOf, withoutId, withoutName } from "../lib/people";
   import type { PersonIds } from "../lib/types";
 
   let {
@@ -11,7 +11,7 @@
 
   function known(key: string): string {
     const found = names?.get(key) ?? [];
-    return found.length ? `known as ${found.join(", ")}` : "no name recorded";
+    return found.length ? `known as ${quoted(found)}` : "no name recorded";
   }
 </script>
 

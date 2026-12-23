@@ -578,6 +578,7 @@ test("reader1 and costreader1 open the pages of their roles, without an action o
     "Cost data",
     "Alerts",
     "Audit log",
+    "Personal data",
     "My usage",
   ]);
   await open("/", "Virtual keys");
@@ -619,7 +620,7 @@ test("reader1 and costreader1 open the pages of their roles, without an action o
     "CC-1002 · person · employee-sub",
   );
   await openBudgets();
-  for (const path of ["/keys/e2e-read", "/models", "/usage", "/calls", "/alerts", "/audit"])
+  for (const path of ["/keys/e2e-read", "/models", "/usage", "/calls", "/alerts", "/audit", "/personal-data"])
     await open(path, "No access");
   expect(forbidden).toEqual([]);
   await signOut(page);
@@ -635,7 +636,6 @@ test("reader1 and costreader1 open the pages of their roles, without an action o
 test("an admin erases a person and every sum stays", async ({ page }) => {
   interface Erasure {
     state: string;
-    erased_id?: string;
     passes: number;
     counts: Record<string, number>;
   }
@@ -652,34 +652,61 @@ test("an admin erases a person and every sum stays", async ({ page }) => {
   const read = async (path: string) => (await page.request.get(`/api/v1${path}`)).json();
   const summary = await read(`/costs/summary?${days}`);
 
-  const preview = await page.request.post("/api/v1/erasures", { headers: write, data: { ...person, preview: true } });
-  expect(preview.status()).toBe(200);
-  expect(await preview.json()).toMatchObject({ counts: { calls: 1, daily_sums: 1 }, blocked: [] });
-  expect(await read("/erasures")).toEqual({ erasures: [] });
+  await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Personal data" }).click();
+  await expect(page.getByText("Nobody was erased yet.")).toBeVisible();
+  await page.getByLabel("Name, e-mail address or id").fill("employee one");
+  await page.getByRole("button", { name: "Search" }).click();
+  await page.getByRole("checkbox", { name: /Journal id employee-sub/ }).check();
+  await page.getByRole("checkbox", { name: "Employee One", exact: true }).check();
 
-  const started = await page.request.post("/api/v1/erasures", {
-    headers: write,
-    data: { ...person, reason: "Case 2026-115" },
+  await page.getByRole("button", { name: "Download data" }).click();
+  await page.getByRole("dialog").getByLabel("Reason").fill("Case 2026-115");
+  const downloading = page.waitForEvent("download");
+  await page.getByRole("dialog").getByRole("button", { name: "Download", exact: true }).click();
+  const stream = await (await downloading).createReadStream();
+  let text = "";
+  for await (const chunk of stream) text += chunk;
+  expect(JSON.parse(text)).toMatchObject({
+    ids: { journal_ids: ["employee-sub"], names: ["Employee One"] },
+    calls: [{ journal_id: "employee-sub", name: "Employee One" }],
+    complete: true,
   });
-  expect(started.status()).toBe(202);
-  const { erasure } = (await started.json()) as { erasure: Erasure };
-  expect(erasure).toMatchObject({ state: "open", erased_id: expect.stringMatching(/^erased-/), passes: 0 });
+
+  await page.getByRole("button", { name: "Erase…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Erase a person" });
+  await expect(dialog.getByRole("listitem").first()).toContainText("known as “Employee One”");
+  await expect(dialog.getByRole("region", { name: "What changes" })).toContainText("1 call");
+  expect(await read("/erasures")).toEqual({ erasures: [] });
+  await dialog.getByLabel("Reason").fill("Case 2026-116");
+  await dialog.getByLabel("Type “erase” to confirm").fill("erase");
+  await dialog.getByRole("button", { name: "Erase for good" }).click();
+  const notice = page.getByRole("status").filter({ hasText: "The erasure has started." });
+  await expect(notice.locator("code")).toHaveText(/^erased-[0-9a-f]{32}$/);
+  const erasedId = await notice.locator("code").innerText();
+  await expect(page).toHaveURL("/personal-data");
 
   const newest = async () => ((await read("/erasures")) as { erasures: Erasure[] }).erasures[0];
   await expect.poll(async () => (await newest()).passes, { timeout: 40_000 }).toBe(1);
   expect(await newest()).toMatchObject({ state: "open", counts: { calls: 1 } });
   expect(await newest()).not.toHaveProperty("erased_id");
+  await page.getByRole("button", { name: "Refresh the erasures" }).click();
+  await expect(page.getByRole("region", { name: "Erasures" })).toContainText(/Case 2026-116\s*Running\s*Pass 1/);
 
   expect(await read(`/costs/summary?${days}`)).toEqual(summary);
   const month = lastMonth().from.slice(0, 7);
   const usage = (await read(`/usage?by=person&from=${month}&to=${month}`)) as { rows: { id: string; cost: string }[] };
-  expect(usage.rows.map((r) => [r.id, r.cost])).toEqual([[erasure.erased_id, "1.25"]]);
+  expect(usage.rows.map((r) => [r.id, r.cost])).toEqual([[erasedId, "1.25"]]);
+  await page.goto(`/usage?to=${month}`);
+  await expect(page.getByRole("region", { name: "Usage by person" })).toContainText("Erased person");
   const focus = await (await page.request.get(`/api/v1/focus?${days}`)).text();
-  expect(focus).toContain(erasure.erased_id);
+  expect(focus).toContain(erasedId);
   expect(focus).not.toContain("employee-sub");
   await signOut(page);
 
   await signIn(page, "reader1");
+  await page.goto("/personal-data");
+  await expect(page.getByRole("region", { name: "Erasures" })).toContainText("Case 2026-116");
+  await expect(page.getByRole("button", { name: "Search" })).toHaveCount(0);
   expect(JSON.stringify(await read("/erasures"))).not.toContain("employee-sub");
   const readers = await page.request.post("/api/v1/erasures", { headers: write, data: { ...person, preview: true } });
   expect(readers.status()).toBe(403);

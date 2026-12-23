@@ -3,7 +3,7 @@ import { ADMIN, COST_READER, EMPLOYEE, READER } from "./fixtures/data.ts";
 import { expect, nav, test } from "./helpers.ts";
 
 const WRITE =
-  /^(New key|Edit|Rotate|Revoke.*|Unbind owner|Credit.*|Set amount|Change the amount.*|Remove the amount.*|Grant.*|Decline.*|Send a test message.*)$/;
+  /^(New key|Edit|Rotate|Revoke.*|Unbind owner|Credit.*|Set amount|Change the amount.*|Remove the amount.*|Grant.*|Decline.*|Send a test message.*|Search|Add|Download data|Erase.*)$/;
 
 const PAGES = [
   { path: "/", title: "Virtual keys", actions: ["New key"] },
@@ -29,9 +29,21 @@ const PAGES = [
   { path: "/costs", title: "Cost data", actions: [] },
   { path: "/alerts", title: "Alerts", actions: ["Send a test message to search-team"] },
   { path: "/audit", title: "Audit log", actions: [] },
+  { path: "/personal-data", title: "Personal data", actions: ["Search", "Add", "Download data", "Erase…"] },
 ];
 
-const EVERY_LINK = ["Keys", "Budgets", "Models", "Usage", "Calls", "Cost data", "Alerts", "Audit log", "My usage"];
+const EVERY_LINK = [
+  "Keys",
+  "Budgets",
+  "Models",
+  "Usage",
+  "Calls",
+  "Cost data",
+  "Alerts",
+  "Audit log",
+  "Personal data",
+  "My usage",
+];
 
 async function open(page: Page, path: string, title: string) {
   await page.goto(path);
@@ -210,7 +222,7 @@ test.describe("for a cost reader", () => {
   });
 
   test("every other page says it is not open to them and requests nothing", async ({ page, api }) => {
-    for (const path of ["/keys/demo", "/models", "/usage", "/calls", "/alerts", "/audit"]) {
+    for (const path of ["/keys/demo", "/models", "/usage", "/calls", "/alerts", "/audit", "/personal-data"]) {
       await open(page, path, "No access");
       await expect(page).toHaveTitle(/ · Portal for agentgateway$/);
       await expect(page.getByRole("main").getByRole("link", { name: "My usage" })).toHaveAttribute("href", "/my-usage");

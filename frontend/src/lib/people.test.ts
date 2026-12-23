@@ -130,8 +130,8 @@ describe("the confirmed ids", () => {
     expect(differentNames([named("a", "Anna Berg"), named("b"), named("c", "anna berg", "A. Berg")])).toEqual([]);
     expect(differentNames([named("a", "Anna"), named("b", "Bob"), named("c", "Anna", "bob")])).toEqual([]);
     expect(differentNames([named("a", "Anna Berg", "A. Berg"), named("b", "Bob Kern")])).toEqual([
-      "Anna Berg, A. Berg",
-      "Bob Kern",
+      "“Anna Berg”, “A. Berg”",
+      "“Bob Kern”",
     ]);
     expect(namesById([named("a", "Anna")]).get('["journal_id","a",""]')).toEqual(["Anna"]);
   });

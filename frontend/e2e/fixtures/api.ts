@@ -10,6 +10,9 @@ import type {
   BudgetRaise,
   BudgetRequest,
   Call,
+  Erasure,
+  ErasureActions,
+  ErasurePreview,
   FocusRecord,
   Issued,
   Key,
@@ -22,6 +25,7 @@ import type {
   NewBudgetRequest,
   NewKey,
   NewRaise,
+  PersonIds,
   RaiseTarget,
   Revision,
   Revoked,
@@ -44,6 +48,7 @@ import {
   stagingKeys,
 } from "./data.ts";
 import { STAGING_MODELS_OVERVIEW } from "./models.ts";
+import { erasures, NOTHING_FOUND, namedIds, PEOPLE, PREVIEW } from "./people.ts";
 
 export const TOKEN_REFERENCE =
   "the AgentgatewayPolicy shared/access-log references the AgentgatewayBackend ai-gateway/agentgateway-portal-otlp, which carries this gateway's token for the OTLP intake; it gets the token unless the agentgateway controller runs with AGW_BACKEND_REF_GRANT_MODE=route-and-policy and no ReferenceGrant admits the reference";
@@ -82,6 +87,9 @@ export interface Recorded {
   body: unknown;
 }
 
+type EraseInput = PersonIds & { actions: ErasureActions; reason?: string; preview?: boolean };
+
+const ERASED_ID = `erased-${"6f1c".repeat(8)}`;
 const MAX_EXPORTS = 2;
 
 function error(route: Route, status: number, code: string, message: string) {
@@ -122,6 +130,8 @@ export class MockApi {
   requests: BudgetRequest[] = [];
   budgetPage: BudgetPage;
   alerts: AlertList = structuredClone(ALERTS);
+  erasures: Erasure[] = erasures();
+  erasurePreview: Partial<ErasurePreview> = {};
   exportsRunning = 0;
   private exportGate: Promise<void> = Promise.resolve();
   private versions = new Map<string, number>();
@@ -408,6 +418,18 @@ export class MockApi {
         json: this.scenario.noAlertChannels ? { channels: [], alerts: [] } : this.alerts,
       });
     }
+    if (path === "/people/search" && method === "POST") {
+      const text = (body as { text: string }).text.toLowerCase();
+      return route.fulfill({ json: JSON.stringify(PEOPLE).toLowerCase().includes(text) ? PEOPLE : NOTHING_FOUND });
+    }
+    if (path === "/people/export" && method === "POST") {
+      return route.fulfill({
+        json: { format: 1, ids: body },
+        headers: { "Content-Disposition": 'attachment; filename="person-export-7.json"' },
+      });
+    }
+    if (path === "/erasures" && method === "GET") return route.fulfill({ json: { erasures: this.erasures } });
+    if (path === "/erasures" && method === "POST") return this.erase(route, body as EraseInput);
     const testMatch = /^\/alerts\/channels\/([^/]+)\/test$/.exec(path);
     if (testMatch && method === "POST") return this.testChannel(route, decodeURIComponent(testMatch[1]));
     if (path === "/focus") return this.export(route);
@@ -429,6 +451,35 @@ export class MockApi {
       return this.unbindOwner(route, key, body, request.headers()["if-match"] ?? "");
     }
     return error(route, 404, "not_found", "No such route.");
+  }
+
+  private erase(route: Route, input: EraseInput) {
+    const preview: ErasurePreview = {
+      ...PREVIEW,
+      unknown: { journal_ids: [], sign_ins: [], emails: [] },
+      names: namedIds(input),
+      ...this.erasurePreview,
+    };
+    if (input.preview) return route.fulfill({ json: preview });
+    if (preview.blocked.length) return error(route, 409, "blocked", "The person owns a key that still works.");
+    const erasure: Erasure = {
+      id: this.erasures.length + 1,
+      created: this.data.now,
+      by: { name: "admin1", subject: "0b6f3c1e-admin1" },
+      reason: input.reason ?? "",
+      state: "open",
+      actions: input.actions,
+      counts: {},
+      left: {},
+      passes: 0,
+      first_pass_at: null,
+      last_pass_at: null,
+      next_pass_at: this.data.now,
+      done_at: null,
+      errors: {},
+    };
+    this.erasures.unshift(erasure);
+    return route.fulfill({ status: 202, json: { erasure: { ...erasure, erased_id: ERASED_ID } } });
   }
 
   private myUsage(route: Route, q: URLSearchParams) {

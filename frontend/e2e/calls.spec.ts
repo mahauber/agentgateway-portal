@@ -19,6 +19,7 @@ test("the call log lists the newest calls of the last 24 hours and loads more", 
     "Cost data",
     "Alerts",
     "Audit log",
+    "Personal data",
     "My usage",
   ]);
   await nav(page).getByRole("link", { name: "Calls" }).click();

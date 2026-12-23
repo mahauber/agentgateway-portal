@@ -218,7 +218,11 @@ export function differentNames(list: NamedId[]): string[] {
     const merged = distinctNames([...people.filter(shares).flat(), ...names]);
     people = [...people.filter((known) => !shares(known)), merged];
   }
-  return people.length > 1 ? people.map((names) => names.join(", ")) : [];
+  return people.length > 1 ? people.map(quoted) : [];
+}
+
+export function quoted(names: string[]): string {
+  return names.map((n) => `“${n}”`).join(", ");
 }
 
 export const KIND_LABELS: Record<IdKind, string> = {

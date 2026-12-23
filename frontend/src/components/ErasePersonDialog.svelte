@@ -55,7 +55,8 @@
   const changes = $derived(changeLines(data?.counts ?? {}));
   const left = $derived(leftLines(data?.left ?? {}));
   const different = $derived(differentNames(data?.names ?? []));
-  const ready = $derived(!preview.loading && !preview.error && data?.blocked.length === 0 && unknown.length === 0);
+  const settled = $derived(!preview.error && data?.blocked.length === 0 && unknown.length === 0);
+  const ready = $derived(settled && !preview.loading);
   const confirmed = $derived(confirm.trim().toLowerCase() === CONFIRM_WORD);
 
   function leaveUnknownOut(found: ErasurePreview, close: () => void) {
@@ -89,7 +90,7 @@
     <form class="stack" novalidate onsubmit={(e) => submit(e, close)}>
       {#if different.length}
         <div class="card alert" role="alert">
-          <strong>These ids carry different names: {different.join("; ")}.</strong>
+          <strong>These ids carry different names: {different.join(" and ")}.</strong>
           <span>Are they the same person? A wrong id erases someone else. Cancel and take it out if you are not sure.</span>
         </div>
       {/if}
@@ -179,7 +180,7 @@
           </section>
         {/if}
 
-        {#if ready}
+        {#if settled}
           <div class="card notice">
             <strong>This is final.</strong>
             <span

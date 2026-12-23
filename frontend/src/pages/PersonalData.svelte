@@ -24,6 +24,7 @@
     MAX_SEARCH,
     MIN_SEARCH,
     noIds,
+    quoted,
     sharesName,
     withId,
     withName,
@@ -112,7 +113,7 @@
   <div>
     <h1>Personal data</h1>
     <div class="sub">
-      {access.write ? "Find what the portal holds about a person, hand it over or erase it" : "The people who were erased"} ·
+      {access.write ? "Find what the portal holds about a person, hand it over or erase it" : "The erasures of people that admins started"} ·
       <a href={personalDataDocs()} target="_blank" rel="noopener noreferrer">How it works</a>
     </div>
   </div>
@@ -173,7 +174,7 @@
                     <span class="what">
                       <span class="mono">{c.value}</span>
                       <span class="small"
-                        >{[c.names.join(", "), c.issuer && `at ${c.issuer}`, c.detail].filter(Boolean).join(" · ")}</span
+                        >{[quoted(c.names), c.issuer && `at ${c.issuer}`, c.detail].filter(Boolean).join(" · ")}</span
                       >
                     </span>
                   </label>
