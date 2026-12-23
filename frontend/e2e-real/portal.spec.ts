@@ -319,6 +319,21 @@ test("signing in from a key's page returns there, and only to the portal's own p
   expect(revoked.status()).toBe(200);
 });
 
+test("every page of the sidebar loads by its address", async ({ page }) => {
+  await signIn(page, "admin1");
+  const links = page.getByRole("navigation", { name: "Main navigation" }).getByRole("link");
+  const paths = (await links.evaluateAll((all) => all.map((a) => a.getAttribute("href") ?? ""))).filter((href) =>
+    href.startsWith("/"),
+  );
+  expect(paths).toContain("/budgets");
+
+  for (const path of paths) {
+    const response = await page.goto(path);
+    expect(response?.status(), path).toBe(200);
+    await expect(page.getByRole("heading", { level: 1 }).first()).toBeAttached();
+  }
+});
+
 test("a member of the owning group rotates and revokes the group's key on My usage, nothing else", async ({ page }) => {
   await signIn(page, "admin1");
   const write = { "X-Portal-Request": "1", Origin: new URL(page.url()).origin };

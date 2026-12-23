@@ -21,6 +21,10 @@ without it.
 
 ### Fixed
 
+- The page Budgets answers its address `/budgets`. In 0.4.0 a reload, a bookmark, a link in a budget
+  alert and a sign-in that returns there got 404; only the sidebar opened it.
+- The page Budgets says that budgets are not set up for a gateway without budget policies, instead
+  of two errors.
 - `HEAD` on `/api/v1/alerts`, `/api/v1/budgets` and `/api/v1/budget-requests` answers an admin as
   `GET` does, instead of 403 `csrf` without the header `X-Portal-Request`.
 - `http_requests_total` and `http_request_duration_seconds` count a signed-in API request whose

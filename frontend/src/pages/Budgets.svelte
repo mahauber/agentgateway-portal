@@ -38,6 +38,7 @@
   $effect(loadRequests);
 
   const editable = $derived(page.data !== null && page.data.portal_managed && page.data.writable);
+  const off = $derived(page.code === "budgets_off");
 </script>
 
 <div class="titlerow">
@@ -50,9 +51,20 @@
   </div>
 </div>
 
-<Status loading={page.loading} error={page.error} hasData={page.data !== null} what="The budgets" />
+{#if off}
+  <div class="card" role="status">
+    <strong>Budgets are not set up for this gateway.</strong>
+    <p class="muted">
+      The portal sets amounts for tiers, cost centres, models and the organisation once its installation names the
+      gateway's budget policies. The budgets of single keys work without that.
+      <a href="https://mahauber.github.io/agentgateway-portal/docs/budgets/" target="_blank" rel="noopener noreferrer">How to set them up</a>
+    </p>
+  </div>
+{:else}
+  <Status loading={page.loading} error={page.error} hasData={page.data !== null} what="The budgets" />
+{/if}
 
-{#if requests.data || requests.error}
+{#if !off && (requests.data || requests.error)}
   <section class="card titled" aria-labelledby="b-requests">
     <div class="card-head dimhead">
       <h2 id="b-requests">Requests</h2>

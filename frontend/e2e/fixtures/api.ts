@@ -63,6 +63,7 @@ export interface Scenario {
   callsDown?: boolean;
   usageDown?: boolean;
   budgetsDown?: boolean;
+  budgetsOff?: boolean;
   noPersonId?: boolean;
   noAlertChannels?: boolean;
   creditUnknown?: boolean;
@@ -289,6 +290,8 @@ export class MockApi {
       });
     }
     if (path === "/audit") return route.fulfill({ json: this.audit(url.searchParams) });
+    if (this.scenario.budgetsOff && (path === "/budgets" || path === "/budget-requests"))
+      return error(route, 404, "budgets_off", "the portal does not control the budgets of this gateway");
     if (path === "/budgets" && method === "GET") {
       if (!this.scenario.budgetsDown) return route.fulfill({ json: this.budgetPage });
       const amounts = this.budgetPage.amounts.map((a) => ({ ...a, used: null }));
