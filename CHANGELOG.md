@@ -89,7 +89,9 @@ downgrade to 0.4.1 needs the database from before the upgrade, also where no rol
   budget alone, with what came from another tier, and the audit log lists each carry-over (kind
   `carry_over`, by `portal`). It needs the attribute `portal.tier` in the access log of the listener with
   the budgets and a filter that lets refused calls through
-  ([docs/gateway.md](docs/gateway.md#tier-attribute)), best added at the start of a month; without the attribute everything stays as it was. The export of a person holds the tiers and carry-overs.
+  ([docs/gateway.md](docs/gateway.md#tier-attribute)), best added at the start of a month; without the
+  attribute everything stays as it was. The export of a person holds the tiers and carry-overs, and an
+  erasure removes them.
 
 ### Changed
 
