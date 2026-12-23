@@ -313,6 +313,41 @@ func nameCallers(ctx context.Context, log *slog.Logger, pool *pgxpool.Pool, toda
 	return nil
 }
 
+const (
+	tierSQL = `
+INSERT INTO journal_tier (month, gateway, caller_id, tier, tiers, last_call_at)
+SELECT DISTINCT m.month, m.gateway, m.caller_id, CASE WHEN c.n % 10 = 0 THEN 'large' ELSE 'small' END,
+    CASE WHEN c.n % 100 = 0 THEN ARRAY['large', 'small'] WHEN c.n % 10 = 0 THEN ARRAY['large'] ELSE ARRAY['small'] END,
+    $1::timestamptz
+FROM journal_monthly m JOIN scale_caller c ON c.id = m.caller_id AND c.kind = m.caller_kind
+WHERE m.caller_kind = 'person' AND m.month = $1::date`
+)
+
+func personTier(n int) string {
+	if n%10 == 0 {
+		return "large"
+	}
+
+	return "small"
+}
+
+// tierCallers gives the people of the current month the budget tier of their newest call, as the
+// journal keeps it for people whose calls name one, and every hundredth a second tier.
+func tierCallers(ctx context.Context, log *slog.Logger, pool *pgxpool.Pool, today time.Time) error {
+	tag, err := pool.Exec(ctx, tierSQL, monthOf(today))
+	if err != nil {
+		return fmt.Errorf("tiers of people: %w", err)
+	}
+
+	if _, err := pool.Exec(ctx, "VACUUM ANALYZE journal_tier"); err != nil {
+		return fmt.Errorf("vacuum: %w", err)
+	}
+
+	log.Info("budget tiers", "people", tag.RowsAffected())
+
+	return nil
+}
+
 // tagKeys gives every fifth key metadata in the current month's calls and daily sums, as the gateway
 // logs it for keys with metadata (migration 014).
 func tagKeys(ctx context.Context, log *slog.Logger, pool *pgxpool.Pool, today time.Time) error {
